@@ -66,6 +66,7 @@
 - [Run prices are billed per status period](#run-prices-are-billed-per-status-period)
 - [EDGE moved to nginx 1.31](#edge-moved-to-nginx-131)
 - [Tool version deletion: the tag only or the whole image](#tool-version-deletion-the-tag-only-or-the-whole-image)
+- [Kubelet metrics collector in place of heapster](#kubelet-metrics-collector-in-place-of-heapster)
 
 ***
 
@@ -1194,6 +1195,16 @@ When a version shares its image with other versions, the GUI confirmation dialog
 The new `pipe delete-tool` command deletes a tool version from the CLI. It deletes only the tag by default, and the image with `--mode digest`. Also, `pipe view-tools` now shows the digest of a tool version. For more details see [here](../../manual/14_CLI/14.8._View_tools_definitions_via_CLI.md#delete-a-tool-version).
 
 The `DELETE /tool/delete` API method has a new `mode` parameter: `TAG` or `DIGEST`. Without it, a version is deleted by `DIGEST`, as before.
+
+***
+
+## Kubelet metrics collector in place of heapster
+
+The monitoring data behind the node and run charts, the idle, network and overload run notifications, the free disk check before a commit or a pause, and the deployment autoscaler come from heapster **1.5.4**. heapster is retired, and it reads kubelet endpoints that current Kubernetes releases no longer serve.
+
+In the current version, a new service, `cp-metrics-collector`, reads each kubelet's stats summary and cAdvisor metrics and writes the same documents into the same `heapster-*` indices of `cp-heapster-elk`, so the platform reads them unchanged. It works on Kubernetes **1.15** and on current releases (checked on **1.15.4** and **1.37.0**).
+
+Before heapster is removed, the collector can run beside it under another index name, and its compare tool shows, per node and pod, how the two differ. `pipectl` does not install it yet: its image, specs and the steps are described in `deploy/docker/cp-metrics-collector/README.md`.
 
 ***
 
