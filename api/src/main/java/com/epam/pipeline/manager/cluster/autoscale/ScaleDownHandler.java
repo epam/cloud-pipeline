@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2021 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -77,6 +77,7 @@ public class ScaleDownHandler {
     private final KubernetesManager kubernetesManager;
     private final PipelineRunCRUDService runCRUDService;
     private final PreferenceManager preferenceManager;
+    private final ReassignHandler reassignHandler;
 
     @SuppressWarnings("PMD.AvoidCatchingGenericException")
     public void checkFreeNodes(final Set<String> scheduledRuns,
@@ -125,6 +126,11 @@ public class ScaleDownHandler {
             return;
         }
 
+        if (!isAvailable(node)) {
+            log.debug("Skipping node {} #{} which has not reported its readiness yet...", name, label);
+            return;
+        }
+
         if (isRecovered(node)) {
             log.debug("Processing recovered node {} #{}...", name, label);
             processRecoveredNode(node);
@@ -164,9 +170,13 @@ public class ScaleDownHandler {
         return kubernetesManager.isNodeUnavailable(node);
     }
 
+    private boolean isAvailable(final Node node) {
+        return kubernetesManager.isNodeAvailable(node);
+    }
+
     private void processUnavailableNode(final KubernetesClient client, final Node node, final Duration defaultGrace) {
         final LocalDateTime now = DateUtils.nowUTC();
-        final LocalDateTime timestamp = kubernetesManager.getLastConditionDateTime(node).orElse(now);
+        final LocalDateTime timestamp = kubernetesManager.getReadyTransitionDateTime(node).orElse(now);
 
         final Optional<PipelineRun> pipelineRun = findRun(node);
         final Duration grace = findNodeUnavailableGraceDuration(pipelineRun, defaultGrace);
@@ -286,7 +296,7 @@ public class ScaleDownHandler {
 
     private void processRecoveredNode(final Node node) {
         final LocalDateTime now = DateUtils.nowUTC();
-        final LocalDateTime timestamp = kubernetesManager.getLastConditionDateTime(node).orElse(now);
+        final LocalDateTime timestamp = kubernetesManager.getReadyTransitionDateTime(node).orElse(now);
         log.debug("Marking recovered node {} #{}", getNodeName(node), getNodeLabel(node));
         labelRecoveredNode(node);
         findRun(node).ifPresent(run -> {
@@ -428,6 +438,10 @@ public class ScaleDownHandler {
         }
     }
 
+    /**
+     * Collects the instances of the pending runs that a free node can be kept for.
+     * A pending run that may not get a free node is left out: it will never take one.
+     */
     private List<InstanceRequest> getRequiredInstances(
             final Set<String> scheduledRuns,
             final KubernetesClient client) {
@@ -437,8 +451,9 @@ public class ScaleDownHandler {
                 .filter(kubernetesManager::isPodUnscheduled)
                 .map(pod -> pod.getMetadata().getLabels().get(KubernetesConstants.RUN_ID_LABEL))
                 .filter(runId -> !scheduledRuns.contains(runId))
-                .map(runId -> {
-                    final PipelineRun pipelineRun = runCRUDService.loadRunById(Long.parseLong(runId));
+                .map(runId -> runCRUDService.loadRunById(Long.parseLong(runId)))
+                .filter(reassignHandler::isReassignAllowed)
+                .map(pipelineRun -> {
                     final InstanceRequest instanceRequest = new InstanceRequest();
                     instanceRequest.setRequestedImage(pipelineRun.getActualDockerImage());
                     instanceRequest.setInstance(autoscalerService.fillInstance(pipelineRun.getInstance()));
