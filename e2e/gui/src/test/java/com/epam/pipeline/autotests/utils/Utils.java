@@ -53,6 +53,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import static com.codeborne.selenide.Condition.disappear;
 import static com.codeborne.selenide.Condition.enabled;
 import static com.codeborne.selenide.Condition.exist;
 import static com.codeborne.selenide.Condition.visible;
@@ -320,6 +321,50 @@ public class Utils {
 
     public static void sleep(long duration, TimeUnit units) {
         Selenide.sleep(MILLISECONDS.convert(duration, units));
+    }
+
+    /**
+     * Closes an "ant-confirm" dialog a previous test left unanswered, so it does not intercept the clicks of the
+     * test that runs next. Such a dialog is raised, and left for the user to answer, by the navigation blocker of
+     * client/src/components/pipelines/configuration/DetachedConfiguration.js (componentDidMount): leaving a
+     * detached configuration page with unsaved changes shows {@code Modal.confirm({title: 'You have unsaved
+     * changes. Continue?', okText: 'Yes', cancelText: 'No'})}, and a test that fails, or never saves, before
+     * answering it hands the open dialog to whichever test runs after it. A closed antd dialog stays in the page
+     * as a hidden element (see the comment in {@code ao/ConfirmationPopupAO.java}), so this only looks at a
+     * *visible* one, and does nothing - no wait - when there is none.
+     */
+    public static void closeLeftoverConfirmation() {
+        final ElementsCollection confirmations = $$(byClassName("ant-confirm")).filter(visible);
+        if (confirmations.isEmpty()) {
+            return;
+        }
+        try {
+            final SelenideElement dialog = confirmations.get(0);
+            final SelenideElement title = dialog.find(byClassName("ant-confirm-title"));
+            final String titleText = title.exists() ? title.text() : "";
+            System.out.println(format(
+                    "[WARN] a leftover confirmation dialog from an earlier test was found: \"%s\"", titleText));
+            final SelenideElement yesButton = dialog.$x(".//button[. = 'Yes']");
+            final SelenideElement noOrCancelButton = dialog.$x(".//button[. = 'No' or . = 'Cancel']");
+            final SelenideElement okButton = dialog.$x(".//button[. = 'OK']");
+            final SelenideElement buttonToClick;
+            if (titleText.toLowerCase().contains("unsaved changes") && yesButton.exists()) {
+                buttonToClick = yesButton;
+            } else if (noOrCancelButton.exists()) {
+                buttonToClick = noOrCancelButton;
+            } else if (okButton.exists()) {
+                buttonToClick = okButton;
+            } else {
+                System.out.println("[WARN] the leftover confirmation dialog has no button to close it with");
+                return;
+            }
+            buttonToClick.click();
+            dialog.should(disappear);
+        // a Selenide check fails with an AssertionError, which must not be thrown out of a @BeforeMethod:
+        // that would skip the test instead of letting it fail on its own
+        } catch (Exception | AssertionError e) {
+            System.out.println("[WARN] failed to close a leftover confirmation dialog: " + e.getMessage());
+        }
     }
 
     public static long randomSuffix() {

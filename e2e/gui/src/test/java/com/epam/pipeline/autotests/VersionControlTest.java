@@ -17,6 +17,7 @@ package com.epam.pipeline.autotests;
 
 import static com.codeborne.selenide.Condition.exist;
 import static com.codeborne.selenide.Selectors.byText;
+import com.epam.pipeline.autotests.ao.PipelinesLibraryAO;
 import com.epam.pipeline.autotests.ao.StorageContentAO;
 import com.epam.pipeline.autotests.mixins.Authorization;
 import com.epam.pipeline.autotests.utils.BucketPermission;
@@ -76,15 +77,25 @@ public class VersionControlTest extends AbstractBfxPipelineTest implements Autho
         });
     }
 
+    /**
+     * Creates a versioned storage through the "+ Create" > "Storage" dialog, with the same recovery from the
+     * platform's known "The specified bucket does not exist" / S3 404 creation failure that
+     * PipelinesLibraryAO.createStorage() gives its own, unversioned storages (PipelinesLibraryAO.checkStorageCreation).
+     */
+    private PipelinesLibraryAO createVersionedStorage(final String name) {
+        return navigationMenu()
+                .library()
+                .clickOnCreateStorageButton()
+                .setStoragePath(name)
+                .setVersions(true)
+                .clickCreateButton()
+                .checkStorageCreation(name, () -> createVersionedStorage(name));
+    }
+
     @CloudProviderOnly(values = {Cloud.AWS, Cloud.GCP})
     @BeforeClass(alwaysRun = true)
     public void createStorageAndUser() {
-        navigationMenu()
-                .library()
-                .clickOnCreateStorageButton()
-                .setStoragePath(storageName)
-                .setVersions(true)
-                .clickCreateButton()
+        createVersionedStorage(storageName)
                 .selectStorage(storageName)
                 .clickEditStorageButton()
                 .clickOnPermissionsTab()
@@ -310,12 +321,7 @@ public class VersionControlTest extends AbstractBfxPipelineTest implements Autho
     @Test(dependsOnMethods = {"validateDeleteNotEmptyFolder"})
     @TestCase({"EPMCMBIBPC-854"})
     public void readPermissionTestForBucketWithVersions() {
-        navigationMenu()
-                .library()
-                .clickOnCreateStorageButton()
-                .setStoragePath(readPermitsStorageName)
-                .setVersions(true)
-                .clickCreateButton()
+        createVersionedStorage(readPermitsStorageName)
                 .selectStorage(readPermitsStorageName)
                 .clickEditStorageButton()
                 .clickOnPermissionsTab()
@@ -339,12 +345,8 @@ public class VersionControlTest extends AbstractBfxPipelineTest implements Autho
     public void editPermissionTestForBucketWithVersions() {
         logout();
 
-        loginAs(admin)
-                .library()
-                .clickOnCreateStorageButton()
-                .setStoragePath(editPermitsStorageName)
-                .setVersions(true)
-                .clickCreateButton()
+        loginAs(admin);
+        createVersionedStorage(editPermitsStorageName)
                 .selectStorage(editPermitsStorageName)
                 .createFolder(editingFolderName)
                 .clickEditStorageButton()
@@ -374,12 +376,8 @@ public class VersionControlTest extends AbstractBfxPipelineTest implements Autho
         final File file = Utils.createTempFile();
 
         logout();
-        loginAs(admin)
-                .library()
-                .clickOnCreateStorageButton()
-                .setStoragePath(storage1502)
-                .setVersions(true)
-                .clickCreateButton()
+        loginAs(admin);
+        createVersionedStorage(storage1502)
                 .selectStorage(storage1502)
                 .uploadFile(file)
                 .selectElementsUsingCheckboxes(file.getName())
@@ -403,12 +401,8 @@ public class VersionControlTest extends AbstractBfxPipelineTest implements Autho
         final File fileWithTheSameName = Utils.createTempFileWithName("file_name.csv");
 
         logout();
-        loginAs(admin)
-                .library()
-                .clickOnCreateStorageButton()
-                .setStoragePath(storage1540)
-                .setVersions(true)
-                .clickCreateButton()
+        loginAs(admin);
+        createVersionedStorage(storage1540)
                 .selectStorage(storage1540)
                 .showFilesVersions(false)
                 .uploadFile(file)

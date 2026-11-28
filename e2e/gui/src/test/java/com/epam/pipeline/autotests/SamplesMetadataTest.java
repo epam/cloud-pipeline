@@ -298,7 +298,10 @@ public class SamplesMetadataTest
                 );
     }
 
-    @Test(priority = 1, dependsOnMethods = {"metadataUploading"})
+    // the cell is a link to the storage only once 1570 has replaced the non-existent path the metadata is
+    // uploaded with: without that dependency the two run in no particular order, the cell holds a path no
+    // storage matches, and the client renders it as a text
+    @Test(priority = 1, dependsOnMethods = {"metadataEditAndPrepare"})
     @TestCase({"EPMCMBIBPC-1414"})
     public void navigateToStorageFromMetadataEntity() {
         library()

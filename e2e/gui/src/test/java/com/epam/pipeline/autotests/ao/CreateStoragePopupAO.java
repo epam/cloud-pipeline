@@ -58,7 +58,9 @@ public class CreateStoragePopupAO extends StorageContentAO.AbstractEditStoragePo
     }
 
     public PipelinesLibraryAO clickCreateButton() {
-        return click(CREATE).parent();
+        // a creation that silently did not go through must fail here, not three steps later with the dialog
+        // still open and blocking the next test (see PipelinesLibraryAO.checkStorageCreation for the recovery).
+        return click(CREATE).ensure(CREATE, not(visible)).parent();
     }
 
     public PipelinesLibraryAO clickCreateAndCancel() {

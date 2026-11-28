@@ -207,7 +207,7 @@ public class PipelinesLibraryAO implements AccessObject<PipelinesLibraryAO> {
         return clickOnCreateStorageButton()
                 .setStoragePath(storageName)
                 .ok()
-                .checkStorageCreation(storageName);
+                .checkStorageCreation(storageName, () -> createStorage(storageName));
     }
 
     public CreateStoragePopupAO clickOnCreateStorageButton() {
@@ -255,7 +255,7 @@ public class PipelinesLibraryAO implements AccessObject<PipelinesLibraryAO> {
         return clickOnCreateNewObjectStorageButton()
                 .setStoragePath(storageName)
                 .ok()
-                .checkNewObjectStorageCreation(storageName, () -> createNewObjectStorage(storageName));
+                .checkStorageCreation(storageName, () -> createNewObjectStorage(storageName));
     }
 
     /**
@@ -266,7 +266,7 @@ public class PipelinesLibraryAO implements AccessObject<PipelinesLibraryAO> {
                 .setStoragePath(storageName)
                 .setDescription(description)
                 .ok()
-                .checkNewObjectStorageCreation(storageName, () -> createNewObjectStorage(storageName, description));
+                .checkStorageCreation(storageName, () -> createNewObjectStorage(storageName, description));
     }
 
     public PipelinesLibraryAO clickRoot() {
@@ -585,23 +585,16 @@ public class PipelinesLibraryAO implements AccessObject<PipelinesLibraryAO> {
                 .performIf(treeItem(storageName), visible, page -> page.removeStorage(storageName));
     }
 
-    private PipelinesLibraryAO checkStorageCreation(final String storageName) {
-        if ($(byId("pipelines-library-tree-container")).shouldBe(visible)
-                .find(titleOfTreeItem(treeItem(storageName))).is(not(exist))
-                && $(withText("The specified bucket does not exist")).exists()
-                && $(withText("Service: Amazon S3; Status Code: 404")).exists()) {
-            screenshot("AmazonS3_404");
-            $(byClassName("ant-confirm-btns")).find(byText("OK")).shouldBe(enabled).click();
-            createStorage(storageName);
-        }
-        return this;
-    }
-
     /**
-     * Same check as {@link #checkStorageCreation(String)}, but a failed creation is repeated by {@code retry},
-     * so the retry uses the same menu item and the same field values as the first attempt.
+     * Checks for the platform's known "The specified bucket does not exist" / S3 404 creation failure: the
+     * creation answers as a success with that message in its {@code actionStatus}, so the dialog closes and the
+     * page shows it as a warning dialog of its own, with no storage in the tree
+     * (client/src/components/pipelines/browser/Folder.js, createStorage). Left unanswered, that dialog covers
+     * the page for every test that follows, so this dismisses it, takes a screenshot and repeats the creation
+     * through {@code retry}, which must use the same menu item and the same field values as the attempt being
+     * checked.
      */
-    private PipelinesLibraryAO checkNewObjectStorageCreation(final String storageName, final Runnable retry) {
+    public PipelinesLibraryAO checkStorageCreation(final String storageName, final Runnable retry) {
         if ($(byId("pipelines-library-tree-container")).shouldBe(visible)
                 .find(titleOfTreeItem(treeItem(storageName))).is(not(exist))
                 && $(withText("The specified bucket does not exist")).exists()
