@@ -398,18 +398,23 @@ public class DetachedConfigurationsTest
         final String customProfile = "custom-profile";
         library()
             .configurationWithin(mainConfiguration, configuration ->
-                configuration.sleep(1, SECONDS)
+                // wait for the form to have loaded the name it is about to change, instead of a blind sleep
+                configuration.ensure(NAME, value(defaultConfigurationProfile))
                     .setValue(NAME, customProfile)
+                    .ensure(NAME, value(customProfile))
                     .click(SAVE)
+                    .ensureDisable(SAVE)
             )
             .configurationWithin(mainConfiguration, configuration ->
                 configuration.ensure(NAME, value(customProfile))
             )
             .configurationWithin(mainConfiguration, configuration ->
-                configuration.sleep(1, SECONDS)
+                configuration.ensure(NAME, value(customProfile))
                     .setValue(NAME, defaultConfigurationProfile)
+                    .ensure(NAME, value(defaultConfigurationProfile))
                     .click(SAVE)
                     .ensure(NAME, value(defaultConfigurationProfile))
+                    .ensureDisable(SAVE)
             );
     }
 
@@ -586,8 +591,7 @@ public class DetachedConfigurationsTest
             .createConfiguration(configuration1601)
             .configurationWithin(configuration1601, configuration -> {
                 configuration.expandTabs(parametersTab)
-                    .click(ADD_PARAMETER)
-                    .sleep(1, SECONDS);
+                    .click(ADD_PARAMETER);
                 configuration.getParameterByIndex(ParameterFieldAO.parameterByOrder(1).index())
                     .ensure(PARAMETER_NAME, visible, empty)
                     .ensure(PARAMETER_VALUE, visible)

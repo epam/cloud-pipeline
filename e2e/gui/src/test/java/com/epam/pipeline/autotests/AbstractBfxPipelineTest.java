@@ -44,6 +44,7 @@ import static com.codeborne.selenide.Selenide.closeWebDriver;
 import static com.codeborne.selenide.WebDriverRunner.getWebDriver;
 import static com.epam.pipeline.autotests.utils.Utils.BROWSER_SIZE;
 import static com.epam.pipeline.autotests.utils.Utils.CHROME_BROWSER;
+import static com.epam.pipeline.autotests.utils.Utils.closeLeftoverConfirmation;
 import static com.epam.pipeline.autotests.utils.Utils.sleep;
 import static com.epam.pipeline.autotests.utils.C.DEFAULT_TIMEOUT;
 import static java.util.concurrent.TimeUnit.SECONDS;
@@ -89,6 +90,17 @@ public abstract class AbstractBfxPipelineTest implements ITest {
         } else {
             this.methodName = method.getName();
         }
+    }
+
+    /**
+     * A test that fails, or never saves, while a page like the detached configuration's has unsaved changes
+     * leaves its "unsaved changes" confirmation unanswered, mounted over the page (see
+     * {@code Utils.closeLeftoverConfirmation}); closes it so it does not intercept the clicks of the test that
+     * runs next. Not this test's own doing, so it runs before the method, not around its own actions.
+     */
+    @BeforeMethod(alwaysRun = true)
+    public void closeConfirmationLeftByPreviousTest() {
+        closeLeftoverConfirmation();
     }
 
     public void restartBrowser(final String address) {

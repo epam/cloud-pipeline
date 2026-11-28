@@ -234,7 +234,10 @@ public class MetadataSamplesAO implements AccessObject<MetadataSamplesAO> {
         }
 
         public MetadataSectionAO clickOnHyperlink() {
-            particularCell.find(byXpath("./a")).click();
+            // An "array" field's <a> is a direct child of the cell, but a "path" field's is not: the client
+            // (components/pipelines/browser/Metadata.js, renderDataStorageLinks) wraps a storage path's link in
+            // a <span><Row>, so only a descendant search finds it, as ensureCellContainsHyperlink() already does.
+            particularCell.find(byXpath(".//a")).click();
             return new MetadataSectionAO(this);
         }
 

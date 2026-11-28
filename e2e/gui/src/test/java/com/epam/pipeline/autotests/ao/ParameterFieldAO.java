@@ -26,6 +26,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import static com.codeborne.selenide.CollectionCondition.sizeGreaterThanOrEqual;
 import static com.codeborne.selenide.Selectors.byClassName;
 import static com.codeborne.selenide.Selectors.byXpath;
 import static com.codeborne.selenide.Selenide.$;
@@ -103,6 +104,8 @@ public class ParameterFieldAO extends By implements AccessObject<ParameterFieldA
      * @param number The order number of the parameter field you search.
      */
     public static ParameterFieldAO parameterByOrder(final int number) {
+        // a stream() snapshot does not wait, so wait here for the row to have rendered first
+        $$(parameterRows()).shouldHave(sizeGreaterThanOrEqual(number));
         return parameters()
                 .skip(number - 1)
                 .findFirst()
