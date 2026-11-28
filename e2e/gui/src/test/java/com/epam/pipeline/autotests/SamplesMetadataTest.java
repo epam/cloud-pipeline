@@ -501,10 +501,13 @@ public class SamplesMetadataTest
                 .cd(project)
                 .configurationWithin(configuration, profile ->
                         profile.expandTabs(parametersTab)
-                                .selectValue(rootEntityType(), rootEntityTypeSample)
-                                .ensure(rootEntityType(), text(rootEntityTypeSample))
-                                .selectValue(rootEntityType(), rootEntityTypeSampleSet)
-                                .ensure(rootEntityType(), text(rootEntityTypeSampleSet))
+                                // menuitem(), not the plain string: "Sample" is a substring of "SampleSet", and the
+                                // dropdown holds both, so a text-contains match (and a text-contains assert of the
+                                // result) can silently land on the wrong one
+                                .selectValue(rootEntityType(), menuitem(rootEntityTypeSample))
+                                .ensure(rootEntityType(), exactText(rootEntityTypeSample))
+                                .selectValue(rootEntityType(), menuitem(rootEntityTypeSampleSet))
+                                .ensure(rootEntityType(), exactText(rootEntityTypeSampleSet))
                                 .click(save())
                                 .ensure(save(), disabled)
                 );
@@ -520,7 +523,7 @@ public class SamplesMetadataTest
         library()
                 .cd(project)
                 .configurationWithin(configuration, profile ->
-                        profile.selectValue(rootEntityType(), rootEntityTypeSample)
+                        profile.selectValue(rootEntityType(), menuitem(rootEntityTypeSample))
                                 .addToParameter(fastqR1, "this.")
                                 .ensure(
                                         templatesList(),
@@ -620,7 +623,7 @@ public class SamplesMetadataTest
                 .cd(project)
                 .configurationWithin(configuration, profile ->
                         profile.expandTab(parametersTab)
-                                .selectValue(rootEntityType(), rootEntityTypeSampleSet)
+                                .selectValue(rootEntityType(), menuitem(rootEntityTypeSampleSet))
                                 .setParameter(fastqR1, "this.")
                                 .ensure(
                                         templatesList(),
