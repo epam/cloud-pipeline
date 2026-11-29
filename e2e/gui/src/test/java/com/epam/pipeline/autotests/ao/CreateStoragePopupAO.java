@@ -15,6 +15,7 @@
  */
 package com.epam.pipeline.autotests.ao;
 
+import com.codeborne.selenide.ElementsCollection;
 import com.codeborne.selenide.SelenideElement;
 import com.epam.pipeline.autotests.utils.C;
 import com.epam.pipeline.autotests.utils.listener.Cloud;
@@ -30,11 +31,13 @@ import static com.codeborne.selenide.Selectors.byId;
 import static com.codeborne.selenide.Selectors.byText;
 import static com.codeborne.selenide.Selectors.byXpath;
 import static com.codeborne.selenide.Selenide.$;
+import static com.codeborne.selenide.Selenide.$$;
 import static com.epam.pipeline.autotests.ao.Primitive.CANCEL;
 import static com.epam.pipeline.autotests.ao.Primitive.CLOUD_REGION;
 import static com.epam.pipeline.autotests.ao.Primitive.CREATE;
 import static com.epam.pipeline.autotests.ao.Primitive.ENABLE_VERSIONING;
 import static com.epam.pipeline.autotests.ao.Primitive.SENSITIVE_STORAGE;
+import static java.util.concurrent.TimeUnit.MILLISECONDS;
 
 public class CreateStoragePopupAO extends StorageContentAO.AbstractEditStoragePopUpAO<CreateStoragePopupAO, PipelinesLibraryAO> {
     private final Map<Primitive, SelenideElement> elements = initialiseElements(
@@ -57,10 +60,30 @@ public class CreateStoragePopupAO extends StorageContentAO.AbstractEditStoragePo
         return click(CANCEL).ensure(CANCEL, not(visible)).parent();
     }
 
+    /**
+     * Clicks Create and waits for the request to end: for the dialog to close, or for the error message of a failed
+     * request, which leaves the dialog open with the message shown for 5 s (client/.../browser/forms/
+     * DataStorageEditDialog.js, modalFooter; Folder.js, createStorage). The dialog has no footer while the request
+     * is under way, so CREATE is not visible then even when the request fails, and can't tell the two apart. After
+     * an error the dialog is left open for the caller, which may check the message (EPMCMBIBPC-491); a dialog still
+     * open with no message is cancelled before failing, as it would cover the page for the tests that follow.
+     */
     public PipelinesLibraryAO clickCreateButton() {
-        // a creation that silently did not go through must fail here, not three steps later with the dialog
-        // still open and blocking the next test (see PipelinesLibraryAO.checkStorageCreation for the recovery).
-        return click(CREATE).ensure(CREATE, not(visible)).parent();
+        click(CREATE);
+        // visible ones only: a dialog once closed stays in the page, hidden, with a path field of the same id
+        final ElementsCollection path = $$(byId("edit-storage-storage-path-input")).filter(visible);
+        final ElementsCollection error = $$(byClassName("ant-message-error")).filter(visible);
+        final long deadline = System.currentTimeMillis() + C.DEFAULT_TIMEOUT;
+        while (!path.isEmpty() && error.isEmpty() && System.currentTimeMillis() < deadline) {
+            sleep(500, MILLISECONDS);
+        }
+        if (!path.isEmpty() && error.isEmpty()) {
+            if (get(CANCEL).isDisplayed()) {
+                click(CANCEL);
+            }
+            throw new AssertionError("The storage dialog is still open after Create, with no error message");
+        }
+        return parent();
     }
 
     public PipelinesLibraryAO clickCreateAndCancel() {

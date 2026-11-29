@@ -544,7 +544,10 @@ public class PipelinesLibraryAO implements AccessObject<PipelinesLibraryAO> {
     }
 
     private Configuration selectConfiguration(final String configurationName) {
+        Utils.markPageRequests();
         context().find(configurationWithName(configurationName)).shouldBe(visible).click();
+        // the form is drawn before the configuration has loaded, and is set again once it has
+        Utils.waitForPageRequestsToEnd();
         return new Configuration();
     }
 
