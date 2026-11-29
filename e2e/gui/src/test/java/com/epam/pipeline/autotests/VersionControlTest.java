@@ -53,8 +53,10 @@ public class VersionControlTest extends AbstractBfxPipelineTest implements Autho
     private long originalFileSize;
     private final long suffix = Utils.randomSuffix();
     private final String storageName = "bucket-as-svn" + suffix;
-    private final String readPermitsStorageName = "versions-bucket-to-check-read-permits" + suffix;
-    private final String editPermitsStorageName = "versions-bucket-to-check-edit-permits" + suffix;
+    // short: the bucket name is storage.object.prefix + this, the suffix has 19 digits, and S3 allows 63 characters
+    // (the old "versions-bucket-to-check-read-permits" names had 56, too long with a 9-character prefix)
+    private final String readPermitsStorageName = "vc-read-permits-" + suffix;
+    private final String editPermitsStorageName = "vc-edit-permits-" + suffix;
     private final String storage1502 = "storage-1502-" + Utils.randomSuffix();
     private final String storage1540 = "storage-1540-" + Utils.randomSuffix();
     private final String folderName = "test-folder-in-bucket";
@@ -83,6 +85,9 @@ public class VersionControlTest extends AbstractBfxPipelineTest implements Autho
      * PipelinesLibraryAO.createStorage() gives its own, unversioned storages (PipelinesLibraryAO.checkStorageCreation).
      */
     private PipelinesLibraryAO createVersionedStorage(final String name) {
+        // a fresh page: the dialog of a creation an earlier test saw fail stays open, and would intercept the clicks
+        // (loginAs/logout reload no page when the suite impersonates)
+        Utils.refresh();
         return navigationMenu()
                 .library()
                 .clickOnCreateStorageButton()

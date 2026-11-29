@@ -18,6 +18,7 @@ package com.epam.pipeline.autotests.ao;
 import com.codeborne.selenide.ElementsCollection;
 import com.codeborne.selenide.SelenideElement;
 import com.epam.pipeline.autotests.AbstractSeveralPipelineRunningTest;
+import com.epam.pipeline.autotests.utils.C;
 import com.epam.pipeline.autotests.utils.PipelineSelectors;
 import com.epam.pipeline.autotests.utils.SelenideElements;
 import com.epam.pipeline.autotests.utils.Utils;
@@ -40,6 +41,7 @@ import static com.codeborne.selenide.Selectors.byId;
 import static com.codeborne.selenide.Selectors.byText;
 import static com.codeborne.selenide.Selectors.byXpath;
 import static com.codeborne.selenide.Selenide.$;
+import static com.codeborne.selenide.Selenide.$$;
 import static com.epam.pipeline.autotests.ao.Primitive.ADD;
 import static com.epam.pipeline.autotests.ao.Primitive.DOCKER_IMAGE;
 import static com.epam.pipeline.autotests.ao.Primitive.EDIT;
@@ -61,6 +63,7 @@ import static com.epam.pipeline.autotests.utils.PipelineSelectors.inputOf;
 import static com.epam.pipeline.autotests.utils.PipelineSelectors.settingsButton;
 import static com.epam.pipeline.autotests.utils.PipelineSelectors.button;
 import static java.util.Objects.isNull;
+import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static java.util.concurrent.TimeUnit.SECONDS;
 
 public class Configuration implements AccessObject<Configuration> {
@@ -211,6 +214,18 @@ public class Configuration implements AccessObject<Configuration> {
 
     public PipelinesLibraryAO delete() {
         edit(DetachedConfigurationEditionPopup::delete);
+        // Once deleted, the page goes to the configuration's folder, and a form that still counts itself as changed
+        // asks "You have unsaved changes. Continue?" first (DetachedConfiguration.js, navigationBlocker); left open,
+        // the question covers the page. Nothing of a deleted configuration can be kept, so it is answered Yes.
+        final ElementsCollection leave = $$(byXpath("//*[contains(@class, 'ant-confirm') and "
+                + ".//*[contains(., 'You have unsaved changes')]]//button[. = 'Yes']")).filter(visible);
+        final long deadline = System.currentTimeMillis() + C.DEFAULT_TIMEOUT;
+        while (Utils.getCurrentURL().contains("/configuration/") && System.currentTimeMillis() < deadline) {
+            if (!leave.isEmpty()) {
+                leave.first().click();
+            }
+            sleep(500, MILLISECONDS);
+        }
         return new PipelinesLibraryAO();
     }
 

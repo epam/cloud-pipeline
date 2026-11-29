@@ -41,6 +41,7 @@ import static com.codeborne.selenide.Condition.checked;
 import static com.codeborne.selenide.Condition.disabled;
 import static com.codeborne.selenide.Condition.empty;
 import static com.codeborne.selenide.Condition.enabled;
+import static com.codeborne.selenide.Condition.exactValue;
 import static com.codeborne.selenide.Condition.exist;
 import static com.codeborne.selenide.Condition.focused;
 import static com.codeborne.selenide.Condition.have;
@@ -401,7 +402,8 @@ public class DetachedConfigurationsTest
                 // wait for the form to have loaded the name it is about to change, instead of a blind sleep
                 configuration.ensure(NAME, value(defaultConfigurationProfile))
                     .setValue(NAME, customProfile)
-                    .ensure(NAME, value(customProfile))
+                    // exact: value() is a contains match, which a name typed after the old one would pass
+                    .ensure(NAME, exactValue(customProfile))
                     .click(SAVE)
                     .ensureDisable(SAVE)
             )
@@ -411,7 +413,7 @@ public class DetachedConfigurationsTest
             .configurationWithin(mainConfiguration, configuration ->
                 configuration.ensure(NAME, value(customProfile))
                     .setValue(NAME, defaultConfigurationProfile)
-                    .ensure(NAME, value(defaultConfigurationProfile))
+                    .ensure(NAME, exactValue(defaultConfigurationProfile))
                     .click(SAVE)
                     .ensure(NAME, value(defaultConfigurationProfile))
                     .ensureDisable(SAVE)
@@ -731,6 +733,10 @@ public class DetachedConfigurationsTest
                 configuration.selectPipeline(pipeline1)
                     .ensure(estimatedPrice, visible)
                     .click(SAVE)
+                    // the new profile opens through a page navigation, which an unfinished save turns into the
+                    // "You have unsaved changes. Continue?" question (DetachedConfiguration.js, navigationBlocker),
+                    // left open over the page for the selectPipeline below
+                    .ensureDisable(SAVE)
                     .ensure(estimatedPrice, visible)
                     .addProfile(secondConfigurationProfile)
                     .sleep(5, SECONDS)
@@ -939,6 +945,9 @@ public class DetachedConfigurationsTest
     @Test(priority = 100)
     @TestCase({"EPMCMBIBPC-1604"})
     public void deleteDetachedConfigurationValidation() {
+        // a fresh page: a dialog an earlier test of the class left open would intercept the clicks, and
+        // closeConfirmationLeftByPreviousTest closes only an "ant-confirm" one, not any other modal
+        refresh();
         library()
             .removeConfiguration(mainConfiguration)
             .ensure(configurationWithName(mainConfiguration), not(visible));

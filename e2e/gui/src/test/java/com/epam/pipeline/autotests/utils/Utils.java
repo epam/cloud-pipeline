@@ -367,6 +367,58 @@ public class Utils {
         }
     }
 
+    /**
+     * Starts counting the requests the page sends with fetch (the client's stores do: client/src/models/basic/
+     * Remote.js), for waitForPageRequestsToEnd(). The counter wraps window.fetch once per page load, and a reload
+     * removes it. Call it before the action whose requests are to be waited for.
+     */
+    public static void markPageRequests() {
+        Selenide.executeJavaScript(
+                "var r = window.__e2eRequests;"
+                        + "if (!r) {"
+                        + " r = window.__e2eRequests = {inFlight: 0, last: 0};"
+                        + " var nativeFetch = window.fetch;"
+                        + " window.fetch = function () {"
+                        + "  r.inFlight++;"
+                        + "  var end = function () { r.inFlight--; r.last = performance.now(); };"
+                        + "  try {"
+                        + "   return nativeFetch.apply(window, arguments).then("
+                        + "    function (response) { end(); return response; },"
+                        + "    function (error) { end(); throw error; });"
+                        + "  } catch (e) { end(); throw e; }"
+                        + " };"
+                        + "}"
+                        + "r.last = performance.now();");
+    }
+
+    /**
+     * Waits until the page has no fetch request under way and has ended none for 1.5 s, up to 30 s, counting from
+     * the last markPageRequests(). A page such as a detached configuration draws its form before its requests end,
+     * and then sets the form again from what they return, so an edit made before that can be lost: LaunchPipelineForm
+     * reads its parameters again from the props each time it gets a new parameters object (componentDidUpdateNew),
+     * and DetachedConfiguration.getParameters makes a new one on every render. Does not fail: it prints a warning
+     * and returns after 30 s.
+     */
+    public static void waitForPageRequestsToEnd() {
+        final long quietMillis = 1500;
+        final long deadline = System.currentTimeMillis() + SECONDS.toMillis(30);
+        while (System.currentTimeMillis() < deadline) {
+            final Number quiet = Selenide.executeJavaScript(
+                    "var r = window.__e2eRequests;"
+                            + "return r ? (r.inFlight > 0 ? -1 : performance.now() - r.last) : null;");
+            if (quiet == null) {
+                // the page was reloaded since markPageRequests(): its requests are not counted
+                sleep(quietMillis, MILLISECONDS);
+                return;
+            }
+            if (quiet.longValue() >= quietMillis) {
+                return;
+            }
+            sleep(250, MILLISECONDS);
+        }
+        System.out.println("[WARN] the page has still requests under way after 30 s");
+    }
+
     public static long randomSuffix() {
         return Double.doubleToLongBits(Math.random());
     }
