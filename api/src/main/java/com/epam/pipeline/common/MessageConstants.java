@@ -1074,6 +1074,11 @@ public final class MessageConstants {
             "error.async.task.transition.not.allowed";
     public static final String ERROR_ASYNC_TASK_CHANGED_MEANWHILE = "error.async.task.changed.meanwhile";
     public static final String ERROR_ASYNC_TASK_ALREADY_FINISHED = "error.async.task.already.finished";
+    public static final String ERROR_ASYNC_TASK_NOT_RUNNING = "error.async.task.not.running";
+    public static final String ERROR_ASYNC_TASK_ERROR_MESSAGE_REQUIRED =
+            "error.async.task.error.message.required";
+    public static final String ERROR_ASYNC_TASK_RETRIED = "error.async.task.retried";
+    public static final String ERROR_ASYNC_TASK_RETRY_LIMIT_REACHED = "error.async.task.retry.limit.reached";
     public static final String ERROR_ASYNC_TASK_RESULT_INVALID = "error.async.task.result.invalid";
     public static final String ERROR_ASYNC_TASK_PAYLOAD_TYPE_MISMATCH =
             "error.async.task.payload.type.mismatch";

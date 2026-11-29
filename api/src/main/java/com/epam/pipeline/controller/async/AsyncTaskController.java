@@ -20,6 +20,7 @@ import com.epam.pipeline.acl.async.AsyncTaskApiService;
 import com.epam.pipeline.controller.AbstractRestController;
 import com.epam.pipeline.controller.PagedResult;
 import com.epam.pipeline.controller.Result;
+import com.epam.pipeline.controller.vo.async.AsyncTaskCopyVO;
 import com.epam.pipeline.controller.vo.async.AsyncTaskFilterVO;
 import com.epam.pipeline.controller.vo.async.AsyncTaskStatusVO;
 import com.epam.pipeline.dto.async.AsyncTask;
@@ -144,5 +145,19 @@ public class AsyncTaskController extends AbstractRestController {
     @ApiResponses(value = {@ApiResponse(description = API_STATUS_DESCRIPTION)})
     public Result<AsyncTask> createAsyncTask(@RequestBody final AsyncTaskParams params) {
         return Result.success(asyncTaskApiService.createAsyncTask(params));
+    }
+
+    @PostMapping("/{id}/copy")
+    @ResponseBody
+    @Operation(
+            summary = "Recreates a running task and fails it with the given id.",
+            description = "Fails the running task with an error and queues a copy of it with the same "
+                    + "owner and parameters in a single operation. Only a running task can be retried, "
+                    + "up to three times. Once it reaches three retries, the task fails without creating a copy, "
+                    + "returning a null instead of an error. A refusal changes nothing.")
+    @ApiResponses(value = {@ApiResponse(description = API_STATUS_DESCRIPTION)})
+    public Result<AsyncTask> copyAsyncTask(@PathVariable(value = ID) final String id,
+                                           @RequestBody final AsyncTaskCopyVO copy) {
+        return Result.success(asyncTaskApiService.copyAsyncTask(id, copy));
     }
 }
