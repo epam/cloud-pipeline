@@ -24,9 +24,14 @@ import MetadataAutoComplete from './metadata-auto-complete.jsx';
 // top-level regex used to swallow by being anchored at the end ($), matching only the bare "this."/
 // "project." trigger and never a longer, in-progress path, so the real lookup a few lines below it
 // never ran for one (SamplesMetadataTest's EPMCMBIBPC-1624, PR #4973).
+// The fields are shaped as the API sends them (EntityTypeField): a link field's `type` is the name
+// of the class it points to, never its id ("membership:Samples:Sample:ID" in the e2e CSV).
 const sampleSet = {
   metadataClass: {id: 1, name: 'SampleSet'},
-  fields: [{name: 'Samples', type: '2'}, {name: 'Name', type: 'string'}]
+  fields: [
+    {name: 'Samples', type: 'Sample', reference: false, multiValue: true},
+    {name: 'Name', type: 'string', reference: false, multiValue: false}
+  ]
 };
 const sample = {
   metadataClass: {id: 2, name: 'Sample'},
