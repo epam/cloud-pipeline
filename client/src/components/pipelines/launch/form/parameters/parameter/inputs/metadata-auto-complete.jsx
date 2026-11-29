@@ -34,7 +34,10 @@ class MetadataAutoComplete extends React.PureComponent {
 
   handleSearch = () => {
     const {value} = this.props;
-    if (!value || !/^(this\.|project\.)$/.test(value)) {
+    // not anchored at the end: this also has to match "this.<entity>." (and deeper), the path
+    // into a field of another entity a link field points to - only a bare, trigger-only value
+    // falls through below
+    if (!value || !/^(this\.|project\.)/.test(value)) {
       this.setState({
         filteredEntityFields: []
       });
