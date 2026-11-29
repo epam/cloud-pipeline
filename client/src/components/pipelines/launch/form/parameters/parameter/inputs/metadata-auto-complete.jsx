@@ -24,6 +24,12 @@ class MetadataAutoComplete extends React.PureComponent {
     return currentMetadataEntity.find((m) => `${m.metadataClass.id}` === String(name));
   };
 
+  // a link field's type is the name of the class it points to (e.g. "Sample"), not its id
+  getLinkedMetadataEntity = (className) => {
+    const {currentMetadataEntity = []} = this.props;
+    return currentMetadataEntity.find((m) => m.metadataClass.name === className);
+  };
+
   getFieldType = (metadataEntity, field) => {
     if (!metadataEntity || !field) {
       return undefined;
@@ -51,7 +57,7 @@ class MetadataAutoComplete extends React.PureComponent {
           entity = undefined;
           break;
         }
-        entity = this.getMetadataEntity(type);
+        entity = this.getLinkedMetadataEntity(type);
       }
       const filteredEntityFields =
         ((entity ? entity.fields : undefined) || [])
