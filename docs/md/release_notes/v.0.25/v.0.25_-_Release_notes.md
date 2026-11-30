@@ -16,6 +16,7 @@
     - [A capacity block reservation request could carry an availability zone that was never used](#a-capacity-block-reservation-request-could-carry-an-availability-zone-that-was-never-used)
     - [A capacity block reservation's requested window was never checked against the offering it named](#a-capacity-block-reservations-requested-window-was-never-checked-against-the-offering-it-named)
     - [GitLab's SMTP was enabled by the platform's own notification config](#gitlabs-smtp-was-enabled-by-the-platforms-own-notification-config)
+    - [A capacity block offering search failed whenever one fallback instance type had no capacity blocks at all](#a-capacity-block-offering-search-failed-whenever-one-fallback-instance-type-had-no-capacity-blocks-at-all)
 
 ***
 
@@ -141,3 +142,11 @@ Requesting a capacity block now requires `requestedStartDate`, `requestedEndDate
 GitLab turned on its own e-mail notifications (`smtp_enable`) whenever the platform's notification SMTP settings (`CP_NOTIFIER_SMTP_FROM`, `CP_NOTIFIER_SMTP_SERVER_HOST`, `CP_NOTIFIER_SMTP_SERVER_PORT`) were configured, even on deployments that only wanted Cloud Pipeline's own e-mails.
 
 GitLab now has its own set of SMTP parameters - `CP_GITLAB_SMTP_SERVER_HOST`, `CP_GITLAB_SMTP_SERVER_PORT`, `CP_GITLAB_SMTP_FROM`, `CP_GITLAB_SMTP_USER`, `CP_GITLAB_SMTP_PASS`, `CP_GITLAB_SMTP_START_TLS` - and enables its SMTP only when those are set, independently of the platform's notification config.
+
+### A capacity block offering search failed whenever one fallback instance type had no capacity blocks at all
+
+[#4933](https://github.com/epam/cloud-pipeline/issues/4933)
+
+A capacity block offering search carrying several candidate instance types failed outright as soon as AWS reported that one of them - typically a fallback type rather than the primary one - is not sold as a capacity block at all, instead of still answering with the offerings of the other candidates.
+
+Such a candidate now contributes no offerings to the merged result, rather than failing the whole search. Any other AWS failure on a candidate still fails the whole search, as before.

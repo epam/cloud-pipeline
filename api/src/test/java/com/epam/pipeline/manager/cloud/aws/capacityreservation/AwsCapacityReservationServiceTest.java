@@ -956,6 +956,45 @@ public class AwsCapacityReservationServiceTest {
     }
 
     @Test
+    public void shouldReturnNoOfferingsWhenAwsReportsTheInstanceTypeUnsupportedForCapacityBlocks() {
+        client.capacityBlockOfferingsFailure = ec2Error(HTTP_BAD_REQUEST, INVALID_PARAMETER_VALUE_ERROR_CODE,
+                "The instance type '" + CapacityReservationCreatorUtils.INSTANCE_TYPE + "' is not supported for "
+                        + "Capacity Blocks in '" + REGION_CODE + "'. Specify a compatible instance type and try "
+                        + "again.");
+
+        final List<CapacityBlockOffering> offerings =
+                service.listCapacityBlockOfferings(region(), offeringRequest(), candidate());
+
+        assertThat(offerings).isEmpty();
+    }
+
+    @Test
+    public void shouldFailOnAnUnrelatedInvalidParameterValueError() {
+        client.capacityBlockOfferingsFailure = ec2Error(HTTP_BAD_REQUEST, INVALID_PARAMETER_VALUE_ERROR_CODE,
+                "Value (0) for parameter instanceCount is invalid. Integer length exceeds maximum.");
+
+        assertThatThrownBy(() -> service.listCapacityBlockOfferings(region(), offeringRequest(), candidate()))
+                .isInstanceOf(Ec2Exception.class);
+    }
+
+    @Test
+    public void shouldFailOnAnInvalidParameterValueErrorThatOnlyMentionsCapacityBlocksInPassing() {
+        client.capacityBlockOfferingsFailure = ec2Error(HTTP_BAD_REQUEST, INVALID_PARAMETER_VALUE_ERROR_CODE,
+                "CapacityDurationHours is not supported for Capacity Blocks shorter than 24 hours.");
+
+        assertThatThrownBy(() -> service.listCapacityBlockOfferings(region(), offeringRequest(), candidate()))
+                .isInstanceOf(Ec2Exception.class);
+    }
+
+    @Test
+    public void shouldFailOnAnUnrelatedEc2Error() {
+        client.capacityBlockOfferingsFailure = ec2Error(HTTP_BAD_REQUEST, "UnauthorizedOperation");
+
+        assertThatThrownBy(() -> service.listCapacityBlockOfferings(region(), offeringRequest(), candidate()))
+                .isInstanceOf(Ec2Exception.class);
+    }
+
+    @Test
     public void shouldListInstanceTypesEligibleForCapacityBlocks() {
         client.instanceTypeInfos = Arrays.asList(
                 InstanceTypeInfo.builder()
@@ -1301,9 +1340,13 @@ public class AwsCapacityReservationServiceTest {
     }
 
     private static Ec2Exception ec2Error(final int statusCode, final String errorCode) {
+        return ec2Error(statusCode, errorCode, errorCode);
+    }
+
+    private static Ec2Exception ec2Error(final int statusCode, final String errorCode, final String errorMessage) {
         return (Ec2Exception) Ec2Exception.builder()
                 .statusCode(statusCode)
-                .awsErrorDetails(AwsErrorDetails.builder().errorCode(errorCode).errorMessage(errorCode).build())
+                .awsErrorDetails(AwsErrorDetails.builder().errorCode(errorCode).errorMessage(errorMessage).build())
                 .build();
     }
 
@@ -1325,6 +1368,7 @@ public class AwsCapacityReservationServiceTest {
         private DescribeCapacityBlockOfferingsRequest capacityBlockOfferingsRequest;
         private List<software.amazon.awssdk.services.ec2.model.CapacityBlockOffering> capacityBlockOfferings =
                 Collections.emptyList();
+        private RuntimeException capacityBlockOfferingsFailure;
         private DescribeInstanceTypesRequest instanceTypesRequest;
         private List<InstanceTypeInfo> instanceTypeInfos = Collections.emptyList();
         private PurchaseCapacityBlockRequest purchaseRequest;
@@ -1407,6 +1451,9 @@ public class AwsCapacityReservationServiceTest {
         public DescribeCapacityBlockOfferingsResponse describeCapacityBlockOfferings(
                 final DescribeCapacityBlockOfferingsRequest request) {
             this.capacityBlockOfferingsRequest = request;
+            if (capacityBlockOfferingsFailure != null) {
+                throw capacityBlockOfferingsFailure;
+            }
             return DescribeCapacityBlockOfferingsResponse.builder()
                     .capacityBlockOfferings(capacityBlockOfferings)
                     .build();
