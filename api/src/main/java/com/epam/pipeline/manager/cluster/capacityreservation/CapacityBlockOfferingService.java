@@ -44,9 +44,11 @@ import java.util.stream.Collectors;
  * <p>{@link #listOfferings} takes a concrete search - a list of candidate instance types, each with its own
  * count, a duration and the date to start looking from. Candidates equal in instance type and count are merged
  * into one before anything else happens, so the max-candidates preference and the AWS calls that follow both see
- * the distinct list rather than whatever duplicates the caller sent. Each distinct candidate is one AWS search;
- * if AWS fails for any one of them, the whole search fails, rather than answering with a partial result. The
- * offerings of every candidate that did come back are merged into a single list, sorted by
+ * the distinct list rather than whatever duplicates the caller sent. Each distinct candidate is one AWS search; a
+ * candidate whose instance type AWS does not sell as a capacity block at all answers with no offerings rather than
+ * failing the whole search, but any other failure on a candidate still fails the whole search rather than
+ * answering with a partial result. The offerings of every candidate that did come back are merged into a single
+ * list, sorted by
  * {@link CapacityBlockOffering#getStartDate()} ascending - the nearest offering first, regardless of which
  * candidate it came from. {@link #listInstanceTypes} answers the first question such a search needs: which
  * instance types a region sells as capacity blocks at all. Most instance types never are.
