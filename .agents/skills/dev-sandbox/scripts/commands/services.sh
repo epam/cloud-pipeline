@@ -101,20 +101,22 @@ SERVICE_SETTINGS=src/main/resources/application.properties
 # bills the days that have ended, of the runs active since the sync before it.
 BILLING_DEPLOY_SETTINGS=deploy/docker/cp-billing-srv/config/application.properties
 
-# services_options --name <name> [--docker-subnets <subnets>] [--with <services>]
+# services_options --name <name> [--docker-subnets <subnets>] [--with <services>] [--idp]
 # [--pipe-common-from-checkout]: sets SERVICES_NAME, SERVICES_DOCKER_SUBNETS, SERVICES_WITH, the
-# optional services as words, and SERVICES_PIPE_COMMON, 1 when the runs get the checkout's
-# pipe-common.
+# optional services as words, SERVICES_IDP, 1 when the sandbox runs its own identity provider, and
+# SERVICES_PIPE_COMMON, 1 when the runs get the checkout's pipe-common.
 services_options() {
   SERVICES_NAME=''
   SERVICES_DOCKER_SUBNETS=''
   SERVICES_WITH=''
+  SERVICES_IDP=0
   SERVICES_PIPE_COMMON=0
   while (($#)); do
     case $1 in
       --name) SERVICES_NAME=$(option_value "$1" "${2-}"); shift 2 ;;
       --docker-subnets) SERVICES_DOCKER_SUBNETS=${2-}; shift 2 ;;
       --with) SERVICES_WITH=$(optional_services "$(option_value "$1" "${2-}")"); shift 2 ;;
+      --idp) SERVICES_IDP=1; shift ;;
       --pipe-common-from-checkout) SERVICES_PIPE_COMMON=1; shift ;;
       *) die "unknown option $1" ;;
     esac
@@ -144,6 +146,10 @@ registry_password_file() { printf '%s/registry-password.secret\n' "$(state_dir "
 registry_token_file() { printf '%s/registry-token.secret\n' "$(state_dir "$1")"; }
 api_properties_file() { printf '%s/api.properties\n' "$(state_dir "$1")"; }
 api_env_file() { printf '%s/api.env\n' "$(state_dir "$1")"; }
+# The key pair the API signs its SAML authentication requests with, where the sandbox runs its own
+# identity provider, which has the certificate of it.
+api_sso_key_file() { printf '%s/%s\n' "$(state_dir "$1")" "$API_SSO_KEY_NAME"; }
+api_sso_cert_file() { printf '%s/%s\n' "$(state_dir "$1")" "$API_SSO_CERT_NAME"; }
 # service_properties_file <name> <service>: the settings of an optional service.
 service_properties_file() { printf '%s/%s.properties\n' "$(state_dir "$1")" "$2"; }
 
@@ -493,6 +499,47 @@ ensure_api_tls() {
   log "Made the API's TLS certificate, for $SERVICES_API_HOST and $ip."
 }
 
+# idp_pki_dir <name>: the sandbox's keys for its own identity provider, and the certificate of the
+# service provider registered with it.
+idp_pki_dir() {
+  printf '%s/%s\n' "$(state_dir "$1")" "$IDP_PKI_DIR_NAME"
+}
+
+# ensure_idp_keys <name>: what the sandbox's own identity provider needs, all self-signed and made
+# once: the key pair it serves HTTPS with, the one it signs its assertions with, and the service
+# provider's own, which the API signs its authentication requests with and which the identity
+# provider has the certificate of ("An identity provider" in README.md). The two certificates a
+# browser sees carry localhost, which it reaches both by.
+ensure_idp_keys() {
+  local name=$1 pki key cert
+  pki=$(idp_pki_dir "$name")
+  if [[ -f $pki/$IDP_SIGNING_CERT_NAME && -f $(api_sso_cert_file "$name") ]]; then
+    return 0
+  fi
+  if dry_run; then
+    dry_run_note "make the identity provider's keys in $pki, and the service provider's key pair"
+    return 0
+  fi
+  mkdir -p "$pki"
+  make_self_signed "$pki/$IDP_SSL_KEY_NAME" "$pki/$IDP_SSL_CERT_NAME" "$IDP_HOST" \
+    "DNS:$IDP_HOST,DNS:localhost,IP:127.0.0.1"
+  make_self_signed "$pki/$IDP_SIGNING_KEY_NAME" "$pki/$IDP_SIGNING_CERT_NAME" "$IDP_HOST" \
+    "DNS:$IDP_HOST,DNS:localhost"
+  make_self_signed "$(api_sso_key_file "$name")" "$(api_sso_cert_file "$name")" \
+    "$SERVICES_API_HOST" "DNS:$SERVICES_API_HOST,DNS:localhost"
+  # Where the identity provider's container reads it, to register the connection with.
+  cp "$(api_sso_cert_file "$name")" "$pki/$IDP_SP_CERT_NAME"
+  log "Sandbox $name: made the keys of its own identity provider, and the service provider's."
+}
+
+# make_self_signed <key> <cert> <common-name> <subject-alt-name>: one self-signed key pair, for its
+# owner only, as the platform's installer makes the ones a deployment uses.
+make_self_signed() {
+  openssl req -x509 -newkey rsa:2048 -nodes -days "$TLS_DAYS" -subj "/CN=$3" -addext "subjectAltName=$4" \
+    -keyout "$1" -out "$2" 2>/dev/null
+  chmod 600 "$1"
+}
+
 # ensure_jwt_keys <name>: the key pair the API signs and checks its tokens with.
 ensure_jwt_keys() {
   local private public
@@ -587,6 +634,37 @@ PYTHONPATH=$root/$PIPE_COMMON_DIR
 EOF
 }
 
+# sp_endpoint_id: the address the API's SAML setup names as its service provider, from the dev
+# profile. An identity provider signs its assertions for it, and sends them to saml/SSO under it.
+sp_endpoint_id() {
+  sed -n 's/^server\.ssl\.endpoint\.id=//p' "$SANDBOX_REPO_ROOT/$DEV_PROFILE" | head -n 1
+}
+
+# check_sp_endpoint: that a browser on the workstation reaches the service provider the API names,
+# which start_api publishes the API's port on 127.0.0.1 for. A profile naming another host or port
+# would leave the sign-in unreachable, with nothing to say why.
+check_sp_endpoint() {
+  local url rest host port served
+  url=$(sp_endpoint_id)
+  [[ -n $url ]] ||
+    die "$DEV_PROFILE names no server.ssl.endpoint.id, so the API has no service provider address \
+to register with the identity provider"
+  # The port the API listens on, which start_api publishes, and not the one this script knows: a
+  # profile that moved one of the two and not the other would leave the browser at a dead port.
+  served=$(sed -n 's/^server\.port=//p' "$SANDBOX_REPO_ROOT/$DEV_PROFILE" | tail -n 1)
+  [[ -n $served ]] || die "$DEV_PROFILE names no server.port, so the API's port cannot be published"
+  # The scheme has to be https: the API serves that alone, and the identity provider posts its
+  # assertion to this address.
+  rest=${url#https://}
+  host=${rest%%/*}
+  port=${host##*:}
+  host=${host%%:*}
+  [[ $rest != "$url" && ($host == localhost || $host == 127.0.0.1) && $port == "$served" ]] ||
+    die "$DEV_PROFILE names $url as the API's service provider, which a browser here does not \
+reach: the API serves HTTPS on 127.0.0.1:$served, which services publishes. Make the two agree, or \
+leave --idp off"
+}
+
 # service_settings <service>: what the sandbox changes in an optional service's settings, a
 # key=value a line: the API on the sandbox's network, with the admin's token, which the service's
 # container exports; the Elasticsearch there; and the database, for the search service, which
@@ -665,6 +743,10 @@ cmd_services_prepare() {
   cidrs=$(vpc_cidrs)
   [[ -n $cidrs ]] || die "$CP_SANDBOX_VPC_ID has no IPv4 address range"
   check_docker_subnets "$cidrs" "$SERVICES_DOCKER_SUBNETS"
+  if [[ $SERVICES_IDP = 1 ]]; then
+    check_sp_endpoint
+    ensure_idp_keys "$name"
+  fi
   zone=$(subnet_zone)
   ensure_key_pair "$name"
   source=$(distribution_source)
@@ -1051,6 +1133,14 @@ Sandbox $name: the API runs here, in the container $(service_container "$name" a
   pipe-common   $(pipe_common_served "$name")
   log           sandbox.sh services --log
 EOF
+  if [[ $SERVICES_IDP = 1 ]]; then
+    printf '  %-13s the sandbox'\''s own, at https://localhost:%s/, in the container %s\n' \
+      identity "$IDP_PUBLISHED_PORT" "$(service_container "$name" idp)"
+    printf '  %-13s its admin is %s, and /admin there manages its users; README.md has the password\n' \
+      '' "$IDP_ADMIN_USER"
+    printf '  %-13s sign in at %s, published on 127.0.0.1 only; everyone who reaches it signs in\n' \
+      '' "$(sp_endpoint_id)"
+  fi
   if [[ -n $SERVICES_WITH ]]; then
     printf '  %-13s http://%s:%s on the network, in the container %s\n' elasticsearch \
       "$ELASTICSEARCH_HOST" "$ELASTICSEARCH_PORT" "$(service_container "$name" elasticsearch)"

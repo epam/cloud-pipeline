@@ -166,6 +166,38 @@ test_entrypoint() {
     "$STATUS $(grep -c 'SANDBOX_NODE_SSH_KEY' "$OUTPUT") $(wc -l <"$STUB_CALLS")" '1 1 0'
 }
 
+# What services --idp leaves in the sandbox's local state: the metadata of the identity provider
+# the sandbox runs, which the API reads in place of fetching any, and the key pair it signs its
+# authentication requests with, which that provider has the certificate of.
+test_sandbox_idp() {
+  local meta=/var/lib/cp-sandbox-api/sso/cp-api-srv-fed-meta.xml lib names
+  local own='<EntityDescriptor entityID="urn:cp-sandbox:idp"><IDPSSODescriptor/></EntityDescriptor>'
+
+  printf '%s\n' "$own" >"$SANDBOX/idp-metadata.xml"
+  openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=api -addext "subjectAltName=DNS:localhost" \
+    -keyout "$SANDBOX/api-sso-private-key.pem" -out "$SANDBOX/api-sso-public-cert.pem" 2>/dev/null
+  rm -f "$STUB_KEYSTORES"/*
+  run java -jar api.jar
+  check "the metadata is the sandbox's own, taken from its state" \
+    "$STATUS $(cat "$meta") $(grep -c "through the sandbox's own identity provider" "$OUTPUT")" \
+    "0 $own 1"
+  check "and the sso key is the service provider's own, not the API's TLS key, which stays under ssl" \
+    "$(openssl pkcs12 -in "$STUB_KEYSTORES/sso.p12" -passin pass:changeit -nokeys 2>/dev/null | openssl x509 -noout -fingerprint) $(openssl x509 -in "$SANDBOX/api-sso-public-cert.pem" -noout -fingerprint)" \
+    "$(openssl x509 -in "$SANDBOX/api-sso-public-cert.pem" -noout -fingerprint) $(openssl x509 -in "$SANDBOX/api-sso-public-cert.pem" -noout -fingerprint)"
+  check "which leaves Tomcat the sandbox's own certificate, for the master's address" \
+    "$(openssl pkcs12 -in "$STUB_KEYSTORES/ssl.p12" -passin pass:changeit -nokeys 2>/dev/null | openssl x509 -noout -fingerprint)" \
+    "$(openssl x509 -in "$SANDBOX/api-tls.crt" -noout -fingerprint)"
+
+  rm -f "$SANDBOX/idp-metadata.xml" "$SANDBOX/api-sso-private-key.pem" "$SANDBOX/api-sso-public-cert.pem"
+
+  # The names are written by scripts/lib/common.sh and read here, in two files that never meet.
+  lib=$(dirname "$(dirname "$ENTRYPOINT")")/scripts/lib/common.sh
+  names='IDP_METADATA_NAME API_SSO_KEY_NAME API_SSO_CERT_NAME'
+  check "the names of those files are the ones the scripts write them under" \
+    "$(for name in $names; do sed -n "s/^$name=//p" "$lib"; done | paste -sd ' ')" \
+    "$(for name in $names; do sed -n "s/^$name=//p" "$ENTRYPOINT"; done | paste -sd ' ')"
+}
+
 # docker/service-entrypoint.sh, which the optional services' containers start with, in the same
 # image: it hands the command over with the admin's token in the environment, and nothing else.
 test_service_entrypoint() {
@@ -233,6 +265,7 @@ EOF
 
 set_up
 test_entrypoint
+test_sandbox_idp
 test_service_entrypoint
 test_ui_entrypoint
 rm -rf "$WORK"

@@ -183,6 +183,8 @@ host_stubbed() {
   FAKE_SUBNETS=${FAKE_SUBNETS-} FAKE_NO_API_IMAGE=${FAKE_NO_API_IMAGE-0} FAKE_LOG=${FAKE_LOG-}
   FAKE_API_ANSWER=${FAKE_API_ANSWER-} FAKE_API_ERROR=${FAKE_API_ERROR-} FAKE_STATES=${FAKE_STATES-}
   FAKE_CONFIGS=${FAKE_CONFIGS-} FAKE_ES_FAILS=${FAKE_ES_FAILS-0}
+  FAKE_IDP_FAILS=${FAKE_IDP_FAILS-0} FAKE_IDP_REGISTER_FAILS=${FAKE_IDP_REGISTER_FAILS-0}
+  FAKE_IDP_METADATA=${FAKE_IDP_METADATA-'<EntityDescriptor entityID="urn:cp-sandbox:idp"><IDPSSODescriptor/></EntityDescriptor>'}
   FAKE_SERVICE_LOG=${FAKE_SERVICE_LOG-'[INFO ] Started FakeApplication in 12.5 seconds (JVM running for 14.0)'}
   : >"$CASE_DIR/calls"
   mkdir -p "$STATE"
@@ -232,7 +234,14 @@ host_stubbed() {
           ;;
         "exec -i") sed 's/^/sql: /' >>"$CASE_DIR/calls" ;;
         "exec "*)
-          case " $* " in *" curl "*) [ "$FAKE_ES_FAILS" = 0 ] ;; esac
+          case " $* " in
+            *" saml-idp "*) [ "$FAKE_IDP_REGISTER_FAILS" = 0 ] ;;
+            # The metadata the identity provider serves, which only the fetch asks for by the
+            # address the browser reaches it by.
+            *"Host: localhost"*) [ "$FAKE_IDP_FAILS" = 0 ] && printf '%s\n' "$FAKE_IDP_METADATA" ;;
+            *"/metadata"*) [ "$FAKE_IDP_FAILS" = 0 ] ;;
+            *" curl "*) [ "$FAKE_ES_FAILS" = 0 ] ;;
+          esac
           ;;
       esac
     }
@@ -262,6 +271,7 @@ host_stubbed() {
   unset FAKE_TUNNEL_STATE FAKE_OBJECTS FAKE_NETWORK FAKE_TOOLS_FAILS_ON FAKE_RM_FAILS \
     FAKE_NETWORK_RM_FAILS FAKE_API_STATE FAKE_DB_STATE FAKE_API_CONFIG FAKE_VOLUME FAKE_SUBNETS \
     FAKE_NO_API_IMAGE FAKE_LOG FAKE_API_ANSWER FAKE_API_ERROR FAKE_STATES FAKE_CONFIGS \
+    FAKE_IDP_FAILS FAKE_IDP_REGISTER_FAILS FAKE_IDP_METADATA \
     FAKE_ES_FAILS FAKE_SERVICE_LOG
 }
 
@@ -869,6 +879,99 @@ expect "it has the checkout and the sandbox's state, read-only, and the config a
 expect "the sequences' SQL goes to the database" "$(calls 'sql: ')" "sql: SELECT setval('pipeline.s_pipeline_run', 123400000, false);"
 expect "the database is the PostgreSQL the platform's installer deploys" \
   "$(calls 'docker run --detach --name cp-sandbox-dev-abcd-db' | grep -c " postgres:$(sed -n 's/^PSG_VERSION=//p' "$REAL_REPO_ROOT/$DB_VERSION_FILE")\$" || true)" 1
+expect "and without an identity provider, the API's container publishes no port" \
+  "$(calls 'docker run --detach --init --name cp-sandbox-dev-abcd-api' | grep -c -- --publish || true)" 0
+end_case
+
+# fake_idp_keys <name>: what services --idp leaves for the identity provider's container, and the
+# issuer its connection is registered with, in the API's settings.
+fake_idp_keys() {
+  local pem
+  mkdir -p "$STATE/$1/idp-pki"
+  for pem in ssl-private-key.pem ssl-public-cert.pem idp-private-key.pem idp-public-cert.pem \
+    api-sso-public-cert.pem; do
+    printf 'a key or a certificate\n' >"$STATE/$1/idp-pki/$pem"
+  done
+  printf 'server.port=9999\nserver.ssl.endpoint.id=https://localhost:9999/pipeline/\n' \
+    >>"$STATE/$1/api.properties"
+}
+
+start_case "services --idp runs the sandbox's own identity provider, registers the API with it, and writes its metadata"
+fake_services_state dev-abcd
+fake_idp_keys dev-abcd
+fake_repo
+FAKE_TUNNEL_STATE=running FAKE_NETWORK=1
+host_stubbed cmd_services --name dev-abcd --idp
+real_repo
+expect_status 0
+expect "it runs on the platform's own image, on the network, published on the loopback address alone" \
+  "$(calls 'docker run --detach --init' | grep -cE -- "--name cp-sandbox-dev-abcd-idp --label cp-sandbox=dev-abcd --label cp-sandbox-role=idp --label cp-sandbox-config=[0-9a-f]{12} --network cp-sandbox-dev-abcd --network-alias idp --publish 127.0.0.1:8443:8080 " || true)" 1
+expect "with its keys read-only, its users in a volume of its own, and nothing of the config" \
+  "$(calls 'docker run --detach --init --name cp-sandbox-dev-abcd-idp' | grep -cF -- "--volume $STATE/dev-abcd/idp-pki:/opt/idp/pki:ro --volume cp-sandbox-dev-abcd-idp:/opt/idp/pdb quay.io/lifescience/cloud-pipeline:idp-0.25" || true) $(calls 'docker run --detach --init --name cp-sandbox-dev-abcd-idp' | grep -c -e --env-file -e "$CONFIG" || true)" \
+  '1 0'
+expect "the API's issuer is registered with it, with the certificate of the key the API signs with" \
+  "$(calls 'docker exec cp-sandbox-dev-abcd-idp saml-idp')" \
+  "docker exec cp-sandbox-dev-abcd-idp saml-idp add-connection https://localhost:9999/pipeline/ --certificate /opt/idp/pki/api-sso-public-cert.pem --profileDatabase /opt/idp/pdb/saml-idp-profiles.json"
+expect "its metadata is written where the API reads it, asked for by the address the browser reaches it by" \
+  "$(grep -c IDPSSODescriptor "$STATE/dev-abcd/idp-metadata.xml") $(calls 'docker exec' | grep -c 'Host: localhost:8443' || true)" \
+  '1 1'
+expect "it starts before the API, whose port is published for the sign-in" \
+  "$(in_order 'docker run --detach --init --name cp-sandbox-dev-abcd-idp' 'docker run --detach --init --name cp-sandbox-dev-abcd-api') $(calls 'docker run --detach --init --name cp-sandbox-dev-abcd-api' | grep -c -- '--publish 127.0.0.1:9999:9999' || true)" \
+  'yes 1'
+end_case
+
+start_case "an identity provider that does not answer, or refuses the registration, stops services"
+fake_services_state dev-abcd
+fake_idp_keys dev-abcd
+fake_repo
+FAKE_TUNNEL_STATE=running FAKE_NETWORK=1 FAKE_IDP_FAILS=1 IDP_WAIT_SECONDS=0
+host_stubbed cmd_services --name dev-abcd --idp
+expect_status 1
+expect_output "did not start within"
+expect "and no API is started" \
+  "$(calls 'docker run --detach --init --name cp-sandbox-dev-abcd-api' | wc -l | tr -d ' ')" 0
+
+FAKE_TUNNEL_STATE=running FAKE_NETWORK=1 FAKE_IDP_REGISTER_FAILS=1
+host_stubbed cmd_services --name dev-abcd --idp
+real_repo
+expect_status 1
+expect_output "could not register https://localhost:9999/pipeline/ with the identity provider"
+end_case
+
+start_case "services --idp without the keys services --idp makes stops before it runs anything"
+fake_services_state dev-abcd
+fake_repo
+FAKE_TUNNEL_STATE=running FAKE_NETWORK=1
+host_stubbed cmd_services --name dev-abcd --idp
+real_repo
+expect_status 1
+expect_output "has no identity provider keys in"
+end_case
+
+start_case "with an identity provider the sandbox has run, the API's port is published on the loopback address alone"
+fake_services_state dev-abcd
+fake_repo
+printf '<EntityDescriptor><IDPSSODescriptor/></EntityDescriptor>\n' >"$STATE/dev-abcd/idp-metadata.xml"
+printf 'server.port=9999\n' >>"$STATE/dev-abcd/api.properties"
+FAKE_TUNNEL_STATE=running FAKE_NETWORK=1
+host_stubbed cmd_services --name dev-abcd
+real_repo
+expect_status 0
+expect "on the port the API's own settings name, so that a later services keeps the sign-in reachable" \
+  "$(calls 'docker run --detach --init' | grep -cF -- '--network-alias api --publish 127.0.0.1:9999:9999 --cap-add NET_ADMIN' || true)" 1
+end_case
+
+start_case "an identity provider with no port in the API's settings stops services, rather than publishing a guess"
+fake_services_state dev-abcd
+fake_repo
+printf '<EntityDescriptor><IDPSSODescriptor/></EntityDescriptor>\n' >"$STATE/dev-abcd/idp-metadata.xml"
+FAKE_TUNNEL_STATE=running FAKE_NETWORK=1
+host_stubbed cmd_services --name dev-abcd
+real_repo
+expect_status 1
+expect_output "sets no server.port"
+expect "and the API's container is not started" \
+  "$(calls 'docker run --detach --init --name cp-sandbox-dev-abcd-api' | wc -l | tr -d ' ')" 0
 end_case
 
 start_case "services mints the registry's own token until an hour after the sandbox expires, and again once its expiry has moved past it"

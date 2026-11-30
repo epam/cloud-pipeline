@@ -53,6 +53,7 @@ kube.kubeadm.token=
 kube.kubeadm.cert.hash=
 kube.node.token=
 kube.cluster.name=
+server.ssl.endpoint.id=https://localhost:9999/pipeline/
 EOF
   for service in $OPTIONAL_SERVICES; do
     module=$(service_module "$service")
@@ -257,6 +258,73 @@ test_services_prepare() {
   run_command cmd_services_prepare --name "$name"
   check "services-prepare needs the join token up fetched" \
     "$RUN_STATUS $(logged 'has no kube-join-token.secret in its local state: run up')" '1 1'
+  state_remove "$name"
+  reset_stubs
+}
+
+# The service provider address the API names, read from the checkout's own dev profile and from
+# made-up ones: what an identity provider signs its assertions for, and what services --idp refuses
+# when a browser here cannot reach it.
+test_sp_endpoint() {
+  local name=dev-idp
+  reset_stubs
+  SANDBOX_REPO_ROOT=$REAL_REPO_ROOT
+  run_command sp_endpoint_id
+  SANDBOX_REPO_ROOT=$STUB_DIR/repo
+  check "the API's service provider address is read from $DEV_PROFILE of the checkout: a browser's, on the API's port" \
+    "$RUN_STATUS $(cat "$RUN_LOG")" "0 https://localhost:$SERVICES_API_PORT/pipeline/"
+
+  fake_repo
+  up_state "$name"
+  printf 'server.port=9999\nserver.ssl.endpoint.id=https://cp-api-srv:9999/pipeline/\n' >"$PROFILE"
+  run_command cmd_services_prepare --name "$name" --docker-subnets "" --idp
+  check "a service provider a browser here does not reach is refused" \
+    "$RUN_STATUS $(logged 'which a browser here does not reach')" '1 1'
+
+  printf 'server.port=9999\nserver.ssl.endpoint.id=http://localhost:9999/pipeline/\n' >"$PROFILE"
+  run_command cmd_services_prepare --name "$name" --docker-subnets "" --idp
+  check "and one that is not https, which is all the API serves" \
+    "$RUN_STATUS $(logged 'which a browser here does not reach')" '1 1'
+
+  printf 'server.port=9999\n' >"$PROFILE"
+  run_command cmd_services_prepare --name "$name" --docker-subnets "" --idp
+  check "and a profile naming no service provider at all" \
+    "$RUN_STATUS $(logged 'names no server.ssl.endpoint.id')" '1 1'
+  state_remove "$name"
+  reset_stubs
+}
+
+# What services-prepare --idp leaves for the sandbox's own identity provider: its keys, and the
+# service provider's key pair, which only the sandbox signs with.
+test_sandbox_idp() {
+  local name=dev-own dir pki
+  reset_stubs
+  fake_repo
+  up_state "$name"
+  dir=$(state_dir "$name")
+  pki=$dir/idp-pki
+  CP_SANDBOX_DISTRIBUTION_URL=https://example.com/builds/cloud-pipeline.0.17.0.1.abc.tgz \
+    run_command cmd_services_prepare --name "$name" --docker-subnets "" --idp
+  check "services-prepare --idp makes the identity provider's two key pairs, under the names its image reads them by" \
+    "$RUN_STATUS $(find "$pki" -maxdepth 1 -type f -exec basename {} \; | LC_ALL=C sort | paste -sd ' ')" \
+    '0 api-sso-public-cert.pem idp-private-key.pem idp-public-cert.pem ssl-private-key.pem ssl-public-cert.pem'
+  check "and the service provider's own key pair, its private half for its owner only" \
+    "$([[ -f $dir/api-sso-private-key.pem ]] && echo made) $(stat -c %a "$dir/api-sso-private-key.pem") $(stat -c %a "$pki/$IDP_SIGNING_KEY_NAME")" \
+    'made 600 600'
+  check "the certificate the identity provider serves HTTPS with, and the one the API signs with, carry localhost, which the browser reaches both by" \
+    "$(openssl x509 -in "$pki/$IDP_SSL_CERT_NAME" -noout -checkhost localhost | grep -c 'does match') $(openssl x509 -in "$dir/api-sso-public-cert.pem" -noout -checkhost localhost | grep -c 'does match')" \
+    '1 1'
+  check "the service provider's certificate is where the identity provider's container reads it, and is the same one" \
+    "$(cmp -s "$pki/api-sso-public-cert.pem" "$dir/api-sso-public-cert.pem" && echo same)" same
+  check "the API's own TLS certificate is left for Tomcat, a different key from the one it signs with" \
+    "$(cmp -s "$dir/api-tls.crt" "$dir/api-sso-public-cert.pem" && echo same || echo other)" other
+
+  cp "$pki/$IDP_SIGNING_CERT_NAME" "$STUB_DIR/idp-cert-before"
+  CP_SANDBOX_DISTRIBUTION_URL=https://example.com/builds/cloud-pipeline.0.17.0.1.abc.tgz \
+    run_command cmd_services_prepare --name "$name" --docker-subnets "" --idp
+  check "a second run keeps them, so that what is registered with it stays valid" \
+    "$RUN_STATUS $(cmp -s "$pki/$IDP_SIGNING_CERT_NAME" "$STUB_DIR/idp-cert-before" && echo kept)" '0 kept'
+
   state_remove "$name"
   reset_stubs
 }
@@ -934,6 +1002,8 @@ test_cidrs_overlap
 test_newest_distribution
 test_key_pair
 test_services_prepare
+test_sp_endpoint
+test_sandbox_idp
 test_services_master
 test_services_tools_list
 test_pipe_common_from_checkout
