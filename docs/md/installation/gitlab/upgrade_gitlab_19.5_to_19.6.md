@@ -49,7 +49,7 @@ deployment is already on 19.5.3: nothing more to do for it here.
   [Upgrade GitLab 15.5 to 19.5](upgrade_gitlab_15_to_19.md#what-you-need), and the same values: `git.external.url`,
   `git.token`, `CP_GITLAB_INTERNAL_PORT`, and a pipeline repository to clone in `smoke`.
 * A Cloud Pipeline build whose `git-19` image is based on `gitlab/gitlab-ce:19.6.2-ce.0`
-  (`deploy/docker/cp-git/Dockerfile.19.5` bumped and rebuilt), deployed to the registry of the deployment, under
+  (`deploy/docker/cp-git/Dockerfile.19.6`), deployed to the registry of the deployment, under
   `<registry prefix>lifescience/cloud-pipeline:git-19-<version>`.
 
 ### Session setup
