@@ -513,21 +513,6 @@ public class SamplesMetadataTest
                 );
     }
 
-    // changing the root entity type can still be settling (the form re-reads the metadata of the newly
-    // selected entity) when the parameter field right below it is typed into immediately after: the
-    // keystrokes land before the settling finishes and the autocomplete dropdown never opens. Retyping the
-    // same value once the dropdown is still missing after a short wait gets past it.
-    private void typeUntilAutocompleteOpens(final Configuration profile, final String parameterName,
-                                             final String value) {
-        for (int attempt = 1; attempt <= 3; attempt++) {
-            profile.setParameter(parameterName, value);
-            if ($(comboboxDropdown()).exists()) {
-                return;
-            }
-            profile.sleep(2, SECONDS);
-        }
-    }
-
     @Test(priority = 3, dependsOnMethods = {"addDetachedConfigurationToProjectFolder"})
     @TestCase({"EPMCMBIBPC-1595"})
     public void setParametersFromMetadataFiles() {
@@ -537,10 +522,10 @@ public class SamplesMetadataTest
 
         library()
                 .cd(project)
-                .configurationWithin(configuration, profile -> {
-                        profile.selectValue(rootEntityType(), menuitem(rootEntityTypeSample));
-                        typeUntilAutocompleteOpens(profile, fastqR1, "this.");
-                        profile.ensure(
+                .configurationWithin(configuration, profile ->
+                        profile.selectValue(rootEntityType(), menuitem(rootEntityTypeSample))
+                                .addToParameter(fastqR1, "this.")
+                                .ensure(
                                         templatesList(),
                                         contains(
                                                 byText(fastR1Autocomplete),
@@ -570,8 +555,8 @@ public class SamplesMetadataTest
                                 .sleep(2, SECONDS)
                                 .ensure(SAVE, enabled)
                                 .click(SAVE)
-                                .ensureDisable(SAVE);
-                });
+                                .ensureDisable(SAVE)
+                );
     }
 
     @Test(priority = 4, dependsOnMethods = {"addDetachedConfigurationToProjectFolder", "setParametersFromMetadataFiles"})
@@ -636,11 +621,11 @@ public class SamplesMetadataTest
 
         library()
                 .cd(project)
-                .configurationWithin(configuration, profile -> {
+                .configurationWithin(configuration, profile ->
                         profile.expandTab(parametersTab)
-                                .selectValue(rootEntityType(), menuitem(rootEntityTypeSampleSet));
-                        typeUntilAutocompleteOpens(profile, fastqR1, "this.");
-                        profile.ensure(
+                                .selectValue(rootEntityType(), menuitem(rootEntityTypeSampleSet))
+                                .setParameter(fastqR1, "this.")
+                                .ensure(
                                         templatesList(),
                                         contains(byText(fastSamplesAutocomplete), byText(fastNameAutocomplete))
                                 )
@@ -680,8 +665,8 @@ public class SamplesMetadataTest
                                                 byText(sampleNameAutocomplete))
                                 )
                                 .click(byText(sampleNameAutocomplete), in(comboboxDropdown()))
-                                .click(save());
-                });
+                                .click(save())
+                );
     }
 
     @Test(priority = 5, dependsOnMethods = {"setParametersFromMetadataFilesSampleSet"})
