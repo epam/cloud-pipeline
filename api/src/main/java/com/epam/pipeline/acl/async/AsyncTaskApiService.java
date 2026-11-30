@@ -19,6 +19,7 @@ package com.epam.pipeline.acl.async;
 import com.epam.pipeline.common.MessageConstants;
 import com.epam.pipeline.common.MessageHelper;
 import com.epam.pipeline.controller.PagedResult;
+import com.epam.pipeline.controller.vo.async.AsyncTaskCopyVO;
 import com.epam.pipeline.controller.vo.async.AsyncTaskFilterVO;
 import com.epam.pipeline.controller.vo.async.AsyncTaskStatusVO;
 import com.epam.pipeline.dto.async.AsyncTask;
@@ -88,6 +89,11 @@ public class AsyncTaskApiService {
     public AsyncTask updateStatus(final String id, final AsyncTaskStatusVO status) {
         return asyncTaskManager.updateStatus(id, status.getStatus(), status.getResult(),
                 status.getErrorMessage());
+    }
+
+    @PreAuthorize(AclExpressions.ADMIN_ONLY)
+    public AsyncTask copyAsyncTask(final String id, final AsyncTaskCopyVO copy) {
+        return asyncTaskManager.copy(id, copy.getErrorMessage());
     }
 
     private AsyncTaskFilterVO restrictToCaller(final AsyncTaskFilterVO filter) {
