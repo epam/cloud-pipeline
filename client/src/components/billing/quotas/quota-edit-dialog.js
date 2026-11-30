@@ -32,7 +32,7 @@ import {quotaGroupNames} from './utilities/quota-groups';
 import quotaTypes, {quotaSubjectName} from './utilities/quota-types';
 import quotaPeriods from './utilities/quota-periods';
 import quotaActions from './utilities/quota-actions';
-import {splitRoleName} from '../../settings/user-management/utilities';
+import {splitRoleName} from '../../../utils/roleModel';
 import GroupFind from '../../../models/user/GroupFind';
 import UserName from '../../special/UserName';
 import UsersRolesSelect from '../../special/users-roles-select';

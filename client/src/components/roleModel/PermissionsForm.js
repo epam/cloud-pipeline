@@ -38,7 +38,7 @@ import UserFind from '../../models/user/UserFind';
 import GroupFind from '../../models/user/GroupFind';
 import Roles from '../../models/user/Roles';
 import styles from './PermissionsForm.css';
-import roleModel from '../../utils/roleModel';
+import roleModel, {getRoleSidName} from '../../utils/roleModel';
 import UserName from '../special/UserName';
 import compareSubObjects from './utilities/compare-sub-objects';
 import {
@@ -50,7 +50,6 @@ import {
   getPermissionsHash,
   permissionSidsEqual
 } from './utilities/permissions';
-import {getRoleSidName} from '../settings/user-management/utilities';
 
 export const PERMISSION_COLUMNS = {
   allow: 'allow',

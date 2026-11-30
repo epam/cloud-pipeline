@@ -63,7 +63,7 @@ import CloudRegionContextualSetting, {
   launchCommonMountsSetting
 } from './cloud-regions/contextual-setting';
 import {defaultSorter} from '../../utils/sorting';
-import {getRoleSidName, splitRoleName} from './user-management/utilities';
+import {getRoleSidName, splitRoleName} from '../../utils/roleModel';
 
 const AWS_REGION_ITEM_TYPE = 'CLOUD_REGION';
 
