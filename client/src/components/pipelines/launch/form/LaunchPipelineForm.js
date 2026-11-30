@@ -5374,7 +5374,7 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
     if (prevProps.isDetachedConfiguration &&
       (prevProps.configurationId !== this.props.configurationId ||
         prevProps.currentConfigurationName !== this.props.currentConfigurationName)) {
-      this.loadCurrentProject();
+      this.updateConfigurationsFromProps();
     }
     if (this.props.allowedInstanceTypes &&
       this.props.allowedInstanceTypes.loaded &&
