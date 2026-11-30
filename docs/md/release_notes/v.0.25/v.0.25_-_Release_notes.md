@@ -15,6 +15,7 @@
     - [`pipe` CLI for macOS ARM needs Rosetta](#pipe-cli-for-macos-arm-needs-rosetta)
     - [A capacity block reservation request could carry an availability zone that was never used](#a-capacity-block-reservation-request-could-carry-an-availability-zone-that-was-never-used)
     - [A capacity block reservation's requested window was never checked against the offering it named](#a-capacity-block-reservations-requested-window-was-never-checked-against-the-offering-it-named)
+    - [GitLab's SMTP was enabled by the platform's own notification config](#gitlabs-smtp-was-enabled-by-the-platforms-own-notification-config)
 
 ***
 
@@ -132,3 +133,11 @@ Now, it is a native `arm64` build, and it runs without Rosetta.
 Creating a pool backed by a capacity block carried the offering's id, start date, end date and commitment duration as separate fields, and nothing checked that they actually described the same offering - they were not even required. Since the purchase itself asks the provider for nothing but the offering id, a request naming a real offering together with fabricated dates would be approved (or denied, or auto-approved) based on a window that had nothing to do with what was actually bought.
 
 Requesting a capacity block now requires `requestedStartDate`, `requestedEndDate` and `commitmentDuration`, and the platform re-searches the provider for offerings of the pool's own instance type and count over that window before the request is accepted, loading the named offering from the answer. The request is rejected if that offering does not come back at all; if it does, its own start date, end date and duration overwrite whatever was submitted, the same correction already made once a block is actually bought.
+
+### GitLab's SMTP was enabled by the platform's own notification config
+
+[#4977](https://github.com/epam/cloud-pipeline/issues/4977)
+
+GitLab turned on its own e-mail notifications (`smtp_enable`) whenever the platform's notification SMTP settings (`CP_NOTIFIER_SMTP_FROM`, `CP_NOTIFIER_SMTP_SERVER_HOST`, `CP_NOTIFIER_SMTP_SERVER_PORT`) were configured, even on deployments that only wanted Cloud Pipeline's own e-mails.
+
+GitLab now has its own set of SMTP parameters - `CP_GITLAB_SMTP_SERVER_HOST`, `CP_GITLAB_SMTP_SERVER_PORT`, `CP_GITLAB_SMTP_FROM`, `CP_GITLAB_SMTP_USER`, `CP_GITLAB_SMTP_PASS`, `CP_GITLAB_SMTP_START_TLS` - and enables its SMTP only when those are set, independently of the platform's notification config.
