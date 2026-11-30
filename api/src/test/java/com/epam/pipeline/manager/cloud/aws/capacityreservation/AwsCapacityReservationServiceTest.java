@@ -978,6 +978,15 @@ public class AwsCapacityReservationServiceTest {
     }
 
     @Test
+    public void shouldFailOnAnInvalidParameterValueErrorThatOnlyMentionsCapacityBlocksInPassing() {
+        client.capacityBlockOfferingsFailure = ec2Error(HTTP_BAD_REQUEST, INVALID_PARAMETER_VALUE_ERROR_CODE,
+                "CapacityDurationHours is not supported for Capacity Blocks shorter than 24 hours.");
+
+        assertThatThrownBy(() -> service.listCapacityBlockOfferings(region(), offeringRequest(), candidate()))
+                .isInstanceOf(Ec2Exception.class);
+    }
+
+    @Test
     public void shouldFailOnAnUnrelatedEc2Error() {
         client.capacityBlockOfferingsFailure = ec2Error(HTTP_BAD_REQUEST, "UnauthorizedOperation");
 

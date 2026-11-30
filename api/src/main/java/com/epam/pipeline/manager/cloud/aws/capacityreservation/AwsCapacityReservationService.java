@@ -90,6 +90,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -154,7 +155,8 @@ public class AwsCapacityReservationService implements CapacityReservationCloudSe
     private static final Set<String> INSUFFICIENT_CAPACITY_ERROR_CODES = new HashSet<>(Arrays.asList(
             "InsufficientCapacity", "InsufficientInstanceCapacity", "InsufficientReservedInstanceCapacity"));
     private static final String UNSUPPORTED_INSTANCE_TYPE_ERROR_CODE = "InvalidParameterValue";
-    private static final String UNSUPPORTED_INSTANCE_TYPE_MESSAGE_FRAGMENT = "is not supported for Capacity Blocks";
+    private static final Pattern UNSUPPORTED_INSTANCE_TYPE_MESSAGE_PATTERN = Pattern.compile(
+            "^The instance type '[^']+' is not supported for Capacity Blocks in '[^']+'\\.");
 
     private static final String SUPPORTED_USAGE_CLASS_FILTER = "supported-usage-class";
     private static final String CAPACITY_BLOCK_USAGE_CLASS = "capacity-block";
@@ -693,7 +695,7 @@ public class AwsCapacityReservationService implements CapacityReservationCloudSe
         return Optional.ofNullable(e.awsErrorDetails())
                 .filter(details -> UNSUPPORTED_INSTANCE_TYPE_ERROR_CODE.equals(details.errorCode()))
                 .map(AwsErrorDetails::errorMessage)
-                .filter(message -> message.contains(UNSUPPORTED_INSTANCE_TYPE_MESSAGE_FRAGMENT))
+                .filter(message -> UNSUPPORTED_INSTANCE_TYPE_MESSAGE_PATTERN.matcher(message).find())
                 .isPresent();
     }
 
