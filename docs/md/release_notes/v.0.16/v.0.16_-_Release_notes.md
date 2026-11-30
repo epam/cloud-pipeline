@@ -61,6 +61,7 @@
 - [FireCloud integration is removed](#firecloud-integration-is-removed)
 - [Failed notifications are kept in a dead-letter queue](#failed-notifications-are-kept-in-a-dead-letter-queue)
 - [Run prices are billed per status period](#run-prices-are-billed-per-status-period)
+- [EDGE moved to nginx 1.31](#edge-moved-to-nginx-131)
 
 ***
 
@@ -1135,6 +1136,12 @@ In the current version, such a notification is saved to the `notification_queue_
 Previously, the billing service priced the whole run with the price that the run had at the moment of the billing.
 
 In the current version, the API records the price per hour of a run (its compute and disk parts) with each status change of the run. The billing service prices each period between two status changes with the price that was recorded at its start. The status changes recorded before the update have no price, so their periods are priced as before.
+
+## EDGE moved to nginx 1.31
+
+The **EDGE** service (`cp-edge`) moved from OpenResty **1.15.8.1** (nginx **1.15.8**) to OpenResty **1.31.9.1** (nginx **1.31.9**). This brings the nginx security fixes released since 2018, CVE-2026-1642 among them.
+
+The HTTP `CONNECT` forward proxy, used e.g. by `pipe ssh` and the NoMachine sessions, keeps working as before: it still accepts HTTP/1.0 `CONNECT` and replies `200 Connection Established`.
 
 ***
 
