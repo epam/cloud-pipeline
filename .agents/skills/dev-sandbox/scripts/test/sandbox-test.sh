@@ -216,7 +216,7 @@ host_stubbed() {
           case $3 in "$API_IMAGE_REPOSITORY":*) [ "$FAKE_NO_API_IMAGE" = 0 ] ;; esac
           ;;
         "build -f")
-          find "$(dirname "$3")" -mindepth 1 -maxdepth 1 -exec basename {} \; | sort | paste -sd ' ' - |
+          find "$(dirname "$3")" -mindepth 1 -maxdepth 1 -exec basename {} \; | LC_ALL=C sort | paste -sd ' ' - |
             sed 's/^/context: /' >>"$CASE_DIR/calls"
           ;;
         "network rm") [ "$FAKE_NETWORK_RM_FAILS" = 0 ] ;;
