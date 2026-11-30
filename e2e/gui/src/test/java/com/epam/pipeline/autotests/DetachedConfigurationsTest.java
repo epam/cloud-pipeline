@@ -406,6 +406,10 @@ public class DetachedConfigurationsTest
                     .ensure(NAME, exactValue(customProfile))
                     .click(SAVE)
                     .ensureDisable(SAVE)
+                    // SAVE goes disabled before its own request resolves; reopening the configuration right
+                    // after (the next configurationWithin, below) can land on it mid-request, with none of
+                    // its fields rendered yet ("Element not found {configuration.name}")
+                    .waitUntilSaveEnding(defaultConfigurationProfile)
             )
             .configurationWithin(mainConfiguration, configuration ->
                 configuration.ensure(NAME, value(customProfile))
@@ -417,6 +421,7 @@ public class DetachedConfigurationsTest
                     .click(SAVE)
                     .ensure(NAME, value(defaultConfigurationProfile))
                     .ensureDisable(SAVE)
+                    .waitUntilSaveEnding(defaultConfigurationProfile)
             );
     }
 
@@ -763,7 +768,11 @@ public class DetachedConfigurationsTest
     private void saveAndRefreshSecondProfile(final Configuration configuration) {
         configuration
             .click(SAVE)
-            .ensureDisable(SAVE);
+            .ensureDisable(SAVE)
+            // SAVE goes disabled before its own request resolves; refresh() right after it can hit the
+            // configuration mid-request, where the save button, racing the reload, can end up never
+            // going disabled ("Element should be disabled {save-pipeline-configuration-button}")
+            .waitUntilSaveEnding(secondConfigurationProfile);
         refresh();
         configuration.selectProfile(secondConfigurationProfile);
     }

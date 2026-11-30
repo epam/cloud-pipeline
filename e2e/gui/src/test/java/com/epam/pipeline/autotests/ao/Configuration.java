@@ -40,6 +40,7 @@ import static com.codeborne.selenide.Selectors.byClassName;
 import static com.codeborne.selenide.Selectors.byId;
 import static com.codeborne.selenide.Selectors.byText;
 import static com.codeborne.selenide.Selectors.byXpath;
+import static com.codeborne.selenide.Selectors.withText;
 import static com.codeborne.selenide.Selenide.$;
 import static com.codeborne.selenide.Selenide.$$;
 import static com.epam.pipeline.autotests.ao.Primitive.ADD;
@@ -318,6 +319,21 @@ public class Configuration implements AccessObject<Configuration> {
     public Configuration addToParameter(final String name, final String value) {
         final ParameterFieldAO parameter = ParameterFieldAO.parameterByName(name);
         getParameterByIndex(parameter.index()).addToValue(value);
+        return this;
+    }
+
+    // SAVE goes disabled as soon as it is clicked, before the "Updating '<name>' configuration ..." request
+    // it fires actually resolves: a reopen (or a refresh) that follows right after can hit the configuration
+    // still in that in-flight state (its own fields not rendered yet), the same shape Profile.waitUntilSaveEnding
+    // already waits out for a pipeline's own profile
+    public Configuration waitUntilSaveEnding(final String name) {
+        int attempt = 0;
+        int maxAttempts = 3;
+        while ($(withText(String.format("Updating '%s' configuration ...", name))).exists()
+                && attempt < maxAttempts) {
+            sleep(3, SECONDS);
+            attempt++;
+        }
         return this;
     }
 
