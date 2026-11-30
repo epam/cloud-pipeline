@@ -5,10 +5,10 @@ import {
 import {
   CP_CAP_REQUESTS_CPU,
   CP_CAP_REQUESTS_GPU,
-  CP_CAP_REQUESTS_RAM
+  CP_CAP_REQUESTS_RAM,
+  CP_CAP_POOL_ID
 } from '../../utilities/parameters';
-import preferences from '../../../../../../models/preferences/PreferencesLoad';
-import escapeRegExp from '../../../../../../utils/escape-reg-exp';
+import capacityBlocks from '../../../../../../models/cluster/capacity-blocks';
 import InstanceTypes from '../../../../../../models/utils/InstanceTypes';
 import {ClusterNodeResources} from '../../../../../../models/cluster/NodeResources';
 
@@ -34,6 +34,21 @@ export function readReservationParameters (parameters = {}) {
   };
 }
 
+// Puts the CPU/RAM/GPU requests into `parameters`, the way `readReservationParameters` reads them.
+export function writeReservationParameters (parameters = {}, reservationParameters = {}) {
+  const {cpu = 0, ram = 0, gpu = 0} = reservationParameters || {};
+  const result = {...(parameters || {})};
+  [[CP_CAP_REQUESTS_CPU, cpu], [CP_CAP_REQUESTS_RAM, ram], [CP_CAP_REQUESTS_GPU, gpu]]
+    .forEach(([name, value]) => {
+      if (value > 0) {
+        result[name] = {value: String(value)};
+      } else {
+        delete result[name];
+      }
+    });
+  return result;
+}
+
 export function reservationParametersDiffer (a, b) {
   const {
     cpu: aCpu = 0,
@@ -48,31 +63,23 @@ export function reservationParametersDiffer (a, b) {
   return aCpu !== bCpu || aGpu !== bGpu || aRam !== bRam;
 }
 
-export function findReservationParameterConfig (instanceType, prefs = preferences) {
-  const {launchReservationParameters = {}} = prefs;
-  if (instanceType && launchReservationParameters) {
-    for (const [key, cfg] of Object.entries(launchReservationParameters || {})) {
-      let l = key.replace(/\*/g, '____STAR____');
-      l = escapeRegExp(l);
-      l = l.replace(/____STAR____/g, '.*');
-      const reg = new RegExp(`^${l}$`, 'i');
-      if (reg.test(instanceType)) {
-        return cfg;
-      }
-    }
+// Only an explicitly chosen pool (an encoded `pool:<id>` node-type
+// selection) has a config. A plain instance type launches without one, even
+// where a pool backs that type: picking the plain type means not reserved.
+export async function getReservationParametersConfig (poolId) {
+  // Loaded even with no pool chosen: telling a pool's `additionalParameters`
+  // apart from the run's own, to strip them from a plain launch, reads it.
+  await capacityBlocks.load();
+  if (poolId === undefined || poolId === null) {
+    return undefined;
   }
-  return undefined;
-}
-
-export async function getReservationParametersConfig (instanceType) {
-  await preferences.fetchIfNeededOrWait();
-  return findReservationParameterConfig(instanceType, preferences);
+  const pool = (capacityBlocks.pools || []).find((aPool) => aPool && aPool.id === poolId);
+  return pool && pool.launchConfig ? pool.launchConfig : undefined;
 }
 
 export async function getInstanceResources (config) {
   const {
-    kube_assign_policy: _kubeAssignPolicy = {},
-    kubeAssignPolicy = _kubeAssignPolicy
+    kubeAssignPolicy
   } = config || {};
   const {
     selector
@@ -128,10 +135,10 @@ export function getInstanceResourcesRestrictions (
     vcpu: maxCpu = Infinity
   } = instanceTypeObj || {};
   let {
-    cpu_requests_reserved: cpuReserved = 1,
-    gpu_requests_reserved: gpuReserved = 0,
-    ram_requests_reserved: ramReservedRaw = 1,
-    ram_requests_unit: ramRequestsUnit = DEFAULT_RAM_REQUESTS_UNIT
+    cpuRequestsReserved: cpuReserved = 1,
+    gpuRequestsReserved: gpuReserved = 0,
+    ramRequestsReserved: ramReservedRaw = 1,
+    ramRequestsUnit = DEFAULT_RAM_REQUESTS_UNIT
   } = config;
   const ramReserved = parseRAMRequest(ramReservedRaw, ramRequestsUnit);
   let maxRam = Number.isFinite(maxRamRaw)
@@ -165,9 +172,9 @@ export function correctReservationParameters (
     };
   }
   let {
-    cpu_requests_enabled: cpuEnabled = false,
-    gpu_requests_enabled: gpuEnabled = false,
-    ram_requests_enabled: ramEnabled = false
+    cpuRequestsEnabled: cpuEnabled = false,
+    gpuRequestsEnabled: gpuEnabled = false,
+    ramRequestsEnabled: ramEnabled = false
   } = config;
   let {
     cpu = 1,
@@ -202,14 +209,14 @@ export async function buildLaunchParametersFromReservationParameters (
   options = {}
 ) {
   const {
-    applyAdditionalParameters = true
+    poolId
   } = options || {};
   const [
     instanceTypeObj = {},
     cfg
   ] = await Promise.all([
     getInstanceType(instanceType),
-    getReservationParametersConfig(instanceType)
+    getReservationParametersConfig(poolId)
   ]);
   const result = {...(parameters || {})};
   for (const key of Object.keys(result || {})) {
@@ -223,17 +230,20 @@ export async function buildLaunchParametersFromReservationParameters (
       console.warn(`error removing parameter ${key} from payload`, error);
     }
   }
+  // A pool launch carries the pool id; a plain launch carries none.
+  delete result[CP_CAP_POOL_ID];
+  if (poolId !== undefined && poolId !== null) {
+    result[CP_CAP_POOL_ID] = {value: String(poolId)};
+  }
   if (!cfg) {
     return {
       parameters: result
     };
   }
   let {
-    cpu_requests_enabled: cpuEnabled = false,
-    gpu_requests_enabled: gpuEnabled = false,
-    ram_requests_enabled: ramEnabled = false,
-    parameters: additionalParameters = {},
-    kube_assign_policy: podAssignPolicy
+    cpuRequestsEnabled: cpuEnabled = false,
+    gpuRequestsEnabled: gpuEnabled = false,
+    ramRequestsEnabled: ramEnabled = false
   } = cfg;
   const {
     cpu = 1,
@@ -257,12 +267,7 @@ export async function buildLaunchParametersFromReservationParameters (
       value: ram
     };
   }
-  if (applyAdditionalParameters && (cpuEnabled || gpuEnabled || ramEnabled)) {
-    for (const [key, value] of Object.entries(additionalParameters || {})) {
-      result[key] = {value};
-    }
-  }
-  return {parameters: result, podAssignPolicy};
+  return {parameters: result};
 }
 
 export async function ensureValidReservationParametersForLaunchPayloads (payloads) {
@@ -270,16 +275,18 @@ export async function ensureValidReservationParametersForLaunchPayloads (payload
     payloads.map((p) => buildLaunchParametersFromReservationParameters(
       readReservationParameters(p.params),
       p.instanceType,
-      p.params
+      p.params,
+      // `capacityBlockPoolId` is the chosen pool, if any.
+      {poolId: p.capacityBlockPoolId}
     ))
   );
   for (let i = 0; i < reservationRequests.length; i++) {
     const {
-      parameters: appliedReservationParameters,
-      podAssignPolicy
+      parameters: appliedReservationParameters
     } = reservationRequests[i];
     payloads[i].params = appliedReservationParameters;
-    payloads[i].podAssignPolicy = podAssignPolicy;
+    // A launch form field, removed before the request.
+    delete payloads[i].capacityBlockPoolId;
   }
 }
 
@@ -538,9 +545,9 @@ export function getNodeAvailability (nodeResources) {
 export function getInstanceResourcesAvailability (resources, requests, config) {
   const nodesAvailability = (resources || []).map(getNodeAvailability);
   const {
-    cpu_requests_enabled: cpuRequestsEnabled = false,
-    gpu_requests_enabled: gpuRequestsEnabled = false,
-    ram_requests_enabled: ramRequestsEnabled = false
+    cpuRequestsEnabled = false,
+    gpuRequestsEnabled = false,
+    ramRequestsEnabled = false
   } = config || {};
   const {
     cpu: cpuRequest = 0,

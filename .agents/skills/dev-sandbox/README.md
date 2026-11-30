@@ -93,6 +93,7 @@ $S connect               # open the tunnel to the master, for the containers on 
 $S connect --stop        # close it
 $S services              # run the API from this checkout, here, against the sandbox, and configure it
 $S services --with all   # and the billing, search and monitoring services, with an Elasticsearch
+$S services --idp        # and an identity provider of the sandbox's own, to sign in through
 $S services --pipe-common-from-checkout
                          # and serve the runs this checkout's pipe-common, not the published build's
 $S services --build      # build the jars again first
@@ -199,16 +200,16 @@ monitoring", below):
 | Container | On the network as | What |
 |---|---|---|
 | `cp-sandbox-<name>-db` | `db` | PostgreSQL of the version the platform's installer deploys, `PSG_VERSION` in `deploy/contents/install/install-config`, its data in the volume `cp-sandbox-<name>-db` |
-| `cp-sandbox-<name>-api` | `api` | the API, on Java 8, serving HTTPS on port 9999: the tunnel's remote forward leads the master's `<private IP>:9999` there, for the platform's nodes |
+| `cp-sandbox-<name>-api` | `api` | the API, on Java 21, serving HTTPS on port 9999: the tunnel's remote forward leads the master's `<private IP>:9999` there, for the platform's nodes |
 
 In order, `services`:
 
 1. builds the API's jar and jwt-generator's, when either is missing or with `--build`, with
-   Gradle in Docker: `./gradlew :api:bootRepackage :jwt-generator:shadowJar`, the lightest build
+   Gradle in Docker: `./gradlew :api:bootJar :jwt-generator:shadowJar`, the lightest build
    that gives a runnable jar. It serves `launch.sh` and `init.sh` from the checkout, and no UI.
    Gradle runs as you, so that what it writes in the checkout stays yours, with its home and cache
    in `.gradle-home` in the local state root;
-2. builds the API's image, `docker/api.Dockerfile`, when it has changed: Java 8, Python 3.12 with
+2. builds the API's image, `docker/api.Dockerfile`, when it has changed: Java 21, Python 3.12 with
    the packages of `scripts/autoscaling/requirements.txt` and pipe-common, for the node scripts
    the API runs, OpenSSH's client, for what the API does on a run's node ("A run", below), and
    tun2socks;
@@ -231,8 +232,10 @@ In order, `services`:
    with Run Command:
    - a Docker registry, `registry:2.8.3` on port 5000, with a self-signed certificate for the
      master's private address, a login, and notifications to the API ("The registry", below);
-   - the tool `library/centos:7` in it, built from `scripts/host/tool.Dockerfile`, and built
-     again when that file changes;
+   - its tools, from two sources ("The tools", below): every
+     `scripts/host/dockers/<image>-<tag>.Dockerfile`, built on the master and pushed as
+     `library/<image>:<tag>`, and every image `CP_SANDBOX_TOOLS_LIST` names, pulled from the
+     platform's published tool images and pushed under the name its tag gives;
    - the files a run's `launch.sh` downloads (pipe-common, `pipe`, gpustat, fsbrowser), taken
      from a published build of the platform and served at `http://<private IP>:8090/`. The build
      is the newest `cloud-pipeline.<version>.tgz` under
@@ -251,7 +254,7 @@ In order, `services`:
 8. through the API's REST API, as the admin, `services-configure`: the region from the config,
    as the default one, with the key pair; the preferences below; the master's registry, with its
    certificate and its user's login, without the platform's own registry authentication, its tool
-   group `library` and the tool. It prints what the API reads back.
+   group `library` and each of its tools. It prints what the API reads back.
 
 | Preference | Value |
 |---|---|
@@ -279,10 +282,10 @@ In order, `services`:
   that only connects passes whatever listens there: `nodeup.py`'s wait for port 8888 on a new
   node passes as soon as the node runs. What `nodeup.py` waits for next, the node joining the
   cluster and turning `Ready`, holds.
-- The API's REST API takes the admin token in `admin-token.secret`; there is no identity
-  provider, so no sign-in, and the API serves no UI: `sandbox.sh ui` runs the GUI ("The GUI",
-  below). From a container on the network: `https://api:9999/pipeline/restapi/`, with the API's
-  certificate, `api-tls.crt`.
+- The API's REST API takes the admin token in `admin-token.secret`; there is no sign-in, unless
+  `services --idp` has given the sandbox an identity provider ("An identity provider", below), and
+  the API serves no UI: `sandbox.sh ui` runs the GUI ("The GUI", below). From a container on the
+  network: `https://api:9999/pipeline/restapi/`, with the API's certificate, `api-tls.crt`.
 - The API's container gets the config as its environment, and `~/.aws` read-only, as the tools
   containers do: never `docker inspect` it. Its log holds secrets once it starts nodes and runs:
   the join token, on the node scripts' command lines, the tokens it issues them, and the spec of
@@ -325,10 +328,10 @@ that apply here.
   aliases, digest pinning and the version attributes behave as on a deployment. It keeps an event
   only when it names the user who pushed, which is why the registry takes a login; without the
   tunnel, the registry queues its events and sends them later. An event from before
-  `services-configure` has registered the registry, as that of the tool's own push on the first
-  `services`, the API refuses, and logs `Registry with name '<private IP>:5000' not found`; the
-  tool's registration records that version with its digest all the same. The registry trusts the
-  API's certificate, and that one alone, for it.
+  `services-configure` has registered the registry, as those of the sandbox's own tools on the first
+  `services`, the API refuses, and logs `Registry with name '<private IP>:5000' not found`; their
+  registration records each version with its digest all the same ("The tools", below). The registry
+  trusts the API's certificate, and that one alone, for it.
 - **The token it notifies with is one of its own**, the admin's, as a deployment's: minted for
   the rest of the sandbox's life and an hour more, at least an hour, and minted again once
   `extend` has moved the sandbox's expiry past it, on the next `services`. It goes to the master
@@ -349,6 +352,63 @@ that apply here.
   the API's log is read with it blanked out (`services --log`), as a word of 40 base64
   characters.
 
+### The tools
+
+A sandbox's tools come from two places, and `install-services.sh` pushes both into the master's
+registry, in the tool group `library`:
+
+- **`scripts/host/dockers/<image>-<tag>.Dockerfile`** — built on the master and pushed as
+  `library/<image>:<tag>`, so `centos-7.Dockerfile` gives `library/centos:7`. A file name with no
+  dash in it takes the tag `latest`. Add a Dockerfile to the directory and the next `services` run
+  builds it; change one and only its own tool is built again, the hash of each sitting in
+  `/var/lib/cp-sandbox/tools/` on the master. This is where a tool the platform does not publish
+  goes.
+- **`CP_SANDBOX_TOOLS_LIST`** — the platform's own published **base** tool images, which
+  `deploy/docker/build-dockers.sh` builds from `deploy/docker/cp-tools/base/` and publishes as
+  `cloud-pipeline:tools-base-<name>-<tag>-<version>`. Each entry is pulled as it is, never rebuilt,
+  and pushed under the name its tag gives: the `tools-base-` prefix and the version go, and what is
+  left is the tool. An entry with no registry in it comes from `quay.io/lifescience`. A published
+  image whose tag carries another prefix — `tools-mlops-`, `tools-system-` — is refused; it goes in
+  through a Dockerfile.
+
+  | Entry | Pushed as |
+  |---|---|
+  | `cloud-pipeline:tools-base-rockylinux-8-0.25` | `library/rockylinux:8` |
+  | `cloud-pipeline:tools-base-centos-7-0.25` | `library/centos:7` |
+  | `cloud-pipeline:tools-base-ubuntu-18.04-0.25` | `library/ubuntu:18.04` |
+  | `cloud-pipeline:tools-base-nextflow-0.25` | `library/nextflow:latest` |
+
+  Those are the names the platform's own build gives the same images — the third argument of each
+  `build_and_push_tool` in `deploy/docker/build-dockers.sh`, and `manifest_pretty_names` in
+  `.github/workflows/build-pipectl.yml` where that workflow builds one — so the sandbox serves them
+  under the names a deployment does. A tag that holds more than a name and a version does not
+  round-trip —
+  `tools-base-centos-7-optimized-0.25` would become `library/centos-7:optimized` — so such an image
+  goes in through a Dockerfile instead.
+
+- `services` works out the names before it touches the master, and stops when an entry carries no
+  tag, when its tag is not one of those images, when a Dockerfile's name is no name for an image, or
+  when the two sources would give the same image and tag twice. Two tags of one image are no
+  conflict: they are the versions of a single tool, and it is registered once.
+- Both sources leave alone a tool the registry holds already: a pulled one always, and a built one
+  while the master still holds the hash of the Dockerfile it came from and that file has not
+  changed. So a `services` run that adds a tool neither builds nor pulls the others — but a sandbox
+  made before this change holds no hashes, and builds each of its own tools once more to record
+  them.
+- **`services-configure` registers every tool with the API** rather than leaving it to the
+  registry's push notification: on a first run every push happens before the registry itself is
+  registered, and an event the API cannot place a registry for is refused. A tool pushed by hand
+  later is registered by the notification, as on a deployment — and so is one a later `services`
+  adds, the registry being registered by then. The registration that follows then has nothing to
+  do: it passes over a tool it already sees in the API's tree, and where the notification arrives
+  after it has read that tree, the API refuses the registration and `services` takes that refusal
+  for the answer, saying so.
+- The master's root volume is 30 GB and holds the Kubernetes system images too, and each tool lands
+  on it twice — in Docker's storage and in the registry's own. A few bases fit; a list of CUDA
+  images does not.
+- A tool arrives with no `spec.json` of the platform's — no default command, no disk size — so pass
+  `hddSize` and `cmdTemplate` on a launch ("A run", below).
+
 ### pipe-common from the checkout
 
 `services --pipe-common-from-checkout` serves the runs this checkout's `workflows/pipe-common` in
@@ -365,6 +425,58 @@ needs one to it, can be tried live.
 - `services` prints which one the runs get, with the archive's SHA-256, and `state.json` records it
   (`distribution_pipe_common`). The API's container takes the checkout's pipe-common for the node
   scripts it runs either way.
+
+### An identity provider
+
+A sandbox has no identity provider of its own until it is asked for one: the API's container writes
+metadata of a provider that is not there, which its SAML setup needs to start at all, and the REST
+API takes the admin's token alone. `services --idp` runs one, so that what depends on a sign-in can
+be tried live — the attribute and the group mapping (`saml.user.attributes`,
+`saml.authorities.attribute.names`), user auto-creation, the blocked-user attribute.
+
+`services --idp` runs the platform's own identity provider, `cp-idp`, beside the API and signs the
+sandbox in through it. Nothing outside the sandbox is involved: it makes every key, registers the
+API with the provider, and hands the API the provider's metadata.
+
+| Container | On the network as | What |
+|---|---|---|
+| `cp-sandbox-<name>-idp` | `idp` | the `cp-idp` image a deployment runs, `IDP_IMAGE` in `scripts/lib/common.sh`, serving HTTPS on 8080 there and published at `https://localhost:8443/` here; its users in the volume `cp-sandbox-<name>-idp` |
+
+In order, `services --idp`:
+
+1. makes three self-signed key pairs, once per sandbox, in `idp-pki/` of the local state and
+   beside it: the provider's HTTPS pair and its signing pair, both naming `localhost`, and the
+   service provider's own pair, `api-sso-*.pem`, which the API signs its requests with. The
+   API's TLS certificate is left to Tomcat, so the platform's nodes keep reaching it at the
+   master's address;
+2. starts the container, its keys mounted read-only under the names its init script reads them by,
+   and waits for it to serve its metadata;
+3. registers the API with it — `saml-idp add-connection <issuer> --certificate …`, as the
+   platform's installer does — with the issuer `server.ssl.endpoint.id` names and the certificate
+   from step 1, which is what makes the provider accept the API's signed requests;
+4. writes its metadata to `idp-metadata.xml` in the local state, where the API's container reads
+   it. It is fetched inside the container with the `Host` header of the published address, as the
+   installer fetches it, so that the sign-in URLs it carries are the ones a browser reaches;
+5. publishes the API's port on `127.0.0.1`, for the browser to reach the sign-in and to post the
+   assertion back to. **Whoever reaches that port signs in**: run `services --stop` once the check
+   is over, as you would `ui --stop`.
+
+- **Sign in at `https://localhost:9999/pipeline/`** as `pipe_admin`, whose password the image sets
+  to `pipe_admin`. That user is the platform's admin, and a sandbox's database has it already, so
+  the sign-in lands without anything else. `https://localhost:8443/admin` manages the provider's
+  own users. In its container, as the platform's installer adds one:
+  `saml-idp add-user <name> <password> --firstName <first> --lastName <last> --email <mail>
+  --groups <role> --profileDatabase /opt/idp/pdb/saml-idp-profiles.json` — the profile database has
+  to be named, since `docker exec` does not get the variable the image's own init script exports,
+  and the attributes are what `saml.user.attributes` maps. The platform needs the user too
+  (`sandbox.sh api POST user`, above). Both addresses are self-signed, so a browser asks twice.
+- `services --idp` again leaves a provider that runs on the same image and keys, and the keys are
+  made once, so what is registered with it stays valid. `services` without `--idp` leaves the
+  provider running and the API signing in through it. `services --log idp` shows its log;
+  `services --stop` removes it with the rest, **and its metadata with it**, so that a later
+  `services` does not start an API that waits for a provider no longer there — `services --idp`
+  sets it up again; `down --yes` removes its volume too.
+- Its container gets none of the config, and so none of the developer's credentials.
 
 ### Billing, search and monitoring
 
@@ -663,6 +775,9 @@ holds Gradle's home and cache for the builds of `services`, and `.npm-cache` npm
 | `registry-token.secret`, `registry-token.until` | the admin's token the master's registry notifies the API with, and when it expires, in seconds |
 | `registry-ca.crt` | the certificate of the registry on the master |
 | `registry-password.secret` | the password of the registry's user, `pipe_admin`, which the API logs in to the registry with |
+| `idp-pki/` | for `services --idp`: the keys of the identity provider the sandbox runs, under the names its image reads them by, and the certificate of the service provider registered with it |
+| `api-sso-private-key.pem`, `api-sso-public-cert.pem` | for `services --idp`: the key pair the API signs its SAML authentication requests with, which that provider has the certificate of |
+| `idp-metadata.xml` | for `services --idp`: that provider's metadata, which the API's container reads, with the sign-in URLs a browser reaches it by. No secret |
 | `api.jar` | the copy of the jar the API's container runs |
 | `<service>.properties`, `<service>.jar` | for `services --with`: the settings of the billing, search or monitoring service, which `services` writes again on every run that names the service in `--with`, and the copy of the jar its container runs; no secret |
 

@@ -4,13 +4,13 @@
 #   services-prepare    what the API needs of AWS and of the local state: the VPC's address ranges,
 #                       an EC2 key pair for the nodes, the API's TLS and JWT keys, and its
 #                       settings, api.properties and api.env
-#   services-master     once the host has minted the tokens: the registry with its tool, its login
+#   services-master     once the host has minted the tokens: the registry with its tools, its login
 #                       and its notifications to the API, and the distribution files, on the master
 #                       (host/install-services.sh); the registry's certificate and password
 #   services-sequences  the SQL that moves the run and pool node IDs to the sandbox's own block
 #   services-wait       waits for the API to answer, on the sandbox's Docker network
-#   services-configure  the cloud region, the preferences, the registry, with its login, and the
-#                       tool, through the API's REST API, and what the API reads back of them
+#   services-configure  the cloud region, the preferences, the registry, with its login, and its
+#                       tools, through the API's REST API, and what the API reads back of them
 # With --with, services-prepare also writes the settings of the optional services, and
 # services-configure points the API's search at their Elasticsearch. With
 # --pipe-common-from-checkout, services-master has the master serve the runs the checkout's
@@ -31,9 +31,13 @@ REGISTRY_USER=pipe_admin
 DRY_RUN_REGISTRY_PASSWORD=0000000000000000000000000000000000000000
 # Where the API takes the registry's notifications, under its REST root.
 REGISTRY_NOTIFY_PATH=dockerRegistry/notify
-TOOL_REPOSITORY=library/centos
-TOOL_TAG=7
 TOOL_GROUP=library
+# The Dockerfiles the master builds its tools from, under the scripts directory: every
+# <image>-<tag>.Dockerfile there becomes the tool <image>:<tag>. The tools CP_SANDBOX_TOOLS_LIST
+# names come from the platform's published images instead, and need no file here.
+TOOLS_DOCKERS_DIR=host/dockers
+# As install-services.sh derives the tools, which this command registers with the API.
+TOOLS_TAG_PREFIX='tools-base-'
 DISTRIBUTION_PORT=8090
 # Where the platform's CI publishes its builds; the newest one under the prefix is taken, unless
 # CP_SANDBOX_DISTRIBUTION_URL names another.
@@ -97,20 +101,22 @@ SERVICE_SETTINGS=src/main/resources/application.properties
 # bills the days that have ended, of the runs active since the sync before it.
 BILLING_DEPLOY_SETTINGS=deploy/docker/cp-billing-srv/config/application.properties
 
-# services_options --name <name> [--docker-subnets <subnets>] [--with <services>]
+# services_options --name <name> [--docker-subnets <subnets>] [--with <services>] [--idp]
 # [--pipe-common-from-checkout]: sets SERVICES_NAME, SERVICES_DOCKER_SUBNETS, SERVICES_WITH, the
-# optional services as words, and SERVICES_PIPE_COMMON, 1 when the runs get the checkout's
-# pipe-common.
+# optional services as words, SERVICES_IDP, 1 when the sandbox runs its own identity provider, and
+# SERVICES_PIPE_COMMON, 1 when the runs get the checkout's pipe-common.
 services_options() {
   SERVICES_NAME=''
   SERVICES_DOCKER_SUBNETS=''
   SERVICES_WITH=''
+  SERVICES_IDP=0
   SERVICES_PIPE_COMMON=0
   while (($#)); do
     case $1 in
       --name) SERVICES_NAME=$(option_value "$1" "${2-}"); shift 2 ;;
       --docker-subnets) SERVICES_DOCKER_SUBNETS=${2-}; shift 2 ;;
       --with) SERVICES_WITH=$(optional_services "$(option_value "$1" "${2-}")"); shift 2 ;;
+      --idp) SERVICES_IDP=1; shift ;;
       --pipe-common-from-checkout) SERVICES_PIPE_COMMON=1; shift ;;
       *) die "unknown option $1" ;;
     esac
@@ -140,6 +146,10 @@ registry_password_file() { printf '%s/registry-password.secret\n' "$(state_dir "
 registry_token_file() { printf '%s/registry-token.secret\n' "$(state_dir "$1")"; }
 api_properties_file() { printf '%s/api.properties\n' "$(state_dir "$1")"; }
 api_env_file() { printf '%s/api.env\n' "$(state_dir "$1")"; }
+# The key pair the API signs its SAML authentication requests with, where the sandbox runs its own
+# identity provider, which has the certificate of it.
+api_sso_key_file() { printf '%s/%s\n' "$(state_dir "$1")" "$API_SSO_KEY_NAME"; }
+api_sso_cert_file() { printf '%s/%s\n' "$(state_dir "$1")" "$API_SSO_CERT_NAME"; }
 # service_properties_file <name> <service>: the settings of an optional service.
 service_properties_file() { printf '%s/%s.properties\n' "$(state_dir "$1")" "$2"; }
 
@@ -298,6 +308,87 @@ pack_pipe_common() {
     --exclude='*.pyc' --exclude=.pytest_cache -C "$dir" "${entries[@]}" | gzip -n >"$1"
 }
 
+# tool_of_name <name>: the tool a name like rockylinux-8 gives, library/rockylinux:8. A name
+# without a dash takes the tag latest. install-services.sh derives the names again on the master,
+# the same way; both derivations are asserted against the same names, here in services-test.sh and
+# there in services-host-test.sh.
+tool_of_name() {
+  local name=$1
+  if [[ $name == *-* ]]; then
+    printf '%s/%s:%s\n' "$TOOL_GROUP" "${name%-*}" "${name##*-}"
+  else
+    printf '%s/%s:latest\n' "$TOOL_GROUP" "$name"
+  fi
+}
+
+# tool_name_valid <tool>: the tool is a reference Docker takes — every path component lower-case
+# alphanumeric, its separators between such components and never at either end, and a tag that
+# starts with an alphanumeric or an underscore. Either source can give a name that is none of
+# that, and it is the master that would refuse it, a Run Command round trip away.
+tool_name_valid() {
+  [[ $1 =~ ^[a-z0-9]+([._-][a-z0-9]+)*(/[a-z0-9]+([._-][a-z0-9]+)*)*:[a-zA-Z0-9_][a-zA-Z0-9._-]*$ ]]
+}
+
+# sandbox_tools: the sandbox's tools, from the two sources, checked before anything is installed.
+# Sets TOOL_DOCKERFILES to the Dockerfiles of TOOLS_DOCKERS_DIR, TOOL_IMAGES to the published
+# images CP_SANDBOX_TOOLS_LIST names, and TOOLS to what both are pushed as, the Dockerfiles first.
+sandbox_tools() {
+  local dockerfile entry tag name tool
+  local -a listed=() duplicates=()
+  TOOL_DOCKERFILES=()
+  TOOL_IMAGES=()
+  TOOLS=()
+  while IFS= read -r dockerfile; do
+    [[ -n $dockerfile ]] || continue
+    [[ $(basename "$dockerfile") != .* ]] || continue
+    tool=$(tool_of_name "$(basename "$dockerfile" .Dockerfile)")
+    tool_name_valid "$tool" ||
+      die "$dockerfile gives the tool $tool, which is no name for a Docker image: the file is \
+<image>-<tag>.Dockerfile, the image in lower case"
+    TOOL_DOCKERFILES+=("$dockerfile")
+    TOOLS+=("$tool")
+  done < <(find "$SCRIPTS_DIR/$TOOLS_DOCKERS_DIR" -maxdepth 1 -name '*.Dockerfile' -type f | sort)
+  if [[ $CP_SANDBOX_TOOLS_LIST != none ]]; then
+    IFS=, read -r -a listed <<<"$CP_SANDBOX_TOOLS_LIST"
+    for entry in "${listed[@]}"; do
+      entry=${entry//[[:space:]]/}
+      [[ -n $entry ]] || continue
+      tag=${entry##*:}
+      [[ $tag != "$entry" && $tag != */* ]] ||
+        die "CP_SANDBOX_TOOLS_LIST in $SANDBOX_ENV_FILE names $entry without a tag: an entry is \
+<repository>:<tag>, as cloud-pipeline:${TOOLS_TAG_PREFIX}rockylinux-8-0.25 is, with a registry \
+before it where it is not the platform's own"
+      [[ $tag == "$TOOLS_TAG_PREFIX"* ]] ||
+        die "CP_SANDBOX_TOOLS_LIST in $SANDBOX_ENV_FILE names $entry, whose tag does not start \
+with $TOOLS_TAG_PREFIX: an entry is one of the platform's published base tool images. Anything \
+else goes in $TOOLS_DOCKERS_DIR/<image>-<tag>.Dockerfile instead"
+      name=${tag#"$TOOLS_TAG_PREFIX"}
+      [[ $name == *-* ]] ||
+        die "CP_SANDBOX_TOOLS_LIST in $SANDBOX_ENV_FILE names $entry, whose tag holds nothing but \
+$TOOLS_TAG_PREFIX and a name: the platform's version comes last, as in \
+${TOOLS_TAG_PREFIX}rockylinux-8-0.25"
+      tool=$(tool_of_name "${name%-*}")
+      tool_name_valid "$tool" ||
+        die "CP_SANDBOX_TOOLS_LIST in $SANDBOX_ENV_FILE names $entry, whose tag gives the tool \
+$tool, which is no name for a Docker image: between $TOOLS_TAG_PREFIX and the version the tag \
+holds <image>-<tag>, the image in lower case"
+      TOOL_IMAGES+=("$entry")
+      TOOLS+=("$tool")
+    done
+  fi
+  ((${#TOOLS[@]})) ||
+    die "the sandbox would get no tool: $TOOLS_DOCKERS_DIR holds no <image>-<tag>.Dockerfile, and \
+CP_SANDBOX_TOOLS_LIST in $SANDBOX_ENV_FILE names none"
+  # Two sources that give one tool, image and tag alike, would build it and then pull over it, and
+  # the sandbox would hold whichever came last: the sandbox is asked for one or the other. Two tags
+  # of one image are no conflict — they are the versions of a single tool of the platform.
+  mapfile -t duplicates < <(printf '%s\n' "${TOOLS[@]}" | sort | uniq -d)
+  ((${#duplicates[@]} == 0)) ||
+    die "the sandbox is asked for the tool ${duplicates[*]} twice: a Dockerfile in \
+$TOOLS_DOCKERS_DIR and an entry of CP_SANDBOX_TOOLS_LIST in $SANDBOX_ENV_FILE both give it, or the \
+list names it twice"
+}
+
 # install_master_services <name> <instance-id> <private-ip> <distribution-source>: the registry
 # notifies the API, at its address on the master, with the token the host minted, which goes to the
 # master over SSH, never through Run Command; and trusts the API's certificate for it, which goes
@@ -305,7 +396,7 @@ pack_pipe_common() {
 # SSH too, to be served in place of the build's. Sets PIPE_COMMON_SERVED to what the runs get:
 # "checkout <SHA-256>" or "published".
 install_master_services() {
-  local name=$1 id=$2 ip=$3 source=$4 work token cert
+  local name=$1 id=$2 ip=$3 source=$4 work token cert dockerfile image
   local -a options=()
   PIPE_COMMON_SERVED=published
   token=$(registry_token_file "$name")
@@ -314,10 +405,17 @@ install_master_services() {
     [[ -s $token ]] || die "sandbox $name has no $(basename "$token"): run sandbox.sh services"
     [[ -s $cert ]] || die "sandbox $name has no $(basename "$cert"): run sandbox.sh services"
   fi
+  sandbox_tools
   log "Copying the token the registry notifies the API with to $id over SSH."
   instance_ssh_file "$name" "$id" "$token" "$REGISTRY_TOKEN_REMOTE"
-  ssm_send_files "$id" "$SCRIPTS_DIR/host/install-services.sh" "$SCRIPTS_DIR/host/tool.Dockerfile" "$cert"
-  options=(--notify-url "$(services_api_url "$ip")$REGISTRY_NOTIFY_PATH" --api-cert "$REMOTE_DIR/$(basename "$cert")")
+  ssm_send_files "$id" "$SCRIPTS_DIR/host/install-services.sh" "${TOOL_DOCKERFILES[@]}" "$cert"
+  for dockerfile in "${TOOL_DOCKERFILES[@]}"; do
+    options+=(--dockerfile "$REMOTE_DIR/$(basename "$dockerfile")")
+  done
+  for image in "${TOOL_IMAGES[@]}"; do
+    options+=(--tool "$image")
+  done
+  options+=(--notify-url "$(services_api_url "$ip")$REGISTRY_NOTIFY_PATH" --api-cert "$REMOTE_DIR/$(basename "$cert")")
   if ((SERVICES_PIPE_COMMON)); then
     if dry_run; then
       dry_run_note "pack $PIPE_COMMON_DIR of $SANDBOX_REPO_ROOT into $PIPE_COMMON_ARCHIVE"
@@ -333,10 +431,10 @@ install_master_services() {
     fi
     options+=(--pipe-common "$REMOTE_DIR/$PIPE_COMMON_ARCHIVE")
   fi
-  log "Installing the registry, its tool and the distribution files on $id, up to \
+  log "Installing the registry, its tools (${TOOLS[*]}) and the distribution files on $id, up to \
 $((SERVICES_INSTALL_TIMEOUT_SECONDS / 60)) minutes."
   ssm_run_script "$id" "$SERVICES_INSTALL_TIMEOUT_SECONDS" "install the sandbox's services on the master" \
-    install-services.sh "$ip" "$REMOTE_DIR/tool.Dockerfile" "$source" "${options[@]}" >&2
+    install-services.sh "$ip" "$source" "${options[@]}" >&2
 }
 
 # fetch_registry_password <name> <instance-id>: the password of the registry's user, which
@@ -399,6 +497,47 @@ ensure_api_tls() {
     -addext "subjectAltName=DNS:$SERVICES_API_HOST,DNS:localhost,IP:127.0.0.1,IP:$ip" \
     -keyout "$key" -out "$cert" 2>/dev/null
   log "Made the API's TLS certificate, for $SERVICES_API_HOST and $ip."
+}
+
+# idp_pki_dir <name>: the sandbox's keys for its own identity provider, and the certificate of the
+# service provider registered with it.
+idp_pki_dir() {
+  printf '%s/%s\n' "$(state_dir "$1")" "$IDP_PKI_DIR_NAME"
+}
+
+# ensure_idp_keys <name>: what the sandbox's own identity provider needs, all self-signed and made
+# once: the key pair it serves HTTPS with, the one it signs its assertions with, and the service
+# provider's own, which the API signs its authentication requests with and which the identity
+# provider has the certificate of ("An identity provider" in README.md). The two certificates a
+# browser sees carry localhost, which it reaches both by.
+ensure_idp_keys() {
+  local name=$1 pki key cert
+  pki=$(idp_pki_dir "$name")
+  if [[ -f $pki/$IDP_SIGNING_CERT_NAME && -f $(api_sso_cert_file "$name") ]]; then
+    return 0
+  fi
+  if dry_run; then
+    dry_run_note "make the identity provider's keys in $pki, and the service provider's key pair"
+    return 0
+  fi
+  mkdir -p "$pki"
+  make_self_signed "$pki/$IDP_SSL_KEY_NAME" "$pki/$IDP_SSL_CERT_NAME" "$IDP_HOST" \
+    "DNS:$IDP_HOST,DNS:localhost,IP:127.0.0.1"
+  make_self_signed "$pki/$IDP_SIGNING_KEY_NAME" "$pki/$IDP_SIGNING_CERT_NAME" "$IDP_HOST" \
+    "DNS:$IDP_HOST,DNS:localhost"
+  make_self_signed "$(api_sso_key_file "$name")" "$(api_sso_cert_file "$name")" \
+    "$SERVICES_API_HOST" "DNS:$SERVICES_API_HOST,DNS:localhost"
+  # Where the identity provider's container reads it, to register the connection with.
+  cp "$(api_sso_cert_file "$name")" "$pki/$IDP_SP_CERT_NAME"
+  log "Sandbox $name: made the keys of its own identity provider, and the service provider's."
+}
+
+# make_self_signed <key> <cert> <common-name> <subject-alt-name>: one self-signed key pair, for its
+# owner only, as the platform's installer makes the ones a deployment uses.
+make_self_signed() {
+  openssl req -x509 -newkey rsa:2048 -nodes -days "$TLS_DAYS" -subj "/CN=$3" -addext "subjectAltName=$4" \
+    -keyout "$1" -out "$2" 2>/dev/null
+  chmod 600 "$1"
 }
 
 # ensure_jwt_keys <name>: the key pair the API signs and checks its tokens with.
@@ -495,6 +634,37 @@ PYTHONPATH=$root/$PIPE_COMMON_DIR
 EOF
 }
 
+# sp_endpoint_id: the address the API's SAML setup names as its service provider, from the dev
+# profile. An identity provider signs its assertions for it, and sends them to saml/SSO under it.
+sp_endpoint_id() {
+  sed -n 's/^server\.ssl\.endpoint\.id=//p' "$SANDBOX_REPO_ROOT/$DEV_PROFILE" | head -n 1
+}
+
+# check_sp_endpoint: that a browser on the workstation reaches the service provider the API names,
+# which start_api publishes the API's port on 127.0.0.1 for. A profile naming another host or port
+# would leave the sign-in unreachable, with nothing to say why.
+check_sp_endpoint() {
+  local url rest host port served
+  url=$(sp_endpoint_id)
+  [[ -n $url ]] ||
+    die "$DEV_PROFILE names no server.ssl.endpoint.id, so the API has no service provider address \
+to register with the identity provider"
+  # The port the API listens on, which start_api publishes, and not the one this script knows: a
+  # profile that moved one of the two and not the other would leave the browser at a dead port.
+  served=$(sed -n 's/^server\.port=//p' "$SANDBOX_REPO_ROOT/$DEV_PROFILE" | tail -n 1)
+  [[ -n $served ]] || die "$DEV_PROFILE names no server.port, so the API's port cannot be published"
+  # The scheme has to be https: the API serves that alone, and the identity provider posts its
+  # assertion to this address.
+  rest=${url#https://}
+  host=${rest%%/*}
+  port=${host##*:}
+  host=${host%%:*}
+  [[ $rest != "$url" && ($host == localhost || $host == 127.0.0.1) && $port == "$served" ]] ||
+    die "$DEV_PROFILE names $url as the API's service provider, which a browser here does not \
+reach: the API serves HTTPS on 127.0.0.1:$served, which services publishes. Make the two agree, or \
+leave --idp off"
+}
+
 # service_settings <service>: what the sandbox changes in an optional service's settings, a
 # key=value a line: the API on the sandbox's network, with the admin's token, which the service's
 # container exports; the Elasticsearch there; and the database, for the search service, which
@@ -573,6 +743,10 @@ cmd_services_prepare() {
   cidrs=$(vpc_cidrs)
   [[ -n $cidrs ]] || die "$CP_SANDBOX_VPC_ID has no IPv4 address range"
   check_docker_subnets "$cidrs" "$SERVICES_DOCKER_SUBNETS"
+  if [[ $SERVICES_IDP = 1 ]]; then
+    check_sp_endpoint
+    ensure_idp_keys "$name"
+  fi
   zone=$(subnet_zone)
   ensure_key_pair "$name"
   source=$(distribution_source)
@@ -856,10 +1030,12 @@ local_file() {
 
 # ensure_registry <name>: the master's registry, with its certificate and the login of its user,
 # which the API makes a pull secret for the runs' pods of, and a commit logs in with; then its tool
-# group and its tool, each registered once. A registry registered already gets the login again:
+# group and each of its tools, registered once. A registry registered already gets the login again:
 # its password may be new, and the API does not tell whether it holds one.
 ensure_registry() {
-  local name=$1 path tree registry group tool cert password registration
+  local name=$1 path tree registry group tool repository tags errors cert password registration
+  local -a repositories=()
+  sandbox_tools
   path=$(recorded "$name" registry_path)
   tree=$(registry_tree)
   registry=$(jq -r --arg path "$path" '[.registries[]? | select(.path == $path)][0].id // empty' <<<"$tree")
@@ -884,18 +1060,42 @@ ensure_registry() {
       '{name: $group, registryId: $registry, description: "The dev sandbox'"'"'s tools"}')" | jq -r '.id')
     log "Created the tool group $TOOL_GROUP, ID $group."
   fi
-  tool=$(jq -r --arg path "$path" --arg group "$TOOL_GROUP" --arg image "$TOOL_REPOSITORY" \
-    '[.registries[]? | select(.path == $path) | .groups[]? | select(.name == $group) | .tools[]?
-      | select(.image == $image)][0].id // empty' <<<"$tree")
-  if [[ -z $tool ]]; then
-    api_call '{"id": 1}' POST tool/register "$(jq -cn --arg image "$TOOL_REPOSITORY" --argjson group "$group" \
+  # A tool of the platform is a repository, its tags being its versions, so a repository is
+  # registered once however many tags of it the sandbox holds. Each is registered here rather than
+  # left to the registry's notification of its push: on a first run every push happens before the
+  # registry above is registered, and an event the API cannot place a registry for is refused.
+  # On a run that adds a tool the registry does reach the API, which registers the repository
+  # itself, and the refusal that follows says it exists in this group already
+  # (error.tool.already.exists in the API's messages.properties) — the answer this wants. Its
+  # .in.registry sibling is not: that one says another registry holds the image, which leaves the
+  # sandbox's own tool unregistered.
+  mapfile -t repositories < <(printf '%s\n' "${TOOLS[@]%:*}" | awk '!seen[$0]++')
+  errors=$(mktemp)
+  for repository in "${repositories[@]}"; do
+    tool=$(jq -r --arg path "$path" --arg group "$TOOL_GROUP" --arg image "$repository" \
+      '[.registries[]? | select(.path == $path) | .groups[]? | select(.name == $group) | .tools[]?
+        | select(.image == $image)][0].id // empty' <<<"$tree")
+    [[ -z $tool ]] || continue
+    tags=$(printf '%s\n' "${TOOLS[@]}" | sed -n "s|^$repository:||p" | paste -sd ' ')
+    # In a subshell: api_call ends the command it runs in when the API refuses.
+    if (api_call '{"id": 1}' POST tool/register "$(jq -cn --arg image "$repository" --argjson group "$group" \
       '{image: $image, toolGroupId: $group, cpu: "1", ram: "1Gi", defaultCommand: "sleep 30",
-        description: "CentOS 7, the tool the dev sandbox runs"}')" >/dev/null
-    log "Registered the tool $TOOL_REPOSITORY, whose tag $TOOL_TAG the master's registry holds."
-  fi
+        description: "A tool the dev sandbox registers"}')" >/dev/null 2>"$errors"); then
+      cat "$errors" >&2
+      log "Registered the tool $repository; the master's registry holds $tags of it."
+    elif grep -q 'already exists in group' "$errors"; then
+      log "The tool $repository is registered already, by the registry's notification of its push."
+    else
+      # api_call's own message, prefix and all, is in the file: replayed, it needs no die of ours.
+      cat "$errors" >&2
+      rm -f "$errors"
+      exit 1
+    fi
+  done
+  rm -f "$errors"
 }
 
-# services-configure: the region, the preferences, the registry and the tool, once the API answers;
+# services-configure: the region, the preferences, the registry and its tools, once the API answers;
 # then what the API reads back of them. With the search or the billing service, the API's search
 # preferences too, which its searches and its billing reports read the Elasticsearch by.
 cmd_services_configure() {
@@ -925,7 +1125,7 @@ Sandbox $name: the API runs here, in the container $(service_container "$name" a
   admin token   $(admin_token_file "$name"), for $ADMIN_USER
   settings      $(api_properties_file "$name")
   region        $SANDBOX_REGION, ID $region
-  registry      $(recorded "$name" registry_path), with $TOOL_REPOSITORY:$TOOL_TAG
+  registry      $(recorded "$name" registry_path), with ${TOOLS[*]}
                 its login: $REGISTRY_USER, $(registry_password_file "$name")
                 it notifies $(recorded "$name" api_url)$REGISTRY_NOTIFY_PATH
   run IDs       from $(recorded "$name" run_id_base)
@@ -933,6 +1133,14 @@ Sandbox $name: the API runs here, in the container $(service_container "$name" a
   pipe-common   $(pipe_common_served "$name")
   log           sandbox.sh services --log
 EOF
+  if [[ $SERVICES_IDP = 1 ]]; then
+    printf '  %-13s the sandbox'\''s own, at https://localhost:%s/, in the container %s\n' \
+      identity "$IDP_PUBLISHED_PORT" "$(service_container "$name" idp)"
+    printf '  %-13s its admin is %s, and /admin there manages its users; README.md has the password\n' \
+      '' "$IDP_ADMIN_USER"
+    printf '  %-13s sign in at %s, published on 127.0.0.1 only; everyone who reaches it signs in\n' \
+      '' "$(sp_endpoint_id)"
+  fi
   if [[ -n $SERVICES_WITH ]]; then
     printf '  %-13s http://%s:%s on the network, in the container %s\n' elasticsearch \
       "$ELASTICSEARCH_HOST" "$ELASTICSEARCH_PORT" "$(service_container "$name" elasticsearch)"

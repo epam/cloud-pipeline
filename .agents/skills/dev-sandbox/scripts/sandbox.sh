@@ -43,19 +43,21 @@ Commands:
                                and the VPC through the SOCKS proxy at
                                cp-sandbox-<name>-master:1080; the master's <private IP>:9999
                                reaches api:9999 there. --stop closes it.
-  services [--name <name>] [--with <services>] [--pipe-common-from-checkout] [--build] [--stop]
-           [--log [<container>] [--tail <lines>]]
+  services [--name <name>] [--with <services>] [--idp] [--pipe-common-from-checkout] [--build]
+           [--stop] [--log [<container>] [--tail <lines>]]
                                Run the platform's API here, built from this checkout, with its
                                database, on the sandbox's network, and configure it for the
                                sandbox: region, preferences, the master's registry and a tool.
                                Needs the tunnel. --with billing,search,monitoring, or all, runs
-                               those services too, with an Elasticsearch.
+                               those services too, with an Elasticsearch. --idp runs an identity
+                               provider of the sandbox's own, registers the API with it and
+                               publishes the API's port, to sign in through it in a browser.
                                --pipe-common-from-checkout serves the runs this checkout's
                                workflows/pipe-common in place of the published build's; without
                                it, the build's is served again. --build builds the jars again;
                                --stop removes the containers and keeps the volumes; --log shows
-                               the log of the API, or of db, elasticsearch, billing, search or
-                               monitoring, its tokens and credentials blanked out.
+                               the log of the API, or of db, elasticsearch, billing, search,
+                               monitoring or idp, its tokens and credentials blanked out.
   api [--name <name>] [--jq <filter>] <GET|POST|PUT|DELETE> <path> [<json body>]
                                One call to the REST API of the API services runs, as its admin, at
                                <path> under https://api:9999/pipeline/restapi/. Writes the payload,

@@ -65,6 +65,10 @@ reset_config() {
   CP_SANDBOX_MASTER_INSTANCE_TYPE=t3.medium
   CP_SANDBOX_WORKER_INSTANCE_TYPE=t3.medium
   CP_SANDBOX_TTL_HOURS=48
+  # A list of one, as the default of lib/config.sh is. It is not read from there: this file sources
+  # no config.sh, whose own locals shellcheck -x would read into every test that sources this.
+  # sandbox-test.sh checks the declared default itself, against the commands under --dry-run.
+  CP_SANDBOX_TOOLS_LIST=cloud-pipeline:tools-base-rockylinux-8-0.25
   SG_VPC=
 }
 # Nothing waits between polls.

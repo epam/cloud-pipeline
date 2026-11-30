@@ -615,10 +615,11 @@ function configure_package_manager {
                               /etc/apt/sources.list.d/tensorRT.list
 
                         # todo: Remove these dependencies because their installation requires internet access
-                        if ! check_installed curl || ! check_installed gpg; then
+                        # apt before 1.5 (Ubuntu 16.04, Debian 9) has no https method without apt-transport-https
+                        if ! check_installed curl || [ ! -e /usr/lib/apt/methods/https ]; then
                             echo "Installing additional dependencies using default apt repos..."
                             apt-get update -qq -y --allow-insecure-repositories && \
-                            apt-get install curl apt-transport-https gnupg -y -qq
+                            apt-get install curl apt-transport-https -y -qq
                         fi
 
                         if check_cp_cap CP_CAP_OFFLINE; then
@@ -628,14 +629,18 @@ function configure_package_manager {
                         fi
 
                         echo "Enabling Cloud Pipeline apt repo..."
-                        sed -i "\|${CP_REPO_BASE_URL}|d" /etc/apt/sources.list && \
-                        curl -sk "${CP_REPO_BASE_URL_DEFAULT}/cloud-pipeline.key" | apt-key add - && \
-                        sed -i "1 i\deb ${CP_REPO_BASE_URL} stable main" /etc/apt/sources.list && \
+                        # The repo is trusted rather than checked with a key: apt 2.9+ (Ubuntu 25.10+) has no apt-key,
+                        # and most capability scripts install from the repo without --allow-unauthenticated.
+                        # The older runs put it into /etc/apt/sources.list, which a committed image may still carry
+                        { [ ! -f /etc/apt/sources.list ] || sed -i "\|${CP_REPO_BASE_URL}|d" /etc/apt/sources.list; } && \
+                        mkdir -p /etc/apt/sources.list.d && \
+                        echo "deb [trusted=yes] ${CP_REPO_BASE_URL} stable main" > /etc/apt/sources.list.d/cloud-pipeline.list && \
                         apt-get update -qq -y --allow-insecure-repositories
 
                         if [ $? -ne 0 ]; then
                             echo "[ERROR] (attempt: $_CP_REPO_RETRY_ITER) Failed to configure $CP_REPO_BASE_URL for the apt, removing the repo"
-                            sed -i  "\|${CP_REPO_BASE_URL}|d" /etc/apt/sources.list
+                            rm -f /etc/apt/sources.list.d/cloud-pipeline.list
+                            [ ! -f /etc/apt/sources.list ] || sed -i  "\|${CP_REPO_BASE_URL}|d" /etc/apt/sources.list
                         else
                             echo "Using apt repo $CP_REPO_BASE_URL..."
                             break
@@ -676,12 +681,18 @@ function get_install_command_by_current_distr {
       for _TOOL_TO_CHECK in $_TOOLS_TO_INSTALL; do
             check_package_installed "$_TOOL_TO_CHECK"
             if [ $? -ne 0 ]; then
-                  # Rocky Linux and RHEL images may have coreutils-single instead of coreutils: it has the same
-                  # commands, and yum fails to install coreutils next to it. Checked with rpm itself, as
-                  # CP_IGNORE_INSTALLED_PACKAGES does not make coreutils installable next to it
+                  # The RPM-based images (e.g. Rocky Linux, RHEL, Amazon Linux 2023) may have coreutils-single instead
+                  # of coreutils, and curl-minimal instead of curl. Each has the commands of the full package, and yum
+                  # fails the whole install if the full package is asked for next to it. Checked with rpm itself, as
+                  # CP_IGNORE_INSTALLED_PACKAGES does not make the full package installable next to it
                   if [ "$_TOOL_TO_CHECK" == "coreutils" ] && \
-                     { [ "$CP_OS" == "rocky" ] || [ "$CP_OS" == "rhel" ]; } && \
                      check_installed "rpm" && rpm -q coreutils-single &> /dev/null; then
+                        echo "[INFO] coreutils is not installed: the image has coreutils-single, which has the same commands" >&2
+                        continue
+                  fi
+                  if [ "$_TOOL_TO_CHECK" == "curl" ] && \
+                     check_installed "rpm" && rpm -q curl-minimal &> /dev/null; then
+                        echo "[INFO] curl is not installed: the image has curl-minimal, its curl supports file, ftp(s) and http(s) only" >&2
                         continue
                   fi
                   _TOOLS_TO_INSTALL_VERIFIED="$_TOOLS_TO_INSTALL_VERIFIED $_TOOL_TO_CHECK"
@@ -1330,24 +1341,38 @@ function symlink_common_locations {
       fi
       user_create_home "$_OWNER" "$_OWNER_HOME"
 
+      # CP_HOME_SYMLINKS_DISABLED skips every symlink below, CP_HOME_CLOUD_DATA_SYMLINK_DISABLED and
+      # CP_HOME_WORKDIR_SYMLINK_DISABLED skip one each. A disabled symlink is not created, and one that is already
+      # in the home dir is left as it is. The /cloud-data/ and $SHARED_WORK_FOLDER folders are created either way.
+
       # Create symlinks to /cloud-data with mounted buckets into account's home dir
       mkdir -p /cloud-data/
-      if [ -L $_OWNER_HOME/cloud-data ]; then
-        unlink $_OWNER_HOME/cloud-data
+      if check_cp_cap CP_HOME_SYMLINKS_DISABLED || check_cp_cap CP_HOME_CLOUD_DATA_SYMLINK_DISABLED; then
+        echo "Symlink $_OWNER_HOME/cloud-data is disabled, it will not be created"
+      else
+        if [ -L $_OWNER_HOME/cloud-data ]; then
+          unlink $_OWNER_HOME/cloud-data
+        fi
+        [ -d /cloud-data/ ] && ln -s -f /cloud-data/ $_OWNER_HOME/cloud-data || echo "/cloud-data/ not found, no buckets will be available"
       fi
-      [ -d /cloud-data/ ] && ln -s -f /cloud-data/ $_OWNER_HOME/cloud-data || echo "/cloud-data/ not found, no buckets will be available"
 
       # Create symlinks to /common with cluster share fs into account's home dir
       mkdir -p "$SHARED_WORK_FOLDER"
-      if [ -L $_OWNER_HOME/workdir ]; then
-        unlink $_OWNER_HOME/workdir
+      if check_cp_cap CP_HOME_SYMLINKS_DISABLED || check_cp_cap CP_HOME_WORKDIR_SYMLINK_DISABLED; then
+        echo "Symlink $_OWNER_HOME/workdir is disabled, it will not be created"
+      else
+        if [ -L $_OWNER_HOME/workdir ]; then
+          unlink $_OWNER_HOME/workdir
+        fi
+        [ -d $SHARED_WORK_FOLDER ] && ln -s -f $SHARED_WORK_FOLDER $_OWNER_HOME/workdir || echo "$SHARED_WORK_FOLDER not found, no shared fs will be available in $_OWNER_HOME"
       fi
-      [ -d $SHARED_WORK_FOLDER ] && ln -s -f $SHARED_WORK_FOLDER $_OWNER_HOME/workdir || echo "$SHARED_WORK_FOLDER not found, no shared fs will be available in $_OWNER_HOME"
 
       # Create symlinks to /code-repository with gitfs repository into account's home dir
       local _REPOSITORY_MOUNT_SRC="${REPOSITORY_MOUNT}/${PIPELINE_NAME}/current"
       local _REPOSITORY_HOME="$_OWNER_HOME/code-repository"
-      if [ ! -z "$GIT_REPO" ] && [ -d "$_REPOSITORY_MOUNT_SRC" ]; then
+      if check_cp_cap CP_HOME_SYMLINKS_DISABLED; then
+            echo "Symlinks in $_OWNER_HOME are disabled, no code repository symlink will be created"
+      elif [ ! -z "$GIT_REPO" ] && [ -d "$_REPOSITORY_MOUNT_SRC" ]; then
             if [ -L "$_REPOSITORY_HOME/${PIPELINE_NAME}" ]; then
                   unlink "$_REPOSITORY_HOME/${PIPELINE_NAME}"
             fi
@@ -2638,7 +2663,7 @@ echo "-"
 # Force SystemD capability if the Kubernetes is requested
 if ( check_cp_cap "CP_CAP_SYSTEMD_CONTAINER" || check_cp_cap "CP_CAP_KUBE" ) \
     && check_installed "systemctl" && \
-    [ "$CP_OS" == "centos" ] || [ "$CP_OS" == "rocky" ] || [ "$CP_OS" == "rhel" ]; then
+    ( [ "$CP_OS" == "centos" ] || [ "$CP_OS" == "rocky" ] || [ "$CP_OS" == "rhel" ] ); then
 
         # Make sure sysctl is available
         _SYSCTL_INSTALL_COMMAND=
@@ -2861,6 +2886,12 @@ if [ "$CP_CAP_NFS_MNT_OBSERVER_DISABLED" == "true" ]; then
 elif [ "$CP_SENSITIVE_RUN" == "true" ]; then
     echo "NFS event watching is disabled for sensitive runs"
 else
+    # sysctl comes with procps (procps-ng on Rocky Linux and RHEL), which some images do not have
+    if ! check_installed "sysctl"; then
+        _SYSCTL_INSTALL_COMMAND=
+        get_install_command_by_current_distr _SYSCTL_INSTALL_COMMAND "procps"
+        eval "$_SYSCTL_INSTALL_COMMAND"
+    fi
     inotify_watchers=${CP_CAP_NFS_MNT_OBSERVER_RUN_WATCHERS:-65535}
     sysctl -w fs.inotify.max_user_watches=$inotify_watchers
     sysctl -w fs.inotify.max_queued_events=$((inotify_watchers*2))

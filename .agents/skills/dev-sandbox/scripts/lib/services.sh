@@ -13,12 +13,12 @@ DB_NAME=pipeline
 DB_USER=pipeline
 DB_PASSWORD=pipeline
 DB_WAIT_SECONDS=120
-GRADLE_IMAGE=eclipse-temurin:8-jdk
+GRADLE_IMAGE=eclipse-temurin:21-jdk
 # Gradle's home and cache, in the local state root, which the developer owns.
 GRADLE_HOME_DIR_NAME=.gradle-home
 # The lightest build that gives a runnable API jar, which serves launch.sh and init.sh from the
 # checkout, and the tool that mints the API's tokens.
-GRADLE_TASKS=":api:bootRepackage :jwt-generator:shadowJar"
+GRADLE_TASKS=":api:bootJar :jwt-generator:shadowJar"
 API_JAR=api/build/libs/pipeline.jar
 JWT_GENERATOR_JAR=jwt-generator/build/libs/jwt-generator.jar
 API_JAVA_OPTIONS="-Xmx2g -Djava.security.egd=file:/dev/./urandom"
@@ -44,7 +44,9 @@ SERVICE_STARTED_PATTERN='Started [A-Za-z0-9_.$]+ in [0-9.]+ seconds'
 SERVICE_FAILED_TEXT='Application run failed'
 SERVICE_CAUSE_LINES=5
 # The containers services runs, in the order --stop removes them: each before what it uses.
-SERVICE_ROLES="billing search monitoring api elasticsearch db"
+SERVICE_ROLES="billing search monitoring api elasticsearch db idp"
+# How long the identity provider has to serve its metadata once its container runs.
+IDP_WAIT_SECONDS=120
 # The words in the name of a variable whose value redact_secrets blanks out: CP_ACCOUNT_KEY_1,
 # AWS_SESSION_TOKEN, SSH_PASS and the like, and CP_ACCOUNT_ID_1, the AWS access key ID.
 SECRET_NAME_PATTERN='KEY|SECRET|TOKEN|PASS|CREDENTIAL|ACCOUNT_ID'
@@ -230,24 +232,53 @@ file_mtime() {
 }
 
 # api_config_hash <name>: what the API's container starts from — its image, the jar, its settings,
-# the public halves of its keys, and when the config file changed, which nothing here opens — so
-# that a container started from the same is left running.
+# the public halves of its keys, the metadata and the key of the sandbox's own identity provider
+# where there is one, and when the config file changed, which nothing here opens — so that a
+# container started from the same is left running.
 api_config_hash() {
-  local dir=$STATE_ROOT/$1
+  local dir=$STATE_ROOT/$1 file
   {
     printf '%s\n' "$API_IMAGE"
     if [ -f "$ENV_FILE" ]; then
       printf 'config %s\n' "$(file_mtime "$ENV_FILE")"
     fi
     cat "$dir/api.jar" "$dir/api.properties" "$dir/api.env" "$dir/api-tls.crt" "$dir/jwt-public-key.pem"
+    for file in "$IDP_METADATA_NAME" "$API_SSO_CERT_NAME"; do
+      [ ! -f "$dir/$file" ] || cat "$dir/$file"
+    done
   } | git hash-object --stdin | cut -c1-12
+}
+
+# api_setting <name> <file> <key>: a value the tools image wrote into one of the API's settings
+# files, api.env or api.properties, which hold no secret. Read with sed: jq is in the tools image,
+# and this runs on the workstation.
+api_setting() {
+  local file=$STATE_ROOT/$1/$2 key=${3//./\\.}
+  [ -f "$file" ] || return 0
+  sed -n "s/^$key=//p" "$file" | head -n 1
+}
+
+# api_publish <name>: the port mapping the API's container needs, or nothing. Where the sandbox
+# runs its own identity provider, whose metadata start_idp has written, the browser signs in at the
+# service provider address the API names and posts the assertion back there, so its port is
+# published: on the loopback address alone, since whoever reaches it signs in. Without a provider
+# nothing is published: the API takes the admin's token, and a published port would be an open
+# door.
+api_publish() {
+  local port
+  [ -f "$STATE_ROOT/$1/$IDP_METADATA_NAME" ] || return 0
+  port=$(api_setting "$1" api.properties server.port)
+  [ -n "$port" ] || die "api.properties of sandbox $1 sets no server.port, so the API's port \
+cannot be published for the identity provider: set it in the dev profile those settings are \
+rendered from, api/profiles/dev/application.properties"
+  printf '127.0.0.1:%s:%s\n' "$port" "$port"
 }
 
 # start_api <name>: the API, on the sandbox's network as api, where the tunnel's remote forward
 # leads, started again when what it starts from has changed.
 start_api() {
-  local name=$1 dir=$STATE_ROOT/$1 container state hash
-  local -a credentials=()
+  local name=$1 dir=$STATE_ROOT/$1 container state hash publish
+  local -a credentials=() published=()
   container=$(service_container "$name" api)
   if [ "$HOST_DRY_RUN" = 1 ]; then
     hash='dry-run'
@@ -276,15 +307,110 @@ start_api() {
   if [ -f "$ENV_FILE" ]; then
     credentials+=(--env-file "$ENV_FILE")
   fi
+  publish=$(api_publish "$name")
+  if [ -n "$publish" ]; then
+    published=(--publish "$publish")
+  fi
   # shellcheck disable=SC2086 # API_JAVA_OPTIONS is a list of words
   docker_change run --detach --init --name "$container" --label "$LABEL_SANDBOX=$name" \
     --label "$LABEL_ROLE=api" --label "$LABEL_CONFIG=$hash" \
     --network "$(sandbox_network "$name")" --network-alias api \
+    ${published[@]+"${published[@]}"} \
     --cap-add NET_ADMIN --device /dev/net/tun \
     --volume "$REPO_ROOT:$REPO_ROOT:ro" --volume "$dir:$dir:ro" \
     ${credentials[@]+"${credentials[@]}"} --env-file "$dir/api.env" \
     "$API_IMAGE" java $API_JAVA_OPTIONS -jar "$dir/api.jar" \
     "--spring.config.location=file:$dir/api.properties" >/dev/null
+}
+
+# start_idp <name>: the sandbox's own identity provider, the platform's cp-idp image on the
+# sandbox's network as IDP_HOST, published on 127.0.0.1 for the browser the sign-in happens in. Its
+# keys come from the sandbox's local state, read-only, and its users from a volume of its own, so
+# that they outlive the container. A container that runs on the same image and keys is left as it
+# is. Then the service provider is registered with it, and its metadata written where the API's
+# container reads it, so that nothing of an identity provider outside is needed.
+start_idp() {
+  local name=$1 container volume state pki hash
+  container=$(service_container "$name" idp)
+  volume=$(service_volume "$name" idp)
+  pki=$STATE_ROOT/$name/$IDP_PKI_DIR_NAME
+  hash='idp-dry-run'
+  if [ "$HOST_DRY_RUN" = 0 ]; then
+    [ -f "$pki/$IDP_SIGNING_CERT_NAME" ] || die "sandbox $name has no identity provider keys in \
+$pki, which services --idp makes"
+    hash=$({ printf '%s\n' "$IDP_IMAGE"; cat "$pki"/*.pem; } | git hash-object --stdin | cut -c1-12)
+  fi
+  state=$(container_state "$name" idp)
+  if [ "$state" = running ] && [ "$(container_label "$name" idp "$LABEL_CONFIG")" = "$hash" ]; then
+    log "The identity provider $container is running already, on the same image and keys."
+  else
+    if [ -n "$state" ]; then
+      docker_change rm --force "$container" >/dev/null
+    fi
+    if ! docker volume inspect "$volume" >/dev/null 2>&1; then
+      docker_change volume create --label "$LABEL_SANDBOX=$name" "$volume" >/dev/null
+    fi
+    if ! docker image inspect "$IDP_IMAGE" >/dev/null 2>&1; then
+      docker_change pull --quiet "$IDP_IMAGE" >/dev/null
+    fi
+    docker_change run --detach --init --name "$container" --label "$LABEL_SANDBOX=$name" \
+      --label "$LABEL_ROLE=idp" --label "$LABEL_CONFIG=$hash" \
+      --network "$(sandbox_network "$name")" --network-alias "$IDP_HOST" \
+      --publish "127.0.0.1:$IDP_PUBLISHED_PORT:$IDP_PORT" \
+      --volume "$pki:$IDP_PKI_IN_CONTAINER:ro" --volume "$volume:$(dirname "$IDP_PROFILE_DB")" \
+      "$IDP_IMAGE" >/dev/null
+  fi
+  [ "$HOST_DRY_RUN" = 0 ] || return 0
+  wait_for_idp "$name" "$container"
+  register_sp_with_idp "$name" "$container"
+  write_idp_metadata_file "$name" "$container"
+}
+
+# wait_for_idp <name> <container>: until the identity provider serves its metadata, which it does
+# once its users are set up and its web server listens.
+wait_for_idp() {
+  local name=$1 container=$2 deadline=$((SECONDS + IDP_WAIT_SECONDS))
+  until docker exec "$container" curl --silent --insecure --fail --output /dev/null \
+    "https://localhost:$IDP_PORT/metadata"; do
+    if [ "$(container_state "$name" idp)" != running ] || [ "$SECONDS" -ge "$deadline" ]; then
+      show_service_log "$name" idp
+      die "the identity provider in $container did not start within $IDP_WAIT_SECONDS seconds"
+    fi
+    sleep 2
+  done
+}
+
+# register_sp_with_idp <name> <container>: the connection the identity provider checks the API's
+# authentication requests against — its issuer, and the certificate of the key the API signs them
+# with — as the platform's installer registers one (idp_register_app in configure-utils.sh).
+# Registered again on every run, which the identity provider takes as an update.
+register_sp_with_idp() {
+  local name=$1 container=$2 issuer
+  issuer=$(api_setting "$name" api.properties server.ssl.endpoint.id)
+  [ -n "$issuer" ] || die "api.properties of sandbox $name names no server.ssl.endpoint.id, so \
+there is no issuer to register with its identity provider"
+  docker exec "$container" saml-idp add-connection "$issuer" --certificate \
+    "$IDP_PKI_IN_CONTAINER/$IDP_SP_CERT_NAME" --profileDatabase "$IDP_PROFILE_DB" >/dev/null ||
+    die "could not register $issuer with the identity provider in $container"
+  log "Registered $issuer with the sandbox's identity provider, with the API's own certificate."
+}
+
+# write_idp_metadata_file <name> <container>: the identity provider's metadata, where the API's
+# container reads it. Fetched inside the container, with the Host header of the address the browser
+# reaches it by, so that the sign-in URLs the metadata carries are that address and not the one on
+# the Docker network — as the platform's installer fetches it (configure_idp_metadata in
+# install-utils.sh).
+write_idp_metadata_file() {
+  local container=$2 file=$STATE_ROOT/$1/$IDP_METADATA_NAME metadata
+  metadata=$(docker exec "$container" curl --silent --insecure --fail \
+    --header "Host: localhost:$IDP_PUBLISHED_PORT" "https://localhost:$IDP_PORT/metadata") ||
+    die "could not read the metadata of the identity provider in $container"
+  case $metadata in
+    *IDPSSODescriptor*) ;;
+    *) die "the identity provider in $container served no SAML identity provider metadata" ;;
+  esac
+  printf '%s\n' "$metadata" >"$file"
+  log "Wrote the identity provider's metadata to $file, for the API to read."
 }
 
 # elasticsearch_image: the Elasticsearch image the platform's search runs.
@@ -495,6 +621,11 @@ stop_services() {
   for service in $SERVICE_ROLES; do
     container=$(service_container "$name" "$service")
     [ -n "$(container_state "$name" "$service")" ] || continue
+    if [ "$service" = idp ] && [ "$HOST_DRY_RUN" = 0 ]; then
+      # Its metadata goes with it: it names a provider that no longer answers, and the API would
+      # read it again on the next services and publish its port for a sign-in that cannot finish.
+      rm -f "$STATE_ROOT/$name/$IDP_METADATA_NAME"
+    fi
     docker_change rm --force "$container" >/dev/null
     removed=$removed${removed:+, }$container
   done
@@ -547,13 +678,14 @@ start_optional_services() {
   done
 }
 
-# cmd_services [--name <name>] [--with <services>] [--pipe-common-from-checkout] [--build] [--stop]
-# [--log [<service>] [--tail <lines>]] [--dry-run]: runs the platform's API here, against the
-# sandbox, and the optional services named, stops them, or shows the log of one.
+# cmd_services [--name <name>] [--with <services>] [--idp] [--pipe-common-from-checkout] [--build]
+# [--stop] [--log [<service>] [--tail <lines>]] [--dry-run]: runs the platform's API here, against
+# the sandbox, with the optional services named and an identity provider of the sandbox's own,
+# stops them, or shows the log of one.
 cmd_services() {
   local name='' stop=0 build=0 show_log=0 log_service=api lines=$API_LOG_DEFAULT_LINES network subnets
   local services='' service
-  local -a dry=() with=() pipe_common=()
+  local -a dry=() with=() pipe_common=() idp=()
   while [ $# -gt 0 ]; do
     case $1 in
       --name) name=$(option_value "$1" "${2-}"); shift 2 ;;
@@ -562,6 +694,7 @@ cmd_services() {
         [ -n "$services" ] || die "--with names no service; the services are $OPTIONAL_SERVICES, or all"
         shift 2
         ;;
+      --idp) idp=(--idp); shift ;;
       --pipe-common-from-checkout) pipe_common=(--pipe-common-from-checkout); shift ;;
       --build) build=1; shift ;;
       --stop) stop=1; shift ;;
@@ -610,11 +743,15 @@ cmd_services() {
   subnets=$(docker network inspect --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}' "$network" \
     2>/dev/null || true)
   run_in_tools bash "$SCRIPTS_DIR/in-tools.sh" services-prepare --name "$name" \
-    --docker-subnets "$subnets" ${with[@]+"${with[@]}"} ${dry[@]+"${dry[@]}"}
+    --docker-subnets "$subnets" ${with[@]+"${with[@]}"} ${idp[@]+"${idp[@]}"} ${dry[@]+"${dry[@]}"}
   mint_admin_token "$name"
   mint_registry_token "$name"
   run_in_tools bash "$SCRIPTS_DIR/in-tools.sh" services-master --name "$name" \
     ${pipe_common[@]+"${pipe_common[@]}"} ${dry[@]+"${dry[@]}"}
+  # Before the API, which reads the metadata it writes, and signs what it registers there.
+  if [ "${#idp[@]}" -gt 0 ]; then
+    start_idp "$name"
+  fi
   start_db "$name"
   # Started early, as it starts slowly, and waited for once the API is configured.
   if [ -n "$services" ]; then
@@ -627,7 +764,7 @@ cmd_services() {
     run_in_tools bash "$SCRIPTS_DIR/in-tools.sh" services-wait --name "$name" --dry-run
     restart_sequences "$name"
     run_in_tools bash "$SCRIPTS_DIR/in-tools.sh" services-configure --name "$name" \
-      ${with[@]+"${with[@]}"} --dry-run
+      ${with[@]+"${with[@]}"} ${idp[@]+"${idp[@]}"} --dry-run
     start_optional_services "$name" "$services"
     return 0
   fi
@@ -637,6 +774,6 @@ cmd_services() {
   fi
   restart_sequences "$name"
   TOOLS_SANDBOX=$name run_in_tools bash "$SCRIPTS_DIR/in-tools.sh" services-configure --name "$name" \
-    ${with[@]+"${with[@]}"}
+    ${with[@]+"${with[@]}"} ${idp[@]+"${idp[@]}"}
   start_optional_services "$name" "$services"
 }
