@@ -6,9 +6,9 @@
 #     reach the platform's nodes, the master's registry and the master's private address, where
 #     the nodes reach this API;
 #   - makes the keystore the API serves HTTPS with, and the metadata its SAML setup reads: the
-#     identity provider's, fetched from SANDBOX_IDP_METADATA_URL, or one of an identity provider
-#     that is not there; and has Java trust the API's certificate, which the API checks
-#     base.api.host against;
+#     metadata of the identity provider services --idp runs, or one of an identity provider that is
+#     not there; and has Java trust the API's certificate, which the API checks base.api.host
+#     against;
 #   - exports the secrets the API's settings name, read from their files;
 #   - copies the kubeconfig to ~/.kube/config, where the node scripts read it;
 #   - copies the sandbox's SSH key to SANDBOX_NODE_SSH_KEY, for root only, which the API logs in
@@ -27,10 +27,14 @@ API_HOME=/var/lib/cp-sandbox-api
 # under CP_API_SSO_CONFIG. SSO_ALIAS is the key it signs with, saml.sign.key in the API's settings.
 IDP_METADATA_FILE=$API_HOME/sso/cp-api-srv-fed-meta.xml
 IDP_STORE_FILE=$API_HOME/sso/store.jks
-IDP_FETCH_SECONDS=30
-IDP_FETCH_RETRIES=2
 SSO_ALIAS=sso
-SSO_STORE_NAME=store.jks
+# What services --idp leaves in the sandbox's local state: the metadata of the identity provider it
+# runs, and the key pair the API signs its authentication requests with, which that provider has
+# the certificate of. The same names as in scripts/lib/common.sh, which writes them, and
+# api-entrypoint-test.sh checks the two agree.
+IDP_METADATA_NAME=idp-metadata.xml
+API_SSO_KEY_NAME=api-sso-private-key.pem
+API_SSO_CERT_NAME=api-sso-public-cert.pem
 STORE_PASSWORD=changeit
 TUN_DEVICE=tun0
 TUN_ADDRESS=198.18.0.1/15
@@ -70,42 +74,24 @@ SOCKS proxy; the API starts all the same, but cannot reach the VPC until the tun
   done
 }
 
-# import_signing_key: the key the API signs its SAML authentication requests with, taken from the
-# keystore of SANDBOX_API_SSO_DIR, whose certificate an identity provider has registered as the
-# service provider's. Only that key is taken: Tomcat keeps serving the sandbox's own certificate,
-# which the platform's nodes reach the API by, and which the API checks base.api.host against.
-import_signing_key() {
-  local store=$SANDBOX_API_SSO_DIR/$SSO_STORE_NAME
-  if [[ ! -f $store ]]; then
-    log "no $SSO_STORE_NAME in $SANDBOX_API_SSO_DIR, which SANDBOX_API_SSO_DIR names"
-    exit 1
-  fi
-  if ! keytool -importkeystore -noprompt -srckeystore "$store" -srcstorepass "$STORE_PASSWORD" \
-    -srcalias "$SSO_ALIAS" -destkeystore "$IDP_STORE_FILE" -deststoretype JKS \
-    -deststorepass "$STORE_PASSWORD" -destkeypass "$STORE_PASSWORD" -destalias "$SSO_ALIAS" \
-    >/dev/null 2>&1; then
-    log "could not take the $SSO_ALIAS key of $store: it holds no such key, or its password is \
-not the one the API's settings name"
-    exit 1
-  fi
-  log "the API signs its authentication requests with the $SSO_ALIAS key of $store"
-}
-
-# Tomcat serves HTTPS with the key under the alias ssl, which is the sandbox's own: the platform's
-# nodes reach the API at the master's address, and the API checks base.api.host against that
-# certificate. The API's SAML setup signs its authentication requests with the key under sso, the
-# sandbox's own as well, unless SANDBOX_API_SSO_DIR names a keystore holding one an identity
-# provider has registered.
+# Tomcat serves HTTPS with the key under the alias ssl, which is the sandbox's TLS key: the
+# platform's nodes reach the API at the master's address, and the API checks base.api.host against
+# that certificate. The API's SAML setup signs its authentication requests with the key under sso,
+# the one services --idp makes for the service provider where it has run.
 make_keystore() {
-  local alias
+  local alias cert key
   mkdir -p "$API_HOME/sso"
   rm -f "$IDP_STORE_FILE"
   for alias in ssl sso; do
-    if [[ $alias == "$SSO_ALIAS" && -n ${SANDBOX_API_SSO_DIR:-} ]]; then
-      import_signing_key
-      continue
+    cert=$SANDBOX_DIR/api-tls.crt
+    key=$SANDBOX_DIR/api-tls-key.pem
+    # The key pair services --idp makes for the service provider, which the identity provider it
+    # runs has the certificate of; without one, the API's own TLS key signs, and nothing checks it.
+    if [[ $alias == "$SSO_ALIAS" && -f $SANDBOX_DIR/$API_SSO_CERT_NAME ]]; then
+      cert=$SANDBOX_DIR/$API_SSO_CERT_NAME
+      key=$SANDBOX_DIR/$API_SSO_KEY_NAME
     fi
-    openssl pkcs12 -export -in "$SANDBOX_DIR/api-tls.crt" -inkey "$SANDBOX_DIR/api-tls-key.pem" \
+    openssl pkcs12 -export -in "$cert" -inkey "$key" \
       -name "$alias" -passout "pass:$STORE_PASSWORD" -out "$API_HOME/$alias.p12"
     keytool -importkeystore -noprompt -srckeystore "$API_HOME/$alias.p12" -srcstoretype PKCS12 \
       -srcstorepass "$STORE_PASSWORD" -destkeystore "$IDP_STORE_FILE" -deststoretype JKS \
@@ -114,37 +100,18 @@ make_keystore() {
   done
 }
 
-# fetch_idp_metadata <url>: the metadata of the identity provider the sandbox signs in through,
-# which the API reads in place of the one below. A body that is not identity provider metadata
-# stops the container here: the API would otherwise fail to start on it, leaving a Spring stack
-# trace in its log in place of a line saying what is wrong.
-fetch_idp_metadata() {
-  local url=$1 fetched=$IDP_METADATA_FILE.fetched
-  if ! curl --silent --show-error --fail --location --retry "$IDP_FETCH_RETRIES" \
-    --max-time "$IDP_FETCH_SECONDS" --output "$fetched" "$url"; then
-    rm -f "$fetched"
-    log "could not fetch the identity provider's metadata from $url"
-    exit 1
-  fi
-  if ! grep -q 'EntityDescriptor' "$fetched" || ! grep -q 'IDPSSODescriptor' "$fetched"; then
-    rm -f "$fetched"
-    log "$url answered no SAML identity provider metadata: no EntityDescriptor with an IDPSSODescriptor in it"
-    exit 1
-  fi
-  mv "$fetched" "$IDP_METADATA_FILE"
-  log "the API signs users in through the identity provider at $url"
-}
-
 # The API's SAML setup reads its identity provider's metadata as it starts, and the API fails to
-# start without metadata it can parse. With SANDBOX_IDP_METADATA_URL, that is the metadata of the
-# identity provider it names, and the API's port is published on the workstation's loopback address
-# for the browser (lib/services.sh). Without it, the sandbox has no identity provider, so the
-# metadata names one that is not there: the API's own certificate, and a sign-in address nothing
-# serves. Its REST API takes the JWT tokens either way.
+# start without metadata it can parse. Where services --idp has run, that is the metadata of the
+# identity provider it runs, which it has written beside the sandbox's other state, with the
+# sign-in URLs the browser reaches it by; and the API's port is published on the workstation's
+# loopback address for that browser (lib/services.sh). Otherwise the sandbox has no identity
+# provider, so the metadata names one that is not there: the API's own certificate, and a sign-in
+# address nothing serves. Its REST API takes the JWT tokens either way.
 write_idp_metadata() {
   local cert
-  if [[ -n ${SANDBOX_IDP_METADATA_URL:-} ]]; then
-    fetch_idp_metadata "$SANDBOX_IDP_METADATA_URL"
+  if [[ -f $SANDBOX_DIR/$IDP_METADATA_NAME ]]; then
+    install -m 0644 "$SANDBOX_DIR/$IDP_METADATA_NAME" "$IDP_METADATA_FILE"
+    log "the API signs users in through the sandbox's own identity provider"
     return 0
   fi
   cert=$(pem_body "$SANDBOX_DIR/api-tls.crt")

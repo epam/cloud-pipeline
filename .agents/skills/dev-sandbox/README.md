@@ -93,6 +93,7 @@ $S connect               # open the tunnel to the master, for the containers on 
 $S connect --stop        # close it
 $S services              # run the API from this checkout, here, against the sandbox, and configure it
 $S services --with all   # and the billing, search and monitoring services, with an Elasticsearch
+$S services --idp        # and an identity provider of the sandbox's own, to sign in through
 $S services --pipe-common-from-checkout
                          # and serve the runs this checkout's pipe-common, not the published build's
 $S services --build      # build the jars again first
@@ -280,8 +281,8 @@ In order, `services`:
   node passes as soon as the node runs. What `nodeup.py` waits for next, the node joining the
   cluster and turning `Ready`, holds.
 - The API's REST API takes the admin token in `admin-token.secret`; there is no sign-in, unless
-  `CP_SANDBOX_IDP_METADATA_URL` names an identity provider ("An identity provider", below), and the
-  API serves no UI: `sandbox.sh ui` runs the GUI ("The GUI", below). From a container on the
+  `services --idp` has given the sandbox an identity provider ("An identity provider", below), and
+  the API serves no UI: `sandbox.sh ui` runs the GUI ("The GUI", below). From a container on the
   network: `https://api:9999/pipeline/restapi/`, with the API's certificate, `api-tls.crt`.
 - The API's container gets the config as its environment, and `~/.aws` read-only, as the tools
   containers do: never `docker inspect` it. Its log holds secrets once it starts nodes and runs:
@@ -368,51 +369,55 @@ needs one to it, can be tried live.
 
 ### An identity provider
 
-A sandbox has no identity provider: the API's container writes metadata of one that is not there,
-which its SAML setup needs to start at all, and the REST API takes the admin's token alone.
-`CP_SANDBOX_IDP_METADATA_URL` names one to sign in through instead — the URL its SAML metadata is
-served at — so that what depends on a sign-in can be tried live: the attribute and the group
-mapping (`saml.user.attributes`, `saml.authorities.attribute.names`), user auto-creation, the
-blocked-user attribute.
+A sandbox has no identity provider of its own until it is asked for one: the API's container writes
+metadata of a provider that is not there, which its SAML setup needs to start at all, and the REST
+API takes the admin's token alone. `services --idp` runs one, so that what depends on a sign-in can
+be tried live — the attribute and the group mapping (`saml.user.attributes`,
+`saml.authorities.attribute.names`), user auto-creation, the blocked-user attribute.
 
-- **The address is the same for every sandbox**, `server.ssl.endpoint.id` of
-  `api/profiles/dev/application.properties`, which `services` leaves as the profile has it, with
-  `saml/SSO` under it as the assertion consumer (`saml.sso.acs.endpoint`). `services` refuses the
-  key when the profile names an address a browser here cannot reach. Sandboxes publish the same
-  port, so one runs with an identity provider at a time.
-- **The certificate is not the same.** The API signs every authentication request
-  (`authnRequestsSigned`), and by default with the self-signed `api-tls.crt` of the sandbox's own
-  local state, which `services` makes per sandbox and makes again when the master's address
-  changes. An identity provider that checks those signatures rejects it — "Signature check errors"
-  — since what it has registered is a certificate of its own, and the API serves no service
-  provider metadata to hand it a new one.
-- **`CP_SANDBOX_API_SSO_DIR` gives it the registered key instead**: an absolute path to a directory
-  holding `store.jks`, whose `sso` key the identity provider knows, as a deployment's
-  `/opt/api/sso` holds. The container gets that directory read-only and takes **only** that key
-  (`saml.sign.key`); Tomcat goes on serving the sandbox's own certificate, since the platform's
-  nodes reach the API at the master's address and the API checks `base.api.host` against it. The
-  keystore's password has to be `changeit`, which the API's settings name, and the container
-  refuses to start when the keystore or the key is missing. Replacing the keystore in place does
-  not restart the API — `services --stop`, then `services`, does.
-- `saml.logout.endpoint` is a local logout, with no single logout service for an identity provider
-  to call: registering one does nothing.
-- **`services` publishes the API's port on `127.0.0.1` then, and only then**, for the browser to
-  reach that address, and prints the identity provider and the address. **Whoever reaches that port
-  signs in**: run `services --stop` once the check is over, as you would `ui --stop`.
-- The API's container fetches the metadata as it starts, and **refuses to start** when the answer
-  holds no `EntityDescriptor` with an `IDPSSODescriptor`. The API itself fails to start on metadata
-  it cannot parse, so this is the same outcome with a line saying what is wrong in place of a
-  Spring stack trace. Setting the key, or emptying it, starts the API again, since it reaches
-  `api.env`.
-- `saml.user.auto.create` is `EXPLICIT` in the dev profile, and a sandbox's database holds the
-  admin alone, so **the first sign-in of anyone else is refused** until the user is created:
-  `sandbox.sh api POST user '{"userName": "<name>", "roleIds": [<role>]}'`, the roles being what
-  `sandbox.sh api GET role/loadAll` lists.
-- **A sign-in that works lands on `/pipeline/`**, where the sandbox's API serves no GUI: nothing
-  builds one into its jar. A page that stays blank there is not a failure — open `restapi/whoami`
-  under the same address, in the same browser, to see whose session it is.
-- The GUI keeps its own way in, whatever this key says: its dev proxy makes every request as the
-  admin, with no sign-in ("The GUI", below). The sign-in is the API's, in a browser.
+`services --idp` runs the platform's own identity provider, `cp-idp`, beside the API and signs the
+sandbox in through it. Nothing outside the sandbox is involved: it makes every key, registers the
+API with the provider, and hands the API the provider's metadata.
+
+| Container | On the network as | What |
+|---|---|---|
+| `cp-sandbox-<name>-idp` | `idp` | the `cp-idp` image a deployment runs, `IDP_IMAGE` in `scripts/lib/common.sh`, serving HTTPS on 8080 there and published at `https://localhost:8443/` here; its users in the volume `cp-sandbox-<name>-idp` |
+
+In order, `services --idp`:
+
+1. makes three self-signed key pairs, once per sandbox, in `idp-pki/` of the local state and
+   beside it: the provider's HTTPS pair and its signing pair, both naming `localhost`, and the
+   service provider's own pair, `api-sso-*.pem`, which the API signs its requests with. The
+   API's TLS certificate is left to Tomcat, so the platform's nodes keep reaching it at the
+   master's address;
+2. starts the container, its keys mounted read-only under the names its init script reads them by,
+   and waits for it to serve its metadata;
+3. registers the API with it — `saml-idp add-connection <issuer> --certificate …`, as the
+   platform's installer does — with the issuer `server.ssl.endpoint.id` names and the certificate
+   from step 1, which is what makes the provider accept the API's signed requests;
+4. writes its metadata to `idp-metadata.xml` in the local state, where the API's container reads
+   it. It is fetched inside the container with the `Host` header of the published address, as the
+   installer fetches it, so that the sign-in URLs it carries are the ones a browser reaches;
+5. publishes the API's port on `127.0.0.1`, for the browser to reach the sign-in and to post the
+   assertion back to. **Whoever reaches that port signs in**: run `services --stop` once the check
+   is over, as you would `ui --stop`.
+
+- **Sign in at `https://localhost:9999/pipeline/`** as `pipe_admin`, whose password the image sets
+  to `pipe_admin`. That user is the platform's admin, and a sandbox's database has it already, so
+  the sign-in lands without anything else. `https://localhost:8443/admin` manages the provider's
+  own users. In its container, as the platform's installer adds one:
+  `saml-idp add-user <name> <password> --firstName <first> --lastName <last> --email <mail>
+  --groups <role> --profileDatabase /opt/idp/pdb/saml-idp-profiles.json` — the profile database has
+  to be named, since `docker exec` does not get the variable the image's own init script exports,
+  and the attributes are what `saml.user.attributes` maps. The platform needs the user too
+  (`sandbox.sh api POST user`, above). Both addresses are self-signed, so a browser asks twice.
+- `services --idp` again leaves a provider that runs on the same image and keys, and the keys are
+  made once, so what is registered with it stays valid. `services` without `--idp` leaves the
+  provider running and the API signing in through it. `services --log idp` shows its log;
+  `services --stop` removes it with the rest, **and its metadata with it**, so that a later
+  `services` does not start an API that waits for a provider no longer there — `services --idp`
+  sets it up again; `down --yes` removes its volume too.
+- Its container gets none of the config, and so none of the developer's credentials.
 
 ### Billing, search and monitoring
 
@@ -711,6 +716,9 @@ holds Gradle's home and cache for the builds of `services`, and `.npm-cache` npm
 | `registry-token.secret`, `registry-token.until` | the admin's token the master's registry notifies the API with, and when it expires, in seconds |
 | `registry-ca.crt` | the certificate of the registry on the master |
 | `registry-password.secret` | the password of the registry's user, `pipe_admin`, which the API logs in to the registry with |
+| `idp-pki/` | for `services --idp`: the keys of the identity provider the sandbox runs, under the names its image reads them by, and the certificate of the service provider registered with it |
+| `api-sso-private-key.pem`, `api-sso-public-cert.pem` | for `services --idp`: the key pair the API signs its SAML authentication requests with, which that provider has the certificate of |
+| `idp-metadata.xml` | for `services --idp`: that provider's metadata, which the API's container reads, with the sign-in URLs a browser reaches it by. No secret |
 | `api.jar` | the copy of the jar the API's container runs |
 | `<service>.properties`, `<service>.jar` | for `services --with`: the settings of the billing, search or monitoring service, which `services` writes again on every run that names the service in `--with`, and the copy of the jar its container runs; no secret |
 

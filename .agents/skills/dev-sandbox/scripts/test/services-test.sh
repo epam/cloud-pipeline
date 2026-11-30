@@ -225,9 +225,9 @@ test_services_prepare() {
   check "api.properties and api.env hold no secret: the join token and the keys stay in their files" \
     "$(grep -c -e "$FAKE_TOKEN" -e "$(sed -n 2p "$dir/jwt-private-key.pem")" "$dir/api.properties" "$dir/api.env" "$(state_file "$name")" | cut -d: -f2 | paste -sd ' ')" \
     '0 0 0'
-  check "api.env gives the container the state, the VPC, the SOCKS proxy, the master, where to keep the SSH key, the identity provider and pipe-common's code" \
+  check "api.env gives the container the state, the VPC, the SOCKS proxy, the master, where to keep the SSH key and pipe-common's code" \
     "$(paste -sd '|' "$dir/api.env")" \
-    "SANDBOX_DIR=$dir|SANDBOX_VPC_CIDRS=10.0.0.0/16 10.1.0.0/16|SANDBOX_SOCKS_PROXY=cp-sandbox-dev-svc-master:1080|SANDBOX_MASTER_IP=10.0.0.7|SANDBOX_NODE_SSH_KEY=/root/.ssh/cp-sandbox-node-key.pem|SANDBOX_IDP_METADATA_URL=|SANDBOX_API_SSO_DIR=|PYTHONPATH=$SANDBOX_REPO_ROOT/workflows/pipe-common"
+    "SANDBOX_DIR=$dir|SANDBOX_VPC_CIDRS=10.0.0.0/16 10.1.0.0/16|SANDBOX_SOCKS_PROXY=cp-sandbox-dev-svc-master:1080|SANDBOX_MASTER_IP=10.0.0.7|SANDBOX_NODE_SSH_KEY=/root/.ssh/cp-sandbox-node-key.pem|PYTHONPATH=$SANDBOX_REPO_ROOT/workflows/pipe-common"
 
   cert_before=$(openssl x509 -in "$dir/api-tls.crt" -noout -fingerprint)
   base_before=$(state_get "$name" run_id_base)
@@ -263,9 +263,10 @@ test_services_prepare() {
 }
 
 # The service provider address the API names, read from the checkout's own dev profile and from
-# made-up ones, and what services-prepare does with CP_SANDBOX_IDP_METADATA_URL.
-test_identity_provider() {
-  local name=dev-idp dir url=https://idp.example.com/metadata
+# made-up ones: what an identity provider signs its assertions for, and what services --idp refuses
+# when a browser here cannot reach it.
+test_sp_endpoint() {
+  local name=dev-idp
   reset_stubs
   SANDBOX_REPO_ROOT=$REAL_REPO_ROOT
   run_command sp_endpoint_id
@@ -275,39 +276,55 @@ test_identity_provider() {
 
   fake_repo
   up_state "$name"
-  dir=$(state_dir "$name")
-  CP_SANDBOX_DISTRIBUTION_URL=https://example.com/builds/cloud-pipeline.0.17.0.1.abc.tgz \
-    CP_SANDBOX_IDP_METADATA_URL=$url run_command cmd_services_prepare --name "$name" --docker-subnets ""
-  check "with an identity provider, api.env names it, for the API's container to fetch its metadata" \
-    "$RUN_STATUS $(sed -n 's/^SANDBOX_IDP_METADATA_URL=//p' "$dir/api.env")" "0 $url"
-
   printf 'server.port=9999\nserver.ssl.endpoint.id=https://cp-api-srv:9999/pipeline/\n' >"$PROFILE"
-  CP_SANDBOX_IDP_METADATA_URL=$url run_command cmd_services_prepare --name "$name" --docker-subnets ""
+  run_command cmd_services_prepare --name "$name" --docker-subnets "" --idp
   check "a service provider a browser here does not reach is refused" \
     "$RUN_STATUS $(logged 'which a browser here does not reach')" '1 1'
 
   printf 'server.port=9999\nserver.ssl.endpoint.id=http://localhost:9999/pipeline/\n' >"$PROFILE"
-  CP_SANDBOX_IDP_METADATA_URL=$url run_command cmd_services_prepare --name "$name" --docker-subnets ""
+  run_command cmd_services_prepare --name "$name" --docker-subnets "" --idp
   check "and one that is not https, which is all the API serves" \
     "$RUN_STATUS $(logged 'which a browser here does not reach')" '1 1'
 
   printf 'server.port=9999\n' >"$PROFILE"
-  CP_SANDBOX_IDP_METADATA_URL=$url run_command cmd_services_prepare --name "$name" --docker-subnets ""
+  run_command cmd_services_prepare --name "$name" --docker-subnets "" --idp
   check "and a profile naming no service provider at all" \
     "$RUN_STATUS $(logged 'names no server.ssl.endpoint.id')" '1 1'
+  state_remove "$name"
+  reset_stubs
+}
 
+# What services-prepare --idp leaves for the sandbox's own identity provider: its keys, and the
+# service provider's key pair, which only the sandbox signs with.
+test_sandbox_idp() {
+  local name=dev-own dir pki
+  reset_stubs
   fake_repo
+  up_state "$name"
+  dir=$(state_dir "$name")
+  pki=$dir/idp-pki
   CP_SANDBOX_DISTRIBUTION_URL=https://example.com/builds/cloud-pipeline.0.17.0.1.abc.tgz \
-    CP_SANDBOX_API_SSO_DIR=/opt/api/sso CP_SANDBOX_IDP_METADATA_URL=$url \
-    run_command cmd_services_prepare --name "$name" --docker-subnets ""
-  check "the keystore the API signs its requests with reaches api.env too, for the host to mount" \
-    "$RUN_STATUS $(sed -n 's/^SANDBOX_API_SSO_DIR=//p' "$dir/api.env")" '0 /opt/api/sso'
+    run_command cmd_services_prepare --name "$name" --docker-subnets "" --idp
+  check "services-prepare --idp makes the identity provider's two key pairs, under the names its image reads them by" \
+    "$RUN_STATUS $(find "$pki" -maxdepth 1 -type f -exec basename {} \; | LC_ALL=C sort | paste -sd ' ')" \
+    '0 api-sso-public-cert.pem idp-private-key.pem idp-public-cert.pem ssl-private-key.pem ssl-public-cert.pem'
+  check "and the service provider's own key pair, its private half for its owner only" \
+    "$([[ -f $dir/api-sso-private-key.pem ]] && echo made) $(stat -c %a "$dir/api-sso-private-key.pem") $(stat -c %a "$pki/$IDP_SIGNING_KEY_NAME")" \
+    'made 600 600'
+  check "the certificate the identity provider serves HTTPS with, and the one the API signs with, carry localhost, which the browser reaches both by" \
+    "$(openssl x509 -in "$pki/$IDP_SSL_CERT_NAME" -noout -checkhost localhost | grep -c 'does match') $(openssl x509 -in "$dir/api-sso-public-cert.pem" -noout -checkhost localhost | grep -c 'does match')" \
+    '1 1'
+  check "the service provider's certificate is where the identity provider's container reads it, and is the same one" \
+    "$(cmp -s "$pki/api-sso-public-cert.pem" "$dir/api-sso-public-cert.pem" && echo same)" same
+  check "the API's own TLS certificate is left for Tomcat, a different key from the one it signs with" \
+    "$(cmp -s "$dir/api-tls.crt" "$dir/api-sso-public-cert.pem" && echo same || echo other)" other
 
+  cp "$pki/$IDP_SIGNING_CERT_NAME" "$STUB_DIR/idp-cert-before"
   CP_SANDBOX_DISTRIBUTION_URL=https://example.com/builds/cloud-pipeline.0.17.0.1.abc.tgz \
-    run_command cmd_services_prepare --name "$name" --docker-subnets ""
-  check "without an identity provider, api.env names neither it nor a keystore, and the profile's address is not looked at" \
-    "$RUN_STATUS $(sed -n 's/^SANDBOX_IDP_METADATA_URL=//p' "$dir/api.env") $(sed -n 's/^SANDBOX_API_SSO_DIR=//p' "$dir/api.env")" \
-    '0  '
+    run_command cmd_services_prepare --name "$name" --docker-subnets "" --idp
+  check "a second run keeps them, so that what is registered with it stays valid" \
+    "$RUN_STATUS $(cmp -s "$pki/$IDP_SIGNING_CERT_NAME" "$STUB_DIR/idp-cert-before" && echo kept)" '0 kept'
+
   state_remove "$name"
   reset_stubs
 }
@@ -878,7 +895,8 @@ test_cidrs_overlap
 test_newest_distribution
 test_key_pair
 test_services_prepare
-test_identity_provider
+test_sp_endpoint
+test_sandbox_idp
 test_services_master
 test_pipe_common_from_checkout
 test_optional_services
