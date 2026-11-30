@@ -385,6 +385,8 @@
                 </li>
                 <li class="toctree-l2"><a class="reference internal" href="../upgrade_gitlab_15_to_19/">Upgrade GitLab 15.5 to 19.5</a>
                 </li>
+                <li class="toctree-l2"><a class="reference internal" href="../upgrade_gitlab_19.5_to_19.6/">Upgrade GitLab 19.5 to 19.6</a>
+                </li>
     </ul>
                   </li>
                   <li class="toctree-l1"><a class="reference internal" >Management</a>
@@ -457,7 +459,7 @@ the install config select their versions:</p>
 </tr>
 <tr>
 <td><code>19</code></td>
-<td>19.5.3</td>
+<td>19.6.2</td>
 <td><code>17</code>, or a <code>17.x</code> tag</td>
 </tr>
 </tbody>
@@ -512,7 +514,7 @@ install config:</p>
 them. It also turns off the sign-up of new users in GitLab (<code>signup_enabled</code>).</p>
 <h2 id="the-gitlab-19-image">The GitLab 19 image</h2>
 <ul>
-<li>It is built on <code>gitlab/gitlab-ce:19.5.3-ce.0</code>.</li>
+<li>It is built on <code>gitlab/gitlab-ce:19.6.2-ce.0</code>.</li>
 <li>It has no GitLab runner. The <code>9</code>, <code>15</code> and <code>17</code> images still have it.</li>
 <li>When the LFS object storage is on (<code>CP_GITLAB_OBJ_STORE_ENABLED=true</code>, AWS only; it is off by default), its region
   is <code>CP_GITLAB_OBJ_STORE_REGION</code>, or the region of the deployment (<code>CP_CLOUD_REGION_ID</code>) when that is not set. The
@@ -534,7 +536,9 @@ requests or limits, so pick a node with this much free CPU and memory.</p>
 <p><code>pipectl</code> does not upgrade GitLab. GitLab must pass through a list of required versions, one at a time, and its
 database must be upgraded to new PostgreSQL major versions between them. For example, the GitLab 19.5 image does not
 start on data older than GitLab 19.2. So do not change <code>CP_GITLAB_VERSION</code> of an existing deployment and re-deploy
-<code>cp-git</code>. To move a deployment from GitLab 15.5 to 19.5, follow <a href="../upgrade_gitlab_15_to_19/">Upgrade GitLab 15.5 to 19.5</a>.</p>
+<code>cp-git</code>. To move a deployment from GitLab 15.5 to 19.5, follow <a href="../upgrade_gitlab_15_to_19/">Upgrade GitLab 15.5 to 19.5</a>.
+To move a deployment already on GitLab 19 to a later GitLab 19 minor version, follow
+<a href="../upgrade_gitlab_19.5_to_19.6/">Upgrade GitLab 19.5 to 19.6</a>.</p>
 <p>Without the <code>-e</code> (<code>--erase-data</code>) option, a re-deploy of <code>cp-git</code> keeps the existing GitLab data. On <code>17</code> or later,
 before such a re-deploy:</p>
 <ul>
