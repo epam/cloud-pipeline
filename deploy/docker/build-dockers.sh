@@ -222,7 +222,7 @@ docker push "$CP_GITLAB_17_DIST_NAME"
 CP_GITLAB_19_DIST_NAME=${CP_GITLAB_19_DIST_NAME:-"$CP_DIST_REPO_NAME:git-19-${DOCKERS_VERSION}"}
 docker build    $DOCKERS_SOURCES_PATH/cp-git \
                 -t "$CP_GITLAB_19_DIST_NAME" \
-                -f $DOCKERS_SOURCES_PATH/cp-git/Dockerfile.19.5 \
+                -f $DOCKERS_SOURCES_PATH/cp-git/Dockerfile.19.6 \
                 --build-arg BASE_IMAGE="gitlab/gitlab-ce:19.6.2-ce.0"
 docker push "$CP_GITLAB_19_DIST_NAME"
 
