@@ -1,6 +1,7 @@
 # Cloud Pipeline v.0.25 - Release notes
 
 - [Migration to Java 21](#migration-to-java-21)
+- [EDGE moved to nginx 1.31](#edge-moved-to-nginx-131)
 - [Capacity block offering search over several instance types](#capacity-block-offering-search-over-several-instance-types)
 - [Fallback instance types for a future-dated capacity reservation](#fallback-instance-types-for-a-future-dated-capacity-reservation)
 - [A node pool's own run parameters for a run bound to it](#a-node-pools-own-run-parameters-for-a-run-bound-to-it)
@@ -27,6 +28,14 @@ In the current version, main platform's Java-based services (`api`, `elasticsear
 The root build moved from Gradle **4.10** to Gradle **8.7**, and the Docker images of the affected services now bundle a Java **21** runtime.
 
 Additionally, Spring Boot moved from **1.5**/**2** to Spring Boot **3.3**.
+
+***
+
+## EDGE moved to nginx 1.31
+
+The `EDGE` service (`cp-edge`) moved from OpenResty **1.15.8.1** (nginx **1.15.8**) to OpenResty **1.31.9.1** (nginx **1.31.9**). This brings the nginx security fixes released since 2018, CVE-2026-1642 among them.
+
+The HTTP `CONNECT` forward proxy, used e.g. by `pipe ssh` and the NoMachine sessions, keeps working as before. It still accepts HTTP/1.0 `CONNECT` and replies `200 Connection Established`, and the proxy authentication (`CP_EDGE_CONNECT_PROXY_AUTHENTICATION_ENABLED`) is still checked against the target host of the `CONNECT` request line.
 
 ***
 
