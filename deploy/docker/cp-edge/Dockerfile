@@ -81,20 +81,29 @@ RUN dnf install -y  pcre-devel \
                     openssl-devel \
                     perl-Digest-MD5
 
+# The module's core patch shall match the nginx version bundled into OpenResty: 103100 covers
+# nginx 1.31.0 ~ 1.31.9. Unlike nginx's own tunnel module, it keeps accepting HTTP/1.0 CONNECT
+# and replies "200 Connection Established", which the "pipe" CLI relies on (see issue #4991)
+ARG CP_PROXY_CONNECT_MODULE_COMMIT="086976efcbf5216113bd8ef1029e10711cb99d27"
+ARG CP_PROXY_CONNECT_MODULE_PATCH="proxy_connect_rewrite_103100.patch"
 RUN cd /tmp && \
     git clone https://github.com/sidoruka/ngx_http_proxy_connect_module.git && \
     cd ngx_http_proxy_connect_module && \
-    git checkout b41a20b6cb4e38a5cf30369f9a58f1e9d1ff97fc
+    git checkout ${CP_PROXY_CONNECT_MODULE_COMMIT}
 
+# OpenResty X.Y.Z.N bundles nginx X.Y.Z
+ARG CP_OPENRESTY_VERSION="1.31.9.1"
 RUN     cd /tmp && \
-        wget -q https://s3.amazonaws.com/cloud-pipeline-oss-builds/tools/nginx/openresty-1.15.8.1.tar.gz && \
-        tar -zxf openresty-1.15.8.1.tar.gz && \
-        rm -f openresty-1.15.8.1.tar.gz && \
-        cd openresty-1.15.8.1 && \
+        wget -q https://s3.amazonaws.com/cloud-pipeline-oss-builds/tools/nginx/openresty-${CP_OPENRESTY_VERSION}.tar.gz && \
+        tar -zxf openresty-${CP_OPENRESTY_VERSION}.tar.gz && \
+        rm -f openresty-${CP_OPENRESTY_VERSION}.tar.gz && \
+        cd openresty-${CP_OPENRESTY_VERSION} && \
         ./configure --with-stream_ssl_preread_module --with-http_sub_module --add-module=/tmp/ngx_http_proxy_connect_module -j$(nproc) && \
-        patch -d build/nginx-1.15.8/ -p 1 < /tmp/ngx_http_proxy_connect_module/patch/proxy_connect_rewrite_101504.patch && \
+        (cd build/nginx-${CP_OPENRESTY_VERSION%.*}/ && git apply /tmp/ngx_http_proxy_connect_module/patch/${CP_PROXY_CONNECT_MODULE_PATCH}) && \
         make -j$(nproc) && \
-        make install
+        make install && \
+        cd /tmp && \
+        rm -rf openresty-${CP_OPENRESTY_VERSION} ngx_http_proxy_connect_module
 
 # Install LUA JWT
 # FIXME: fork the distribution
