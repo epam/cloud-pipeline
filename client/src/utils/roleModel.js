@@ -457,6 +457,40 @@ const isManager = {
   nodePoolManager: hasRole(ROLES.ROLE_NODE_POOL_MANAGER)
 };
 
+export function splitRoleName (role) {
+  if (!role) {
+    return '';
+  }
+  if (role.predefined) {
+    return role.name;
+  }
+  const {name} = role;
+  if (name && name.toLowerCase().indexOf('role_') === 0) {
+    return name.substring('role_'.length);
+  }
+  return name;
+}
+
+/**
+ * The name to grant a permission to, for a group picked by the name `splitRoleName` displays:
+ * a custom role is displayed without its `ROLE_` prefix, and a grant made for that shortened name
+ * matches nobody. Any other name (a predefined role, a group found by search) is kept.
+ * The name is returned in upper case, as the API stores every name, so it can be compared
+ * with the names of existing grants.
+ * @param {string} displayName
+ * @param {{name: string, predefined: boolean}[]} roles
+ * @returns {string}
+ */
+export function getRoleSidName (displayName, roles = []) {
+  if (!displayName) {
+    return displayName;
+  }
+  const upperName = displayName.toUpperCase();
+  const role = (roles || [])
+    .find(r => r && !r.predefined && splitRoleName(r).toUpperCase() === upperName);
+  return role ? role.name.toUpperCase() : upperName;
+}
+
 export default {
   readAllowed,
   readDenied,

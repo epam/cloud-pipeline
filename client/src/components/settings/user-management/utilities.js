@@ -24,20 +24,6 @@ export function alphabeticSorter (a, b) {
   }
 }
 
-export function splitRoleName (role) {
-  if (!role) {
-    return '';
-  }
-  if (role.predefined) {
-    return role.name;
-  }
-  const {name} = role;
-  if (name && name.toLowerCase().indexOf('role_') === 0) {
-    return name.substring('role_'.length);
-  }
-  return name;
-}
-
 export function getRoleType (role) {
   if (!role || role.predefined) {
     return 'role';

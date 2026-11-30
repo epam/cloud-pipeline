@@ -31,13 +31,12 @@ import {
 import RoleRemove from '../../../models/user/RoleRemove';
 import EditRoleDialog from '../forms/EditRoleDialog';
 import LoadingView from '../../special/LoadingView';
-import roleModel from '../../../utils/roleModel';
+import roleModel, {splitRoleName} from '../../../utils/roleModel';
 import CreateGroupDialog from './create-group-dialog';
 import {
   alphabeticSorter,
   capitalized,
-  getRoleType,
-  splitRoleName
+  getRoleType
 } from './utilities';
 import styles from '../UserManagementForm.css';
 

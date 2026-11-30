@@ -38,7 +38,7 @@ import UserFind from '../../models/user/UserFind';
 import GroupFind from '../../models/user/GroupFind';
 import Roles from '../../models/user/Roles';
 import styles from './PermissionsForm.css';
-import roleModel from '../../utils/roleModel';
+import roleModel, {getRoleSidName} from '../../utils/roleModel';
 import UserName from '../special/UserName';
 import compareSubObjects from './utilities/compare-sub-objects';
 import {
@@ -360,9 +360,10 @@ export default class PermissionsForm extends React.Component {
   };
 
   onSelectGroup = async () => {
-    const [role] = (this.props.roles.loaded ? this.props.roles.value || [] : [])
-      .filter(r => !r.predefined && this.splitRoleName(r.name) === this.selectedGroup);
-    const roleName = role ? role.name : this.selectedGroup;
+    const roleName = getRoleSidName(
+      this.selectedGroup,
+      this.props.roles.loaded ? this.props.roles.value : []
+    );
     this.grantPermission(
       roleName,
       false,

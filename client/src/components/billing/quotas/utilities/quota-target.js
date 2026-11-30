@@ -17,7 +17,7 @@
 import React from 'react';
 import PropTypes from 'prop-types';
 import types, {QuotaTypeIcon} from './quota-types';
-import {splitRoleName} from '../../../settings/user-management/utilities';
+import {splitRoleName} from '../../../../utils/roleModel';
 import UserName from '../../../special/UserName';
 
 function QuotaTarget (
