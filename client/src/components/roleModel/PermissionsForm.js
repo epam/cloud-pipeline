@@ -50,6 +50,7 @@ import {
   getPermissionsHash,
   permissionSidsEqual
 } from './utilities/permissions';
+import {getRoleSidName} from '../settings/user-management/utilities';
 
 export const PERMISSION_COLUMNS = {
   allow: 'allow',
@@ -360,9 +361,10 @@ export default class PermissionsForm extends React.Component {
   };
 
   onSelectGroup = async () => {
-    const [role] = (this.props.roles.loaded ? this.props.roles.value || [] : [])
-      .filter(r => !r.predefined && this.splitRoleName(r.name) === this.selectedGroup);
-    const roleName = role ? role.name : this.selectedGroup;
+    const roleName = getRoleSidName(
+      this.selectedGroup,
+      this.props.roles.loaded ? this.props.roles.value : []
+    );
     this.grantPermission(
       roleName,
       false,

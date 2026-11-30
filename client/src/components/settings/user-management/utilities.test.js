@@ -28,12 +28,26 @@ describe('getRoleSidName', () => {
     expect(getRoleSidName('GPU_USERS', roles)).toBe('ROLE_GPU_USERS');
   });
 
+  test('maps a custom role name typed in another case, as the API ignores case', () => {
+    expect(getRoleSidName('gpu_users', roles)).toBe('ROLE_GPU_USERS');
+  });
+
+  test('keeps an empty name', () => {
+    expect(getRoleSidName(null, roles)).toBe(null);
+    expect(getRoleSidName('', roles)).toBe('');
+  });
+
   test('keeps a predefined role, which is displayed with its full name', () => {
     expect(getRoleSidName('ROLE_USER', roles)).toBe('ROLE_USER');
   });
 
   test('keeps a name that is no role, e.g. a group found by search', () => {
     expect(getRoleSidName('LAB_GROUP', roles)).toBe('LAB_GROUP');
+  });
+
+  test('returns a name typed in lower case in upper case, as the API stores it', () => {
+    expect(getRoleSidName('lab_group', roles)).toBe('LAB_GROUP');
+    expect(getRoleSidName('role_gpu_users', roles)).toBe('ROLE_GPU_USERS');
   });
 
   test('does not strip a predefined role that matches the shortened form', () => {

@@ -63,7 +63,7 @@ import CloudRegionContextualSetting, {
   launchCommonMountsSetting
 } from './cloud-regions/contextual-setting';
 import {defaultSorter} from '../../utils/sorting';
-import {getRoleSidName} from './user-management/utilities';
+import {getRoleSidName, splitRoleName} from './user-management/utilities';
 
 const AWS_REGION_ITEM_TYPE = 'CLOUD_REGION';
 
@@ -1445,7 +1445,7 @@ class AWSRegionForm extends React.Component {
       (this.props.roles.value || [])
         .filter(r => r.name.toLowerCase().indexOf(this.state.groupSearchString.toLowerCase()) >= 0)
         .filter(r => !this.addedGroupPermissions.includes(r.name))
-        .map(r => r.predefined ? r.name : this.splitRoleName(r.name))
+        .map(splitRoleName)
     ) : [];
     if (this.groupFind && !this.groupFind.pending && !this.groupFind.error) {
       return [
@@ -1487,13 +1487,6 @@ class AWSRegionForm extends React.Component {
     return [];
   };
 
-  splitRoleName = (name) => {
-    if (name && name.toLowerCase().indexOf('role_') === 0) {
-      return name.substring('role_'.length);
-    }
-    return name;
-  };
-
   renderUserName = (user) => {
     if (user.attributes) {
       const getAttributesValues = () => {
@@ -1528,11 +1521,7 @@ class AWSRegionForm extends React.Component {
         return <UserName userName={name} />;
       } else {
         const [role] = rolesList.filter(r => !r.predefined && r.name === name);
-        if (role) {
-          return this.splitRoleName(name);
-        } else {
-          return name;
-        }
+        return role ? splitRoleName(role) : name;
       }
     };
     const columns = [
