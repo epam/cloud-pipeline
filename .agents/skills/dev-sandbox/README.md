@@ -231,8 +231,10 @@ In order, `services`:
    with Run Command:
    - a Docker registry, `registry:2.8.3` on port 5000, with a self-signed certificate for the
      master's private address, a login, and notifications to the API ("The registry", below);
-   - the tool `library/centos:7` in it, built from `scripts/host/tool.Dockerfile`, and built
-     again when that file changes;
+   - its tools, from two sources ("The tools", below): every
+     `scripts/host/dockers/<image>-<tag>.Dockerfile`, built on the master and pushed as
+     `library/<image>:<tag>`, and every image `CP_SANDBOX_TOOLS_LIST` names, pulled from the
+     platform's published tool images and pushed under the name its tag gives;
    - the files a run's `launch.sh` downloads (pipe-common, `pipe`, gpustat, fsbrowser), taken
      from a published build of the platform and served at `http://<private IP>:8090/`. The build
      is the newest `cloud-pipeline.<version>.tgz` under
@@ -251,7 +253,7 @@ In order, `services`:
 8. through the API's REST API, as the admin, `services-configure`: the region from the config,
    as the default one, with the key pair; the preferences below; the master's registry, with its
    certificate and its user's login, without the platform's own registry authentication, its tool
-   group `library` and the tool. It prints what the API reads back.
+   group `library` and each of its tools. It prints what the API reads back.
 
 | Preference | Value |
 |---|---|
@@ -325,10 +327,10 @@ that apply here.
   aliases, digest pinning and the version attributes behave as on a deployment. It keeps an event
   only when it names the user who pushed, which is why the registry takes a login; without the
   tunnel, the registry queues its events and sends them later. An event from before
-  `services-configure` has registered the registry, as that of the tool's own push on the first
-  `services`, the API refuses, and logs `Registry with name '<private IP>:5000' not found`; the
-  tool's registration records that version with its digest all the same. The registry trusts the
-  API's certificate, and that one alone, for it.
+  `services-configure` has registered the registry, as those of the sandbox's own tools on the first
+  `services`, the API refuses, and logs `Registry with name '<private IP>:5000' not found`; their
+  registration records each version with its digest all the same ("The tools", below). The registry
+  trusts the API's certificate, and that one alone, for it.
 - **The token it notifies with is one of its own**, the admin's, as a deployment's: minted for
   the rest of the sandbox's life and an hour more, at least an hour, and minted again once
   `extend` has moved the sandbox's expiry past it, on the next `services`. It goes to the master
@@ -348,6 +350,63 @@ that apply here.
   run's node on the command line it runs there, as it would a deployment's external registry's;
   the API's log is read with it blanked out (`services --log`), as a word of 40 base64
   characters.
+
+### The tools
+
+A sandbox's tools come from two places, and `install-services.sh` pushes both into the master's
+registry, in the tool group `library`:
+
+- **`scripts/host/dockers/<image>-<tag>.Dockerfile`** — built on the master and pushed as
+  `library/<image>:<tag>`, so `centos-7.Dockerfile` gives `library/centos:7`. A file name with no
+  dash in it takes the tag `latest`. Add a Dockerfile to the directory and the next `services` run
+  builds it; change one and only its own tool is built again, the hash of each sitting in
+  `/var/lib/cp-sandbox/tools/` on the master. This is where a tool the platform does not publish
+  goes.
+- **`CP_SANDBOX_TOOLS_LIST`** — the platform's own published **base** tool images, which
+  `deploy/docker/build-dockers.sh` builds from `deploy/docker/cp-tools/base/` and publishes as
+  `cloud-pipeline:tools-base-<name>-<tag>-<version>`. Each entry is pulled as it is, never rebuilt,
+  and pushed under the name its tag gives: the `tools-base-` prefix and the version go, and what is
+  left is the tool. An entry with no registry in it comes from `quay.io/lifescience`. A published
+  image whose tag carries another prefix — `tools-mlops-`, `tools-system-` — is refused; it goes in
+  through a Dockerfile.
+
+  | Entry | Pushed as |
+  |---|---|
+  | `cloud-pipeline:tools-base-rockylinux-8-0.25` | `library/rockylinux:8` |
+  | `cloud-pipeline:tools-base-centos-7-0.25` | `library/centos:7` |
+  | `cloud-pipeline:tools-base-ubuntu-18.04-0.25` | `library/ubuntu:18.04` |
+  | `cloud-pipeline:tools-base-nextflow-0.25` | `library/nextflow:latest` |
+
+  Those are the names the platform's own build gives the same images — the third argument of each
+  `build_and_push_tool` in `deploy/docker/build-dockers.sh`, and `manifest_pretty_names` in
+  `.github/workflows/build-pipectl.yml` where that workflow builds one — so the sandbox serves them
+  under the names a deployment does. A tag that holds more than a name and a version does not
+  round-trip —
+  `tools-base-centos-7-optimized-0.25` would become `library/centos-7:optimized` — so such an image
+  goes in through a Dockerfile instead.
+
+- `services` works out the names before it touches the master, and stops when an entry carries no
+  tag, when its tag is not one of those images, when a Dockerfile's name is no name for an image, or
+  when the two sources would give the same image and tag twice. Two tags of one image are no
+  conflict: they are the versions of a single tool, and it is registered once.
+- Both sources leave alone a tool the registry holds already: a pulled one always, and a built one
+  while the master still holds the hash of the Dockerfile it came from and that file has not
+  changed. So a `services` run that adds a tool neither builds nor pulls the others — but a sandbox
+  made before this change holds no hashes, and builds each of its own tools once more to record
+  them.
+- **`services-configure` registers every tool with the API** rather than leaving it to the
+  registry's push notification: on a first run every push happens before the registry itself is
+  registered, and an event the API cannot place a registry for is refused. A tool pushed by hand
+  later is registered by the notification, as on a deployment — and so is one a later `services`
+  adds, the registry being registered by then. The registration that follows then has nothing to
+  do: it passes over a tool it already sees in the API's tree, and where the notification arrives
+  after it has read that tree, the API refuses the registration and `services` takes that refusal
+  for the answer, saying so.
+- The master's root volume is 30 GB and holds the Kubernetes system images too, and each tool lands
+  on it twice — in Docker's storage and in the registry's own. A few bases fit; a list of CUDA
+  images does not.
+- A tool arrives with no `spec.json` of the platform's — no default command, no disk size — so pass
+  `hddSize` and `cmdTemplate` on a launch ("A run", below).
 
 ### pipe-common from the checkout
 

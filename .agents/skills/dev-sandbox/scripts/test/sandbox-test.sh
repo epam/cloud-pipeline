@@ -29,6 +29,10 @@ REPO_ROOT=$(git -C "$SKILL_DIR" rev-parse --show-toplevel)
 # shellcheck source=../lib/ui.sh
 . "$SCRIPTS_DIR/lib/ui.sh"
 REAL_REPO_ROOT=$REPO_ROOT
+# The tools a config that names none asks for, read from where lib/config.sh declares it, so that
+# the version in it is checked rather than copied here.
+DEFAULT_TOOLS_LIST=$(sed -n "s/^DEFAULT_TOOLS_LIST='\(.*\)'$/\1/p" "$SCRIPTS_DIR/lib/config.sh")
+[ -n "$DEFAULT_TOOLS_LIST" ] || { echo "lib/config.sh declares no DEFAULT_TOOLS_LIST" >&2; exit 1; }
 
 # Every case names its own config and state; a developer's own settings must not leak in.
 unset CP_SANDBOX_ENV_FILE CP_SANDBOX_STATE_DIR
@@ -216,7 +220,7 @@ host_stubbed() {
           case $3 in "$API_IMAGE_REPOSITORY":*) [ "$FAKE_NO_API_IMAGE" = 0 ] ;; esac
           ;;
         "build -f")
-          find "$(dirname "$3")" -mindepth 1 -maxdepth 1 -exec basename {} \; | sort | paste -sd ' ' - |
+          find "$(dirname "$3")" -mindepth 1 -maxdepth 1 -exec basename {} \; | LC_ALL=C sort | paste -sd ' ' - |
             sed 's/^/context: /' >>"$CASE_DIR/calls"
           ;;
         "network rm") [ "$FAKE_NETWORK_RM_FAILS" = 0 ] ;;
@@ -793,7 +797,7 @@ sandbox services --dry-run
 expect_status 0
 expect_output "[dry-run] The tunnel of sandbox dev-abcd is not running; without --dry-run, services stops here."
 expect_output "ec2 import-key-pair --key-name cp-sandbox-dev-abcd --public-key-material fileb://$STATE/dev-abcd/ssh-key.pem.pub"
-expect_output "bash /opt/cp-sandbox/install-services.sh 10.0.0.5 /opt/cp-sandbox/tool.Dockerfile https://cloud-pipeline-oss-builds.s3.amazonaws.com/builds/develop/"
+expect_output "bash /opt/cp-sandbox/install-services.sh 10.0.0.5 https://cloud-pipeline-oss-builds.s3.amazonaws.com/builds/develop/cloud-pipeline.0.0.0.0.dryrun.tgz --dockerfile /opt/cp-sandbox/centos-7.Dockerfile --tool $DEFAULT_TOOLS_LIST --notify-url https://10.0.0.5:9999/pipeline/restapi/dockerRegistry/notify --api-cert /opt/cp-sandbox/api-tls.crt"
 expect_output "[dry-run] docker run --detach --name cp-sandbox-dev-abcd-db --label cp-sandbox=dev-abcd --label cp-sandbox-role=db --network cp-sandbox-dev-abcd --network-alias db --volume cp-sandbox-dev-abcd-db:/var/lib/postgresql/data"
 expect_output "[dry-run] docker run --detach --init --name cp-sandbox-dev-abcd-api --label cp-sandbox=dev-abcd --label cp-sandbox-role=api"
 expect_output "--network cp-sandbox-dev-abcd --network-alias api --cap-add NET_ADMIN --device /dev/net/tun"
@@ -802,6 +806,7 @@ expect_output "java -Xmx2g -Djava.security.egd=file:/dev/./urandom -jar $STATE/d
 expect_output "psql -U pipeline -d pipeline, with: SELECT setval('pipeline.s_pipeline_run', 100000000, false)"
 expect_output "[dry-run] curl --request POST https://api:9999/pipeline/restapi/cloud/region"
 expect_output "[dry-run] curl --request POST https://api:9999/pipeline/restapi/dockerRegistry/register"
+expect_output "[dry-run] curl --request POST https://api:9999/pipeline/restapi/tool/register"
 expect_output '"userName":"pipe_admin","password":"<registry-password.secret>"'
 expect_output "[dry-run] java -jar $JWT_GENERATOR_JAR --private $STATE/dev-abcd/jwt-private-key.pem --expires 3600 ... >$STATE/dev-abcd/registry-token.secret"
 expect_output "cat >/etc/cp-sandbox/registry/notify-token.secret.part"
@@ -821,7 +826,7 @@ expect_status 0
 expect_output "[dry-run] pack workflows/pipe-common of $REPO_ROOT into pipe-common.tar.gz"
 expect_output "ec2-user@i-0local"
 expect_output "cat >/opt/cp-sandbox/pipe-common.tar.gz.part && mv -f /opt/cp-sandbox/pipe-common.tar.gz.part /opt/cp-sandbox/pipe-common.tar.gz"
-expect_output "/opt/cp-sandbox/tool.Dockerfile https://cloud-pipeline-oss-builds.s3.amazonaws.com/builds/develop/cloud-pipeline.0.0.0.0.dryrun.tgz --notify-url https://10.0.0.5:9999/pipeline/restapi/dockerRegistry/notify --api-cert /opt/cp-sandbox/api-tls.crt --pipe-common /opt/cp-sandbox/pipe-common.tar.gz"
+expect_output "https://cloud-pipeline-oss-builds.s3.amazonaws.com/builds/develop/cloud-pipeline.0.0.0.0.dryrun.tgz --dockerfile /opt/cp-sandbox/centos-7.Dockerfile --tool $DEFAULT_TOOLS_LIST --notify-url https://10.0.0.5:9999/pipeline/restapi/dockerRegistry/notify --api-cert /opt/cp-sandbox/api-tls.crt --pipe-common /opt/cp-sandbox/pipe-common.tar.gz"
 expect_output "and pipe-common from this checkout."
 expect_no_output "$SECRET"
 end_case
