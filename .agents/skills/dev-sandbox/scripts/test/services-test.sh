@@ -280,9 +280,11 @@ test_services_master() {
     "$(grep -c "^sudo sh -c 'umask 077 && mkdir -p /etc/cp-sandbox/registry && cat >/etc/cp-sandbox/registry/notify-token.secret.part && mv -f /etc/cp-sandbox/registry/notify-token.secret.part /etc/cp-sandbox/registry/notify-token.secret'$" "$SSH_COMMANDS") $(cat "$STUB_DIR/ssh-file.notify-token.secret") $(grep -c 'eyJhbGciOiJSUzUxMiJ9.eyJzdWIiOiJub3RpZnkifQ' "$SSM_COMMANDS" || true)" \
     '1 eyJhbGciOiJSUzUxMiJ9.eyJzdWIiOiJub3RpZnkifQ.c2ln 0'
   commands=$(cat "$SSM_COMMANDS")
-  check "it copies install-services.sh, the tool's Dockerfile and the API's certificate, then runs it with the address, the Dockerfile, the build, and where the registry notifies the API" \
-    "$(grep -c '^# copy install-services.sh tool.Dockerfile api-tls.crt to /opt/cp-sandbox' <<<"$commands") $(grep -c 'bash /opt/cp-sandbox/install-services.sh 10.0.0.7 /opt/cp-sandbox/tool.Dockerfile https://example.com/builds/cloud-pipeline.0.17.0.1.abc.tgz --notify-url https://10.0.0.7:9999/pipeline/restapi/dockerRegistry/notify --api-cert /opt/cp-sandbox/api-tls.crt >>/var/log/cp-sandbox/install-services.log' <<<"$commands")" \
+  check "it copies install-services.sh, the tools' Dockerfiles and the API's certificate, then runs it with the address, the build, every Dockerfile, the images CP_SANDBOX_TOOLS_LIST names, and where the registry notifies the API" \
+    "$(grep -c '^# copy install-services.sh centos-7.Dockerfile api-tls.crt to /opt/cp-sandbox' <<<"$commands") $(grep -c 'bash /opt/cp-sandbox/install-services.sh 10.0.0.7 https://example.com/builds/cloud-pipeline.0.17.0.1.abc.tgz --dockerfile /opt/cp-sandbox/centos-7.Dockerfile --tool cloud-pipeline:tools-base-rockylinux-8-0.25 --notify-url https://10.0.0.7:9999/pipeline/restapi/dockerRegistry/notify --api-cert /opt/cp-sandbox/api-tls.crt >>/var/log/cp-sandbox/install-services.log' <<<"$commands")" \
     '1 1'
+  check "and says which tools the master's registry gets" \
+    "$(logged 'its tools (library/centos:7 library/rockylinux:8)')" 1
   check "it fetches the registry's certificate over SSH, as root" \
     "$(grep -c '^sudo cat /etc/cp-sandbox/registry/registry.crt$' "$SSH_COMMANDS") $(head -n 1 "$(registry_cert_file "$name")")" \
     '1 -----BEGIN CERTIFICATE-----'
@@ -302,6 +304,83 @@ test_services_master() {
     "$RUN_STATUS $(logged "sandbox $name has no registry-token.secret: run sandbox.sh services") $(wc -l <"$SSM_COMMANDS") $(wc -l <"$SSH_COMMANDS")" \
     '1 1 0 0'
   rm -f "$STUB_DIR"/ssh-file.*
+  state_remove "$name"
+  reset_stubs
+}
+
+test_services_tools_list() {
+  local name=dev-tls real_scripts_dir
+  reset_stubs
+  master_state "$name"
+  CP_SANDBOX_TOOLS_LIST='cloud-pipeline:tools-base-ubuntu-18.04-0.25, quay.io/lifescience/cloud-pipeline:tools-base-nextflow-0.25'
+  run_command cmd_services_master --name "$name"
+  check "every image the list names goes to the master, spaces after the commas and all, as the tool its tag gives" \
+    "$RUN_STATUS $(grep -c -- '--dockerfile /opt/cp-sandbox/centos-7.Dockerfile --tool cloud-pipeline:tools-base-ubuntu-18.04-0.25 --tool quay.io/lifescience/cloud-pipeline:tools-base-nextflow-0.25 ' "$SSM_COMMANDS") $(logged 'its tools (library/centos:7 library/ubuntu:18.04 library/nextflow:latest)')" \
+    '0 1 1'
+
+  CP_SANDBOX_TOOLS_LIST=none
+  run_command cmd_services_master --name "$name"
+  check "with none, the master gets the tools of host/dockers/ alone" \
+    "$RUN_STATUS $(grep -c -- '--tool ' "$SSM_COMMANDS" || true) $(logged 'its tools (library/centos:7)')" '0 0 1'
+
+  CP_SANDBOX_TOOLS_LIST='cloud-pipeline:tools-base-ubuntu-16.04-0.25,cloud-pipeline:tools-base-ubuntu-18.04-0.25'
+  run_command cmd_services_master --name "$name"
+  check "two tags of one image are no conflict: both go, as the versions of one tool" \
+    "$RUN_STATUS $(logged 'its tools (library/centos:7 library/ubuntu:16.04 library/ubuntu:18.04)')" '0 1'
+
+  reset_stubs
+  master_state "$name"
+  CP_SANDBOX_TOOLS_LIST=cloud-pipeline:tools-base-centos-7-0.25
+  run_command cmd_services_master --name "$name"
+  check "a list that names the image and tag a Dockerfile gives too fails, before anything reaches the master" \
+    "$RUN_STATUS $(logged 'the sandbox is asked for the tool library/centos:7 twice') $(wc -l <"$SSM_COMMANDS") $(wc -l <"$SSH_COMMANDS")" \
+    '1 1 0 0'
+  CP_SANDBOX_TOOLS_LIST='cloud-pipeline:tools-base-rockylinux-8-0.25,cloud-pipeline'
+  run_command cmd_services_master --name "$name"
+  check "and so does one whose entry carries no tag, naming the file to fix" \
+    "$RUN_STATUS $(logged "CP_SANDBOX_TOOLS_LIST in $SANDBOX_ENV_FILE names cloud-pipeline without a tag") $(wc -l <"$SSM_COMMANDS") $(wc -l <"$SSH_COMMANDS")" \
+    '1 1 0 0'
+  CP_SANDBOX_TOOLS_LIST='cloud-pipeline:tools-mlops-cp-mlflow-0.25'
+  run_command cmd_services_master --name "$name"
+  check "or a tag the platform publishes under another prefix, as its mlops tools are" \
+    "$RUN_STATUS $(logged 'whose tag does not start with tools-base-')" '1 1'
+  CP_SANDBOX_TOOLS_LIST='cloud-pipeline:tools-base-rockylinux'
+  run_command cmd_services_master --name "$name"
+  check "or one that holds no version after the prefix" \
+    "$RUN_STATUS $(logged 'whose tag holds nothing but tools-base- and a name')" '1 1'
+  CP_SANDBOX_TOOLS_LIST='cloud-pipeline:tools-base-Rocky-8-0.25'
+  run_command cmd_services_master --name "$name"
+  check "or one whose tag gives no name for an image, which the master would be the one to refuse" \
+    "$RUN_STATUS $(logged 'gives the tool library/Rocky:8, which is no name for a Docker image') $(wc -l <"$SSM_COMMANDS")" \
+    '1 1 0'
+
+  # A dockers directory of the test's own, in the throw-away state: both cases below stop in
+  # sandbox_tools, before anything else of SCRIPTS_DIR is read.
+  CP_SANDBOX_TOOLS_LIST=none
+  real_scripts_dir=$SCRIPTS_DIR
+  SCRIPTS_DIR=$STUB_DIR/scripts
+  mkdir -p "$SCRIPTS_DIR/$TOOLS_DOCKERS_DIR"
+  printf 'FROM scratch\n' >"$SCRIPTS_DIR/$TOOLS_DOCKERS_DIR/Rocky-8.Dockerfile"
+  run_command cmd_services_master --name "$name"
+  check "a Dockerfile whose name is no name for an image fails here, not on the master" \
+    "$RUN_STATUS $(logged 'gives the tool library/Rocky:8, which is no name for a Docker image') $(wc -l <"$SSM_COMMANDS") $(wc -l <"$SSH_COMMANDS")" \
+    '1 1 0 0'
+  for dockerfile in -foo a--b foo-; do
+    printf 'FROM scratch\n' >"$SCRIPTS_DIR/$TOOLS_DOCKERS_DIR/$dockerfile.Dockerfile"
+    run_command cmd_services_master --name "$name"
+    check "and so does $dockerfile.Dockerfile, whose separators Docker takes nowhere near an end" \
+      "$RUN_STATUS $(logged 'which is no name for a Docker image') $(wc -l <"$SSM_COMMANDS") $(wc -l <"$SSH_COMMANDS")" \
+      '1 1 0 0'
+    rm -f "$SCRIPTS_DIR/$TOOLS_DOCKERS_DIR/$dockerfile.Dockerfile"
+  done
+  rm -f "$SCRIPTS_DIR/$TOOLS_DOCKERS_DIR/Rocky-8.Dockerfile"
+  run_command cmd_services_master --name "$name"
+  check "and a sandbox the two sources leave with no tool at all fails too" \
+    "$RUN_STATUS $(logged 'the sandbox would get no tool') $(wc -l <"$SSM_COMMANDS") $(wc -l <"$SSH_COMMANDS")" \
+    '1 1 0 0'
+  rm -rf "$STUB_DIR/scripts"
+  SCRIPTS_DIR=$real_scripts_dir
+  reset_config
   state_remove "$name"
   reset_stubs
 }
@@ -335,7 +414,7 @@ test_pipe_common_from_checkout() {
     'pipeline/ pipeline/__init__.py setup.py shell/ shell/script.sh | 0/0 | -rwxr-xr-x'
   hash=$(sha256sum "$archive" | cut -d' ' -f1)
   check "install-services.sh serves it in place of the build's" \
-    "$(grep -c 'bash /opt/cp-sandbox/install-services.sh 10.0.0.7 /opt/cp-sandbox/tool.Dockerfile https://example.com/builds/cloud-pipeline.0.17.0.1.abc.tgz --notify-url https://10.0.0.7:9999/pipeline/restapi/dockerRegistry/notify --api-cert /opt/cp-sandbox/api-tls.crt --pipe-common /opt/cp-sandbox/pipe-common.tar.gz >>' "$SSM_COMMANDS")" 1
+    "$(grep -c 'bash /opt/cp-sandbox/install-services.sh 10.0.0.7 https://example.com/builds/cloud-pipeline.0.17.0.1.abc.tgz --dockerfile /opt/cp-sandbox/centos-7.Dockerfile --tool cloud-pipeline:tools-base-rockylinux-8-0.25 --notify-url https://10.0.0.7:9999/pipeline/restapi/dockerRegistry/notify --api-cert /opt/cp-sandbox/api-tls.crt --pipe-common /opt/cp-sandbox/pipe-common.tar.gz >>' "$SSM_COMMANDS")" 1
   check "the state records the archive's hash, and says where the runs get pipe-common" \
     "$(state_get "$name" distribution_pipe_common) $(logged 'and pipe-common from this checkout.')" "checkout $hash 1"
   pack_pipe_common "$STUB_DIR/again.tar.gz"
@@ -658,9 +737,14 @@ test_services_configure() {
     "[\"10.0.0.7:5000\",\"-----BEGIN CERTIFICATE-----\\nZmFrZQ==\\n-----END CERTIFICATE-----\",\"pipe_admin\",\"$FAKE_REGISTRY_PASSWORD\",false,false]"
   check "and says so, with no password in what it prints" \
     "$(logged '                its login: pipe_admin, ') $(logged '                it notifies https://10.0.0.7:9999/pipeline/restapi/dockerRegistry/notify') $(logged "$FAKE_REGISTRY_PASSWORD")" '1 1 0'
-  check "then the tool group in it, and the tool in the group" \
-    "$(api_called 'POST toolGroup' | cut -d' ' -f3- | jq -c '[.name, .registryId]') $(api_called 'POST tool/register' | cut -d' ' -f3- | jq -c '[.image, .toolGroupId, .cpu, .ram]')" \
-    '["library",5] ["library/centos",6,"1","1Gi"]'
+  check "then the tool group in it, and every tool of the sandbox in the group, the built ones and the listed ones alike" \
+    "$(api_called 'POST toolGroup' | cut -d' ' -f3- | jq -c '[.name, .registryId]') $(api_called 'POST tool/register' | cut -d' ' -f3- | jq -c '[.image, .toolGroupId, .cpu, .ram]' | paste -sd ' ')" \
+    '["library",5] ["library/centos",6,"1","1Gi"] ["library/rockylinux",6,"1","1Gi"]'
+  check "and names them with the registry" \
+    "$(logged '  registry      10.0.0.7:5000, with library/centos:7 library/rockylinux:8')" 1
+  check "the tool it registers names the tags the registry holds of it, the image alone going to the API, as a tool of the platform is a repository" \
+    "$(logged 'Registered the tool library/rockylinux; the master'\''s registry holds 8 of it.')" 1
+
   check "it reads every preference back, and shows them, and the registries" \
     "$(api_called 'GET preferences/' | wc -l) $(logged '  cluster.max.size = 2') $(logged 'Registries, tool groups and tools')" '13 1 1'
   check "it says the runs get the build's pipe-common" "$(logged "  pipe-common   the build's")" 1
@@ -680,9 +764,32 @@ test_services_configure() {
     "$RUN_STATUS $(grep -c "$FAKE_REGISTRY_PASSWORD" "$STUB_DIR/jq-args" || true) $([[ -s $STUB_DIR/jq-args ]] && echo called)" \
     '0 0 called'
 
+  # A tool of the platform is one repository with a version per tag, so two tags of one image are
+  # registered once: a second POST of the same image is what the API refuses.
+  : >"$API_CALLS"
+  CP_SANDBOX_TOOLS_LIST='cloud-pipeline:tools-base-ubuntu-16.04-0.25,cloud-pipeline:tools-base-ubuntu-18.04-0.25'
+  run_command cmd_services_configure --name "$name"
+  check "two tags of one image register that image once, with both tags named" \
+    "$RUN_STATUS $(api_called 'POST tool/register' | cut -d' ' -f3- | jq -r .image | paste -sd ' ') $(logged 'registry holds 16.04 18.04 of it.')" \
+    '0 library/centos library/ubuntu 1'
+
+  # On a run that adds a tool, the registry is registered with the API already, so its notification
+  # of the push registers the repository and the POST that follows is refused.
+  : >"$API_CALLS"
+  CP_SANDBOX_TOOLS_LIST=cloud-pipeline:tools-base-rockylinux-8-0.25
+  API_ANSWERS+=(["POST tool/register"]='!Tool with image '"'"'library/rockylinux'"'"' already exists in group '"'"'library'"'"'')
+  run_command cmd_services_configure --name "$name"
+  check "a tool the registry's notification registered first is left as it is, and services-configure carries on" \
+    "$RUN_STATUS $(logged 'The tool library/rockylinux is registered already, by the registry'\''s notification of its push.') $(logged '  cluster.max.size = 2')" \
+    '0 1 1'
+  API_ANSWERS+=(["POST tool/register"]='!Tool image is invalid')
+  run_command cmd_services_configure --name "$name"
+  check "while any other refusal of a tool fails the command, with the API's message" \
+    "$RUN_STATUS $(logged 'POST tool/register: Tool image is invalid')" '1 1'
+
   : >"$API_CALLS"
   API_ANSWERS=(["GET cloud/region"]='[{"id": 4, "regionId": "eu-west-1"}]'
-    ["GET dockerRegistry/loadTree"]='{"registries": [{"id": 5, "path": "10.0.0.7:5000", "groups": [{"id": 6, "name": "library", "tools": [{"id": 7, "image": "library/centos"}]}]}]}')
+    ["GET dockerRegistry/loadTree"]='{"registries": [{"id": 5, "path": "10.0.0.7:5000", "groups": [{"id": 6, "name": "library", "tools": [{"id": 7, "image": "library/centos"}, {"id": 8, "image": "library/rockylinux"}]}]}]}')
   run_command cmd_services_configure --name "$name"
   check "a second services-configure sets the preferences and the registry's login again, and creates nothing" \
     "$RUN_STATUS $(api_called POST | cut -d' ' -f1-2 | sort | uniq -c | awk '{print $1, $3}' | paste -sd ',')" \
@@ -690,8 +797,8 @@ test_services_configure() {
   check "the login goes to the registry registered, with its certificate, as the API's update takes them all" \
     "$(api_called 'POST dockerRegistry/updateCredentials' | cut -d' ' -f3- | jq -c '[.id, .path, .userName, .password, (.caCert | startswith("-----BEGIN")), .pipelineAuth]')" \
     "[5,\"10.0.0.7:5000\",\"pipe_admin\",\"$FAKE_REGISTRY_PASSWORD\",true,false]"
-  check "and lists the registry with its tool" \
-    "$(logged '  10.0.0.7:5000 (ID 5)') $(logged '    library: library/centos')" '1 1'
+  check "and lists the registry with its tools" \
+    "$(logged '  10.0.0.7:5000 (ID 5)') $(logged '    library: library/centos, library/rockylinux')" '1 1'
 
   API_ANSWERS=(["GET cloud/region"]='[{"id": 4, "regionId": "eu-west-1"}]' ["POST preferences"]='!Preference base.api.host is invalid')
   run_command cmd_services_configure --name "$name"
@@ -719,7 +826,7 @@ test_services_configure_with() {
   printf '%s\n' "$FAKE_REGISTRY_PASSWORD" >"$(registry_password_file "$name")"
   SANDBOX_REPO_ROOT=$REAL_REPO_ROOT
   API_ANSWERS=(["GET cloud/region"]='[{"id": 4, "regionId": "eu-west-1"}]'
-    ["GET dockerRegistry/loadTree"]='{"registries": [{"id": 5, "path": "10.0.0.7:5000", "groups": [{"id": 6, "name": "library", "tools": [{"id": 7, "image": "library/centos"}]}]}]}'
+    ["GET dockerRegistry/loadTree"]='{"registries": [{"id": 5, "path": "10.0.0.7:5000", "groups": [{"id": 6, "name": "library", "tools": [{"id": 7, "image": "library/centos"}, {"id": 8, "image": "library/rockylinux"}]}]}]}'
     ["GET preferences/search.elastic.host"]='{"name": "search.elastic.host", "value": "elasticsearch"}')
   : >"$API_CALLS"
   run_command cmd_services_configure --name "$name" --with billing
@@ -828,6 +935,7 @@ test_newest_distribution
 test_key_pair
 test_services_prepare
 test_services_master
+test_services_tools_list
 test_pipe_common_from_checkout
 test_optional_services
 test_service_settings
