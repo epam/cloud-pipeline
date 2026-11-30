@@ -421,7 +421,8 @@ public class DetachedConfigurationsTest
                     .click(SAVE)
                     .ensure(NAME, value(defaultConfigurationProfile))
                     .ensureDisable(SAVE)
-                    .waitUntilSaveEnding(defaultConfigurationProfile)
+                    // the toast names the profile as it was before this save renamed it
+                    .waitUntilSaveEnding(customProfile)
             );
     }
 
