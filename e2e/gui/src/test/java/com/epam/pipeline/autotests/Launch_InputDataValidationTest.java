@@ -31,6 +31,7 @@ import static com.epam.pipeline.autotests.ao.LogAO.logMessage;
 import static com.epam.pipeline.autotests.ao.LogAO.taskWithName;
 import static com.epam.pipeline.autotests.ao.Primitive.SAVE;
 import static com.epam.pipeline.autotests.ao.Primitive.STATUS;
+import static com.epam.pipeline.autotests.utils.Utils.ON_DEMAND;
 import static java.util.concurrent.TimeUnit.SECONDS;
 
 public class Launch_InputDataValidationTest extends AbstractAutoRemovingPipelineRunningTest implements Navigation {
@@ -116,6 +117,9 @@ public class Launch_InputDataValidationTest extends AbstractAutoRemovingPipeline
                 .clickOnPipeline(getPipelineName())
                 .firstVersion()
                 .runPipeline()
+                // what is checked is the data the run copies, not the price type: an on-demand instance does
+                // not wait on the cloud's spot capacity, which can leave the run initializing past its timeout
+                .setPriceType(ON_DEMAND)
                 .withoutMounts()
                 .launch(this)
                 .sleep(1, SECONDS)
