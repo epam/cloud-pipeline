@@ -73,7 +73,13 @@ class MetadataAutoComplete extends React.PureComponent {
       const parsed = value.split('.');
       const filteredEntityFields = (() => {
         if (parsed.length === 2) {
-          const {currentProjectMetadata = {}} = this.props;
+          // LaunchPipelineForm passes null until the project of the configuration has
+          // loaded, and a destructuring default covers undefined only. Object.keys(null)
+          // throws, and handleSearch also runs from componentDidMount: a saved
+          // "project.<key>" value mounting before that load aborted the rest of React's
+          // mount queue, the change listeners of the parameters mounted after this one
+          // included - their inputs ignored every keystroke from then on
+          const currentProjectMetadata = this.props.currentProjectMetadata || {};
           return Object.keys(currentProjectMetadata)
             .filter((m) => m.toLowerCase().indexOf(parsed[1].toLowerCase()) >= 0)
             .map((m) => ({name: m, value: `project.${m}`}));

@@ -101,3 +101,23 @@ test('offers nothing once the path runs through a field that is not a link', asy
   expect(screen.queryByText('R1_Fastq')).not.toBeInTheDocument();
   expect(screen.queryByText('SampleName')).not.toBeInTheDocument();
 });
+
+// LaunchPipelineForm passes currentProjectMetadata={null} until the project of the
+// configuration has loaded. A saved "project.<key>" value mounts straight into handleSearch's
+// project branch, and Object.keys(null) there threw from componentDidMount
+// (SamplesMetadataTest's EPMCMBIBPC-1595/1624: the throw aborted React's mount queue, so the
+// inputs mounted after it never got their change listeners).
+test('mounts with a saved project value before the project metadata has loaded', () => {
+  expect(() => render(
+    <Harness value="project.GRCh38_BWA" currentProjectMetadata={null} />
+  )).not.toThrow();
+  expect(screen.getByRole('textbox')).toBeInTheDocument();
+});
+
+test('offers the project metadata keys once it has loaded', async () => {
+  render(<Harness value="" currentProjectMetadata={{GRCh38_BWA: {}, Exome_Panel: {}}} />);
+  await change(screen.getByRole('textbox'), 'project.');
+
+  expect(screen.getByText('GRCh38_BWA')).toBeInTheDocument();
+  expect(screen.getByText('Exome_Panel')).toBeInTheDocument();
+});
