@@ -395,6 +395,12 @@
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#roll-back">Roll back</a>
     </li>
+    <li class="toctree-l3"><a class="reference internal" href="#troubleshooting">Troubleshooting</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#a-background-migration-stays-active-and-never-runs">A background migration stays active and never runs</a>
+    </li>
+        </ul>
+    </li>
     </ul>
                 </li>
     </ul>
@@ -500,10 +506,13 @@ mkdir -p &quot;$BKP_DIR&quot; &amp;&amp; chmod 700 &quot;$BKP_DIR&quot;
 <pre><code class="language-bash">curl -ksSf -H &quot;PRIVATE-TOKEN: $GIT_TOKEN&quot; &quot;$GIT_URL/api/v4/version&quot;
 smoke
 </code></pre>
-<p><strong>No background migration is pending</strong> (this also confirms the 19.5 Duo Agent Platform migration has finished):</p>
+<p><strong>No background migration is pending</strong> (this also confirms the 19.5 Duo Agent Platform migration has finished).
+<code>bbm</code> must print nothing. GitLab 19 has no <code>Gitlab::BackgroundMigration.remaining</code> any more (see
+<a href="../upgrade_gitlab_15_to_19/#one-stop">One stop</a>): <code>bbm</code> is the whole check.</p>
 <pre><code class="language-bash">bbm
-kubectl exec &quot;$(git_pod)&quot; -- gitlab-rails runner -e production 'puts Gitlab::BackgroundMigration.remaining'
 </code></pre>
+<p>A row with status <code>1</code> that never moves can be a migration whose code GitLab has already removed: see
+<a href="#a-background-migration-stays-active-and-never-runs">A background migration stays active and never runs</a>.</p>
 <p><strong>The new image is there</strong>, and is exactly 19.6.2:</p>
 <pre><code class="language-bash">docker pull &lt;registry prefix&gt;lifescience/cloud-pipeline:git-19-&lt;version&gt;
 docker run --rm --entrypoint cat &lt;registry prefix&gt;lifescience/cloud-pipeline:git-19-&lt;version&gt; \
@@ -512,9 +521,18 @@ docker run --rm --entrypoint cat &lt;registry prefix&gt;lifescience/cloud-pipeli
 <h2 id="freeze-back-up-and-upgrade">Freeze, back up and upgrade</h2>
 <p>Tell the users and administrators, and close GitLab, exactly as in
 <a href="../upgrade_gitlab_15_to_19/#1-tell-the-users">Freeze and back up → 1. Tell the users</a> and
-<a href="../upgrade_gitlab_15_to_19/#2-close-gitlab">2. Close GitLab</a>. Then:</p>
-<pre><code class="language-bash"># GitLab backup and a database dump, on 19.5.3
+<a href="../upgrade_gitlab_15_to_19/#2-close-gitlab">2. Close GitLab</a>. Some deployments have no
+<code>cp-bkp-worker-cp-gitlab-db</code>: <code>kubectl scale</code> then reports it as <code>NotFound</code>, which is harmless.</p>
+<p>Record the image that <code>cp-git</code> runs now, by its digest: the rollback starts this image again. Do not roll back by a
+tag: a release tag without the commit, such as <code>git-19-0.16</code>, moves to every new build of the release, and <code>cp-git</code>
+pulls its image at every start (<code>imagePullPolicy: Always</code>), so the same tag can start another GitLab version. The line must have the form
+<code>&lt;repository&gt;@sha256:&lt;digest&gt;</code>. Then:</p>
+<pre><code class="language-bash"># The 19.5.3 image, for the rollback
 mkdir -p &quot;$BKP_DIR/19.5.3&quot;
+kubectl get po &quot;$(git_pod)&quot; -o jsonpath='{.status.containerStatuses[0].imageID}' |
+    sed 's#^docker-pullable://##' | tee &quot;$BKP_DIR/19.5.3/image.txt&quot;
+
+# GitLab backup and a database dump, on 19.5.3
 kubectl exec &quot;$(git_pod)&quot; -- gitlab-backup create
 mv &quot;$(ls -t /opt/gitlab/data/backups/*_gitlab_backup.tar | head -1)&quot; &quot;$BKP_DIR/19.5.3/&quot;
 git_stop
@@ -523,31 +541,52 @@ stop_backup 19.5.3
 # Swap the image, and wait for it to come up and finish its migrations
 git_start &quot;&lt;registry prefix&gt;lifescience/cloud-pipeline:git-19-&lt;version&gt;&quot;
 while [ -n &quot;$(bbm)&quot; ]; do bbm; echo; sleep 60; done
-kubectl exec &quot;$(git_pod)&quot; -- gitlab-rails runner -e production 'puts Gitlab::BackgroundMigration.remaining'
 </code></pre>
 <p><code>cp-gitlab-db</code> stays up throughout: GitLab 19.6 runs its migrations against it directly, the same way any
-<code>gitlab-ctl reconfigure</code> does.</p>
+<code>gitlab-ctl reconfigure</code> does. GitLab 19.6.2 queues two new background migrations, <code>BackfillSecNamespaceMirrors</code>
+(<code>namespaces</code>) and <code>BackfillSecProjectMirrors</code> (<code>projects</code>): the loop waits for them. They take a few minutes on an
+instance with some hundred projects.</p>
 <p>Check that GitLab works:</p>
 <pre><code class="language-bash">smoke
 kubectl exec &quot;$(git_pod)&quot; -- gitlab-rake gitlab:git:fsck
-curl -ksSf -H &quot;PRIVATE-TOKEN: $GIT_TOKEN&quot; &quot;$GIT_URL/api/v4/version&quot;
 </code></pre>
 <p><code>smoke</code> must print <code>19.6.2</code>, the <code>git.token</code> details, at least one SAML sign-in link, and the last commit of the
-pipeline repository. <code>gitlab:git:fsck</code> must report no error.</p>
+pipeline repository. <code>gitlab:git:fsck</code> must report no error. <code>smoke</code> goes through the pod IP: <code>$GIT_URL</code> goes
+through the <code>cp-git</code> service, which is still closed, so it is checked after the service opens.</p>
 <p>Back up again, now on 19.6.2, and open GitLab to the users as in
 <a href="../upgrade_gitlab_15_to_19/#after-the-upgrade">After the upgrade → Open GitLab</a>:</p>
 <pre><code class="language-bash">stop_backup 19.6.2
 </code></pre>
 <pre><code class="language-bash">kubectl patch svc cp-git -p '{&quot;spec&quot;: {&quot;selector&quot;: {&quot;cloud-pipeline/cp-git&quot;: &quot;true&quot;}}}'
 kubectl get endpoints cp-git
+curl -ksSf -H &quot;PRIVATE-TOKEN: $GIT_TOKEN&quot; &quot;$GIT_URL/api/v4/version&quot;
 </code></pre>
-<p>Scale the freeze's services back up, turn <code>git.token.rotation.enabled</code> back on, take a full backup with the
-backup workers, and remove the system event — the same steps as
-<a href="../upgrade_gitlab_15_to_19/#after-the-upgrade">After the upgrade</a>.</p>
+<p><code>ENDPOINTS</code> must show the pod, and <code>$GIT_URL</code> must report <code>19.6.2</code>.</p>
+<p>Put the other GitLab services on the build of the <code>git-19</code> image, and scale them back up. <code>cp-git-sync</code> runs the
+<code>api-srv</code> image: it must have the build of <code>cp-api-srv</code> (the first command shows it). If the <code>api</code> runs another
+build, use the build of the <code>api</code> for <code>cp-git-sync</code>. Leave out <code>cp-bkp-worker-cp-gitlab-db</code> if the deployment has
+none.</p>
+<pre><code class="language-bash">kubectl get deploy cp-api-srv -o jsonpath='{.spec.template.spec.containers[*].image}'; echo
+R=&quot;&lt;registry prefix&gt;lifescience/cloud-pipeline&quot;
+kubectl set image deployment/cp-git-sync &quot;cp-git-sync=$R:api-srv-&lt;version&gt;&quot;
+kubectl set image deployment/cp-gitlab-reader &quot;cp-gitlab-reader=$R:gitlab-reader-&lt;version&gt;&quot;
+for s in cp-git cp-gitlab-db; do
+  kubectl set image &quot;deployment/cp-bkp-worker-$s&quot; &quot;cp-bkp-worker-$s=$R:cp-bkp-worker-&lt;version&gt;&quot;
+done
+for d in cp-git-sync cp-gitlab-reader cp-bkp-worker-cp-git cp-bkp-worker-cp-gitlab-db; do
+  kubectl scale deployment &quot;$d&quot; --replicas=1
+  kubectl rollout status &quot;deployment/$d&quot;
+done
+</code></pre>
+<p>Then turn <code>git.token.rotation.enabled</code> back on, take a full backup with the backup workers, and remove the system
+event — the same steps as <a href="../upgrade_gitlab_15_to_19/#after-the-upgrade">After the upgrade</a>. The new <code>cp-git</code> pod has
+a new name: check that the backup worker picks it, not <code>cp-git-sync</code>, as described there.</p>
 <h2 id="roll-back">Roll back</h2>
-<p><code>cp-gitlab-db</code> was never stopped or moved, so a rollback is just the image, the other way round:</p>
+<p><code>cp-gitlab-db</code> was never stopped or moved, so a rollback is just the image, the other way round. Start the 19.5.3
+image by the digest recorded before the backup, not by a tag (see
+<a href="#freeze-back-up-and-upgrade">Freeze, back up and upgrade</a>):</p>
 <pre><code class="language-bash">git_stop
-git_start &quot;&lt;registry prefix&gt;lifescience/cloud-pipeline:git-19-&lt;version of 19.5.3&gt;&quot;
+git_start &quot;$(cat &quot;$BKP_DIR/19.5.3/image.txt&quot;)&quot;
 smoke
 </code></pre>
 <p>If the 19.6.2 migrations already changed data in a way the old version cannot read, restore the database from the
@@ -558,7 +597,7 @@ kubectl exec -i &quot;$(db_pod)&quot; -- pg_restore -U postgres -d &quot;$DB_NAM
 echo &quot;pg_restore exit $?&quot;
 kubectl exec &quot;$(db_pod)&quot; -- vacuumdb -U postgres --all --analyze-in-stages
 diff &quot;$BKP_DIR/19.5.3/sanity.txt&quot; &lt;(db_sanity) &amp;&amp; echo &quot;same&quot;
-git_start &quot;&lt;registry prefix&gt;lifescience/cloud-pipeline:git-19-&lt;version of 19.5.3&gt;&quot;
+git_start &quot;$(cat &quot;$BKP_DIR/19.5.3/image.txt&quot;)&quot;
 smoke
 </code></pre>
 <p><code>pg_restore --clean</code> drops the existing tables before restoring the dump, on the same running PostgreSQL server and
@@ -568,6 +607,31 @@ role: there is no new data directory or role to create, unlike the PostgreSQL ma
 <code>gitlab-rake db:migrate:status</code> on 19.5.3 after the restore, and drop such a table by hand if one is left.</p>
 <p>Open the <code>cp-git</code> service again once the rollback is checked, with the <code>kubectl patch svc</code> command in
 <a href="#freeze-back-up-and-upgrade">Freeze, back up and upgrade</a>.</p>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<p>See also <a href="../upgrade_gitlab_15_to_19/#troubleshooting">Upgrade GitLab 15.5 to 19.5 → Troubleshooting</a>.</p>
+<h3 id="a-background-migration-stays-active-and-never-runs">A background migration stays active and never runs</h3>
+<p><code>bbm</code> shows a row with status <code>1</code> (active) that never moves, and the Sidekiq log shows a failed
+<code>Database::BatchedBackgroundMigration::MainExecutionWorker</code> job for its id about every minute, with
+<code>NameError: uninitialized constant Gitlab::BackgroundMigration::&lt;job_class_name&gt;</code>. GitLab has removed the code of the
+migration, and often its table too. The migration cannot run or finish, and
+<code>gitlab:background_migrations:finalize</code> fails with the same <code>NameError</code>.</p>
+<p>Seen on a real deployment: <code>BackfillPartitionedWebHookLogsDaily</code> on <code>web_hook_logs</code>, queued at the 17.11 stop, with
+no batch job and an empty <code>max_value</code>. GitLab finalizes it in 18.0
+(<a href="https://gitlab.com/gitlab-org/gitlab/-/merge_requests/188055">!188055</a>) and then drops <code>web_hook_logs</code>
+(<a href="https://gitlab.com/gitlab-org/gitlab/-/merge_requests/189420">!189420</a>), but the finalize did not take effect on
+that deployment. Webhook logs are kept for one month, and the data lives in <code>web_hook_logs_daily</code>.</p>
+<p>Check that this is the case: the first command counts the errors, the second must find no file that has the class,
+and the third prints nothing if the table is gone.</p>
+<pre><code class="language-bash">kubectl exec &quot;$(git_pod)&quot; -- grep -c 'uninitialized constant Gitlab::BackgroundMigration' /var/log/gitlab/sidekiq/current
+kubectl exec &quot;$(git_pod)&quot; -- grep -rl '&lt;job_class_name&gt;' /opt/gitlab/embedded/service/gitlab-rails/lib
+db_sql -c &quot;SELECT to_regclass('&lt;table_name&gt;');&quot;
+</code></pre>
+<p>Then mark it finalized (status <code>6</code>), as GitLab's own finalize would. Setting <code>status</code> back to <code>1</code> undoes it. Do this
+before the backup of 19.5.3, so that the dump has it:</p>
+<pre><code class="language-bash">db_sql -c &quot;UPDATE batched_background_migrations SET status = 6, updated_at = now()
+           WHERE id = &lt;id&gt; AND job_class_name = '&lt;job_class_name&gt;' AND status = 1 RETURNING id, status;&quot;
+bbm
+</code></pre>
               
             </div>
           </div><footer>
