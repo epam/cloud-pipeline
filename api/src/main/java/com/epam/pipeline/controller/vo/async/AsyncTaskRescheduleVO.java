@@ -27,7 +27,7 @@ import lombok.Setter;
 @Builder(toBuilder = true)
 @NoArgsConstructor
 @AllArgsConstructor
-public class AsyncTaskCopyVO {
+public class AsyncTaskRescheduleVO {
 
     /**
      * Why the original failed. Goes into its {@code error_message} column, which is what a user reads.

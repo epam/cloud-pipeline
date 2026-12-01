@@ -19,7 +19,7 @@ package com.epam.pipeline.acl.async;
 import com.epam.pipeline.common.MessageConstants;
 import com.epam.pipeline.common.MessageHelper;
 import com.epam.pipeline.controller.PagedResult;
-import com.epam.pipeline.controller.vo.async.AsyncTaskCopyVO;
+import com.epam.pipeline.controller.vo.async.AsyncTaskRescheduleVO;
 import com.epam.pipeline.controller.vo.async.AsyncTaskFilterVO;
 import com.epam.pipeline.controller.vo.async.AsyncTaskStatusVO;
 import com.epam.pipeline.dto.async.AsyncTask;
@@ -92,8 +92,8 @@ public class AsyncTaskApiService {
     }
 
     @PreAuthorize(AclExpressions.ADMIN_ONLY)
-    public AsyncTask copyAsyncTask(final String id, final AsyncTaskCopyVO copy) {
-        return asyncTaskManager.copy(id, copy.getErrorMessage());
+    public AsyncTask rescheduleAsyncTask(final String id, final AsyncTaskRescheduleVO reschedule) {
+        return asyncTaskManager.reschedule(id, reschedule.getErrorMessage(), maxTaskRetries());
     }
 
     private AsyncTaskFilterVO restrictToCaller(final AsyncTaskFilterVO filter) {
@@ -117,6 +117,11 @@ public class AsyncTaskApiService {
 
     private boolean mayReachForeignTask() {
         return authManager.isAdmin() || permissionHelper.hasAnyRole(DefaultRoles.ROLE_STORAGE_ADMIN);
+    }
+
+    private int maxTaskRetries() {
+        return AsyncTasksConfig.maxTaskRetriesOrDefault(
+                preferenceManager.getPreference(SystemPreferences.SYSTEM_ASYNC_TASKS_CONFIG));
     }
 
     private void assertUserQuota(final String owner) {

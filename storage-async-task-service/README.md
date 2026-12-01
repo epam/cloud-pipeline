@@ -50,6 +50,19 @@ the archive with it.
 A cancelled task stops within `--status-poll-seconds`. A task whose worker was killed is finished by
 the cleaner, which also expires archives past `ttlDays`.
 
+**A task lost because this service was restarted under it is queued again rather than failed.** When a
+process starts, before its loop claims anything, every task still `RUNNING` is handed to
+`POST async-task/{id}/reschedule`, which fails it and queues a copy carrying the same parameters.
+The API allows `maxTaskRetries` of `system.async.tasks.config` retries per chain and fails the next
+one outright, so an extraction that keeps losing its worker ends rather than going round for ever. A
+task the pass does not reach is still failed by the cleaner once the stuck window expires.
+
+**This rests on one process of this service running at a time.** A `RUNNING` task is read as lost, and
+a task being worked on right now looks exactly the same: `status_changed` stops moving once a task is
+`RUNNING`, and no worker reports progress. So the deployment has to replace this service rather than
+run a second copy of it beside the first - two at once, or an old container still draining while the
+new one starts, and the new process takes live work away from the old one.
+
 **An extraction creates the folder it was asked to write into.** The caller named it, so a folder
 that is not there yet is created with its parents rather than refused - the GUI always names a new
 folder beside the archive. A file already at that path is refused instead, because a share cannot

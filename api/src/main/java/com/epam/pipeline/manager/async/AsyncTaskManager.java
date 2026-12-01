@@ -60,7 +60,6 @@ import static com.epam.pipeline.controller.vo.async.AsyncTaskSortField.CREATED;
 public class AsyncTaskManager {
     private static final String RESULT_FIELD = "result";
     private static final String ERROR_MESSAGE_FIELD = "errorMessage";
-    private static final int MAX_TASK_RETRIES = 3;
 
     private final AsyncTaskRepository repository;
     private final AsyncTaskMapper asyncTaskMapper;
@@ -121,7 +120,7 @@ public class AsyncTaskManager {
     }
 
     @Transactional(propagation = Propagation.REQUIRED)
-    public AsyncTask copy(final String parentId, final String errorMessage) {
+    public AsyncTask reschedule(final String parentId, final String errorMessage, final int maxRetries) {
         Assert.hasText(errorMessage, messageHelper.getMessage(
                 MessageConstants.ERROR_ASYNC_TASK_ERROR_MESSAGE_REQUIRED, parentId));
         final AsyncTaskEntity source = find(parentId);
@@ -130,9 +129,10 @@ public class AsyncTaskManager {
         final AsyncTaskParams params = source.getParams();
         Assert.notNull(params, messageHelper.getMessage(MessageConstants.ERROR_ASYNC_TASK_PARAMS_REQUIRED));
         final int retryCount = source.getRetryCount() + 1;
-        if (retryCount > MAX_TASK_RETRIES) {
+        if (retryCount > maxRetries) {
             updateStatus(parentId, AsyncTaskStatus.FAILED, null, messageHelper.getMessage(
-                    MessageConstants.ERROR_ASYNC_TASK_RETRY_LIMIT_REACHED, errorMessage, source.getRetryCount()));
+                    MessageConstants.ERROR_ASYNC_TASK_RETRY_LIMIT_REACHED, errorMessage,
+                    source.getRetryCount(), maxRetries));
             return null;
         }
         final String originId = Optional.ofNullable(source.getOriginId()).orElse(parentId);
