@@ -52,7 +52,6 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -84,12 +83,11 @@ public class ScaleDownHandler {
     public void checkFreeNodes(final Set<String> scheduledRuns,
                                final KubernetesClient client,
                                final Set<String> pods) {
-        final Set<InstanceRequest> poolBoundInstances = Collections.newSetFromMap(new IdentityHashMap<>());
-        final List<InstanceRequest> requiredInstances = getRequiredInstances(scheduledRuns, client, poolBoundInstances);
+        final List<InstanceRequest> requiredInstances = getRequiredInstances(scheduledRuns, client);
         final Duration grace = getUnavailabilityGracePeriod();
         for (Node node : kubernetesManager.getAvailableNodes(client).getItems()) {
             try {
-                scaleDownNodeIfFree(scheduledRuns, client, pods, requiredInstances, poolBoundInstances, node, grace);
+                scaleDownNodeIfFree(scheduledRuns, client, pods, requiredInstances, node, grace);
             } catch (Exception e) {
                 log.error("Node {} processing has failed.", getNodeName(node), e);
             }
@@ -107,7 +105,6 @@ public class ScaleDownHandler {
                                      final KubernetesClient client,
                                      final Set<String> pods,
                                      final List<InstanceRequest> requiredInstances,
-                                     final Set<InstanceRequest> poolBoundInstances,
                                      final Node node,
                                      final Duration grace) {
         final String name = getNodeName(node);
@@ -145,7 +142,7 @@ public class ScaleDownHandler {
         }
 
         log.debug("Processing unassigned node {} #{}...", name, label);
-        scaleDownNode(client, node, requiredInstances, poolBoundInstances);
+        scaleDownNode(client, node, requiredInstances);
     }
 
     private boolean isLocalNode(final Node node) {
@@ -337,12 +334,11 @@ public class ScaleDownHandler {
     }
 
     private void scaleDownNode(final KubernetesClient client, final Node node,
-                               final List<InstanceRequest> requiredInstances,
-                               final Set<InstanceRequest> poolBoundInstances) {
+                               final List<InstanceRequest> requiredInstances) {
         if (isPooled(node)) {
             scaleDownPoolNodeIfNotRequired(client, node, requiredInstances);
         } else {
-            scaleDownRunNodeIfNotRequired(client, node, requiredInstances, poolBoundInstances);
+            scaleDownRunNodeIfNotRequired(client, node, requiredInstances);
         }
     }
 
@@ -374,8 +370,7 @@ public class ScaleDownHandler {
     }
 
     private void scaleDownRunNodeIfNotRequired(final KubernetesClient client, final Node node,
-                                               final List<InstanceRequest> requiredInstances,
-                                               final Set<InstanceRequest> poolBoundInstances) {
+                                               final List<InstanceRequest> requiredInstances) {
         final String nodeLabel = getNodeLabel(node);
         final Long currentRunId = Long.parseLong(nodeLabel);
         final RunningInstance previousConfiguration = autoscalerService.getPreviousRunInstance(nodeLabel, client);
@@ -395,7 +390,7 @@ public class ScaleDownHandler {
         // (ReassignHandler.attemptReassign enforces this), never a plain one like this. Matching it here
         // would keep this node for a run that can never be assigned to it.
         final Optional<InstanceRequest> matchingPipeline = requiredInstances.stream()
-                .filter(instance -> !poolBoundInstances.contains(instance))
+                .filter(instance -> instance.getRequiredPoolId() == null)
                 .filter(instance -> autoscalerService
                         .requirementsMatch(previousConfiguration, instance))
                 .findFirst();
@@ -451,15 +446,14 @@ public class ScaleDownHandler {
      * Collects the instances of the pending runs that a free node can be kept for.
      * A pending run that may not get a free node is left out: it will never take one.
      *
-     * <p>A run bound to a node pool with {@code CP_CAP_POOL_ID} is included, but also added to
-     * {@code poolBoundInstances}: only that pool's own free nodes may take it, so
+     * <p>A run bound to a node pool with {@code CP_CAP_POOL_ID} is included, but its request carries
+     * {@link InstanceRequest#getRequiredPoolId()}: only that pool's own free nodes may take it, so
      * {@link #scaleDownRunNodeIfNotRequired} must not match it against a plain free node, while
      * {@link #scaleDownPoolNodeIfNotRequired} still may against a pool's own.
      */
     private List<InstanceRequest> getRequiredInstances(
             final Set<String> scheduledRuns,
-            final KubernetesClient client,
-            final Set<InstanceRequest> poolBoundInstances) {
+            final KubernetesClient client) {
         final PodList podList = kubernetesManager.getPodList(client);
         return ListUtils.emptyIfNull(podList.getItems())
                 .stream()
@@ -472,9 +466,7 @@ public class ScaleDownHandler {
                     final InstanceRequest instanceRequest = new InstanceRequest();
                     instanceRequest.setRequestedImage(pipelineRun.getActualDockerImage());
                     instanceRequest.setInstance(autoscalerService.fillInstance(pipelineRun.getInstance()));
-                    if (reassignHandler.requiredPoolId(pipelineRun).isPresent()) {
-                        poolBoundInstances.add(instanceRequest);
-                    }
+                    instanceRequest.setRequiredPoolId(reassignHandler.requiredPoolId(pipelineRun).orElse(null));
                     return instanceRequest;
                 })
                 .collect(Collectors.toList());
