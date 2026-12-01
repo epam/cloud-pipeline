@@ -18,6 +18,7 @@ package com.epam.pipeline.manager.cluster.autoscale;
 
 import com.epam.pipeline.common.MessageHelper;
 import com.epam.pipeline.entity.cluster.pool.InstanceRequest;
+import com.epam.pipeline.entity.cluster.pool.NodePool;
 import com.epam.pipeline.entity.cluster.pool.RunningInstance;
 import com.epam.pipeline.entity.pipeline.PipelineRun;
 import com.epam.pipeline.entity.pipeline.RunInstance;
@@ -46,6 +47,7 @@ import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -78,6 +80,7 @@ public class ScaleDownHandlerTest {
             reassignHandler);
 
     private PipelineRun pendingRun;
+    private RunningInstance freeNode;
 
     /**
      * A free run node matches the pending run and has expired, so it is kept only for the pending run.
@@ -101,7 +104,7 @@ public class ScaleDownHandlerTest {
         // the node has reported its readiness, so it is processed as a free node
         doReturn(true).when(kubernetesManager).isNodeAvailable(any(Node.class));
 
-        final RunningInstance freeNode = new RunningInstance();
+        freeNode = new RunningInstance();
         freeNode.setInstance(new RunInstance());
         doReturn(freeNode).when(autoscalerService).getPreviousRunInstance(FREE_NODE_LABEL, client);
         doReturn(true).when(autoscalerService).requirementsMatch(eq(freeNode), any(InstanceRequest.class));
@@ -153,6 +156,99 @@ public class ScaleDownHandlerTest {
         checkFreeNodes();
 
         verify(cloudFacade).scaleDownNode(FREE_NODE_RUN_ID);
+    }
+
+    /**
+     * A node reassigned from a pool to a run keeps its pool label (only RUN_ID_LABEL is relabeled on
+     * reassignment), so {@code previousConfiguration.getPool()} still names that pool once it frees up
+     * again - and a pending run bound to that same pool may still take it.
+     */
+    @Test
+    public void shouldKeepFreeNodeForPendingRunBoundToTheSamePoolAsAReassignedPoolNode() {
+        final NodePool pool = new NodePool();
+        pool.setId(1L);
+        freeNode.setPool(pool);
+        pendingRun.setPipelineRunParameters(Collections.singletonList(
+                new PipelineRunParameter(CP_CAP_POOL_ID, "1")));
+
+        checkFreeNodes();
+
+        verifyFreeNodeKept();
+    }
+
+    @Test
+    public void shouldNotKeepFreeNodeForPendingRunBoundToADifferentPoolThanAReassignedPoolNode() {
+        final NodePool pool = new NodePool();
+        pool.setId(2L);
+        freeNode.setPool(pool);
+        pendingRun.setPipelineRunParameters(Collections.singletonList(
+                new PipelineRunParameter(CP_CAP_POOL_ID, "1")));
+
+        checkFreeNodes();
+
+        verify(cloudFacade).scaleDownNode(FREE_NODE_RUN_ID);
+    }
+
+    /**
+     * A pool's own, still-unassigned free node is matched by instance specs alone
+     * ({@code AutoscalerService#requirementsMatch}, which is not pool-aware), so a pending run bound to
+     * a *different* pool must not be allowed to claim it - that would both leave a node idle that the
+     * run can never be assigned to, and consume the run's own slot in {@code requiredInstances}, risking
+     * its actual pool's node being scaled down instead later in the same pass.
+     */
+    @Test
+    public void shouldNotKeepPoolNodeForPendingRunBoundToADifferentPool() {
+        final String poolNodeLabel = AutoscaleContants.NODE_POOL_PREFIX + "5";
+        final NodePool pool = new NodePool();
+        pool.setId(5L);
+        final NodeList nodes = new NodeList();
+        nodes.setItems(Collections.singletonList(getNode(poolNodeLabel)));
+        doReturn(nodes).when(kubernetesManager).getAvailableNodes(client);
+        doReturn(Optional.of(pool)).when(autoscalerService).findPool(poolNodeLabel, client);
+        doReturn(true).when(autoscalerService)
+                .requirementsMatch(any(RunningInstance.class), any(InstanceRequest.class));
+        pendingRun.setPipelineRunParameters(Collections.singletonList(
+                new PipelineRunParameter(CP_CAP_POOL_ID, "1")));
+
+        checkFreeNodes();
+
+        verify(cloudFacade).scaleDownPoolNode(poolNodeLabel);
+    }
+
+    @Test
+    public void shouldKeepPoolNodeForPendingRunBoundToTheSamePool() {
+        final String poolNodeLabel = AutoscaleContants.NODE_POOL_PREFIX + "5";
+        final NodePool pool = new NodePool();
+        pool.setId(5L);
+        final NodeList nodes = new NodeList();
+        nodes.setItems(Collections.singletonList(getNode(poolNodeLabel)));
+        doReturn(nodes).when(kubernetesManager).getAvailableNodes(client);
+        doReturn(Optional.of(pool)).when(autoscalerService).findPool(poolNodeLabel, client);
+        doReturn(true).when(autoscalerService)
+                .requirementsMatch(any(RunningInstance.class), any(InstanceRequest.class));
+        pendingRun.setPipelineRunParameters(Collections.singletonList(
+                new PipelineRunParameter(CP_CAP_POOL_ID, "5")));
+
+        checkFreeNodes();
+
+        verify(cloudFacade, never()).scaleDownPoolNode(anyString());
+    }
+
+    @Test
+    public void shouldKeepPoolNodeForPendingRunWithoutPoolIdParameter() {
+        final String poolNodeLabel = AutoscaleContants.NODE_POOL_PREFIX + "5";
+        final NodePool pool = new NodePool();
+        pool.setId(5L);
+        final NodeList nodes = new NodeList();
+        nodes.setItems(Collections.singletonList(getNode(poolNodeLabel)));
+        doReturn(nodes).when(kubernetesManager).getAvailableNodes(client);
+        doReturn(Optional.of(pool)).when(autoscalerService).findPool(poolNodeLabel, client);
+        doReturn(true).when(autoscalerService)
+                .requirementsMatch(any(RunningInstance.class), any(InstanceRequest.class));
+
+        checkFreeNodes();
+
+        verify(cloudFacade, never()).scaleDownPoolNode(anyString());
     }
 
     @Test
