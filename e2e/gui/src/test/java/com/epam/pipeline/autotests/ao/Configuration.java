@@ -34,6 +34,7 @@ import org.openqa.selenium.By;
 import static com.codeborne.selenide.CollectionCondition.size;
 import static com.codeborne.selenide.Condition.cssClass;
 import static com.codeborne.selenide.Condition.enabled;
+import static com.codeborne.selenide.Condition.exist;
 import static com.codeborne.selenide.Condition.text;
 import static com.codeborne.selenide.Condition.visible;
 import static com.codeborne.selenide.Selectors.byClassName;
@@ -63,6 +64,7 @@ import static com.epam.pipeline.autotests.utils.PipelineSelectors.fieldWithLabel
 import static com.epam.pipeline.autotests.utils.PipelineSelectors.inputOf;
 import static com.epam.pipeline.autotests.utils.PipelineSelectors.settingsButton;
 import static com.epam.pipeline.autotests.utils.PipelineSelectors.button;
+import static java.time.Duration.ofMillis;
 import static java.util.Objects.isNull;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static java.util.concurrent.TimeUnit.SECONDS;
@@ -233,6 +235,15 @@ public class Configuration implements AccessObject<Configuration> {
     public Configuration selectPipeline(final Consumer<PipelineSelection> pipeline) {
         click(PIPELINE);
         pipeline.accept(new PipelineSelection(this));
+        return waitUntilPipelineConfigurationApplied();
+    }
+
+    // A selected pipeline's configuration is loaded under an "Updating configuration..." message, and that load
+    // ends in a reset of the form (LaunchPipelineForm.selectPipeline). A SAVE clicked before then only gets as far
+    // as "Validating parameters..." before the reset drops it, so SAVE stays enabled and nothing is saved.
+    private Configuration waitUntilPipelineConfigurationApplied() {
+        $(byXpath("//div[contains(@class, 'ant-message-notice')][contains(., 'Updating configuration...')]"))
+                .shouldNot(exist, ofMillis(C.DEFAULT_TIMEOUT));
         return this;
     }
 
