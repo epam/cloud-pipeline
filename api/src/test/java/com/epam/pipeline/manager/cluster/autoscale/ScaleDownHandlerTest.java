@@ -59,6 +59,7 @@ public class ScaleDownHandlerTest {
     private static final Long PENDING_RUN_ID = 2L;
     private static final String CP_CREATE_NEW_NODE = "CP_CREATE_NEW_NODE";
     private static final String CP_CAP_DEDICATED_INSTANCE = "CP_CAP_DEDICATED_INSTANCE";
+    private static final String CP_CAP_POOL_ID = "CP_CAP_POOL_ID";
 
     private final AutoscalerService autoscalerService = mock(AutoscalerService.class);
     private final CloudFacade cloudFacade = mock(CloudFacade.class);
@@ -138,6 +139,16 @@ public class ScaleDownHandlerTest {
     public void shouldNotKeepFreeNodeForPendingRunWithDedicatedInstanceParameter() {
         pendingRun.setPipelineRunParameters(Collections.singletonList(
                 new PipelineRunParameter(CP_CAP_DEDICATED_INSTANCE, "true")));
+
+        checkFreeNodes();
+
+        verify(cloudFacade).scaleDownNode(FREE_NODE_RUN_ID);
+    }
+
+    @Test
+    public void shouldNotKeepFreeNodeForPendingRunWithPoolIdParameter() {
+        pendingRun.setPipelineRunParameters(Collections.singletonList(
+                new PipelineRunParameter(CP_CAP_POOL_ID, "1")));
 
         checkFreeNodes();
 
