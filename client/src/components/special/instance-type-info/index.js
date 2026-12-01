@@ -18,10 +18,9 @@ import {AutoComplete, Select, Tag} from 'antd';
 import classNames from 'classnames';
 import styles from './instance-type-info.css';
 import AWSRegionTag from '../AWSRegionTag';
-import preferences from '../../../models/preferences/PreferencesLoad';
-import {
-  findReservationParameterConfig
-} from '../../pipelines/launch/form/components/reservation-parameters/utilities';
+import {encodeCapacityBlockValue} from '../../../models/cluster/capacity-blocks/utilities';
+
+const CAPACITY_BLOCKS_GROUP_LABEL = 'Pools';
 
 const cpuMapper = (cpu, hyperThreadingDisabled = false) => {
   return hyperThreadingDisabled && !Number.isNaN(Number(cpu))
@@ -55,8 +54,11 @@ const cpuMapper = (cpu, hyperThreadingDisabled = false) => {
  * @property {boolean} [plainText=true]
  * @property {'Select'|'AutoComplete'} [selectFamily=Select]
  * @property {function} [valueFn]
- * @property {PreferencesLoad} [preferences]
- * @property {boolean} [showReservationTag]
+ * @property {string} [tagValue] - a tag shown after the instance info
+ * @property {string} [tagClassName] - an extra class for that tag
+ * @property {{pool: Object, instanceType: InstanceInfo}[]} [capacityBlockPools]
+ * - `getCapacityBlockOptions`'s output. With `selectFamily` `Select`, adds a
+ * "Pools" group on top, one option per pool.
  */
 
 /**
@@ -100,8 +102,8 @@ export function instanceInfoString (instance, options = {}) {
     hyperThreadingDisabled = false,
     displayRegion = false,
     plainText = true,
-    showReservationTag = false,
-    preferences: prefs = preferences,
+    tagValue: tagOption,
+    tagClassName,
     className,
     style
   } = options;
@@ -114,10 +116,7 @@ export function instanceInfoString (instance, options = {}) {
     regionId,
     regionIds = [regionId]
   } = instance;
-  const {
-    tag
-  } = showReservationTag ? (findReservationParameterConfig(name, prefs) || {}) : {};
-  const tagValue = tag ? String(tag) : undefined;
+  const tagValue = tagOption ? String(tagOption) : undefined;
   if (vcpu) {
     infoParts.push(plainText
       ? `CPU: ${cpuMapper(vcpu, hyperThreadingDisabled)}`
@@ -149,17 +148,21 @@ export function instanceInfoString (instance, options = {}) {
       )
     );
   }
-  if (tagValue) {
-    infoParts.push(plainText
-      ? tagValue
-      : (
-        <Tag key="tag" className={styles.instanceTypeInfoPart}>
-          {tagValue}
-        </Tag>
-      )
-    );
+  if (tagValue && plainText) {
+    infoParts.push(tagValue);
   }
-  const info = infoParts.length > 0
+  // Placed after the info parts, so a narrow select crops the CPU/RAM/GPU text and keeps the tag.
+  const tag = tagValue && !plainText
+    ? (
+      <Tag
+        key="tag"
+        className={classNames(styles.instanceTypeTag, 'cp-tag', tagClassName)}
+      >
+        {tagValue}
+      </Tag>
+    )
+    : undefined;
+  const info = infoParts.length > 0 || tag
     ? (plainText ? `${infoParts.join(', ')}` : infoParts)
     : undefined;
   if (info) {
@@ -186,6 +189,7 @@ export function instanceInfoString (instance, options = {}) {
           >
             {infoParts}
           </div>
+          {tag}
           {
             regionToDisplay && (
               <AWSRegionTag
@@ -225,13 +229,7 @@ export function getSelectOptionForInstance (instance, options = {}) {
     sku,
     name
   } = instance;
-  const {
-    showReservationTag = false,
-    preferences: prefs = preferences
-  } = options;
-  const {tag} = showReservationTag
-    ? (findReservationParameterConfig(name, prefs) || {})
-    : {};
+  const searchValue = (name || '').toLowerCase();
   const {
     valueFn = (o) => o.name
   } = options || {};
@@ -240,7 +238,7 @@ export function getSelectOptionForInstance (instance, options = {}) {
       <AutoComplete.Option
         key={sku || name}
         value={valueFn(instance)}
-        searchValue={[name, tag].filter(Boolean).join(' ').toLowerCase()}
+        searchValue={searchValue}
         title={
           instanceInfoString(
             instance,
@@ -267,7 +265,7 @@ export function getSelectOptionForInstance (instance, options = {}) {
     <Select.Option
       key={sku || name}
       value={valueFn(instance)}
-      searchValue={[name, tag].filter(Boolean).join(' ').toLowerCase()}
+      searchValue={searchValue}
       title={
         instanceInfoString(
           instance,
@@ -292,17 +290,66 @@ export function getSelectOptionForInstance (instance, options = {}) {
 }
 
 /**
+ * One `Select.Option` for a pool: the instance type's CPU/RAM/GPU, a tag with
+ * the pool name (blue for a future-dated pool), and the `pool:<id>` value.
+ *
+ * @param {{pool: Object, instanceType: InstanceInfo}} capacityBlockOption
+ * @param {InstanceInfoOptions} [options]
+ * @returns {JSX.Element|null}
+ */
+function getCapacityBlockSelectOption (capacityBlockOption, options = {}) {
+  const {pool, instanceType} = capacityBlockOption || {};
+  if (!pool || !instanceType) {
+    return null;
+  }
+  const value = encodeCapacityBlockValue(pool);
+  if (!value) {
+    return null;
+  }
+  const tagValue = pool.name;
+  // The pool name tag is searchable, so a user who knows the pool name can
+  // type it into the select instead of the instance type.
+  const searchValue = [instanceType.name, tagValue]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+  const presentationOptions = {
+    ...(options || {}),
+    tagValue,
+    tagClassName: pool.isCapacityReservation ? 'primary' : undefined
+  };
+  return (
+    <Select.Option
+      key={`capacity-block-${pool.id}`}
+      value={value}
+      searchValue={searchValue}
+      title={
+        instanceInfoString(instanceType, {...presentationOptions, plainText: true})
+      }
+    >
+      {
+        instanceInfoString(instanceType, {...presentationOptions, plainText: false})
+      }
+    </Select.Option>
+  );
+}
+
+/**
  * @param {InstanceInfo[]} instanceTypes
  * @param {InstanceInfoOptions} options
- * @returns {JSX.Element}
+ * @returns {JSX.Element[]}
  */
 export function getSelectOptions (instanceTypes = [], options = {}) {
+  const {capacityBlockPools} = options || {};
+  const selectFamily = options && options.selectFamily
+    ? options.selectFamily
+    : 'Select';
+  const hasCapacityBlockGroup = selectFamily === 'Select' &&
+    Array.isArray(capacityBlockPools) &&
+    capacityBlockPools.length > 0;
   const instanceFamilies = [...new Set(instanceTypes.map((i) => i.instanceFamily))];
-  return instanceFamilies
+  const familyGroups = instanceFamilies
     .map((instanceFamily) => {
-      const selectFamily = options && options.selectFamily
-        ? options.selectFamily
-        : 'Select';
       switch (selectFamily) {
         case 'AutoComplete':
           return (
@@ -332,4 +379,20 @@ export function getSelectOptions (instanceTypes = [], options = {}) {
           );
       }
     });
+  if (!hasCapacityBlockGroup) {
+    return familyGroups;
+  }
+  const capacityBlockGroup = (
+    <Select.OptGroup
+      key="capacity-blocks"
+      label={CAPACITY_BLOCKS_GROUP_LABEL}
+    >
+      {
+        capacityBlockPools.map(
+          (capacityBlockOption) => getCapacityBlockSelectOption(capacityBlockOption, options)
+        )
+      }
+    </Select.OptGroup>
+  );
+  return [capacityBlockGroup, ...familyGroups];
 }

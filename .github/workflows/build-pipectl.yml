@@ -6,12 +6,32 @@ on:
       cp_dist_url:
         description: 'URL to cloud-pipeline distribution tarball'
         required: true
+      build_without_cache_images:
+        description: "Images to rebuild without docker cache: 'all', or exact service names, comma-separated"
+        required: false
+        type: string
+        default: ''
+      alias:
+        description: "Optional alias, appended to the commit-specific image tag: '<tag>.<commit>.<alias>'"
+        required: false
+        type: string
+        default: ''
   workflow_call:
     inputs:
       cp_dist_url:
         description: 'URL to cloud-pipeline distribution tarball'
         required: true
         type: string
+      build_without_cache_images:
+        description: "Images to rebuild without docker cache: 'all', or exact service names, comma-separated"
+        required: false
+        type: string
+        default: ''
+      alias:
+        description: "Optional alias, appended to the commit-specific image tag: '<tag>.<commit>.<alias>'"
+        required: false
+        type: string
+        default: ''
 
 concurrency: Build-Pipectl-And-Dockers
 
@@ -44,6 +64,19 @@ jobs:
       version_full: ${{ steps.parse.outputs.version_full }}
       version_ref: ${{ steps.parse.outputs.version_ref }}
     steps:
+      # An alias ends up inside a docker reference, and the tags input is
+      # comma-separated, so a stray character here breaks every matrix job
+      - name: Validate alias
+        if: ${{ inputs.alias != '' }}
+        env:
+          ALIAS: ${{ inputs.alias }}
+        run: |
+          if [[ ! "$ALIAS" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]]; then
+            echo "Invalid alias: '$ALIAS'"
+            echo "Allowed: letters, digits, '_', '.' and '-', starting with a letter, a digit or '_'"
+            exit 1
+          fi
+
       - name: Parse version from dist URL
         id: parse
         run: |
@@ -136,8 +169,8 @@ jobs:
 
           - service: cp-git-19
             context: cp-git
-            dockerfile: cp-git/Dockerfile.19.5
-            base_image: gitlab/gitlab-ce:19.5.3-ce.0
+            dockerfile: cp-git/Dockerfile.19.6
+            base_image: gitlab/gitlab-ce:19.6.2-ce.0
             tag: git-19-$DOCKERS_VERSION
 
           - service: cp-notifier
@@ -226,6 +259,11 @@ jobs:
             needs_dist_url: true
             tag: storage-lifecycle-service-$DOCKERS_VERSION
 
+          - service: cp-storage-async-task-service
+            context: cp-storage-async-task-service
+            needs_dist_url: true
+            tag: storage-async-task-service-$DOCKERS_VERSION
+
           - service: cp-mlflow-server
             context: cp-mlflow-server
             tag: mlflow-server-$DOCKERS_VERSION
@@ -286,12 +324,39 @@ jobs:
 
       - name: Compute tag
         id: tag
+        env:
+          # Read through the environment, so the value is never part of the script text
+          ALIAS: ${{ inputs.alias }}
         run: |
           TAG_SUFFIX=$(eval echo "${{ matrix.tag }}")
           TAG_REF_SUFFIX="${TAG_SUFFIX/$DOCKERS_VERSION/$DOCKERS_VERSION_REF}"
+          # An alias tells apart the commit-ref tags of several builds of the same commit
+          if [[ -n "$ALIAS" ]]; then
+            TAG_REF_SUFFIX="${TAG_REF_SUFFIX}.${ALIAS}"
+          fi
           REGISTRY_PREFIX="${{ secrets.CP_DOCKER_DIST_SRV }}${{ secrets.CP_DOCKER_USER }}/cloud-pipeline"
           echo "image_tag=${REGISTRY_PREFIX}:${TAG_SUFFIX}" >> "$GITHUB_OUTPUT"
           echo "image_tag_ref=${REGISTRY_PREFIX}:${TAG_REF_SUFFIX}" >> "$GITHUB_OUTPUT"
+
+      # Every layer of a listed service is rebuilt, and the cache-to export
+      # below still refreshes its registry cache afterwards.
+      - name: Resolve docker build cache usage
+        id: cache
+        env:
+          BUILD_WITHOUT_CACHE_IMAGES: ${{ inputs.build_without_cache_images }}
+          SERVICE: ${{ matrix.service }}
+        run: |
+          NO_CACHE=false
+          # Quoted throughout: a name is compared literally, never as a glob
+          IFS=', ' read -ra NAMES <<< "${BUILD_WITHOUT_CACHE_IMAGES,,}"
+          for NAME in "${NAMES[@]}"; do
+            if [[ "$NAME" == "all" || "$NAME" == "$SERVICE" ]]; then
+              NO_CACHE=true
+              break
+            fi
+          done
+          echo "$SERVICE: building with no-cache=$NO_CACHE"
+          echo "no_cache=$NO_CACHE" >> "$GITHUB_OUTPUT"
 
       - name: Build and push ${{ matrix.service }}
         uses: docker/build-push-action@v7
@@ -306,6 +371,8 @@ jobs:
             ${{ steps.tag.outputs.image_tag_ref }}
           cache-from: type=registry,ref=${{ steps.tag.outputs.image_tag }}-cache
           cache-to: type=registry,ref=${{ steps.tag.outputs.image_tag }}-cache,mode=max
+          # == 'true' keeps this a boolean even if the step above stops reporting
+          no-cache: ${{ steps.cache.outputs.no_cache == 'true' }}
           build-args: |
             ${{ matrix.needs_dist_url && format('CP_API_DIST_URL={0}', inputs.cp_dist_url) || '' }}
             ${{ matrix.base_image && format('BASE_IMAGE={0}', matrix.base_image) || '' }}

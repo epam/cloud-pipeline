@@ -99,8 +99,10 @@ class LaunchCommand extends React.Component {
       await preferences.fetchIfNeededOrWait();
       const {osType} = this.state;
       const request = new PipelineRunCmd();
+      // `capacityBlockPoolId` is a launch form field, so it is left out of the request.
       const {
         params = {},
+        capacityBlockPoolId,
         ...payloadRest
       } = payload || {};
       const pipelineStart = {
