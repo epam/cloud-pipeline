@@ -162,8 +162,6 @@
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#hot-node-pools">Hot node pools</a>
     </li>
-    <li class="toctree-l2"><a class="reference internal" href="#node-pools-backed-by-an-aws-capacity-reservation-or-capacity-block">Node pools backed by an AWS capacity reservation or capacity block</a>
-    </li>
     <li class="toctree-l2"><a class="reference internal" href="#fs-quotas">FS quotas</a>
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#pauseresume-runs-via-pipe">Pause/resume runs via pipe</a>
@@ -218,10 +216,6 @@
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#storage-lifecycle-management">Storage lifecycle management</a>
     </li>
-    <li class="toctree-l2"><a class="reference internal" href="#download-storage-contents-as-an-archive">Download storage contents as an archive</a>
-    </li>
-    <li class="toctree-l2"><a class="reference internal" href="#upload-and-extract-archives">Upload and extract archives</a>
-    </li>
     <li class="toctree-l2"><a class="reference internal" href="#image-history-and-generating-of-dockerfile">Image history and generating of Dockerfile</a>
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#environments-synchronization-via-pipectl">Environments synchronization via pipectl</a>
@@ -250,6 +244,8 @@
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#permissions-granted-to-a-user">Permissions granted to a user</a>
     </li>
+    <li class="toctree-l2"><a class="reference internal" href="#parallel-download-into-the-disk-buffer-of-a-storage-mount">Parallel download into the disk buffer of a storage mount</a>
+    </li>
     <li class="toctree-l2"><a class="reference internal" href="#checking-of-the-docker-image-version-in-pipe-run">Checking of the Docker image version in pipe run</a>
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#python-3-support-for-the-edge-service">Python 3 support for the EDGE service</a>
@@ -261,10 +257,6 @@
     <li class="toctree-l2"><a class="reference internal" href="#self-contained-python-312-distribution">Self-contained Python 3.12 distribution</a>
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#run-controls-for-an-unavailable-node">Run controls for an unavailable node</a>
-    </li>
-    <li class="toctree-l2"><a class="reference internal" href="#capacity-blocks-sourced-from-node-pools">Capacity blocks sourced from node pools</a>
-    </li>
-    <li class="toctree-l2"><a class="reference internal" href="#node-pool-managers-can-edit-and-delete-the-pools-they-own">Node pool managers can edit and delete the pools they own</a>
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#priority-of-group-gui-settings">Priority of group GUI settings</a>
     </li>
@@ -280,8 +272,6 @@
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#pinning-a-run-to-the-docker-image-digest">Pinning a run to the Docker image digest</a>
     </li>
-    <li class="toctree-l2"><a class="reference internal" href="#data-storage-the-controls-row-and-the-column-header-stay-visible-while-scrolling">Data storage: the controls row and the column header stay visible while scrolling</a>
-    </li>
     <li class="toctree-l2"><a class="reference internal" href="#default-version-of-a-tool">Default version of a tool</a>
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#nice-dcv-desktop-no-wallpaper-a-keyboard-layout-switcher-ubuntu-2404">NICE DCV desktop: no wallpaper, a keyboard layout switcher, Ubuntu 24.04</a>
@@ -292,8 +282,6 @@
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#cloud-pipeline-apt-repository-for-ubuntu-2404-and-later">Cloud Pipeline apt repository for Ubuntu 24.04 and later</a>
     </li>
-    <li class="toctree-l2"><a class="reference internal" href="#extracting-an-archive-that-lies-in-a-data-storage">Extracting an archive that lies in a data storage</a>
-    </li>
     <li class="toctree-l2"><a class="reference internal" href="#notable-bug-fixes">Notable Bug fixes</a>
         <ul>
     <li class="toctree-l3"><a class="reference internal" href="#nextflow-run-view-some-tasks-stay-running-after-the-run-finishes">Nextflow run view: some tasks stay RUNNING after the run finishes</a>
@@ -301,8 +289,6 @@
     <li class="toctree-l3"><a class="reference internal" href="#gui-library-versions-with-security-advisories">GUI: library versions with security advisories</a>
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#users-export-the-names-of-the-date-columns-depend-on-the-api-time-zone">Users export: the names of the date columns depend on the API time zone</a>
-    </li>
-    <li class="toctree-l3"><a class="reference internal" href="#data-storage-select-page-is-enabled-when-no-item-on-the-page-can-be-selected">Data storage: "Select page" is enabled when no item on the page can be selected</a>
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#a-committed-image-of-a-user-with-a-large-uid-writes-hundreds-of-gb-to-the-disk">A committed image of a user with a large UID writes hundreds of GB to the disk</a>
     </li>
@@ -775,7 +761,6 @@
 <li><a href="#pipe-storage-mount-waits-for-the-mount-point"><code>pipe storage mount</code> waits for the mount point</a></li>
 <li><a href="#parallel-mounting-of-data-storages">Parallel mounting of data storages</a></li>
 <li><a href="#hot-node-pools">Hot node pools</a></li>
-<li><a href="#node-pools-backed-by-an-aws-capacity-reservation-or-capacity-block">Node pools backed by an AWS capacity reservation or capacity block</a></li>
 <li><a href="#fs-quotas">FS quotas</a></li>
 <li><a href="#pauseresume-runs-via-pipe">Pause/resume runs via <code>pipe</code></a></li>
 <li><a href="#home-storage-for-each-user">Home storage for each user</a></li>
@@ -792,8 +777,6 @@
 <li><a href="#nat-gateway">NAT gateway</a></li>
 <li><a href="#custom-run-capabilities">Custom Run capabilities</a></li>
 <li><a href="#storage-lifecycle-management">Storage lifecycle management</a></li>
-<li><a href="#download-storage-contents-as-an-archive">Download storage contents as an archive</a></li>
-<li><a href="#upload-and-extract-archives">Upload and extract archives</a></li>
 <li><a href="#image-history-and-generating-of-dockerfile">Image history and generating of Dockerfile</a></li>
 <li><a href="#environments-synchronization-via-pipectl">Environments synchronization via <code>pipectl</code></a></li>
 <li><a href="#data-access-audit">Data access audit</a></li>
@@ -806,6 +789,7 @@
 <li><a href="#aws-seamless-authentication">AWS: seamless authentication</a></li>
 <li><a href="#aws-transfer-objects-between-aws-regions-using-pipe-storage-cpmv-commands">AWS: transfer objects between AWS regions</a></li>
 <li><a href="#aws-switching-of-cloud-regions-for-launched-jobs-in-case-of-insufficient-capacity">AWS: switching of regions for launched jobs in case of insufficient capacity</a></li>
+<li><a href="#parallel-download-into-the-disk-buffer-of-a-storage-mount">Parallel download into the disk buffer of a storage mount</a></li>
 <li><a href="#checking-of-the-docker-image-version-in-pipe-run">Checking of the Docker image version in <code>pipe run</code></a></li>
 <li><a href="#node-start-retries-for-a-specific-run">Node start retries for a specific run</a></li>
 <li><a href="#read-only-access-to-all-storages">Read-only access to all storages</a></li>
@@ -813,8 +797,6 @@
 <li><a href="#python-3-support-for-backend-services">Python 3 support for backend services</a></li>
 <li><a href="#self-contained-python-312-distribution">Self-contained Python 3.12 distribution</a></li>
 <li><a href="#run-controls-for-an-unavailable-node">Run controls for an unavailable node</a></li>
-<li><a href="#capacity-blocks-sourced-from-node-pools">Capacity blocks sourced from node pools</a></li>
-<li><a href="#node-pool-managers-can-edit-and-delete-the-pools-they-own">Node pool managers can edit and delete the pools they own</a></li>
 <li><a href="#priority-of-group-gui-settings">Priority of group GUI settings</a></li>
 <li><a href="#show-optional-parameters-per-pipeline-or-tool">Show optional parameters per pipeline or tool</a></li>
 <li><a href="#read-and-launch-access-to-all-pipelines">Read and launch access to all pipelines</a></li>
@@ -822,13 +804,11 @@
 <li><a href="#rocky-linux-98-for-the-proxy-and-the-backup-workers">Rocky Linux 9.8 for the proxy and the backup workers</a></li>
 <li><a href="#vs-code-extension-the-folder-opened-on-connect">VS Code extension: the folder opened on connect</a></li>
 <li><a href="#pinning-a-run-to-the-docker-image-digest">Pinning a run to the Docker image digest</a></li>
-<li><a href="#data-storage-the-controls-row-and-the-column-header-stay-visible-while-scrolling">Data storage: the controls row and the column header stay visible while scrolling</a></li>
 <li><a href="#default-version-of-a-tool">Default version of a tool</a></li>
 <li><a href="#nice-dcv-desktop-no-wallpaper-a-keyboard-layout-switcher-ubuntu-2404">NICE DCV desktop: no wallpaper, a keyboard layout switcher, Ubuntu 24.04</a></li>
 <li><a href="#retries-of-a-failed-scratch-lustre-file-system">Retries of a failed scratch Lustre file system</a></li>
 <li><a href="#oidc-token-exchange">OIDC token exchange</a></li>
 <li><a href="#cloud-pipeline-apt-repository-for-ubuntu-2404-and-later">Cloud Pipeline apt repository for Ubuntu 24.04 and later</a></li>
-<li><a href="#extracting-an-archive-that-lies-in-a-data-storage">Extracting an archive that lies in a data storage</a></li>
 </ul>
 <hr />
 <ul>
@@ -836,7 +816,6 @@
 <li><a href="#nextflow-run-view-some-tasks-stay-running-after-the-run-finishes">Nextflow run view: some tasks stay <code>RUNNING</code> after the run finishes</a></li>
 <li><a href="#gui-library-versions-with-security-advisories">GUI: library versions with security advisories</a></li>
 <li><a href="#users-export-the-names-of-the-date-columns-depend-on-the-api-time-zone">Users export: the names of the date columns depend on the API time zone</a></li>
-<li><a href="#data-storage-select-page-is-enabled-when-no-item-on-the-page-can-be-selected">Data storage: "Select page" is enabled when no item on the page can be selected</a></li>
 <li><a href="#a-committed-image-of-a-user-with-a-large-uid-writes-hundreds-of-gb-to-the-disk">A committed image of a user with a large UID writes hundreds of GB to the disk</a></li>
 <li><a href="#detached-configuration-the-old-name-stays-in-the-library-after-a-rename">Detached configuration: the old name stays in the Library after a rename</a></li>
 <li><a href="#nice-dcv-setup-reports-a-failure-only-after-30-minutes-with-no-reason">NICE DCV setup reports a failure only after 30 minutes, with no reason</a></li>
@@ -1599,17 +1578,6 @@ This is useful to speed up the compute instances creation process (as the nodes 
 <img alt="CP_v.0.17_ReleaseNotes" src="../attachments/RN017_HotNodePools_03.png" /></p>
 <p><strong><em>Note</em></strong>: pools management is available only for admins. Usage of pool nodes is available for any user.</p>
 <p>For more details and examples see <a href="../../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools/">here</a>.</p>
-<h2 id="node-pools-backed-by-an-aws-capacity-reservation-or-capacity-block">Node pools backed by an AWS capacity reservation or capacity block</h2>
-<p>A node pool can now be backed by a cloud provider's own capacity reservation, so its nodes are guaranteed rather than subject to the usual on-demand availability. An administrator, or a user with the <strong>ROLE_NODE_POOL_MANAGER</strong> role, creates such a pool with its reservation request alongside the usual pool settings; whether it then needs an administrator's approval is decided by the <strong><code>cluster.capacity.reservation.policies</code></strong> system preference.</p>
-<p>Two kinds of reservation are supported, both AWS-only for now:</p>
-<ul>
-<li>a <strong>future-dated</strong> reservation, for a date and zone the platform searches for and reserves on the requester's behalf, sliding to the next candidate on a refusal</li>
-<li>an <strong>AWS Capacity Block for ML</strong>, bought whole for an exact, already-searched window - the highest-guarantee capacity AWS sells, with no cancelling it once bought</li>
-</ul>
-<p>The pool takes no nodes before its reservation is active, and stops taking new runs once the reservation is ending; jobs already running keep running until it actually ends. The owner is notified as the reservation's status changes.</p>
-<p>A pool's type (<code>STANDARD</code> or <code>SHAREABLE_NODE</code>) can now be changed by an update request, including for a pool backed by a capacity reservation - so a pool created with the wrong type no longer has to be recreated, and a reservation it already holds isn't given up and re-requested just to fix that.</p>
-<p>A run can also be bound to one of these pools exclusively, rather than merely becoming eligible for it: setting the <code>CP_CAP_POOL_ID</code> parameter to the pool's ID restricts the run to that pool's own free nodes only. If the pool has no free node yet - because it is not yet active or its nodes are busy - the run waits up to <strong><code>cluster.occupied.node.pool.wait.sec</code></strong> seconds (default 86400, i.e. 24 h; <code>0</code> = indefinite). Where the pool's own node already exists and is free but still cannot take the run - its instance type or disk doesn't match, the pool's own filter rejects the run, the reservation backing the pool has already ended, or the pool's end date has passed - the run fails right away instead of waiting, naming the reason and the pool. A launch naming an unknown pool, or an instance type or region the pool doesn't itself provide, is rejected immediately instead of waiting for that. Naming a shareable pool this way reuses that pool's own node selector automatically, the same one its launch form picker already applies - see <a href="../../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools/#guaranteeing-a-runs-capacity">Guaranteeing a run's capacity</a>.</p>
-<p>For the full behaviour - including how a pool backed by either kind can be edited, cancelled or deleted - see <a href="../../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools/#pools-backed-by-a-capacity-reservation">Pools backed by a capacity reservation</a> and <a href="../../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools/#pools-backed-by-a-capacity-block">Pools backed by a capacity block</a>.</p>
 <h2 id="fs-quotas">FS quotas</h2>
 <p>In some cases, users may store lots of extra files that are not needed more for them in FS storages.<br />
 Such amount of extra files may lead to unnecessary storage costs.<br />
@@ -2066,16 +2034,6 @@ For the new one, an additional tab was included to the storage settings - <stron
 <li>once the restore period is over, files will be automatically transferred to the archive where they were before</li>
 </ul>
 <p>For more details see <a href="../../../manual/08_Manage_Data_Storage/8.10._Storage_lifecycle/#restoring">here</a>.</p>
-<h2 id="download-storage-contents-as-an-archive">Download storage contents as an archive</h2>
-<p>Previously, selecting several files in the Storage browser and downloading them fetched the files one by one, and any selected folder was silently skipped.</p>
-<p>In <strong><code>v0.17</code></strong>, a selection of files <strong>and</strong> folders can be downloaded as a single <code>ZIP</code> archive instead, from AWS S3 storages and NFS storages on an NFS share. The archive is built by the platform in the background: the user names it from the <strong>Download archive</strong> item, which sits in the same selection menu as <strong>Download</strong> (on those storages, the plain <strong>Download</strong> item is itself offered only where one to three of the selected files can be downloaded, any selected folders not counted, and four files or more are covered by <strong>Download archive</strong> alone - while <strong>Download archive</strong> is in turn not offered for a single selected file, which <strong>Download</strong> already covers), and later tracks, cancels or fetches it from the <strong>Storage tasks</strong> window, opened from the storage view's own presentation dropdown rather than from a page of its own. The window shows each task's status and archive size, can be filtered by status and (for an administrator, and for a <strong>ROLE_STORAGE_ADMIN</strong>) by owner, is paged, and keeps itself up to date while it is open. A notification announces each archive as it finishes, including one that finished while the application was closed, or one queued on another computer; unlike most notifications, the one for a finished archive stays on screen until it is clicked, rather than disappearing on its own. The number of archive downloads a user may have in progress at once is capped by the platform, and that cap is counted against the server each time an archive is asked for.</p>
-<p>For more details see <a href="../../../manual/08_Manage_Data_Storage/8.2._Upload_Download_data/#download-as-archive">here</a>.</p>
-<h2 id="upload-and-extract-archives">Upload and extract archives</h2>
-<p>Previously, uploading a batch of files that included an archive uploaded the archive like any other file, with no way to unpack it on the platform's side.</p>
-<p>In <strong><code>v0.17</code></strong>, uploading a batch that includes an archive - one of <code>ZIP</code>, <code>TAR</code>, <code>TAR.GZ</code>, <code>TGZ</code>, <code>TAR.BZ2</code>, <code>TAR.XZ</code>, <code>GZ</code>, <code>BZ2</code> or <code>XZ</code> - on a data storage on AWS S3, or on an NFS storage whose share is mounted as NFS, pauses the upload with a pop-up that lists the selected files and offers a choice: <strong>Upload</strong>, which uploads everything exactly as before, or <strong>Upload and extract</strong>, which uploads everything and then queues one background task per archive that uploaded successfully, closing the pop-up the same way an ordinary upload does. Each archive is extracted into a new folder beside it, named after the archive without its extension - <code>data/reports.tar.gz</code> into <code>data/reports/</code> - and the archive itself is kept. A message confirms how many extractions have been queued, and its <strong>Show storage tasks</strong> is a link that opens the <strong>Storage tasks</strong> window.</p>
-<p>The <strong>Storage tasks</strong> window now lists every kind of archive task rather than downloads alone, with a new <strong>Type</strong> column naming each one - <strong>Download archive</strong> or <strong>Extract archive</strong> - and a filter on that column to show one kind at a time. Its <strong>Storage</strong> column has become <strong>Source</strong>, reading <code>&lt;storage name&gt;/&lt;folder&gt;</code> and linking to the folder the task was queued from, shortened to fit the column with the whole path on hover; the <strong>Created</strong> and <strong>Finished</strong> columns are gone. An extraction task is cancelled from the same window as a download, counts towards the same per-user allowance of active archive tasks, and offers no <strong>Download</strong> button, since it writes into the storage itself. An archive already in a storage is extracted the same way from the storage's own selection menu, via a new <strong>Extract archive</strong> item below <strong>Download archive</strong>, with no pop-up in between. That item takes one archive at a time, so that a bulk extraction cannot be started by accident - <strong>Select page</strong> takes a whole listing in one click - so it is offered only for a selection of exactly one archive. Uploading is unchanged: there the user picked the files, so <strong>Upload and extract</strong> still takes the whole batch.</p>
-<p>One archive is one task, counted against the per-user allowance of active archive tasks that archive downloads already use. Where a user does not have enough of it left for every archive they picked, the action is unavailable and says why - the upload pop-up greys <strong>Upload and extract</strong> out and shows the reason, and the selection menu greys its item out with an information icon beside it. The pop-up keeps checking while it is open, so the button becomes available again as soon as one of the user's tasks finishes, with no need to pick the files afresh. A finished extraction raises a notification of its own, like a finished download.</p>
-<p>For more details see <a href="../../../manual/08_Manage_Data_Storage/8.2._Upload_Download_data/#upload-data">here</a>.</p>
 <h2 id="image-history-and-generating-of-dockerfile">Image history and generating of Dockerfile</h2>
 <p><strong>Cloud Pipeline</strong> performs scanning of the Docker images on a regular basis. This is used to grab the information on:</p>
 <ul>
@@ -2323,6 +2281,14 @@ The runs, launched by such a user, mount all the storages of the Platform in a r
 <p>Previously, the permissions could be viewed only per object - for all users and groups granted access to it. To check which objects a specific user was granted access to, the permissions of every object had to be loaded and matched against the user's name, groups and roles.<br />
 In the current version, the new API method <code>GET /permissions/user?userId=&lt;user ID&gt;&amp;aclClass=&lt;object type&gt;</code> was introduced. For the specified user, it returns all objects of the type (data storages or pipelines) with the permissions granted to the user, to the user's groups or roles - including the ones inherited from the parent folders. The method is available to admins and to the users allowed to view the specified user (<strong>ROLE_USER_ADMIN</strong>, <strong>ROLE_USER_READER</strong> or <strong>READ</strong> permission to that user). Admins get all objects, other users - only the objects they have read access to.</p>
 <p>More details see <a href="../../../manual/13_Permissions/13._Permissions/#permissions-granted-to-a-user">here</a>.</p>
+<h2 id="parallel-download-into-the-disk-buffer-of-a-storage-mount">Parallel download into the disk buffer of a storage mount</h2>
+<p>A storage mounted with a disk buffer (the <code>read-disk-buffer-path</code> option of <code>pipe-fuse</code>, e.g. <code>-c read-disk-buffer-path=/pipe-storage-buffer/&lt;id&gt;</code> in <code>CP_PIPE_FUSE_OPTIONS</code> or <code>CP_CAP_MOUNT_OPTIONS_&lt;storage id&gt;</code>) downloads each file it reads into that buffer once, and then serves the reads from the local disk. Previously, it downloaded a file in 512 MB ranges, one after another, so the first read of a large file waited for the whole sequential download.</p>
+<p>In the current version, the disk buffer downloads the ranges of a file in parallel:</p>
+<ul>
+<li><code>read-disk-buffer-download-workers</code> (<code>CP_PIPE_FUSE_READ_DISK_BUFFER_DOWNLOAD_WORKERS</code>) is the number of ranges downloaded at the same time. The default is <code>8</code>. <code>1</code> downloads them one after another, as before</li>
+<li><code>read-disk-buffer-read-ahead-size</code> (<code>CP_PIPE_FUSE_READ_DISK_BUFFER_READ_AHEAD_SIZE</code>) is the size of a range, in bytes. It no longer has a default: when it is not set, a file is split into as many equal ranges as there are workers. With one worker and no size, the ranges are 512 MB, as before</li>
+</ul>
+<p>An S3 storage mount now keeps up to 50 connections to S3 instead of 10, so the parallel ranges do not wait for each other.</p>
 <h2 id="checking-of-the-docker-image-version-in-pipe-run">Checking of the Docker image version in <code>pipe run</code></h2>
 <p>Previously, <code>pipe run</code> did not check the version (tag) of the Docker image specified via the <code>-di</code> (<code>--docker-image</code>) option. A run with a mistyped version, e.g. <code>library/ubuntu:latet</code>, was scheduled and failed only on the node, when the image could not be pulled.</p>
 <p>In the current version, <code>pipe run</code> checks that the tool has the specified version before the launch. If it doesn't, the run is not scheduled - <code>pipe</code> prints an error with the list of the available versions and exits with the code <code>1</code>.<br />
@@ -2359,17 +2325,6 @@ The parameter also defines when a run is relaunched in another region in case of
 Previously, the GUI still showed the <strong>PAUSE</strong>, <strong>COMMIT</strong>, <strong>BROWSE</strong> and <strong>VERSIONED STORAGE</strong> controls for such a run, though these operations cannot complete without the node.</p>
 <p>In <strong><code>v0.17</code></strong>, these controls are hidden while the run has the <code>NODE_UNAVAILABLE</code> tag - at the <strong>Run logs</strong> page, at the <strong>ACTIVE RUNS</strong> tab, at the <strong>Home</strong> page and in the actions of in-app notifications. The <strong>STOP</strong> dialog does not offer to persist the current docker image state either. The controls are shown again once the node recovers and the tag is removed.<br />
 For more details see <a href="../../../manual/11_Manage_Runs/11._Manage_Runs/#controls">here</a>.</p>
-<hr />
-<h2 id="capacity-blocks-sourced-from-node-pools">Capacity blocks sourced from node pools</h2>
-<p>Previously, the GUI learned about capacity blocks - reserved compute capacity that a node type can draw on at launch - from the <code>launch.reservation.parameters</code> system preference, a map keyed by an instance-type pattern. That preference is no longer read by the GUI.</p>
-<p>In the current version, the GUI reads capacity blocks directly off the node pools that back them. The node type list leads with a <strong>Reserved capacity blocks</strong> group, one entry per pool: only picking an entry there launches the run on the reservation, and a plain instance type launches without one. The launch form also lists the reserved capacity available right now for the selected <strong>Cloud Region</strong>. Configurations, launch profiles and tool settings do not offer capacity blocks.</p>
-<p>A run on a node pool, or with reservation requests, no longer shows an estimated price: a pool node outlives a single run, so a per-run price would mislead.</p>
-<p>For more details see <a href="../../../manual/06_Manage_Pipeline/6._Manage_Pipeline/#configuration">6. Manage Pipeline</a> and <a href="../../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools/#future-dated-node-pools">9.1. Hot node pools</a>.</p>
-<h2 id="node-pool-managers-can-edit-and-delete-the-pools-they-own">Node pool managers can edit and delete the pools they own</h2>
-<p>Previously, a <strong>ROLE_NODE_POOL_MANAGER</strong> could create a <strong>Future dated</strong> node pool but never reach it again - viewing, editing and removing an existing pool was restricted to administrators and <strong>ROLE_RUN_ADMIN</strong>.</p>
-<p>In the current version, such a user may also open, edit and remove a pool it owns - the one it created. A pool owned by somebody else, or managed only by an administrator, stays out of reach.</p>
-<p>Deleting a <strong>Future dated</strong> pool whose capacity reservation is still open - any status but <em>Requires approval</em>, <em>Finished</em>, <em>Purchase failed</em>, <em>Failed</em> or <em>Cancelled</em> - now also shows a warning in the delete confirmation: the reservation is given up too, and the cloud provider may still charge for the capacity it already committed. The <strong>DELETE</strong> button stays disabled until a <strong>Force deletion</strong> checkbox is ticked, for an administrator exactly as much as for the pool's owner.</p>
-<p>For more details see <a href="../../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools/#delete-existing-pool">9.1. Hot node pools</a>.</p>
 <hr />
 <h2 id="priority-of-group-gui-settings">Priority of group GUI settings</h2>
 <p>The <strong><code>misc.groups.ui.preferences</code></strong> system preference sets GUI settings per group or role. In <strong><code>v0.17</code></strong>, each group's settings accept a <code>priority</code> number: if a user is in several of the listed groups, each setting comes from the group with the highest <code>priority</code> that sets it.<br />
@@ -2446,10 +2401,6 @@ In the current version, two new roles were introduced. Both cover every pipeline
 </blockquote>
 <p>For more details see <a href="../../../manual/12_Manage_Settings/12.10._Manage_system-level_settings/#launch">here</a>.</p>
 <hr />
-<h2 id="data-storage-the-controls-row-and-the-column-header-stay-visible-while-scrolling">Data storage: the controls row and the column header stay visible while scrolling</h2>
-<p>The controls row of a data storage - <strong>Select page</strong>, <strong>Create</strong>, <strong>Upload</strong> and the others - and the column header with its sort and filter controls now stay at the top while the file list is scrolled.</p>
-<p>See details in <a href="../../../manual/08_Manage_Data_Storage/8._Manage_Data_Storage/#controls">8. Manage Data Storage</a>.</p>
-<hr />
 <h2 id="default-version-of-a-tool">Default version of a tool</h2>
 <p>Previously, the version of a tool, which was used if a version was not specified, was always the <code>latest</code> one. To make another version the default one, it had to be pushed again with the <code>latest</code> tag, and when a version was deleted, <code>latest</code> could still point to an old image.</p>
 <p>In <strong><code>v0.17</code></strong>, any version of a tool can be set as its default version. The default version is used in place of the <code>latest</code> one:</p>
@@ -2518,14 +2469,6 @@ subject_token_type=urn:ietf:params:oauth:token-type:access_token
 </ul>
 <p>The repository can be signed with the key of the deployment. A deployment uploads it to <code>tools/repos/ubuntu/&lt;version&gt;</code> of its distribution URL. For more details see the <a href="https://github.com/epam/cloud-pipeline/blob/develop/deploy/repos/README.md">README</a> of <code>deploy/repos</code>.</p>
 <hr />
-<h2 id="extracting-an-archive-that-lies-in-a-data-storage">Extracting an archive that lies in a data storage</h2>
-<p>Previously, an archive stored in a data storage could only be unpacked by hand: download it, extract it locally, upload the content back. For a large archive that is two transfers of the whole thing over the user's own connection, and the files arrive in the storage one by one.</p>
-<p>In <strong><code>v0.17</code></strong>, the platform extracts such an archive itself. The request names the archive - a storage and a path - and where its content shall go, again a storage and a folder, and the two may be the same storage. It is recorded as an asynchronous task, like an <a href="#download-storage-contents-as-an-archive">archive download</a>, and performed in the background by the storage task service; the task is visible, cancellable and reports what it wrote. Both ends are checked against the requesting user's own permissions: <strong>READ</strong> on the source and <strong>WRITE</strong> on the destination folder, plus <strong>WRITE</strong> on the source as well when the request asks for the archive to be deleted after a successful extraction.</p>
-<p><code>ZIP</code>, <code>TAR</code>, <code>TAR.GZ</code>, <code>TGZ</code>, <code>TAR.BZ2</code>, <code>TAR.XZ</code>, <code>GZ</code>, <code>BZ2</code> and <code>XZ</code> are supported, and the format is taken from the content of the file rather than from its name - a <code>.zip</code> that is really a tar extracts, and a file that is neither fails with a reason. The archive's own folder structure is preserved under the requested folder, and no folder is added on top of it: a caller who wants the content in a folder named after the archive asks for that folder. <strong>Extraction is one level deep</strong> - an archive found inside the archive is written out as a file, with its name unchanged and its content untouched, and extracting that one is a second request.</p>
-<p>By default nothing in the destination is replaced: a single entry whose name is already taken refuses the whole task, before anything is written, and the request has to ask for replacement explicitly. A task that fails or is cancelled part way through <strong>leaves the files it had already written</strong> - there is no rollback - and says how many in its error message; a new request over the same folder then needs replacement allowed, or those files removed.</p>
-<p>AWS S3 storages and NFS storages on an NFS share are supported as both the source and the destination. How large an archive may be, how much it may be extracted into, how many entries it may hold and how long one extraction may take are set by an administrator in the <code>tasks.storageUnpackArchive</code> section of the <strong><code>system.async.tasks.config</code></strong> preference.</p>
-<p>For more details see <a href="../../../manual/12_Manage_Settings/12.10._Manage_system-level_settings/">here</a>.</p>
-<hr />
 <h2 id="notable-bug-fixes">Notable Bug fixes</h2>
 <h3 id="nextflow-run-view-some-tasks-stay-running-after-the-run-finishes">Nextflow run view: some tasks stay <code>RUNNING</code> after the run finishes</h3>
 <p><a href="https://github.com/epam/cloud-pipeline/issues/4785">#4785</a></p>
@@ -2556,11 +2499,6 @@ Now, the last statuses are always sent when Nextflow finishes.</p>
 <p>Previously, the users export named its date columns after the default time zone of the API server, while the dates are written in UTC. So with another zone set for the API, the names did not match the data, e.g. <code>registrationDate Europe/Berlin</code>. And on an API image whose system names the zone <code>Etc/UTC</code>, as Rocky Linux 9 does, a script that looks for <code>registrationDate UTC</code> did not find the column.
 Now, the columns are always named <code>registrationDate UTC</code> and <code>firstLoginDate UTC</code>.
 See details in <a href="../../../manual/12_Manage_Settings/12._Manage_Settings/#export-users">12. Manage Settings</a>.</p>
-<h3 id="data-storage-select-page-is-enabled-when-no-item-on-the-page-can-be-selected">Data storage: "Select page" is enabled when no item on the page can be selected</h3>
-<p><a href="https://github.com/epam/cloud-pipeline/issues/4846">#4846</a></p>
-<p>Previously, the <strong>Select page</strong> control of a data storage was enabled whenever the current page listed any item, even when none of those items had a checkbox - e.g. a page of folders in a storage the user may only read, or a sensitive storage with no download allowed. Clicking the control selected nothing, with no message.
-Now, <strong>Select page</strong> is disabled unless the page holds an item that can be selected and is not selected yet.
-See details in <a href="../../../manual/08_Manage_Data_Storage/8._Manage_Data_Storage/#select-page">8. Manage Data Storage</a>.</p>
 <h3 id="a-committed-image-of-a-user-with-a-large-uid-writes-hundreds-of-gb-to-the-disk">A committed image of a user with a large UID writes hundreds of GB to the disk</h3>
 <p><a href="https://github.com/epam/cloud-pipeline/issues/4767">#4767</a></p>
 <p>Previously, a run owner with a large UID - e.g. one mapped from Active Directory - got a sparse <code>/var/log/lastlog</code> file of up to hundreds of GB in the container: the file keeps a record of each user at an offset that grows with the UID. A commit stored this file in full. The image still looked usual in the registry, as the zeros compress well, but every pull wrote the whole file to the node's disk: the launch took long, the disk was autoscaled for nothing, and a pause of such a run failed for lack of free disk space.
