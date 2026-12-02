@@ -335,12 +335,19 @@ public class PipelinesLibraryAO implements AccessObject<PipelinesLibraryAO> {
         return ensure(byText(pipelineName), not(visible));
     }
 
-    public PipelinesLibraryAO validateOnlyPipelineInTree(final String pipelineName) {
+    /**
+     * Checks that the "Library" branch of the tree shows {@code pipelineName} and none of {@code otherPipelines}.
+     * The pipelines the platform itself shares with the user stay in the tree as well (a shared deployment has
+     * some, e.g. a pipeline in the Library root that every ROLE_USER reads), so the tree's pipelines are not counted.
+     */
+    public PipelinesLibraryAO validateOnlyPipelineInTree(final String pipelineName, final String... otherPipelines) {
         // "All pipelines" repeats every pipeline, so only the "Library" branch of the tree is checked
         final SelenideElement library = $(byId("pipelines-library-tree-container")).shouldBe(visible)
                 .find(treeItem).shouldBe(visible);
         library.find(pipelineWithName(pipelineName)).shouldBe(visible);
-        library.findAll(byCssSelector("[class*='pipelines-library-tree-node-pipeline_']")).shouldHave(size(1));
+        for (final String other : otherPipelines) {
+            library.find(pipelineWithName(other)).shouldNot(exist);
+        }
         return this;
     }
 

@@ -92,7 +92,13 @@ public class Registry implements AccessObject<Registry> {
     public Registry ensureGroupAreAvailable(List<String> groupNames) {
         click(GROUP);
         sleep(1, SECONDS);
-        groupNames.forEach(groupName -> get(GROUPS_LIST).find(button(groupName)).shouldBe(visible));
+        // as when a group is selected: with tool filters shown the groups sit in a collapsed "All groups" panel, and
+        // a search opens it to the matching ones
+        groupNames.forEach(groupName -> {
+            setValue(GROUPS_SEARCH, groupName);
+            get(GROUPS_LIST).find(button(groupName)).shouldBe(visible);
+        });
+        clear(GROUPS_SEARCH);
         return this;
     }
 
