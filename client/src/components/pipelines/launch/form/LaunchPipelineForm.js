@@ -137,7 +137,10 @@ import RescheduleRunControl, {
   rescheduleRunParameterValue
 } from './utilities/reschedule-run-control';
 import {getSelectOptions} from '../../../special/instance-type-info';
-import {FallbackInstanceTypesInput} from '../../../special/fallback-instance-types-input';
+import {
+  FallbackInstanceTypesInput,
+  fallbackInstanceTypesAvailable
+} from '../../../special/fallback-instance-types-input';
 import {
   correctLimitMountsParameterValue
 } from '../../../../utils/limit-mounts/get-limit-mounts-storages';
@@ -793,6 +796,11 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
     return decodeInstanceTypeValue(value, capacityBlocks.pools).pool;
   }
 
+  get selectedPriceTypeIsSpot () {
+    return `${this.getSectionFieldValue(ADVANCED)('is_spot') ||
+      this.correctPriceTypeValue(this.getDefaultValue('is_spot'))}` === 'true';
+  }
+
   getIsInstanceTypeWithReservation () {
     // True when the chosen node type is a pool option.
     return formOffersCapacityBlocks(this.props) && !!this.selectedCapacityBlockPool;
@@ -1231,9 +1239,13 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
       instanceType,
       poolId: capacityBlockPoolId
     } = decodeInstanceTypeValue(values[EXEC_ENVIRONMENT].type, capacityBlocks.pools);
-    const fallbackInstanceTypes = this.fallbackInstanceTypesDisabled
-      ? []
-      : (values[EXEC_ENVIRONMENT].fallbackInstanceTypes || []).slice();
+    const isSpot = (values[ADVANCED].is_spot || `${this.getDefaultValue('is_spot')}`) === 'true';
+    const fallbackInstanceTypes = this.fallbackInstanceTypesAllowed({
+      isSpot,
+      pool: capacityBlockPoolId
+    })
+      ? (values[EXEC_ENVIRONMENT].fallbackInstanceTypes || []).slice()
+      : [];
     let payload = {
       // Always the plain instance type: a saved configuration has no field
       // for the chosen pool's id, so it launches without a reservation. Do
@@ -1255,7 +1267,7 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
       parameters,
       conditional_parameters: conditionalParameters,
       configuration: values.configuration,
-      is_spot: (values[ADVANCED].is_spot || `${this.getDefaultValue('is_spot')}`) === 'true',
+      is_spot: isSpot,
       cloudRegionId: values[EXEC_ENVIRONMENT].cloudRegionId
         ? +values[EXEC_ENVIRONMENT].cloudRegionId
         : undefined,
@@ -1422,9 +1434,13 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
     } else {
       disk = undefined;
     }
-    const fallbackInstanceTypes = this.fallbackInstanceTypesDisabled
-      ? []
-      : (values[EXEC_ENVIRONMENT].fallbackInstanceTypes || []).slice();
+    const isSpot = (values[ADVANCED].is_spot || `${this.getDefaultValue('is_spot')}`) === 'true';
+    const fallbackInstanceTypes = this.fallbackInstanceTypesAllowed({
+      isSpot,
+      pool: capacityBlockPoolId
+    })
+      ? (values[EXEC_ENVIRONMENT].fallbackInstanceTypes || []).slice()
+      : [];
     const payload = {
       instanceType,
       // The chosen pool, if any. A launch form field, removed before the request.
@@ -1441,7 +1457,7 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
       version: this.props.version,
       tags,
       params: parameterUtilities.parametersToPayloadParams(this.getParameters(parametersPayloadId)),
-      isSpot: (values[ADVANCED].is_spot || `${this.getDefaultValue('is_spot')}`) === 'true',
+      isSpot,
       cloudRegionId: values[EXEC_ENVIRONMENT].cloudRegionId
         ? +values[EXEC_ENVIRONMENT].cloudRegionId
         : undefined,
@@ -1456,8 +1472,7 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
     if (this.state.runNameAlias) {
       payload.runNameAlias = this.state.runNameAlias;
     }
-    if ((values[ADVANCED].is_spot ||
-      `${this.getDefaultValue('is_spot')}`) !== 'true' &&
+    if (!isSpot &&
       !this.state.autoScaledCluster &&
       !this.state.launchCluster &&
       !this.state.autoPause) {
@@ -1739,12 +1754,19 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
       this.props.allowedInstanceTypes.regionsMerged;
   }
 
-  @computed
-  get fallbackInstanceTypesDisabled () {
-    // when no fallback instance types are allowed, the control is hidden
-    // and fallback instance types are not passed to the payload / configuration
-    return (this.props.preferences.maximumFallbackInstanceTypes || 0) <= 0;
-  }
+  /**
+   * Whether the fallback node types control is offered, and its value passed to the payload /
+   * configuration, for the given price type and node pool.
+   * @param {Object} options
+   * @param {boolean} [options.isSpot]
+   * @param {*} [options.pool] the selected node pool, or its id
+   * @returns {boolean}
+   */
+  fallbackInstanceTypesAllowed = ({isSpot, pool}) => fallbackInstanceTypesAvailable({
+    maximumCount: this.props.preferences.maximumFallbackInstanceTypes,
+    isSpot,
+    pool
+  });
 
   @computed
   get priceTypes () {
@@ -2862,7 +2884,13 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
     if (this.state.isDts && this.props.detached) {
       return undefined;
     }
-    if (this.fallbackInstanceTypesDisabled) {
+    // Hiding the form item unregisters its field, and rc-form drops the field's value with it,
+    // so a switch to spot or to a pool also drops whatever was selected.
+    const allowed = this.fallbackInstanceTypesAllowed({
+      isSpot: this.selectedPriceTypeIsSpot,
+      pool: this.selectedCapacityBlockPool
+    });
+    if (!allowed) {
       return undefined;
     }
     const disabled = (this.props.readOnly && !this.props.canExecute) ||

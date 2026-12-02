@@ -33,7 +33,10 @@ import {names} from '../../../models/utils/ContextualPreference';
 import preferences from '../../../models/preferences/PreferencesLoad';
 import RunDisplayName from './run-display-name';
 import {getSelectOptions} from '../../special/instance-type-info';
-import {FallbackInstanceTypesInput} from '../../special/fallback-instance-types-input';
+import {
+  FallbackInstanceTypesInput,
+  fallbackInstanceTypesAvailable
+} from '../../special/fallback-instance-types-input';
 import {
   RUN_CAPABILITIES,
   RUN_CAPABILITIES_PARAMETERS
@@ -62,6 +65,11 @@ function toPlainArray (value) {
 const disableHyperThreadingParameter = RUN_CAPABILITIES_PARAMETERS[
   RUN_CAPABILITIES.disableHyperThreading
 ];
+
+function fallbackAvailableForRun (run, maximumCount) {
+  const {spot, poolId} = (run && run.instance) || {};
+  return fallbackInstanceTypesAvailable({maximumCount, isSpot: !!spot, pool: poolId});
+}
 
 function isHyperThreadingDisabled (run) {
   const parameters = (run && run.pipelineRunParameters) || [];
@@ -209,18 +217,18 @@ class ConfirmResumeContainer extends React.Component {
   onConfirm = () => {
     const {
       resolver,
+      run,
       instanceType,
       fallbackInstanceTypes
     } = this.state;
     if (typeof resolver !== 'function') {
       return;
     }
-    const fallbackDisabled = (preferences.maximumFallbackInstanceTypes || 0) <= 0;
     const payload = {};
     if (instanceType) {
       payload.instanceType = instanceType;
     }
-    if (!fallbackDisabled) {
+    if (fallbackAvailableForRun(run, preferences.maximumFallbackInstanceTypes)) {
       payload.fallbackInstanceTypes = toPlainArray(fallbackInstanceTypes) || [];
     }
     resolver(payload);
@@ -306,7 +314,10 @@ function ConfirmResumeModal (props) {
     return sortInstanceTypes(allowedInstanceTypes.value[key] || []);
   })();
   const hyperThreadingDisabled = isHyperThreadingDisabled(run);
-  const fallbackDisabled = !prefs || (prefs.maximumFallbackInstanceTypes || 0) <= 0;
+  const fallbackAvailable = fallbackAvailableForRun(
+    run,
+    prefs ? prefs.maximumFallbackInstanceTypes : undefined
+  );
   return (
     <Modal
       title={false}
@@ -359,7 +370,7 @@ function ConfirmResumeModal (props) {
             </Select>
           </div>
           {
-            !fallbackDisabled && (
+            fallbackAvailable && (
               <div className={styles.formItem}>
                 <span className={styles.formItemLabel}>Fallback node types:</span>
                 <FallbackInstanceTypesInput
@@ -411,7 +422,7 @@ ConfirmResumeModal.propTypes = {
   onConfirm: PropTypes.func
 };
 
-const ConfirmResume = inject('preferences')(observer(ConfirmResumeModal));
+export const ConfirmResume = inject('preferences')(observer(ConfirmResumeModal));
 
 let confirmResumeCallback;
 function registerCallback (callback) {

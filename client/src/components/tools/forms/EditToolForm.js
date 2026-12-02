@@ -103,7 +103,10 @@ import RescheduleRunControl, {
 } from '../../pipelines/launch/form/utilities/reschedule-run-control';
 import {getValidationError} from '../elements/EndpointInput';
 import {getSelectOptions} from '../../special/instance-type-info';
-import {FallbackInstanceTypesInput} from '../../special/fallback-instance-types-input';
+import {
+  FallbackInstanceTypesInput,
+  fallbackInstanceTypesAvailable
+} from '../../special/fallback-instance-types-input';
 import {
   correctLimitMountsParameterValue
 } from '../../../utils/limit-mounts/get-limit-mounts-storages';
@@ -277,11 +280,18 @@ export default class EditToolForm extends React.Component {
     return [];
   }
 
-  @computed
-  get fallbackInstanceTypesDisabled () {
-    // when no fallback instance types are allowed, the control is hidden
-    // and fallback instance types are not saved to the tool configuration
-    return (this.props.preferences.maximumFallbackInstanceTypes || 0) <= 0;
+  get selectedPriceTypeIsSpot () {
+    const value = this.props.form.getFieldValue('is_spot');
+    return `${value !== undefined ? value : this.getPriceTypeInitialValue()}` === 'true';
+  }
+
+  get fallbackInstanceTypesAllowed () {
+    // Hiding the form item unregisters its field, and rc-form drops the field's value with it,
+    // so a switch to spot also drops whatever was selected.
+    return fallbackInstanceTypesAvailable({
+      maximumCount: this.props.preferences.maximumFallbackInstanceTypes,
+      isSpot: this.selectedPriceTypeIsSpot
+    });
   }
 
   get isWindowsPlatform () {
@@ -474,7 +484,7 @@ export default class EditToolForm extends React.Component {
           cmd_template: this.defaultCommand,
           instance_disk: values.disk,
           instance_size: values.instanceType,
-          fallback_instance_types: !this.fallbackInstanceTypesDisabled &&
+          fallback_instance_types: this.fallbackInstanceTypesAllowed &&
             values.fallbackInstanceTypes &&
             values.fallbackInstanceTypes.length > 0
             ? values.fallbackInstanceTypes.slice()
@@ -1094,7 +1104,11 @@ export default class EditToolForm extends React.Component {
 
     return configurationFormFieldChanged('is_spot') ||
       configurationFormFieldChanged('instance_size', 'instanceType') ||
-      configurationFormFieldChanged('fallback_instance_types', 'fallbackInstanceTypes') ||
+      // only while the control is on the form: hidden, its field has no value to compare
+      (
+        this.fallbackInstanceTypesAllowed &&
+        configurationFormFieldChanged('fallback_instance_types', 'fallbackInstanceTypes')
+      ) ||
       configurationFormFieldChanged('instance_image', 'instanceImage') ||
       configurationFormFieldChanged('instance_disk', 'disk') ||
       configurationFormFieldChanged(
@@ -1622,7 +1636,7 @@ export default class EditToolForm extends React.Component {
                   </Select>
                 )}
               </Form.Item>
-              {!this.fallbackInstanceTypesDisabled && (
+              {this.fallbackInstanceTypesAllowed && (
                 <Form.Item
                   {...this.formItemLayout}
                   label=" "

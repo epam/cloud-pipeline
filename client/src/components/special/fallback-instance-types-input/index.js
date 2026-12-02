@@ -24,6 +24,8 @@ import Dropdown from 'rc-dropdown';
 import {instanceInfoString} from '../instance-type-info';
 import styles from './fallback-instance-types-input.css';
 
+export {fallbackInstanceTypesAvailable} from './utilities';
+
 function normalizeValue (value) {
   if (!value) {
     return [];

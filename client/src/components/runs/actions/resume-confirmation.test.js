@@ -14,9 +14,10 @@
  * limitations under the License.
  */
 
-import {screen, click, waitFor, stubApi} from '@test';
+import React from 'react';
+import {screen, click, waitFor, stubApi, renderWithStores} from '@test';
 import capacityBlocks from '../../../models/cluster/capacity-blocks';
-import confirmResume from './resume-confirmation';
+import confirmResume, {ConfirmResume} from './resume-confirmation';
 
 const run = {
   id: 1,
@@ -68,5 +69,71 @@ describe('resume-confirmation, capacity blocks', () => {
 
     const result = await resultPromise;
     expect(result.instanceType).toBe('m5.2xlarge');
+  });
+});
+
+// `confirmResume` renders one dialog for the whole module, and opening it a second time in
+// the same file is what the dialog below renders directly instead.
+describe('resume-confirmation, fallback node types', () => {
+  const fallbackLabel = 'Fallback node types:';
+
+  const allowedInstanceTypes = {
+    loaded: true,
+    pending: false,
+    regionsMerged: false,
+    value: {'cluster.allowed.instance.types': instanceTypes}
+  };
+
+  let closeCurrentDialog;
+
+  function renderDialog ({instance = {}, maximumFallbackInstanceTypes = 5} = {}) {
+    const dialog = (visible) => (
+      <ConfirmResume
+        visible={visible}
+        title="Do you want to resume run #1?"
+        run={{...run, instance: {...run.instance, ...instance}}}
+        allowedInstanceTypes={allowedInstanceTypes}
+        instanceType="m5.2xlarge"
+        fallbackInstanceTypes={['m5.2xlarge']}
+      />
+    );
+    const result = renderWithStores(dialog(true), {preferences: {maximumFallbackInstanceTypes}});
+    closeCurrentDialog = () => result.rerender(dialog(false));
+    return result;
+  }
+
+  // antd's Dialog only removes its body-level portal node synchronously when `visible` is
+  // already `false` by the time the tree unmounts - see the same note in
+  // `cluster/hot-node-pool/delete-pool-modal.test.js`.
+  afterEach(() => {
+    if (closeCurrentDialog) {
+      closeCurrentDialog();
+      closeCurrentDialog = undefined;
+    }
+  });
+
+  it('offers them for an on-demand run on no pool', () => {
+    // A run on no pool comes back with `poolId: 0`, not `null`.
+    renderDialog({instance: {poolId: 0}});
+
+    expect(screen.queryByText(fallbackLabel)).not.toBeNull();
+  });
+
+  it('offers none for a run on a node pool', () => {
+    renderDialog({instance: {poolId: pool.id}});
+
+    expect(screen.queryByText(fallbackLabel)).toBeNull();
+  });
+
+  it('offers none for a spot run', () => {
+    renderDialog({instance: {spot: true}});
+
+    expect(screen.queryByText(fallbackLabel)).toBeNull();
+  });
+
+  it('offers none when the preference disables fallback instance types', () => {
+    renderDialog({maximumFallbackInstanceTypes: -1});
+
+    expect(screen.queryByText(fallbackLabel)).toBeNull();
   });
 });
