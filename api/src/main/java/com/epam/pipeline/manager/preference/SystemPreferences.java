@@ -1250,14 +1250,16 @@ public class SystemPreferences {
     // SYSTEM_GROUP
     /**
      * Everything tunable about the asynchronous tasks the platform runs outside a request: the quota
-     * shared by every task type, the stuck-task threshold, and a section per task type under
-     * {@code tasks}. Read by the api and by the executor services that drain the queue.
+     * shared by every task type, how many times one may be queued again after its worker was lost,
+     * the stuck-task threshold, and a section per task type under {@code tasks}. Read by the api and
+     * by the executor services that drain the queue.
      */
     public static final ObjectPreference<AsyncTasksConfig> SYSTEM_ASYNC_TASKS_CONFIG =
         new ObjectPreference<>(
             "system.async.tasks.config",
             AsyncTasksConfig.builder()
                 .maxUserTasks(AsyncTasksConfig.DEFAULT_MAX_USER_TASKS)
+                .maxTaskRetries(AsyncTasksConfig.DEFAULT_MAX_TASK_RETRIES)
                 .stuckTasksThresholdMinutes(360)
                 .tasks(AsyncTasksConfig.Tasks.builder()
                     .storageDownloadAsArchive(StorageDownloadArchiveTaskConfig.builder()
