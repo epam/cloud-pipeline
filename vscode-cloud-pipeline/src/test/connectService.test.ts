@@ -16,11 +16,28 @@
 
 import './support/registerVscodeStub';
 import { strict as assert } from 'node:assert';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
-import { openRemoteWindow } from '../connectService';
+import { CloudPipelineApi } from '../api';
+import { clearPipeAuthInvalidation, isPipeAuthInvalidated } from '../authState';
+import { listConnectedRunIds } from '../config';
+import {
+  claimProxyAuthFailures,
+  isRunConnected,
+  openRemoteWindow,
+  refreshRunSshConfigs,
+  resetProxyAuthNotices,
+  sshHostAlias,
+  startTunnelMonitors,
+  stopTunnelForRun,
+  writeRunSshConfig,
+} from '../connectService';
 import type { KeyProvisionResult } from '../keyProvisioning';
+import { posixProxyCommand, ProxyRuntime, ProxyTarget } from '../proxyLaunch';
 import type { RemoteRunEnv } from '../remoteWorkspacePath';
-import { executedCommands, shownWarnings } from './support/vscode';
+import { makeSignedInHome } from './support/fakeEdge';
+import { executedCommands, settings, shownErrors, shownInfos, shownWarnings } from './support/vscode';
 
 function keyResult(sshConfigUser: string, runEnv?: RemoteRunEnv): KeyProvisionResult {
   return {
@@ -112,5 +129,205 @@ describe('openRemoteWindow', () => {
     await openRemoteWindow('cp-run-42', keyResult('U1037187', runEnv), 42, '');
     assert.deepEqual(shownWarnings, []);
     assert.equal(warn.mock.callCount(), 0);
+  });
+});
+
+describe('sshHostAlias', () => {
+  afterEach(() => {
+    delete settings['cloudPipeline.sshHostAliasPrefix'];
+  });
+
+  it('is cp-run-<run id> by default, and when the prefix setting is blank', () => {
+    assert.equal(sshHostAlias(42), 'cp-run-42');
+    settings['cloudPipeline.sshHostAliasPrefix'] = '  ';
+    assert.equal(sshHostAlias(42), 'cp-run-42');
+  });
+
+  it('takes the prefix setting', () => {
+    settings['cloudPipeline.sshHostAliasPrefix'] = 'dev-';
+    assert.equal(sshHostAlias(42), 'dev-42');
+  });
+});
+
+describe('the SSH host entry of a run', () => {
+  const savedHome = process.env.HOME;
+  let home: string;
+  const runtime: ProxyRuntime = { exe: '/opt/code/code', script: '/ext/out/sshProxy.js', electron: true };
+  const target: ProxyTarget = { runId: 42, host: '10.0.0.5', port: 22, edgeHost: 'edge.cp.example', edgePort: 443 };
+
+  function configD(name: string): string {
+    return join(home, '.ssh', 'config.d', name);
+  }
+
+  function write(platform: NodeJS.Platform = 'linux'): void {
+    writeRunSshConfig({ runId: 42, hostAlias: 'cp-run-42', target, runtime, keyResult: keyResult('alice'), platform });
+  }
+
+  beforeEach(() => {
+    home = makeSignedInHome('alice@cp.example');
+    process.env.HOME = home;
+  });
+
+  afterEach(() => {
+    process.env.HOME = savedHome;
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  it('runs the proxy helper from ProxyCommand, and checks the host key by the host alias', () => {
+    write();
+    const entry = readFileSync(configD('cloud-pipeline-42.conf'), 'utf8');
+    assert.ok(entry.includes(`    ProxyCommand ${posixProxyCommand(runtime, target)}\n`));
+    assert.ok(entry.includes('    HostKeyAlias cp-run-42\n'));
+    assert.ok(entry.includes('    User alice\n'));
+    assert.ok(entry.includes('    IdentityFile /keys/vscode-cp-42\n'));
+    assert.equal(readFileSync(join(home, '.ssh', 'known_hosts.cp.42'), 'utf8'), 'cp-run-42 ssh-rsa AAAAHOSTKEY\n');
+    assert.match(readFileSync(join(home, '.ssh', 'config'), 'utf8'), /^Include config\.d\/\*\.conf$/m);
+    assert.equal(existsSync(configD('cloud-pipeline-42-proxy.cmd')), false);
+  });
+
+  it('runs the batch file wrapper from ProxyCommand on Windows', () => {
+    write('win32');
+    const wrapper = configD('cloud-pipeline-42-proxy.cmd');
+    assert.match(readFileSync(wrapper, 'utf8'), /^set ELECTRON_RUN_AS_NODE=1\r$/m);
+    assert.ok(readFileSync(configD('cloud-pipeline-42.conf'), 'utf8').includes(`    ProxyCommand "${wrapper}"\n`));
+  });
+
+  it('makes the run connected, for every window, until it is stopped', async () => {
+    assert.equal(isRunConnected(42), false);
+    write();
+    assert.equal(isRunConnected(42), true);
+    assert.deepEqual(listConnectedRunIds(), [42]);
+
+    assert.equal(await stopTunnelForRun(42), true);
+    assert.equal(isRunConnected(42), false);
+    assert.deepEqual(listConnectedRunIds(), []);
+    assert.equal(existsSync(join(home, '.ssh', 'known_hosts.cp.42')), false);
+    assert.equal(await stopTunnelForRun(42), false);
+  });
+
+  it('stopping removes the Windows wrapper and an auth failure as well', async () => {
+    write('win32');
+    writeFileSync(configD('cloud-pipeline-42.auth-failed'), '{"statusCode":407}');
+    await stopTunnelForRun(42);
+    assert.equal(existsSync(configD('cloud-pipeline-42-proxy.cmd')), false);
+    assert.equal(existsSync(configD('cloud-pipeline-42.auth-failed')), false);
+  });
+
+  it('clears an auth failure left from before', () => {
+    writeFileSync(configD('cloud-pipeline-42.auth-failed'), '{"statusCode":407}');
+    write();
+    assert.deepEqual(claimProxyAuthFailures(), []);
+  });
+
+  describe('refreshRunSshConfigs', () => {
+    const moved: ProxyRuntime = { exe: '/opt/code-new/code', script: '/home/a/.pipe/vscode/ssh-proxy-1.js', electron: true };
+
+    it('writes the host entries again for the editor and extension now in use', async () => {
+      write();
+      assert.deepEqual(refreshRunSshConfigs(moved, 'linux'), [42]);
+      const entry = readFileSync(configD('cloud-pipeline-42.conf'), 'utf8');
+      assert.ok(entry.includes(`    ProxyCommand ${posixProxyCommand(moved, target)}\n`));
+      assert.ok(entry.includes('    User alice\n'));
+      assert.deepEqual(refreshRunSshConfigs(moved, 'linux'), []);
+    });
+
+    it('writes the Windows wrapper again', async () => {
+      write('win32');
+      assert.deepEqual(refreshRunSshConfigs(moved, 'win32'), [42]);
+      assert.ok(readFileSync(configD('cloud-pipeline-42-proxy.cmd'), 'utf8').includes('"/opt/code-new/code"'));
+    });
+
+    it('leaves a host entry of an older version as it is: a window on that version may still use it', async () => {
+      const old = 'Host cp-run-41\n    HostName 127.0.0.1\n    Port 40000\n';
+      writeFileSync(configD('cloud-pipeline-41.conf'), old);
+      write();
+      assert.deepEqual(refreshRunSshConfigs(moved, 'linux'), [42]);
+      assert.equal(readFileSync(configD('cloud-pipeline-41.conf'), 'utf8'), old);
+    });
+
+    it('leaves no temporary file behind', async () => {
+      write();
+      refreshRunSshConfigs(moved, 'linux');
+      assert.deepEqual(readdirSync(configD('')).filter((n) => n.endsWith('.tmp')), []);
+    });
+  });
+
+  describe('claimProxyAuthFailures', () => {
+    it('takes each auth failure once, with its status code', () => {
+      writeFileSync(configD('cloud-pipeline-42.auth-failed'), '{"statusCode":407}');
+      writeFileSync(configD('cloud-pipeline-43.auth-failed'), 'not json');
+      assert.deepEqual(claimProxyAuthFailures(), [
+        { runId: 42, statusCode: 407 },
+        { runId: 43, statusCode: 401 },
+      ]);
+      assert.deepEqual(claimProxyAuthFailures(), []);
+      assert.equal(existsSync(configD('cloud-pipeline-42.auth-failed')), false);
+    });
+  });
+
+  describe('startTunnelMonitors', () => {
+    let changes: number;
+    let monitors: { dispose(): void };
+
+    beforeEach(() => {
+      changes = 0;
+      shownErrors.length = 0;
+      shownInfos.length = 0;
+      clearPipeAuthInvalidation();
+      resetProxyAuthNotices();
+      mock.timers.enable({ apis: ['setInterval'] });
+      monitors = startTunnelMonitors(() => changes++);
+    });
+
+    afterEach(() => {
+      monitors.dispose();
+      mock.timers.reset();
+      mock.restoreAll();
+    });
+
+    async function settle(): Promise<void> {
+      for (let i = 0; i < 10; i++) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
+
+    it('tells the user to sign in when a helper is rejected by the EDGE, once per run until the next sign-in', () => {
+      writeFileSync(configD('cloud-pipeline-42.auth-failed'), '{"statusCode":407}');
+      mock.timers.tick(5000);
+      assert.equal(shownErrors.length, 1);
+      assert.match(shownErrors[0], /run 42 — proxy authentication failed \(HTTP 407\).*Sign in again/);
+      assert.equal(isPipeAuthInvalidated(), true);
+      assert.equal(changes, 1);
+
+      writeFileSync(configD('cloud-pipeline-42.auth-failed'), '{"statusCode":407}');
+      mock.timers.tick(5000);
+      assert.equal(shownErrors.length, 1);
+
+      resetProxyAuthNotices();
+      writeFileSync(configD('cloud-pipeline-42.auth-failed'), '{"statusCode":407}');
+      mock.timers.tick(5000);
+      assert.equal(shownErrors.length, 2);
+    });
+
+    it('removes the host entries of runs that have ended, and keeps the others', async () => {
+      writeRunSshConfig({ runId: 42, hostAlias: 'cp-run-42', target, runtime, keyResult: keyResult('alice') });
+      writeRunSshConfig({ runId: 43, hostAlias: 'cp-run-43', target: { ...target, runId: 43 }, runtime, keyResult: keyResult('alice') });
+      writeRunSshConfig({ runId: 44, hostAlias: 'cp-run-44', target: { ...target, runId: 44 }, runtime, keyResult: keyResult('alice') });
+      const statuses: Record<number, string | Error> = { 42: 'STOPPED', 43: 'PAUSED', 44: new Error('network') };
+      mock.method(CloudPipelineApi.prototype, 'getRun', async (runId: number) => {
+        const status = statuses[runId];
+        if (status instanceof Error) {
+          throw status;
+        }
+        return { id: runId, status };
+      });
+
+      mock.timers.tick(60000);
+      await settle();
+
+      assert.deepEqual(listConnectedRunIds(), [43, 44]);
+      assert.deepEqual(shownInfos, ['Cloud Pipeline: Run 42 has ended (status: STOPPED). SSH tunnel closed.']);
+      assert.equal(changes, 1);
+    });
   });
 });

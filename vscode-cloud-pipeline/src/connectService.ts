@@ -5,13 +5,34 @@ import { CloudPipelineApi } from './api';
 import {
   ensureConfigDIncludes,
   extensionKeysDir,
+  knownHostsPath,
+  listConnectedRunIds,
+  listProxyAuthFailedRunIds,
+  proxyAuthFailedMarkerPath,
+  proxyHelperShimPath,
   ResolvedAuth,
   resolveCredentials,
   sshConfigDir,
+  sshConfigFragmentDir,
   sshConfigFragmentPath,
+  sshProxyWrapperPath,
 } from './config';
 import { getBrandName } from './extensionEnv';
 import { KeyProvisionResult, provisionPasswordlessKey } from './keyProvisioning';
+import {
+  editorBinary,
+  knownHostsLine,
+  helperShimSource,
+  parseSshHostEntryParams,
+  posixProxyCommand,
+  ProxyRuntime,
+  ProxyTarget,
+  resolveProxyRuntime,
+  sshHostEntry,
+  SshHostEntryParams,
+  windowsProxyCommand,
+  windowsProxyWrapper,
+} from './proxyLaunch';
 import { ensureRemoteSshForConnect } from './remoteSshExtension';
 import { RemoteRunEnv, remoteWorkspacePath, WORKSPACE_DIR_PARAMETER, workspaceDirNotOpenedReason } from './remoteWorkspacePath';
 import { isSshBlockedByPauseState } from './runPauseResume';
@@ -20,32 +41,24 @@ import {
   resolveSshCredentialsWithParent,
 } from './sshResolve';
 import { invalidatePipeAuth } from './authState';
-import { parseEdgeUrl, startLocalTunnelServer, TunnelProxyAuthError, TunnelServerHandle, TunnelTarget } from './tunnel';
+import { openTunnelSocket, parseEdgeUrl, TunnelProxyAuthError, TunnelRoute } from './tunnel';
 
-export interface ActiveTunnel {
-  runId: number;
-  localPort: number;
-  close: () => Promise<void>;
-}
-
-/** Internal record — extends ActiveTunnel with reconnection state. Not exported. */
-interface TunnelRecord extends ActiveTunnel {
-  target: TunnelTarget;
-  serverHandle: TunnelServerHandle;
-  healthTimer: ReturnType<typeof setInterval> | undefined;
-  /** Prevents flooding the user with repeated auth-error notifications for the same tunnel. */
-  authErrorNotified: boolean;
-}
-
-const tunnelRecords = new Map<number, TunnelRecord>();
-
-/** Guards against concurrent reconnect attempts for the same run. */
-const reconnecting = new Set<number>();
-
-/** Guards against concurrent health-check ticks for the same run. */
-const healthChecking = new Set<number>();
+/*
+ * A connected run is one with an SSH host entry in ~/.ssh/config.d. Its `ProxyCommand` starts the
+ * helper in sshProxy.ts for each connection of the Remote-SSH window, so the connection does not
+ * depend on the window that connected the run, and every window sees the same state.
+ */
 
 const HEALTH_CHECK_INTERVAL_MS = 60_000;
+const AUTH_FAILED_CHECK_INTERVAL_MS = 5_000;
+
+/** Runs being connected now, in this window. */
+const connecting = new Set<number>();
+
+/** Runs whose proxy auth failure this window has told the user about since the last sign-in. */
+const authFailureNotified = new Set<number>();
+
+let healthChecking = false;
 
 /**
  * Remote-SSH folder URI built with {@link vscode.Uri.from} so `ssh-remote+<host>` is not
@@ -84,38 +97,307 @@ export async function openRemoteWindow(
   await vscode.commands.executeCommand('vscode.openFolder', remoteUri, true);
 }
 
-export function getActiveTunnel(runId: number): ActiveTunnel | undefined {
-  return tunnelRecords.get(runId);
+/** The `Host` of the run's SSH host entry: the `cloudPipeline.sshHostAliasPrefix` setting and the run id. */
+export function sshHostAlias(runId: number): string {
+  const prefix = (vscode.workspace.getConfiguration('cloudPipeline').get<string>('sshHostAliasPrefix') ?? '').trim();
+  return `${prefix || 'cp-run-'}${runId}`;
 }
 
-export function listActiveTunnelRunIds(): number[] {
-  return [...tunnelRecords.keys()];
+/** Whether the run has an SSH host entry, from whichever window it was connected. */
+export function isRunConnected(runId: number): boolean {
+  return fs.existsSync(sshConfigFragmentPath(runId));
 }
 
-export async function stopTunnelForRun(runId: number): Promise<void> {
-  const rec = tunnelRecords.get(runId);
-  if (rec) {
-    if (rec.healthTimer !== undefined) {
-      clearInterval(rec.healthTimer);
-      rec.healthTimer = undefined;
+export function isRunConnecting(runId: number): boolean {
+  return connecting.has(runId);
+}
+
+function unlinkQuietly(file: string): boolean {
+  try {
+    fs.unlinkSync(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Removes the run's SSH host entry and what belongs to it. Each helper of the run sees its host
+ * entry gone and closes its connection, so the Remote-SSH window disconnects, whichever window
+ * connected it. Resolves to whether this call removed the host entry.
+ */
+export async function stopTunnelForRun(runId: number): Promise<boolean> {
+  const removed = unlinkQuietly(sshConfigFragmentPath(runId));
+  unlinkQuietly(knownHostsPath(runId));
+  unlinkQuietly(sshProxyWrapperPath(runId));
+  unlinkQuietly(proxyAuthFailedMarkerPath(runId));
+  return removed;
+}
+
+export interface RunSshConfig {
+  runId: number;
+  hostAlias: string;
+  target: ProxyTarget;
+  runtime: ProxyRuntime;
+  keyResult: KeyProvisionResult;
+  platform?: NodeJS.Platform;
+}
+
+/**
+ * Writes the run's known host, its Windows `ProxyCommand` wrapper, and its host entry last, since
+ * the host entry is what makes the run connected. Clears an auth failure left from before.
+ */
+export function writeRunSshConfig(config: RunSshConfig): void {
+  const { runId, hostAlias, target, runtime, keyResult } = config;
+  const platform = config.platform ?? process.platform;
+  fs.mkdirSync(sshConfigFragmentDir(), { recursive: true, mode: 0o700 });
+
+  const knownHostsFile = knownHostsPath(runId);
+  fs.writeFileSync(knownHostsFile, knownHostsLine(hostAlias, keyResult.hostRsaPubKeyBody), { mode: 0o600 });
+
+  writeHostEntry(
+    { hostAlias, target, user: keyResult.sshConfigUser, identityFile: keyResult.privateKeyPath, knownHostsFile },
+    runtime,
+    platform
+  );
+  unlinkQuietly(proxyAuthFailedMarkerPath(runId));
+  ensureConfigDIncludes(path.join(sshConfigDir(), 'config'));
+}
+
+/**
+ * Writes the Windows wrapper, then the host entry; each only if it changes. Returns whether one
+ * did. With `existingOnly`, writes nothing once the host entry is gone (the run was stopped).
+ */
+function writeHostEntry(
+  params: SshHostEntryParams,
+  runtime: ProxyRuntime,
+  platform: NodeJS.Platform,
+  existingOnly = false
+): boolean {
+  const runId = params.target.runId;
+  const fragment = sshConfigFragmentPath(runId);
+  const entryWanted = () => !existingOnly || fs.existsSync(fragment);
+  let changed = false;
+  let proxyCommand: string;
+  if (platform === 'win32') {
+    const wrapper = sshProxyWrapperPath(runId);
+    changed = entryWanted() && writeIfChanged(wrapper, windowsProxyWrapper(runtime, params.target), 0o700);
+    proxyCommand = windowsProxyCommand(wrapper);
+  } else {
+    proxyCommand = posixProxyCommand(runtime, params.target);
+  }
+  return (entryWanted() && writeIfChanged(fragment, sshHostEntry({ ...params, proxyCommand }), 0o600)) || changed;
+}
+
+/**
+ * Writes through a file of its own, renamed into place: `ssh`, the helper, and other windows,
+ * which read these files at any time, never see one half written.
+ */
+function writeIfChanged(file: string, content: string, mode: number): boolean {
+  try {
+    if (fs.readFileSync(file, 'utf8') === content) {
+      return false;
     }
-    await rec.close();
-    tunnelRecords.delete(runId);
-  }
-  try {
-    fs.unlinkSync(sshConfigFragmentPath(runId));
   } catch {
-    /* ignore */
+    /* not there yet */
   }
+  const temp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(temp, content, { mode });
   try {
-    fs.unlinkSync(path.join(sshConfigDir(), `known_hosts.cp.${runId}`));
+    fs.renameSync(temp, file);
   } catch {
-    /* ignore */
+    // Windows refuses to replace a file another process has open; write it in place then.
+    unlinkQuietly(temp);
+    fs.writeFileSync(file, content, { mode });
+  }
+  return true;
+}
+
+/**
+ * Writes the host entries of the connected runs again for `runtime`, so they keep working after
+ * the editor or the extension has moved, e.g. by an update. An entry of an older version of the
+ * extension has no parameters to write it from, and is left as it is: a window still on that
+ * version may be using it, and removes it when it closes. Resolves to the runs whose entry changed.
+ */
+export function refreshRunSshConfigs(
+  runtime: ProxyRuntime,
+  platform: NodeJS.Platform = process.platform
+): number[] {
+  const changed: number[] = [];
+  for (const runId of listConnectedRunIds()) {
+    let text: string;
+    try {
+      text = fs.readFileSync(sshConfigFragmentPath(runId), 'utf8');
+    } catch {
+      continue;
+    }
+    const params = parseSshHostEntryParams(text);
+    if (params && params.target.runId === runId && writeHostEntry(params, runtime, platform, true)) {
+      changed.push(runId);
+    }
+  }
+  return changed;
+}
+
+/**
+ * Takes the auth failures the helpers have left, each once: of several windows, the one that
+ * renames a marker first reports it.
+ */
+export function claimProxyAuthFailures(): { runId: number; statusCode: number }[] {
+  const claimed: { runId: number; statusCode: number }[] = [];
+  for (const runId of listProxyAuthFailedRunIds()) {
+    const marker = proxyAuthFailedMarkerPath(runId);
+    const taken = `${marker}.${process.pid}`;
+    try {
+      fs.renameSync(marker, taken);
+    } catch {
+      continue;
+    }
+    let statusCode = 401;
+    try {
+      statusCode = Number(JSON.parse(fs.readFileSync(taken, 'utf8')).statusCode) || 401;
+    } catch {
+      /* keep 401 */
+    }
+    unlinkQuietly(taken);
+    claimed.push({ runId, statusCode });
+  }
+  return claimed;
+}
+
+/** After a sign-in, tell the user about the next auth failure of a run again. */
+export function resetProxyAuthNotices(): void {
+  authFailureNotified.clear();
+}
+
+/** A helper's failure is told once per run until the next sign-in; a connect the user started, always. */
+function notifyProxyAuthFailed(runId: number, statusCode: number, always = false): void {
+  invalidatePipeAuth();
+  if (authFailureNotified.has(runId) && !always) {
+    return;
+  }
+  authFailureNotified.add(runId);
+  void vscode.window
+    .showErrorMessage(
+      `${getBrandName()}: SSH tunnel for run ${runId} — proxy authentication failed ` +
+        `(HTTP ${statusCode}). Your session may have expired. Sign in again.`,
+      'Sign In'
+    )
+    .then((pick) => {
+      if (pick === 'Sign In') {
+        void vscode.commands.executeCommand('cloudPipeline.signIn');
+      }
+    });
+}
+
+/** Removes the host entries of runs that have ended; a run that cannot be checked now is left. */
+async function checkConnectedRuns(onChange: () => void): Promise<void> {
+  if (healthChecking) {
+    return;
+  }
+  healthChecking = true;
+  try {
+    const runIds = listConnectedRunIds();
+    const auth = runIds.length ? resolveCredentials() : null;
+    if (!auth) {
+      return;
+    }
+    const api = new CloudPipelineApi(auth.apiUrl, auth.accessKey);
+    for (const runId of runIds) {
+      let runStatus: string;
+      try {
+        runStatus = ((await api.getRun(runId)).status ?? '').toUpperCase();
+      } catch {
+        continue;
+      }
+      const isActive = ['RUNNING', 'PAUSING', 'PAUSED', 'RESUMING'].includes(runStatus);
+      if (!isActive && (await stopTunnelForRun(runId))) {
+        vscode.window.showInformationMessage(
+          `${getBrandName()}: Run ${runId} has ended (status: ${runStatus}). SSH tunnel closed.`
+        );
+        onChange();
+      }
+    }
+  } finally {
+    healthChecking = false;
   }
 }
 
-export async function stopAllTunnels(): Promise<void> {
-  await Promise.all([...tunnelRecords.keys()].map((id) => stopTunnelForRun(id)));
+/**
+ * Writes the host entries of the connected runs again for this editor and this version of the
+ * extension; logged, not shown, if it fails.
+ */
+export async function refreshConnectedRuns(onChange: () => void): Promise<void> {
+  if (!listConnectedRunIds().length) {
+    return;
+  }
+  try {
+    if (refreshRunSshConfigs(await getProxyRuntime()).length) {
+      onChange();
+    }
+  } catch (e) {
+    console.warn(
+      `[${getBrandName()}] Could not update the SSH host entries of the connected runs: ` +
+        (e instanceof Error ? e.message : String(e))
+    );
+  }
+}
+
+/** Starts the checks of this window: ended runs, and auth failures of the helpers. */
+export function startTunnelMonitors(onChange: () => void): vscode.Disposable {
+  const healthTimer = setInterval(() => void checkConnectedRuns(onChange), HEALTH_CHECK_INTERVAL_MS);
+  const authTimer = setInterval(() => {
+    const failures = claimProxyAuthFailures();
+    failures.forEach((f) => notifyProxyAuthFailed(f.runId, f.statusCode));
+    if (failures.length) {
+      onChange();
+    }
+  }, AUTH_FAILED_CHECK_INTERVAL_MS);
+  return {
+    dispose: () => {
+      clearInterval(healthTimer);
+      clearInterval(authTimer);
+    },
+  };
+}
+
+/** Where this extension is installed: `extensionPath` and its id, from the extension context. */
+let installation: { extensionPath: string; extensionId: string } | undefined;
+
+export function setExtensionInstallation(extensionPath: string, extensionId: string): void {
+  installation = { extensionPath, extensionId };
+}
+
+/**
+ * The script for `ProxyCommand`: the shim at a stable path, written now, so an update of the
+ * extension does not leave host entries pointing to a folder that is gone.
+ */
+function helperScript(): string {
+  if (!installation) {
+    return path.join(__dirname, 'sshProxy.js');
+  }
+  const extensionsDir = path.dirname(installation.extensionPath);
+  const shim = proxyHelperShimPath(extensionsDir);
+  fs.mkdirSync(path.dirname(shim), { recursive: true, mode: 0o700 });
+  writeIfChanged(shim, helperShimSource(installation.extensionPath, extensionsDir, installation.extensionId), 0o600);
+  return shim;
+}
+
+let proxyRuntime: Promise<ProxyRuntime> | undefined;
+
+/** Probed once per window: whether the editor binary runs the helper as Node, else `node` from PATH. */
+function getProxyRuntime(): Promise<ProxyRuntime> {
+  if (!proxyRuntime) {
+    const runtime = resolveProxyRuntime(
+      editorBinary(process.platform, process.execPath, vscode.env.appRoot),
+      helperScript()
+    );
+    runtime.catch(() => {
+      proxyRuntime = undefined;
+    });
+    proxyRuntime = runtime;
+  }
+  return proxyRuntime;
 }
 
 function resolveAuthorizedUsersForKey(
@@ -128,112 +410,22 @@ function resolveAuthorizedUsersForKey(
 }
 
 /**
- * Restarts the local tunnel server for an existing tunnel on the same port.
- * Does not re-provision SSH keys or reopen the VS Code window — the existing
- * SSH config and authorized_keys remain valid.  When the server is back on the
- * same port, VS Code Remote-SSH's "Retry" / reconnect attempts succeed automatically.
+ * Connects the run, and opens a Remote-SSH window to it. A run that is connected already gets
+ * one more window; a second connect of a run while the first is still going does nothing.
  */
-export async function reconnectTunnel(runId: number): Promise<void> {
-  if (reconnecting.has(runId)) {
-    return;
-  }
-  const rec = tunnelRecords.get(runId);
-  if (!rec) {
-    return;
-  }
-
-  reconnecting.add(runId);
-  try {
-    // Pause health monitor during restart to avoid re-entrant calls.
-    if (rec.healthTimer !== undefined) {
-      clearInterval(rec.healthTimer);
-      rec.healthTimer = undefined;
-    }
-
-    try {
-      await rec.serverHandle.close();
-    } catch {
-      /* ignore close errors */
-    }
-
-    const newServer = await startLocalTunnelServer(rec.target, rec.localPort);
-
-    rec.serverHandle = newServer;
-    rec.close = () => newServer.close();
-    rec.authErrorNotified = false;
-
-    // Resume health monitor.
-    rec.healthTimer = setInterval(() => {
-      void runHealthCheck(runId);
-    }, HEALTH_CHECK_INTERVAL_MS);
-
-    vscode.window.showInformationMessage(
-      `${getBrandName()}: SSH tunnel for run ${runId} has been restarted on port ${rec.localPort}. ` +
-      `Click "Retry" in the Remote-SSH dialog if prompted.`
-    );
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    vscode.window.showErrorMessage(
-      `${getBrandName()}: Failed to restart SSH tunnel for run ${runId}: ${msg}`
-    );
-    // Restart health monitor anyway so we keep checking.
-    if (tunnelRecords.has(runId)) {
-      rec.healthTimer = setInterval(() => {
-        void runHealthCheck(runId);
-      }, HEALTH_CHECK_INTERVAL_MS);
-    }
-  } finally {
-    reconnecting.delete(runId);
-  }
-}
-
-async function runHealthCheck(runId: number): Promise<void> {
-  if (healthChecking.has(runId)) {
-    return;
-  }
-  const rec = tunnelRecords.get(runId);
-  if (!rec) {
-    return;
-  }
-
-  healthChecking.add(runId);
-  try {
-    const auth = resolveCredentials();
-    if (!auth) {
-      // No valid credentials — skip this tick; the tunnel's getProxyAuth will handle it.
-      return;
-    }
-
-    let runStatus: string;
-    try {
-      const api = new CloudPipelineApi(auth.apiUrl, auth.accessKey);
-      const run = await api.getRun(runId);
-      runStatus = (run.status ?? '').toUpperCase();
-    } catch {
-      // Network error or auth issue — skip this tick rather than cleaning up prematurely.
-      return;
-    }
-
-    // If the run is no longer active, tear down the tunnel.
-    const isActive = ['RUNNING', 'PAUSING', 'PAUSED', 'RESUMING'].includes(runStatus);
-    if (!isActive) {
-      await stopTunnelForRun(runId);
-      vscode.window.showInformationMessage(
-        `${getBrandName()}: Run ${runId} has ended (status: ${runStatus}). SSH tunnel closed.`
-      );
-      return;
-    }
-
-    // If the net.Server has died but the run is still alive, attempt a silent restart.
-    if (!rec.serverHandle.listening) {
-      await reconnectTunnel(runId);
-    }
-  } finally {
-    healthChecking.delete(runId);
-  }
-}
-
 export async function connectToRun(auth: ResolvedAuth, runId: number): Promise<void> {
+  if (connecting.has(runId)) {
+    return;
+  }
+  connecting.add(runId);
+  try {
+    await connect(auth, runId);
+  } finally {
+    connecting.delete(runId);
+  }
+}
+
+async function connect(auth: ResolvedAuth, runId: number): Promise<void> {
   if (!(await ensureRemoteSshForConnect(getBrandName()))) {
     return;
   }
@@ -241,8 +433,7 @@ export async function connectToRun(auth: ResolvedAuth, runId: number): Promise<v
   const cfg = vscode.workspace.getConfiguration('cloudPipeline');
   const region = (cfg.get<string>('region') ?? '').trim() || undefined;
   const directTunnel = cfg.get<boolean>('directTunnel') ?? false;
-  const hostPrefix = (cfg.get<string>('sshHostAliasPrefix') ?? 'cp-run-').trim() || 'cp-run-';
-  const hostAlias = `${hostPrefix}${runId}`;
+  const hostAlias = sshHostAlias(runId);
 
   const api = new CloudPipelineApi(auth.apiUrl, auth.accessKey);
   const run = await api.getRunWithTasks(runId);
@@ -276,6 +467,7 @@ export async function connectToRun(auth: ResolvedAuth, runId: number): Promise<v
     vscode.window.showErrorMessage('Run has no pod IP yet.');
     return;
   }
+  const podIP = run.podIP;
 
   const params = Object.fromEntries(
     (run.pipelineRunParameters ?? [])
@@ -307,50 +499,16 @@ export async function connectToRun(auth: ResolvedAuth, runId: number): Promise<v
     defaultRootEnabled
   );
 
-  const existing = tunnelRecords.get(runId);
-  if (existing) {
-    if (existing.healthTimer !== undefined) {
-      clearInterval(existing.healthTimer);
-      existing.healthTimer = undefined;
-    }
-    await existing.close();
-    tunnelRecords.delete(runId);
+  let route: TunnelRoute;
+  let target: ProxyTarget;
+  if (directTunnel) {
+    route = { kind: 'direct', host: podIP, port: 22 };
+    target = { runId, host: podIP, port: 22 };
+  } else {
+    const edge = parseEdgeUrl(await api.getEdgeExternalUrl(region));
+    route = { kind: 'edge', edgeHost: edge.host, edgePort: edge.port, host: podIP, port: 22 };
+    target = { runId, host: podIP, port: 22, edgeHost: edge.host, edgePort: edge.port };
   }
-
-  let edgeHost: string | undefined;
-  let edgePort: number | undefined;
-  if (!directTunnel) {
-    const edgeUrl = await api.getEdgeExternalUrl(region);
-    const ep = parseEdgeUrl(edgeUrl);
-    edgeHost = ep.host;
-    edgePort = ep.port;
-  }
-
-  const target: TunnelTarget = directTunnel
-    ? {
-        directHost: run.podIP,
-        directPort: 22,
-        remoteHost: run.podIP,
-        remotePort: 22,
-        proxyAuthUser: auth.proxyUser,
-        proxyAuthPassword: auth.accessKey,
-        getProxyAuth: () => {
-          const fresh = resolveCredentials();
-          return fresh ? { user: fresh.proxyUser, password: fresh.accessKey } : null;
-        },
-      }
-    : {
-        proxyHost: edgeHost,
-        proxyPort: edgePort,
-        remoteHost: run.podIP,
-        remotePort: 22,
-        proxyAuthUser: auth.proxyUser,
-        proxyAuthPassword: auth.accessKey,
-        getProxyAuth: () => {
-          const fresh = resolveCredentials();
-          return fresh ? { user: fresh.proxyUser, password: fresh.accessKey } : null;
-        },
-      };
 
   await vscode.window.withProgress(
     {
@@ -359,103 +517,43 @@ export async function connectToRun(auth: ResolvedAuth, runId: number): Promise<v
       cancellable: false,
     },
     async () => {
-      const server = await startLocalTunnelServer(target);
-
-      // Wire up callbacks now that we have the runId in scope.
-      target.onProxyAuthError = (err: TunnelProxyAuthError) => {
-        const rec = tunnelRecords.get(runId);
-        if (rec && !rec.authErrorNotified) {
-          rec.authErrorNotified = true;
-          invalidatePipeAuth();
-          void vscode.window.showErrorMessage(
-            `${getBrandName()}: SSH tunnel for run ${runId} — proxy authentication failed ` +
-            `(HTTP ${err.statusCode}). Your session may have expired. Sign in again.`,
-            'Sign In'
-          ).then((pick) => {
-            if (pick === 'Sign In') {
-              void vscode.commands.executeCommand('cloudPipeline.signIn');
-            }
-          });
-        }
-      };
-
-      target.onServerError = (err: Error) => {
-        // Logged only; health monitor will detect server.listening === false and restart.
-        console.error(`[${getBrandName()}] Tunnel server error for run ${runId}: ${err.message}`);
-      };
-
-      const record: TunnelRecord = {
-        runId,
-        localPort: server.localPort,
-        target,
-        serverHandle: server,
-        healthTimer: undefined,
-        authErrorNotified: false,
-        close: () => server.close(),
-      };
-      tunnelRecords.set(runId, record);
-
       const runOwnerShort = (run.owner ?? '').split('@')[0];
       const authorizedUsers = resolveAuthorizedUsersForKey(runOwnerShort, whoamiShort, creds.username);
 
+      let sock: Awaited<ReturnType<typeof openTunnelSocket>> | undefined;
       try {
-        const keysDir = extensionKeysDir();
+        const runtime = await getProxyRuntime();
+        sock = await openTunnelSocket(route, { user: auth.proxyUser, password: auth.accessKey });
         const keyResult = await provisionPasswordlessKey(
           {
-            host: '127.0.0.1',
-            port: server.localPort,
+            sock,
             username: creds.username,
             password: creds.password,
             readyTimeout: 60000,
           },
           runId,
-          keysDir,
+          extensionKeysDir(),
           authorizedUsers,
           creds.username
         );
 
-        const sshDir = sshConfigDir();
-        const configD = path.join(sshDir, 'config.d');
-        fs.mkdirSync(configD, { recursive: true, mode: 0o700 });
-
-        const knownHostsPath = path.join(sshDir, `known_hosts.cp.${runId}`);
-        const khLine = `[127.0.0.1]:${server.localPort} ${keyResult.hostRsaPubKeyBody}\n`;
-        fs.writeFileSync(knownHostsPath, khLine, { mode: 0o600 });
-
-        const fragmentPath = sshConfigFragmentPath(runId);
-        const fragment = [
-          `Host ${hostAlias}`,
-          `    HostName 127.0.0.1`,
-          `    Port ${server.localPort}`,
-          `    User ${keyResult.sshConfigUser}`,
-          `    IdentityFile ${keyResult.privateKeyPath}`,
-          `    UserKnownHostsFile ${knownHostsPath}`,
-          `    StrictHostKeyChecking yes`,
-          '',
-        ].join('\n');
-        fs.writeFileSync(fragmentPath, fragment, { mode: 0o600 });
-
-        const mainConfig = path.join(sshDir, 'config');
-        ensureConfigDIncludes(mainConfig);
-
-        // Start background health monitor after the tunnel is fully established.
-        record.healthTimer = setInterval(() => {
-          void runHealthCheck(runId);
-        }, HEALTH_CHECK_INTERVAL_MS);
+        writeRunSshConfig({ runId, hostAlias, target, runtime, keyResult });
+        authFailureNotified.delete(runId);
 
         await openRemoteWindow(hostAlias, keyResult, runId, params[WORKSPACE_DIR_PARAMETER]);
         vscode.window.showInformationMessage(
-          `Tunnel active on 127.0.0.1:${server.localPort} for run ${runId}. Use "Stop SSH Tunnel" when done.`
+          `${getBrandName()}: run ${runId} is connected as SSH host ${hostAlias}. ` +
+            `Closing this window does not disconnect it; use "Stop SSH Tunnel" when done.`
         );
       } catch (e) {
-        if (record.healthTimer !== undefined) {
-          clearInterval(record.healthTimer);
-          record.healthTimer = undefined;
+        if (e instanceof TunnelProxyAuthError) {
+          notifyProxyAuthFailed(runId, e.statusCode, true);
+          return;
         }
-        await server.close();
-        tunnelRecords.delete(runId);
         const msg = e instanceof Error ? e.message : String(e);
         vscode.window.showErrorMessage(`${getBrandName()} connect failed: ${msg}`);
+      } finally {
+        sock?.destroy();
       }
     }
   );

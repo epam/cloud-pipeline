@@ -1,3 +1,4 @@
+import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -138,9 +139,57 @@ export function sshConfigDir(): string {
   return expandHome('~/.ssh');
 }
 
+export function sshConfigFragmentDir(): string {
+  return path.join(sshConfigDir(), 'config.d');
+}
+
+/** The SSH host entry of a run. It exists while the run is connected, whichever window connected it. */
 export function sshConfigFragmentPath(runId: number): string {
-  const dir = path.join(sshConfigDir(), 'config.d');
-  return path.join(dir, `cloud-pipeline-${runId}.conf`);
+  return path.join(sshConfigFragmentDir(), `cloud-pipeline-${runId}.conf`);
+}
+
+/** The `ProxyCommand` wrapper of a run, on Windows only, where `ssh` starts it without a shell. */
+export function sshProxyWrapperPath(runId: number): string {
+  return path.join(sshConfigFragmentDir(), `cloud-pipeline-${runId}-proxy.cmd`);
+}
+
+/** Left by the `ProxyCommand` helper when the EDGE rejects its credentials, for the extension to tell the user. */
+export function proxyAuthFailedMarkerPath(runId: number): string {
+  return path.join(sshConfigFragmentDir(), `cloud-pipeline-${runId}.auth-failed`);
+}
+
+/** The `ProxyCommand` shim of the editor whose extensions are in `extensionsDir` (VS Code, Cursor, ...). */
+export function proxyHelperShimPath(extensionsDir: string): string {
+  const id = crypto.createHash('sha1').update(extensionsDir).digest('hex').slice(0, 10);
+  return path.join(os.homedir(), '.pipe', 'vscode', `ssh-proxy-${id}.js`);
+}
+
+export function knownHostsPath(runId: number): string {
+  return path.join(sshConfigDir(), `known_hosts.cp.${runId}`);
+}
+
+function runIdsMatching(pattern: RegExp): number[] {
+  let names: string[];
+  try {
+    names = fs.readdirSync(sshConfigFragmentDir());
+  } catch {
+    return [];
+  }
+  return names
+    .map((n) => pattern.exec(n))
+    .filter((m): m is RegExpExecArray => m !== null)
+    .map((m) => parseInt(m[1], 10))
+    .sort((a, b) => a - b);
+}
+
+/** The runs that have an SSH host entry. */
+export function listConnectedRunIds(): number[] {
+  return runIdsMatching(/^cloud-pipeline-(\d+)\.conf$/);
+}
+
+/** The runs whose `ProxyCommand` helper was rejected by the EDGE since the user was last told. */
+export function listProxyAuthFailedRunIds(): number[] {
+  return runIdsMatching(/^cloud-pipeline-(\d+)\.auth-failed$/);
 }
 
 export function ensureConfigDIncludes(mainConfigPath: string): void {

@@ -17,11 +17,22 @@
 /**
  * Stands in for the `vscode` module, which exists only inside the editor, once
  * `registerVscodeStub` is loaded. Holds only the part of the API the tested code calls,
- * and records the commands it executes and the warnings it shows.
+ * and records the commands it executes and the messages it shows.
  */
 
 export const executedCommands: unknown[][] = [];
 export const shownWarnings: string[] = [];
+export const shownErrors: string[] = [];
+export const shownInfos: string[] = [];
+
+/** Settings, by full key (`cloudPipeline.sshHostAliasPrefix`); a key that is not here is not set. */
+export const settings: Record<string, unknown> = {};
+
+export const workspace = {
+  getConfiguration(section: string): { get<T>(key: string): T | undefined } {
+    return { get: <T>(key: string) => settings[`${section}.${key}`] as T | undefined };
+  },
+};
 
 export const Uri = {
   from(components: { scheme: string; authority?: string; path?: string }): object {
@@ -40,6 +51,14 @@ export const window = {
   /** As in the editor, settles only when the user closes the warning: here, never. */
   showWarningMessage(message: string): Promise<undefined> {
     shownWarnings.push(message);
+    return new Promise(() => undefined);
+  },
+  showErrorMessage(message: string): Promise<undefined> {
+    shownErrors.push(message);
+    return new Promise(() => undefined);
+  },
+  showInformationMessage(message: string): Promise<undefined> {
+    shownInfos.push(message);
     return new Promise(() => undefined);
   },
 };

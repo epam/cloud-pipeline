@@ -25,6 +25,8 @@ import { Server, utils } from 'ssh2';
 import type { Client, Connection, SFTPWrapper } from 'ssh2';
 import { provisionPasswordlessKey, readRunEnv } from '../keyProvisioning';
 import { RUN_ENV_PROBE_COMMAND } from '../remoteWorkspacePath';
+import { openTunnelSocket } from '../tunnel';
+import { startFakeEdge } from './support/fakeEdge';
 
 class FakeStream extends EventEmitter {
   readonly stderr = new EventEmitter();
@@ -285,5 +287,30 @@ describe('provisionPasswordlessKey', () => {
     assert.equal(result.hostRsaPubKeyBody, 'ssh-rsa AAAAHOSTKEY');
     assert.equal(readFileSync(result.privateKeyPath, 'utf8'), 'PRIVATE KEY\n');
     assert.equal(warn.mock.callCount(), 1);
+  });
+
+  it('provisions the key over a stream opened through the EDGE, with no local port', async () => {
+    const run = await startFakeRun({ code: 1 });
+    const edge = await startFakeEdge({ credentials: 'alice:key-1' });
+    try {
+      const sock = await openTunnelSocket(
+        { kind: 'edge', edgeHost: '127.0.0.1', edgePort: edge.port, host: '127.0.0.1', port: run.port },
+        { user: 'alice', password: 'key-1' }
+      );
+      const result = await provisionPasswordlessKey(
+        { sock, username: RUN_USER, password: RUN_PASSWORD, readyTimeout: 10000 },
+        42,
+        keysDir,
+        [RUN_USER],
+        RUN_USER
+      );
+      sock.destroy();
+      assert.equal(result.hostRsaPubKeyBody, 'ssh-rsa AAAAHOSTKEY');
+      assert.equal(readFileSync(result.privateKeyPath, 'utf8'), 'PRIVATE KEY\n');
+      assert.deepEqual(edge.requests, [{ target: `127.0.0.1:${run.port}`, credentials: 'alice:key-1' }]);
+    } finally {
+      await edge.close();
+      await run.close();
+    }
   });
 });
