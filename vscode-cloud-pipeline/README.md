@@ -40,7 +40,7 @@ The list **updates automatically** so you can see when something finishes starti
 
 ## Folder opened on connect
 
-The remote window opens the folder in the run's **`CP_VSCODE_WORKSPACE_DIR`** parameter, for any user, if it is an absolute path to a folder that user can open. Set it at launch, or as a default parameter of a tool, for example to open a project folder in the image. Do not point it into a mounted data storage (under `/cloud-data`): search and file watching there are very slow.
+The remote window opens the folder in the run's **`CP_VSCODE_WORKSPACE_DIR`** parameter, for any user, if it is an absolute path to a folder that user can open. Set it at launch, or as a default parameter of a tool, for example to open a project folder in the image. Do not point it into a mounted data storage (under `/cloud-data`): the settings below do not apply inside it, so search there is very slow again.
 
 Otherwise, it opens the home folder of the user it connects as:
 
@@ -49,3 +49,26 @@ Otherwise, it opens the home folder of the user it connects as:
 - **Any other user** (for example, on a shared run) — `/home/<user name>`.
 
 If `CP_VSCODE_WORKSPACE_DIR` cannot be opened, a warning says why, and the home folder opens.
+
+---
+
+## Remote settings on connect
+
+By default, the remote window opens your home folder on the run, and `~/cloud-data` there links to the mounted data storages. Searching them is very slow, so without extra settings a chat assistant (for example GitHub Copilot Chat) can wait for a very long time while it collects workspace context.
+
+So on **Connect**, the extension adds these settings to the run's **Remote [SSH]** settings (`~/.vscode-server/data/Machine/settings.json`, or `~/.cursor-server/...` in Cursor):
+
+```json
+{
+    "search.followSymlinks": false,
+    "search.exclude": { "**/cloud-data/**": true },
+    "files.exclude": { "**/cloud-data": true },
+    "files.watcherExclude": { "**/cloud-data/**": true }
+}
+```
+
+- Only missing settings are added. A value you already set on the run is kept.
+- The file must be plain JSON. If it has comments or trailing commas, nothing is added.
+- `~/cloud-data` is hidden from the Explorer. The storages stay available in the terminal.
+- To change what is added, edit **`cloudPipeline.remoteMachineSettings.values`**. Set a key to `null` to skip it — for example `"search.followSymlinks": null`.
+- To turn this off, set **`cloudPipeline.remoteMachineSettings.enabled`** to `false`.
