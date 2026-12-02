@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import roleModel from '../../../utils/roleModel';
 import {
   isAdmin,
   isClusterReader,
@@ -57,45 +56,37 @@ export function getPoolPermissions (authenticatedUserInfo) {
     !!authenticatedUserInfo.value;
   if (!loaded) {
     return {
-      canManagePools: false,
       canCreateAnyMode: false,
       canCreate: false
     };
   }
   const user = authenticatedUserInfo.value;
-  const blanketManager = hasBlanketManageRights(user);
   return {
-    canManagePools: blanketManager, // open / edit / remove any pool outright
-    canCreateAnyMode: blanketManager, // choose between Default and future-dated on create
+    // choose between Default and future-dated on create
+    canCreateAnyMode: hasBlanketManageRights(user),
     canCreate: canCreatePools(user)
   };
 }
 
-// `NODE_POOL_READ_FILTER` has already dropped the unreadable pools, so the mask is read
-// only to judge a pool that reached the client from somewhere else.
+// `NODE_POOL_READ_FILTER` has already dropped the pools the user may not read, so reaching
+// the client is itself the READ answer.
 export function canReadPool (pool, authenticatedUserInfo) {
-  const user = currentUser(authenticatedUserInfo);
-  return hasBlanketManageRights(user) ||
-    isClusterReader(user) ||
-    roleModel.readAllowed(pool) ||
-    isPoolOwner(pool, user);
+  return !!pool && !!currentUser(authenticatedUserInfo);
 }
 
-// `NODE_POOL_ID_WRITE`: ADMIN or RUN_ADMIN outright, or a per-pool WRITE grant.
+// `NODE_POOL_ID_WRITE` also accepts a per-pool WRITE grant, which this cannot see: the pool
+// read methods carry no `@AclMask`, so `mask` arrives as the all-permissions default and
+// would enable Edit for anyone who can merely list the pool.
 export function canEditPool (pool, authenticatedUserInfo) {
   const user = currentUser(authenticatedUserInfo);
-  return hasBlanketManageRights(user) ||
-    roleModel.writeAllowed(pool) ||
-    isPoolOwner(pool, user);
+  return hasBlanketManageRights(user) || isPoolOwner(pool, user);
 }
 
-// `NODE_POOL_ID_OWNER`: ADMIN or RUN_ADMIN outright, or a per-pool OWNER grant. Whether the
-// delete needs forcing is `needsForceToDeletePool`'s question, not this one's.
+// `NODE_POOL_ID_OWNER`, read through the `owner` field for the same reason `canEditPool`
+// does. Whether the delete needs forcing is `needsForceToDeletePool`'s question.
 export function canDeletePool (pool, authenticatedUserInfo) {
   const user = currentUser(authenticatedUserInfo);
-  return hasBlanketManageRights(user) ||
-    roleModel.isOwner(pool) ||
-    isPoolOwner(pool, user);
+  return hasBlanketManageRights(user) || isPoolOwner(pool, user);
 }
 
 // Granting is `hasRole('ADMIN') or ownerPermission(...)`: RUN_ADMIN is not admitted, and the

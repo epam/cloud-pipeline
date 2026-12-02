@@ -30,7 +30,6 @@ const nodePoolManager = (userName = 'MANAGER') => ({
 });
 
 const everyCapabilityDenied = {
-  canManagePools: false,
   canCreateAnyMode: false,
   canCreate: false
 };
@@ -49,7 +48,6 @@ test('{loaded: true, value: undefined} gives every capability false', () => {
 
 test('an admin gets every capability', () => {
   const permissions = getPoolPermissions({loaded: true, value: {admin: true}});
-  expect(permissions.canManagePools).toBe(true);
   expect(permissions.canCreateAnyMode).toBe(true);
   expect(permissions.canCreate).toBe(true);
 });
@@ -60,7 +58,6 @@ test('an admin gets every capability', () => {
 test('a plain non-admin, with no role, cannot create or manage anything', () => {
   const permissions = getPoolPermissions({loaded: true, value: {admin: false, roles: []}});
   expect(permissions.canCreate).toBe(false);
-  expect(permissions.canManagePools).toBe(false);
   expect(permissions.canCreateAnyMode).toBe(false);
 });
 
@@ -70,7 +67,6 @@ test('a cluster reader gains no management rights beyond a plain non-admin', () 
     value: {admin: false, roles: [{name: 'ROLE_CLUSTER_READER'}]}
   });
   expect(permissions.canCreate).toBe(false);
-  expect(permissions.canManagePools).toBe(false);
   expect(permissions.canCreateAnyMode).toBe(false);
 });
 
@@ -80,7 +76,6 @@ test('a NODE_POOL_MANAGER may create a future-dated pool only', () => {
     value: {admin: false, roles: [{name: 'ROLE_NODE_POOL_MANAGER'}]}
   });
   expect(permissions.canCreate).toBe(true);
-  expect(permissions.canManagePools).toBe(false);
   expect(permissions.canCreateAnyMode).toBe(false);
 });
 
@@ -90,7 +85,6 @@ test('a RUN_ADMIN gets every capability, same as an admin', () => {
     value: {admin: false, roles: [{name: 'ROLE_RUN_ADMIN'}]}
   });
   expect(permissions.canCreate).toBe(true);
-  expect(permissions.canManagePools).toBe(true);
   expect(permissions.canCreateAnyMode).toBe(true);
 });
 
@@ -101,23 +95,19 @@ const OWNER = 8;
 
 const plainUser = (userName) => ({admin: false, userName, roles: []});
 
+// `NODE_POOL_READ_FILTER` drops the pools the user may not read before the client sees
+// them, so a pool in hand is a readable one whatever its mask says.
 describe('canReadPool', () => {
-  test('a READ grant is enough, whatever the user\'s roles', () => {
+  test('any loaded user reads a pool that reached the client', () => {
+    expect(canReadPool({mask: 0}, {value: plainUser()})).toBe(true);
     expect(canReadPool({mask: READ}, {value: plainUser()})).toBe(true);
-  });
-
-  test('an admin, a RUN_ADMIN and a cluster reader read a pool with no grant on it', () => {
     expect(canReadPool({mask: 0}, {value: {admin: true}})).toBe(true);
-    expect(canReadPool({mask: 0}, {value: {admin: false, roles: [{name: 'ROLE_RUN_ADMIN'}]}}))
-      .toBe(true);
-    expect(canReadPool(
-      {mask: 0},
-      {value: {admin: false, roles: [{name: 'ROLE_CLUSTER_READER'}]}}
-    )).toBe(true);
   });
 
-  test('a plain user may not read a pool whose mask denies it', () => {
-    expect(canReadPool({mask: 0}, {value: plainUser()})).toBe(false);
+  test('no pool, or no loaded user, reads nothing', () => {
+    expect(canReadPool(undefined, {value: plainUser()})).toBe(false);
+    expect(canReadPool({mask: READ}, undefined)).toBe(false);
+    expect(canReadPool({mask: READ}, {value: undefined})).toBe(false);
   });
 });
 
@@ -131,12 +121,11 @@ describe('canEditPool', () => {
       .toBe(true);
   });
 
-  test('a WRITE grant lets any user edit the pool', () => {
-    expect(canEditPool({mask: WRITE}, {value: plainUser()})).toBe(true);
-  });
-
-  test('a READ grant alone does not', () => {
-    expect(canEditPool({mask: READ}, {value: plainUser()})).toBe(false);
+  // The mask cannot be trusted: with no `@AclMask` on the pool read methods it arrives as
+  // the all-permissions default, which would enable Edit for every viewer.
+  test('no mask bit earns an edit, WRITE included', () => {
+    expect(canEditPool({mask: WRITE}, {value: plainUser()})).toBe(false);
+    expect(canEditPool({mask: 15}, {value: plainUser()})).toBe(false);
     expect(canEditPool({mask: READ}, {value: nodePoolManager()})).toBe(false);
   });
 
@@ -233,14 +222,10 @@ describe('canDeletePool', () => {
     expect(canDeletePool({mask: 0}, {value: {admin: true}})).toBe(true);
   });
 
-  test('an OWNER grant lets any user delete the pool', () => {
-    expect(canDeletePool({mask: OWNER}, {value: plainUser()})).toBe(true);
-  });
-
-  // `NODE_POOL_ID_OWNER` is stricter than `NODE_POOL_ID_WRITE`: a WRITE grant edits the
-  // pool but does not remove it.
-  test('a WRITE grant does not', () => {
-    expect(canDeletePool({mask: WRITE}, {value: plainUser()})).toBe(false);
+  // The same untrusted mask `canEditPool` refuses to read.
+  test('no mask bit earns a delete, OWNER included', () => {
+    expect(canDeletePool({mask: OWNER}, {value: plainUser()})).toBe(false);
+    expect(canDeletePool({mask: 15}, {value: plainUser()})).toBe(false);
   });
 
   test('the owner may delete a pool it owns', () => {

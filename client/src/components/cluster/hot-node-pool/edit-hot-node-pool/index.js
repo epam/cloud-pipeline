@@ -219,6 +219,7 @@ class EditHotNodePool extends React.Component {
         priceType,
         amiConfiguration,
         launchConfig,
+        instanceImage,
         name,
         regionId,
         filter: filters,
@@ -248,6 +249,12 @@ class EditHotNodePool extends React.Component {
       // Used as loaded: rebuilding it from `currentUserName` would rewrite another user's
       // pool to whoever opened it.
       const mappedFilters = mapFilters(filters);
+      // `resolveAmiConfiguration` back-fills a blank `ami` from the deprecated
+      // `instanceImage`, which this form no longer sends - so a pool carrying only that
+      // field shows it here, and a save keeps the image instead of blanking it.
+      const amiConfigurationText = amiConfiguration || !instanceImage
+        ? formatJson(amiConfiguration)
+        : formatJson({ami: instanceImage});
       const {reservations} = this.props;
       const matchedReservation = isCapacityReservation && reservations
         ? reservations.find(r => r.nodePoolId === pool.id)
@@ -294,8 +301,8 @@ class EditHotNodePool extends React.Component {
         initialCount: count,
         spot: priceType,
         initialSpot: priceType,
-        amiConfiguration: formatJson(amiConfiguration),
-        initialAmiConfiguration: formatJson(amiConfiguration),
+        amiConfiguration: amiConfigurationText,
+        initialAmiConfiguration: amiConfigurationText,
         launchConfig: formatJson(launchConfig),
         initialLaunchConfig: formatJson(launchConfig),
         name,
@@ -328,6 +335,8 @@ class EditHotNodePool extends React.Component {
           count: false,
           name: false,
           region: false,
+          amiConfiguration: false,
+          launchConfig: false,
           autoscaled: false,
           minSize: false,
           maxSize: false,
@@ -585,6 +594,11 @@ class EditHotNodePool extends React.Component {
       if (spot && /^spot$/i.test(spot)) {
         newState.spot = 'ON_DEMAND';
       }
+    }
+    // `resolveLaunchConfig` keeps a launch configuration for SHAREABLE_NODE alone, so a
+    // switch away from it drops the text rather than sending what would be discarded.
+    if (key === 'poolType' && value !== POOL_TYPE_SHAREABLE) {
+      newState.launchConfig = undefined;
     }
     // Only a real mode switch touches filters - leaving future-dated restores what the form
     // started with - so a Pool type switch cannot discard edits the user has made.

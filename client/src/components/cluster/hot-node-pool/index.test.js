@@ -100,6 +100,12 @@ const nodePoolManager = {
   // matching option to render, same as `edit-hot-node-pool/index.test.js` does.
   value: {admin: false, userName: 'USER1', roles: [{name: 'ROLE_NODE_POOL_MANAGER'}]}
 };
+// Ownership is what the client can trust, so a plain user owning the pool is its own case.
+const plainOwner = {
+  loaded: true,
+  pending: false,
+  value: {admin: false, userName: 'USER1', roles: []}
+};
 const unloaded = {loaded: false, pending: false, value: undefined};
 
 // `pools`/`clusterNodes`/`reservations` are module singletons `HotCluster` injects by
@@ -158,19 +164,18 @@ test(
     // must not be offered to them at all.
     expect(screen.queryByText('Create')).not.toBeInTheDocument();
     const card = screen.getByText('my-pool').closest('.cp-hot-node-pool');
-    // `myPool` carries no mask, so this user holds nothing on it. The usage
+    // Only the view (eye) button: this user owns nothing on `myPool`, and the usage
     // (area-chart) button needs ADMIN_OR_CLUSTER_READER besides.
-    expect(card.querySelectorAll('button').length).toBe(0);
+    expect(card.querySelectorAll('.anticon-eye-o').length).toBe(1);
+    expect(card.querySelectorAll('button').length).toBe(1);
 
-    // The pool reached the list, so it passed the backend's READ filter and its node
-    // list is open whatever the mask says.
     await click(card);
 
     expect(router.push).toHaveBeenCalledWith('/cluster?pool_id=1');
   });
 
-test('a READ grant shows the view button and opens the form disabled', async () => {
-  await renderCluster(nonAdmin, {}, {...myPool, mask: 1});
+test('a viewer gets the view button, and the form opens disabled', async () => {
+  await renderCluster(nonAdmin, {}, myPool);
 
   const card = screen.getByText('my-pool').closest('.cp-hot-node-pool');
   expect(card.querySelectorAll('.anticon-eye-o').length).toBe(1);
@@ -187,21 +192,23 @@ test('a READ grant shows the view button and opens the form disabled', async () 
   await click(screen.getByText('CLOSE'));
 });
 
-test('a WRITE grant shows the edit button instead of the view button', async () => {
-  await renderCluster(nonAdmin, {}, {...myPool, mask: 3});
+// The pool read methods carry no `@AclMask`, so every pool arrives with the
+// all-permissions default - which must not become an edit or a delete button.
+test('a full mask on a pool owned by somebody else earns neither button', async () => {
+  await renderCluster(nonAdmin, {}, {...myPool, owner: 'SOMEONE_ELSE', mask: 15});
+
+  const card = screen.getByText('my-pool').closest('.cp-hot-node-pool');
+  expect(card.querySelectorAll('.anticon-eye-o').length).toBe(1);
+  expect(card.querySelectorAll('.anticon-edit').length).toBe(0);
+  expect(card.querySelectorAll('.anticon-delete').length).toBe(0);
+});
+
+test('the pool owner gets the edit and delete buttons, with no mask at all', async () => {
+  await renderCluster(plainOwner, {}, {...myPool, owner: 'USER1'});
 
   const card = screen.getByText('my-pool').closest('.cp-hot-node-pool');
   expect(card.querySelectorAll('.anticon-edit').length).toBe(1);
   expect(card.querySelectorAll('.anticon-eye-o').length).toBe(0);
-  // WRITE is not OWNER, and `NODE_POOL_ID_OWNER` is what delete needs.
-  expect(card.querySelectorAll('.anticon-delete').length).toBe(0);
-});
-
-test('an OWNER grant shows the delete button too', async () => {
-  await renderCluster(nonAdmin, {}, {...myPool, mask: 11});
-
-  const card = screen.getByText('my-pool').closest('.cp-hot-node-pool');
-  expect(card.querySelectorAll('.anticon-edit').length).toBe(1);
   expect(card.querySelectorAll('.anticon-delete').length).toBe(1);
 });
 
@@ -211,17 +218,17 @@ test('unloaded: no Create button', async () => {
   expect(screen.queryByText('Create')).not.toBeInTheDocument();
 });
 
-test('NODE_POOL_MANAGER: Create is present, no card action on a pool it does not own',
+test('NODE_POOL_MANAGER: Create is present, view only on a pool it does not own',
   async () => {
     const router = {push: fn()};
     await renderCluster(nodePoolManager, {router});
 
     expect(screen.getByText('Create')).toBeInTheDocument();
     const card = screen.getByText('my-pool').closest('.cp-hot-node-pool');
-    // `myPool` carries no owner and no mask, so this manager holds nothing on it:
-    // `NODE_POOL_ID_WRITE` grants the role itself no write. The usage button is gone too -
-    // that page is ADMIN_OR_CLUSTER_READER, with no node-pool-manager exception.
-    expect(card.querySelectorAll('button').length).toBe(0);
+    // `myPool` carries no owner, so this manager holds nothing on it: the role itself
+    // grants no write. The usage button needs ADMIN_OR_CLUSTER_READER besides.
+    expect(card.querySelectorAll('.anticon-eye-o').length).toBe(1);
+    expect(card.querySelectorAll('button').length).toBe(1);
 
     await click(card);
 

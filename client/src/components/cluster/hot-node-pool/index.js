@@ -335,8 +335,9 @@ class HotCluster extends React.Component {
                   pool={pool}
                   onEdit={this.openEditPoolModal({pool})}
                   onRemove={this.onRemovePool(pool)}
-                  // Every listed pool passed the backend's READ filter, so its node
-                  // list is open to whoever sees the card.
+                  // The node list behind this is `NODE_READ_FILTER`, which denies a
+                  // run-less node to anyone but an admin, a RUN_ADMIN or a cluster
+                  // reader - so the page may legitimately come up empty.
                   onClick={() => this.onPoolClick(pool)}
                   nodes={(nodes.value || []).map(node => node)}
                   reservations={reservationsList}

@@ -221,6 +221,29 @@ test(
   }
 );
 
+// `resolveLaunchConfig` keeps one for SHAREABLE_NODE alone, so text left behind by a type
+// switch would be sent and silently discarded.
+test('switching Pool type away from Shareable node clears the Launch configuration',
+  async () => {
+    await renderPool();
+
+    await click(within(row('Pool type:')).getByRole('combobox'));
+    await click(screen.getByText('Shareable node'));
+
+    const field = within(row('Launch configuration:')).getByRole('textbox');
+    expect(field).not.toBeDisabled();
+    await change(field, '{"cpu": 2}');
+    expect(within(row('Launch configuration:')).getByRole('textbox'))
+      .toHaveValue('{"cpu": 2}');
+
+    await click(within(row('Pool type:')).getByRole('combobox'));
+    await click(screen.getByText('Standard'));
+
+    expect(within(row('Launch configuration:')).getByRole('textbox')).toHaveValue('');
+    expect(within(row('Launch configuration:')).getByRole('textbox')).toBeDisabled();
+  }
+);
+
 test('currentUserName omitted: entering future-dated mode seeds no filter, panel stays enabled',
   async () => {
     await renderPool({currentUserName: undefined});
@@ -484,6 +507,24 @@ test('readOnly (!isNew): Region and Disk are disabled with a pool, AMI Configura
     // A Default pool's own configuration can be updated, so this stays editable on an edit.
     expect(within(row('AMI Configuration:')).getByRole('textbox')).not.toBeDisabled();
   });
+
+// `resolveAmiConfiguration` back-fills a blank `ami` from the deprecated `instanceImage`,
+// which this form no longer sends, so a legacy pool's image has to arrive in the textarea.
+test('a pool carrying only the deprecated instanceImage shows it as an ami key', async () => {
+  const pool = fullPool({amiConfiguration: undefined, instanceImage: 'ami-legacy'});
+  await renderPool({pool});
+
+  expect(within(row('AMI Configuration:')).getByRole('textbox'))
+    .toHaveValue('{\n  "ami": "ami-legacy"\n}');
+});
+
+test('a stored amiConfiguration wins over the deprecated instanceImage', async () => {
+  const pool = fullPool({instanceImage: 'ami-legacy'});
+  await renderPool({pool});
+
+  expect(within(row('AMI Configuration:')).getByRole('textbox'))
+    .toHaveValue('{\n  "ami": "ami-1"\n}');
+});
 
 test('an existing shareable pool may have its Launch configuration edited', async () => {
   await renderPool({pool: fullPool({poolType: 'SHAREABLE_NODE'})});
