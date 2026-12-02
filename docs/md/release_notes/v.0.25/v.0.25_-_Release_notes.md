@@ -21,14 +21,6 @@
 
 ***
 
-## Node pools are shared by permission, and configured by JSON
-
-The **HOT NODE POOLS** tab is now open to every user, and what a user may do with a pool follows the permissions granted on that pool rather than their roles alone: **READ** shows the pool in the list and opens its settings read-only, **WRITE** allows changing them, and **OWNER** allows removing the pool. An administrator, or the user a pool belongs to, manages those grants on a new **Permissions** tab of a **Future dated** pool's form. Who may *run* on a pool is unchanged - that stays the pool's own **Filters**. See [Pool permissions](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pool-permissions).
-
-The pool form's plain **AMI** text field is replaced by **AMI Configuration**, and a **Launch configuration** field is added beside it. Both take a JSON object, so the whole of a pool's `amiConfiguration` and `launchConfig` can be set from the GUI instead of only the image name. The form checks that the text is a valid JSON object, and offers each field only where the API would keep what it holds - **Launch configuration** for a **Shareable node** pool, and **AMI Configuration** for any pool that is not backed by a capacity reservation. The two also differ in what the API does with an unknown key: `launchConfig` fails the request, `amiConfiguration` drops the key silently. See [Pool creation](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pool-creation).
-
-***
-
 ## Migration to Java 21
 
 In the current version, main platform's Java-based services (`api`, `elasticsearch-agent`, `vm-monitor`, `monitoring-service`, `billing-report-agent`, `notifier`, `docker-comp-scan` and `jwt-generator`) moved from Java **8** to Java **21**.
@@ -109,6 +101,14 @@ See details in [10.9. Run capabilities](../../manual/10_Manage_Tools/10.9._Run_c
 [#4960](https://github.com/epam/cloud-pipeline/issues/4960)
 
 The **Node type** list of the launch form offers every active node pool of the region. A run launched on a pool gets the `CP_CAP_POOL_ID` parameter. See [6. Manage Pipeline](../../manual/06_Manage_Pipeline/6._Manage_Pipeline.md#configuration).
+
+***
+
+## Node pools are shared by permission, and configured by JSON
+
+The **HOT NODE POOLS** tab is now open to every user, holding the pools that user has been granted a **READ** permission on - which also opens a pool's settings read-only, in place of the editing an administrator, a **ROLE_RUN_ADMIN** or the pool's own user gets. An administrator, or the user a pool belongs to, grants those permissions on a new **Permissions** tab of a **Future dated** pool's form. Who may *run* on a pool is unchanged - that stays the pool's own **Filters**. See [Pool permissions](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pool-permissions).
+
+The pool form's plain **AMI** text field is replaced by **AMI Configuration**, and a **Launch configuration** field is added beside it. Both take a JSON object, so the whole of a pool's `amiConfiguration` and `launchConfig` can be set from the GUI instead of only the image name. The form checks that the text is a valid JSON object, and offers each field only where the API would keep what it holds - **Launch configuration** for a **Shareable node** pool, and **AMI Configuration** for any pool that is not backed by a capacity reservation. The two also differ in what the API does with an unknown key: `launchConfig` fails the request, `amiConfiguration` drops the key silently. See [Pool creation](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pool-creation).
 
 ***
 
