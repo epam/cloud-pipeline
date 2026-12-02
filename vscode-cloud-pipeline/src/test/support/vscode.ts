@@ -23,6 +23,12 @@
 export const executedCommands: unknown[][] = [];
 export const shownWarnings: string[] = [];
 
+/** The editor the code runs in; a test may change it. */
+export const env = {
+  appName: 'Visual Studio Code',
+  uriScheme: 'vscode',
+};
+
 export const Uri = {
   from(components: { scheme: string; authority?: string; path?: string }): object {
     return { ...components };

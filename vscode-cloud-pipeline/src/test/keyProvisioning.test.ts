@@ -24,6 +24,7 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import { Server, utils } from 'ssh2';
 import type { Client, Connection, SFTPWrapper } from 'ssh2';
 import { provisionPasswordlessKey, readRunEnv } from '../keyProvisioning';
+import type { MachineSettingsRequest } from '../remoteMachineSettings';
 import { RUN_ENV_PROBE_COMMAND } from '../remoteWorkspacePath';
 
 class FakeStream extends EventEmitter {
@@ -117,7 +118,7 @@ describe('readRunEnv', () => {
 const RUN_USER = 'U1037187';
 const RUN_PASSWORD = 'U1037187';
 const RUN_HOME = '/home/U1037187';
-const { STATUS_CODE } = utils.sftp;
+const { OPEN_MODE, STATUS_CODE } = utils.sftp;
 
 /** What the fake run answers to the probe of OWNER and OWNER_HOME. */
 type ProbeReply = { code: number; stdout?: string };
@@ -125,6 +126,8 @@ type ProbeReply = { code: number; stdout?: string };
 interface FakeRun {
   port: number;
   commands: string[];
+  /** The files key provisioning wrote over SFTP, by path. */
+  written: Map<string, string>;
   close(): Promise<void>;
 }
 
@@ -139,11 +142,20 @@ function runFile(filename: string): string | undefined {
   return undefined;
 }
 
-function serveRunFiles(sftp: SFTPWrapper): void {
+/** Serves the run files, and keeps what is written to `written`, and the folders made, in the home folder. */
+function serveRunFiles(sftp: SFTPWrapper, written: Map<string, string>): void {
   const opened = new Map<string, Buffer>();
+  const writing = new Map<string, { filename: string; chunks: Buffer[] }>();
+  const dirs = new Set<string>([RUN_HOME]);
   let nextHandle = 0;
-  sftp.on('OPEN', (reqId, filename) => {
-    const text = runFile(filename);
+  sftp.on('OPEN', (reqId, filename, flags) => {
+    if (flags & OPEN_MODE.WRITE) {
+      const handle = Buffer.from(String(nextHandle++));
+      writing.set(handle.toString(), { filename, chunks: [] });
+      sftp.handle(reqId, handle);
+      return;
+    }
+    const text = written.get(filename) ?? runFile(filename);
     if (text === undefined) {
       sftp.status(reqId, STATUS_CODE.NO_SUCH_FILE);
       return;
@@ -168,7 +180,31 @@ function serveRunFiles(sftp: SFTPWrapper): void {
     }
     sftp.data(reqId, data.subarray(offset, offset + len));
   });
+  sftp.on('WRITE', (reqId, handle, _offset, data) => {
+    writing.get(handle.toString())?.chunks.push(Buffer.from(data));
+    sftp.status(reqId, STATUS_CODE.OK);
+  });
+  sftp.on('MKDIR', (reqId, path) => {
+    if (dirs.has(path)) {
+      sftp.status(reqId, STATUS_CODE.FAILURE);
+      return;
+    }
+    dirs.add(path);
+    sftp.status(reqId, STATUS_CODE.OK);
+  });
+  sftp.on('STAT', (reqId, path) => {
+    if (!dirs.has(path)) {
+      sftp.status(reqId, STATUS_CODE.NO_SUCH_FILE);
+      return;
+    }
+    sftp.attrs(reqId, { mode: 0o040755, uid: 0, gid: 0, size: 0, atime: 0, mtime: 0 });
+  });
   sftp.on('CLOSE', (reqId, handle) => {
+    const file = writing.get(handle.toString());
+    if (file) {
+      written.set(file.filename, Buffer.concat(file.chunks).toString('utf8'));
+      writing.delete(handle.toString());
+    }
     opened.delete(handle.toString());
     sftp.status(reqId, STATUS_CODE.OK);
   });
@@ -187,6 +223,7 @@ function execReply(command: string, probe: ProbeReply): ProbeReply {
 /** An SSH server on 127.0.0.1 that plays a run: it answers the commands and SFTP reads of key provisioning. */
 async function startFakeRun(probe: ProbeReply): Promise<FakeRun> {
   const commands: string[] = [];
+  const written = new Map<string, string>();
   const connections: Connection[] = [];
   const server = new Server({ hostKeys: [utils.generateKeyPairSync('ed25519').private] }, (connection) => {
     connections.push(connection);
@@ -210,7 +247,7 @@ async function startFakeRun(probe: ProbeReply): Promise<FakeRun> {
           stream.exit(reply.code);
           stream.end();
         });
-        session.on('sftp', (acceptSftp) => serveRunFiles(acceptSftp()));
+        session.on('sftp', (acceptSftp) => serveRunFiles(acceptSftp(), written));
       });
     });
     connection.on('error', () => undefined);
@@ -219,6 +256,7 @@ async function startFakeRun(probe: ProbeReply): Promise<FakeRun> {
   return {
     port: (server.address() as AddressInfo).port,
     commands,
+    written,
     close: () =>
       new Promise<void>((resolve) => {
         connections.forEach((c) => c.end());
@@ -241,7 +279,7 @@ describe('provisionPasswordlessKey', () => {
     rmSync(keysDir, { recursive: true, force: true });
   });
 
-  async function provision(probe: ProbeReply) {
+  async function provision(probe: ProbeReply, machineSettings?: MachineSettingsRequest) {
     const run = await startFakeRun(probe);
     try {
       const result = await provisionPasswordlessKey(
@@ -249,9 +287,10 @@ describe('provisionPasswordlessKey', () => {
         42,
         keysDir,
         [RUN_USER],
-        RUN_USER
+        RUN_USER,
+        machineSettings
       );
-      return { result, commands: run.commands };
+      return { result, commands: run.commands, written: run.written };
     } finally {
       await run.close();
     }
@@ -285,5 +324,20 @@ describe('provisionPasswordlessKey', () => {
     assert.equal(result.hostRsaPubKeyBody, 'ssh-rsa AAAAHOSTKEY');
     assert.equal(readFileSync(result.privateKeyPath, 'utf8'), 'PRIVATE KEY\n');
     assert.equal(warn.mock.callCount(), 1);
+  });
+
+  it('adds the machine settings to the editor server folder in the home folder of the SSH user', async () => {
+    const settings = { 'search.followSymlinks': false, 'files.exclude': { '**/cloud-data': true } };
+
+    const { result, written } = await provision({ code: 1 }, { serverDirName: '.vscode-server', settings });
+
+    assert.deepEqual(JSON.parse(written.get(`${RUN_HOME}/.vscode-server/data/Machine/settings.json`) ?? ''), settings);
+    assert.equal(result.hostRsaPubKeyBody, 'ssh-rsa AAAAHOSTKEY');
+  });
+
+  it('writes no machine settings, if none are asked for', async () => {
+    const { written } = await provision({ code: 1 });
+
+    assert.deepEqual([...written.keys()], []);
   });
 });
