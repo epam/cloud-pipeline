@@ -117,7 +117,11 @@ if [ "$_CMD" == "revert" ]; then
                 e2e_log "The $(jq -r '"\(.key) of \(.userName)"' <<< "$_m") is removed already"
                 continue
             fi
-            e2e_log "Unmuting the in-app notifications of $(jq -r '.userName' <<< "$_m") (its $(jq -r '.key' <<< "$_m") is removed)"
+            if [ "$(jq -r '.key' <<< "$_m")" == "ui.notifications.mute" ]; then
+                e2e_log "Unmuting the in-app notifications of $(jq -r '.userName' <<< "$_m") (its $(jq -r '.key' <<< "$_m") is removed)"
+            else
+                e2e_log "Removing the $(jq -r '"\(.key) of \(.userName)"' <<< "$_m")"
+            fi
             cp_api DELETE metadata/deleteKeys "$_mbody" > /dev/null || { e2e_warn "Failed"; _errors=$((_errors + 1)); }
         else
             e2e_log "Restoring $(jq -r '"\(.key) of \(.userName)"' <<< "$_m")"
@@ -514,6 +518,34 @@ if [ "$(jq -r '.mute_user_notifications != false' "$_FIXTURES")" == "true" ]; th
         e2e_log "In-app notifications of $_user are muted for the run ($_MUTE_KEY)"
         _record user_metadata "$(jq -cn --argjson id "$_uid" --arg u "$_user" --arg k "$_MUTE_KEY" --argjson p "$_previous" \
             '{id: $id, userName: $u, key: $k, previous: $p}')"
+    done
+fi
+
+# 7b. Cluster modes of the launch form: a deployment can hide a mode from the users of a group or role, as the
+#    "ui-launch-form" of misc.groups.ui.preferences ({"tools": {"cluster": {"static": false}}} for ROLE_USER hides the
+#    fixed-size "Cluster"); the GUI takes the first "ui-launch-form" it finds, the user's own metadata key before its
+#    roles' and groups'. The cases that configure a cluster as a non-admin user (3404 and 3676 choose "Cluster") need
+#    both modes, so each test user without a "ui-launch-form" of its own gets one that shows both for the run, and
+#    revert removes it. A user's own value is kept. "test_users_all_cluster_modes": false keeps them all as they are.
+_LAUNCH_FORM_KEY="ui-launch-form"
+_LAUNCH_FORM='{"tools":{"cluster":{"static":true,"auto-scaled":true}},"pipelines":{"cluster":{"static":true,"auto-scaled":true}}}'
+if [ "$(jq -r '.test_users_all_cluster_modes != false' "$_FIXTURES")" == "true" ]; then
+    for _user in "${_USER_LIST[@]}"; do
+        _uid="$(cp_user_id "$_user")"
+        [ "$_uid" ] || { e2e_warn "User $_user is not found: the launch form may hide cluster modes from it"; continue; }
+        _entity="$(jq -cn --argjson id "$_uid" '{entityId: $id, entityClass: "PIPELINE_USER"}')"
+        _meta="$(cp_api_payload POST metadata/load "[$_entity]")" || \
+            { e2e_warn "Unable to read the metadata of $_user: the launch form may hide cluster modes from it"; continue; }
+        if [ "$(jq -r --arg k "$_LAUNCH_FORM_KEY" '.[0].data[$k] != null' <<< "$_meta")" == "true" ]; then
+            e2e_log "User $_user has a $_LAUNCH_FORM_KEY of its own: kept"
+            continue
+        fi
+        cp_api POST metadata/updateKeys "$(jq -cn --argjson e "$_entity" --arg k "$_LAUNCH_FORM_KEY" --arg v "$_LAUNCH_FORM" \
+                '{entity: $e, data: {($k): {value: $v, type: "string"}}}')" > /dev/null || \
+            { e2e_warn "Unable to set the $_LAUNCH_FORM_KEY of $_user: the launch form may hide cluster modes from it"; continue; }
+        e2e_log "User $_user sees every cluster mode of the launch form for the run ($_LAUNCH_FORM_KEY)"
+        _record user_metadata "$(jq -cn --argjson id "$_uid" --arg u "$_user" --arg k "$_LAUNCH_FORM_KEY" \
+            '{id: $id, userName: $u, key: $k, previous: null}')"
     done
 fi
 
