@@ -95,7 +95,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Cluster_nodes</b> (31 tests, 15 automated)</summary>
+<summary><b>Cluster_nodes</b> (32 tests, 15 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
@@ -123,6 +123,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**4591_2**](Cluster_nodes/Hot_node_pools/4591/4591_2.md) | [MANUAL] Node pool edit access follows ownership | |
 | [**4591_3**](Cluster_nodes/Hot_node_pools/4591/4591_3.md) | [MANUAL] Managing a node pool's permissions | |
 | [**4591_4**](Cluster_nodes/Hot_node_pools/4591/4591_4.md) | Pool AMI and launch configuration as JSON | |
+| [**4591_5**](Cluster_nodes/Hot_node_pools/4591/4591_5.md) | [MANUAL] Node pool Mode field follows the creator's role | |
 | [**841_1_pool_creation**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_1_pool_creation.md) | Hot node pool creation | |
 | [**841_2_pool_usage**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_2_pool_usage.md) | Checking hot node pool usage | |
 | [**841_3_pool_disk_delta**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_3_pool_disk_delta.md) | Checking disk delta for a node from the pool | |
