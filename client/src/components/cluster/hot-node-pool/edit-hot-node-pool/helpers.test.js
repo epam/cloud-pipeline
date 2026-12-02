@@ -1045,7 +1045,7 @@ describe('getValidationErrors: the two JSON fields', () => {
   it('refuses a field emptied on a pool that carries a configuration', () => {
     const {valid, errors} = getValidationErrors(base({
       amiConfiguration: '',
-      storedAmiConfiguration: '{"ami": "ami-1"}'
+      initialAmiConfiguration: '{"ami": "ami-1"}'
     }));
     expect(errors.amiConfiguration)
       .toBe('Cannot be emptied - the stored configuration would be kept. Replace it instead');
@@ -1055,22 +1055,10 @@ describe('getValidationErrors: the two JSON fields', () => {
   it('refuses an emptied launchConfig the same way', () => {
     const {errors} = getValidationErrors(base({
       launchConfig: '   ',
-      storedLaunchConfig: '{"cpuRequestsEnabled": true}'
+      initialLaunchConfig: '{"cpuRequestsEnabled": true}'
     }));
     expect(errors.launchConfig)
       .toBe('Cannot be emptied - the stored configuration would be kept. Replace it instead');
-  });
-
-  // A legacy pool's image is prefilled for display, with nothing stored behind it, so
-  // clearing the field removes nothing and must not be refused.
-  it('accepts clearing a field the form only prefilled', () => {
-    const {valid, errors} = getValidationErrors(base({
-      amiConfiguration: '',
-      initialAmiConfiguration: '{"ami": "ami-legacy"}',
-      storedAmiConfiguration: undefined
-    }));
-    expect(errors.amiConfiguration).toBeUndefined();
-    expect(valid).toBe(true);
   });
 
   it('accepts a blank field on a pool that carries no configuration', () => {

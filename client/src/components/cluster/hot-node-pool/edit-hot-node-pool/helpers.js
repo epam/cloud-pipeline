@@ -95,7 +95,6 @@ export function parseJsonObject (text) {
 // `NodePoolManager.resolveAmiConfiguration`/`resolveLaunchConfig` keep the pool's current
 // value whenever the field is absent, and the DAO never nulls the column, so emptying the
 // textarea cannot remove a configuration - it is refused here rather than silently ignored.
-// `stored` is what the pool holds, never what the form merely displays.
 function removedConfigurationError (value, stored) {
   const blank = !value || !`${value}`.trim();
   return blank && stored
@@ -114,9 +113,9 @@ export function getValidationErrors (values) {
     region,
     filters,
     amiConfiguration,
-    storedAmiConfiguration,
+    initialAmiConfiguration,
     launchConfig,
-    storedLaunchConfig,
+    initialLaunchConfig,
     autoscaled,
     minSize,
     maxSize,
@@ -148,9 +147,9 @@ export function getValidationErrors (values) {
     commitmentEndError,
     commitmentDurationError;
   const amiConfigurationError = parseJsonObject(amiConfiguration).error ||
-    removedConfigurationError(amiConfiguration, storedAmiConfiguration);
+    removedConfigurationError(amiConfiguration, initialAmiConfiguration);
   const launchConfigError = parseJsonObject(launchConfig).error ||
-    removedConfigurationError(launchConfig, storedLaunchConfig);
+    removedConfigurationError(launchConfig, initialLaunchConfig);
   if (
     Number.isNaN(Number(disk)) ||
     Number(disk) < DISK_MIN_SIZE ||

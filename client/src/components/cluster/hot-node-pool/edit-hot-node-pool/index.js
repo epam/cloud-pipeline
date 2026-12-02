@@ -82,10 +82,8 @@ class EditHotNodePool extends React.Component {
     prevSpot: undefined,
     amiConfiguration: undefined,
     initialAmiConfiguration: undefined,
-    storedAmiConfiguration: undefined,
     launchConfig: undefined,
     initialLaunchConfig: undefined,
-    storedLaunchConfig: undefined,
     name: undefined,
     initialName: undefined,
     region: undefined,
@@ -251,10 +249,8 @@ class EditHotNodePool extends React.Component {
       // Used as loaded: rebuilding it from `currentUserName` would rewrite another user's
       // pool to whoever opened it.
       const mappedFilters = mapFilters(filters);
-      // Shown, not stored: a pool whose image came from the deprecated `instanceImage`
-      // would otherwise display none, the form having dropped that field. The column
-      // survives every update, so this is visibility alone - and the text counts as
-      // unchanged, which is what keeps it out of the payload.
+      // A legacy pool's image arrives in the deprecated `instanceImage`, shown as the `ami`
+      // key. `instance_image` survives every update, so this is the stored value too.
       const amiConfigurationText = amiConfiguration || !instanceImage
         ? formatJson(amiConfiguration)
         : formatJson({ami: instanceImage});
@@ -306,10 +302,8 @@ class EditHotNodePool extends React.Component {
         initialSpot: priceType,
         amiConfiguration: amiConfigurationText,
         initialAmiConfiguration: amiConfigurationText,
-        storedAmiConfiguration: formatJson(amiConfiguration),
         launchConfig: formatJson(launchConfig),
         initialLaunchConfig: formatJson(launchConfig),
-        storedLaunchConfig: formatJson(launchConfig),
         name,
         initialName: name,
         region: regionId,
@@ -392,10 +386,8 @@ class EditHotNodePool extends React.Component {
         initialSpot: undefined,
         amiConfiguration: undefined,
         initialAmiConfiguration: undefined,
-        storedAmiConfiguration: undefined,
         launchConfig: undefined,
         initialLaunchConfig: undefined,
-        storedLaunchConfig: undefined,
         name: undefined,
         initialName: undefined,
         region: undefined,

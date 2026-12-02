@@ -520,6 +520,22 @@ test('a pool carrying only the deprecated instanceImage shows it as an ami key',
     .toHaveValue('{\n  "ami": "ami-legacy"\n}');
 });
 
+// `instance_image` is not in `updateNodePoolQuery`'s SET list, so the image outlives any
+// save - clearing the field would report success and keep it.
+test('clearing the AMI Configuration a legacy pool prefilled blocks SAVE', async () => {
+  const onSave = fn();
+  const pool = fullPool({amiConfiguration: undefined, instanceImage: 'ami-legacy'});
+  await renderPool({pool, onSave});
+
+  await change(within(row('AMI Configuration:')).getByRole('textbox'), '');
+  await click(screen.getByText('SAVE'));
+
+  expect(onSave).not.toHaveBeenCalled();
+  expect(screen.getByText(
+    'Cannot be emptied - the stored configuration would be kept. Replace it instead'
+  )).toBeInTheDocument();
+});
+
 test('a stored amiConfiguration wins over the deprecated instanceImage', async () => {
   const pool = fullPool({instanceImage: 'ami-legacy'});
   await renderPool({pool});
