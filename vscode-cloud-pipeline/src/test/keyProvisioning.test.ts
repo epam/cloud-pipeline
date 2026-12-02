@@ -15,15 +15,16 @@
  */
 
 import { strict as assert } from 'node:assert';
+import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import { Server, utils } from 'ssh2';
 import type { Client, Connection, SFTPWrapper } from 'ssh2';
-import { provisionPasswordlessKey, readRunEnv } from '../keyProvisioning';
+import { authorizeKeyScript, provisionPasswordlessKey, readRunEnv } from '../keyProvisioning';
 import type { MachineSettingsRequest } from '../remoteMachineSettings';
 import { RUN_ENV_PROBE_COMMAND } from '../remoteWorkspacePath';
 
@@ -339,5 +340,99 @@ describe('provisionPasswordlessKey', () => {
     const { written } = await provision({ code: 1 });
 
     assert.deepEqual([...written.keys()], []);
+  });
+});
+
+describe('authorizeKeyScript', () => {
+  // The script chowns ~/.ssh to the user when it runs as root, so the users are this process's own.
+  const USER = userInfo().username;
+  const OTHER_USER = 'cp-test-other-user';
+  let root: string;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'cp-authorize-'));
+    mkdirSync(join(root, 'bin'));
+    // ssh-keygen and getent of the run: the key pair is generated at -f, and a user's home is <root>/home/<user>.
+    writeFileSync(
+      join(root, 'bin', 'ssh-keygen'),
+      '#!/bin/sh\nwhile [ "$1" != "-f" ]; do shift; done\n' +
+        '[ -n "$CP_TEST_KEYGEN_FAILS" ] && exit 1\n' +
+        'echo "PRIVATE KEY" > "$2"\necho "ssh-rsa AAAAUSERKEY" > "$2.pub"\n'
+    );
+    writeFileSync(join(root, 'bin', 'getent'), `#!/bin/sh\necho "$2:x:0:0::${root}/home/$2:/bin/sh"\n`);
+    chmodSync(join(root, 'bin', 'ssh-keygen'), 0o755);
+    chmodSync(join(root, 'bin', 'getent'), 0o755);
+    mkdirSync(join(root, 'home'));
+    mkdirSync(join(root, 'cp_auth_keys'));
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  /** Runs the script for `users`, with the key pair in the home folder of the first one. */
+  function run(users: string[], env: Record<string, string> = {}) {
+    const keyPath = join(root, 'home', users[0], '.pipe', '.keys', 'vscode-cp-42');
+    const script = authorizeKeyScript(keyPath, `${keyPath}.pub`, users, join(root, 'cp_auth_keys'));
+    return spawnSync('bash', ['-c', script], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${join(root, 'bin')}:${process.env.PATH}`, ...env },
+    });
+  }
+
+  function localStore(user: string): string {
+    return join(root, 'cp_auth_keys', user, 'authorized_keys');
+  }
+
+  function homeAuthorizedKeys(user: string): string {
+    return join(root, 'home', user, '.ssh', 'authorized_keys');
+  }
+
+  it('adds the key to the local store of the run and to ~/.ssh/authorized_keys', () => {
+    mkdirSync(join(root, 'cp_auth_keys', USER));
+
+    const result = run([USER]);
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(localStore(USER), 'utf8'), 'ssh-rsa AAAAUSERKEY\n');
+    assert.equal(readFileSync(homeAuthorizedKeys(USER), 'utf8'), 'ssh-rsa AAAAUSERKEY\n');
+  });
+
+  it('adds the key to ~/.ssh/authorized_keys only, if the run has no local store for the user', () => {
+    const result = run([USER]);
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(existsSync(join(root, 'cp_auth_keys', USER)), false);
+    assert.equal(readFileSync(homeAuthorizedKeys(USER), 'utf8'), 'ssh-rsa AAAAUSERKEY\n');
+  });
+
+  it('adds the key to the local store, and does not fail, if ~/.ssh cannot be written', () => {
+    mkdirSync(join(root, 'cp_auth_keys', USER));
+    mkdirSync(join(root, 'home', USER));
+    // A file in place of ~/.ssh: no user, root included, can make the folder, as on a root-squashed NFS home.
+    writeFileSync(join(root, 'home', USER, '.ssh'), '');
+
+    const result = run([USER]);
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(localStore(USER), 'utf8'), 'ssh-rsa AAAAUSERKEY\n');
+  });
+
+  it('still authorizes the other users, if one of them cannot be authorized', () => {
+    mkdirSync(join(root, 'home', OTHER_USER));
+    writeFileSync(join(root, 'home', OTHER_USER, '.ssh'), '');
+    mkdirSync(join(root, 'cp_auth_keys', USER));
+
+    const result = run([OTHER_USER, USER]);
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(localStore(USER), 'utf8'), 'ssh-rsa AAAAUSERKEY\n');
+    assert.equal(readFileSync(homeAuthorizedKeys(USER), 'utf8'), 'ssh-rsa AAAAUSERKEY\n');
+  });
+
+  it('fails, if the key cannot be generated', () => {
+    const result = run([USER], { CP_TEST_KEYGEN_FAILS: '1' });
+
+    assert.notEqual(result.status, 0);
   });
 });

@@ -101,6 +101,58 @@ function shellEscapeDoubleQuoted(s: string): string {
 }
 
 /**
+ * The folder on the run that holds an `authorized_keys` file per user, `<dir>/<user>/authorized_keys`,
+ * out of the home folders. The run's sshd reads it besides `~/.ssh/authorized_keys`, so a key works
+ * even where the home folder is on an NFS share that squashes root or fails sshd's StrictModes.
+ */
+export const LOCAL_AUTHORIZED_KEYS_DIR = '/var/run/cp_auth_keys';
+
+/**
+ * The remote script that generates the key pair at `remotePrivate` / `remotePublic` and authorizes the
+ * public key for each of `users`: in `localKeysDir`, if the run has a store for that user, and in the
+ * user's `~/.ssh/authorized_keys`. Only the key generation may fail the script: either place may not be
+ * writable, e.g. a home folder on NFS with root squash, and the other place still lets the user in.
+ */
+export function authorizeKeyScript(
+  remotePrivate: string,
+  remotePublic: string,
+  users: string[],
+  localKeysDir: string = LOCAL_AUTHORIZED_KEYS_DIR
+): string {
+  const qRemotePrivate = `"${shellEscapeDoubleQuoted(remotePrivate)}"`;
+  const qRemotePublic = `"${shellEscapeDoubleQuoted(remotePublic)}"`;
+  const qLocalKeysDir = `"${shellEscapeDoubleQuoted(localKeysDir)}"`;
+  return `
+set -e
+mkdir -p "$(dirname ${qRemotePrivate})"
+ssh-keygen -t rsa -f ${qRemotePrivate} -N "" -q
+for authorized_user in ${users.map((u) => `"${shellEscapeDoubleQuoted(u)}"`).join(' ')}; do
+  (
+    set -e
+    _cp_local_keys=${qLocalKeysDir}"/$authorized_user/authorized_keys"
+    touch "$_cp_local_keys"
+    chmod 600 "$_cp_local_keys"
+    cat ${qRemotePublic} >> "$_cp_local_keys"
+  ) || true
+  user_home_path="$(getent passwd "$authorized_user" | cut -d: -f6)"
+  user_openssh_path="$user_home_path/.ssh"
+  user_authorized_keys_path="$user_openssh_path/authorized_keys"
+  (
+    set -e
+    mkdir -p "$user_openssh_path"
+    touch "$user_authorized_keys_path"
+    if [ "$(id -u)" -eq 0 ]; then
+      chown -R "$authorized_user:$authorized_user" "$user_openssh_path"
+    fi
+    chmod 700 "$user_openssh_path"
+    chmod 600 "$user_authorized_keys_path"
+    cat ${qRemotePublic} >> "$user_authorized_keys_path"
+  ) || true
+done
+`.trim();
+}
+
+/**
  * Provisions a throwaway RSA key on the run, adds to authorized_keys for sshUsers, downloads private key.
  * Mirrors pipe-cli generate_remote_openssh_and_putty_keys + copy keys (OpenSSH path only, no putty).
  * When `machineSettings` is given, also merges them into the editor server's machine settings
@@ -155,27 +207,7 @@ export async function provisionPasswordlessKey(
   const remoteKeysPath = `${remoteHome}/.pipe/.keys`;
   const remotePrivate = `${remoteKeysPath}/${keyName}`;
   const remotePublic = `${remotePrivate}.pub`;
-  const qRemotePrivate = `"${shellEscapeDoubleQuoted(remotePrivate)}"`;
-  const qRemotePublic = `"${shellEscapeDoubleQuoted(remotePublic)}"`;
-
-  const script = `
-set -e
-mkdir -p "$(dirname ${qRemotePrivate})"
-ssh-keygen -t rsa -f ${qRemotePrivate} -N "" -q
-for authorized_user in ${users.map((u) => `"${shellEscapeDoubleQuoted(u)}"`).join(' ')}; do
-  user_home_path="$(getent passwd "$authorized_user" | cut -d: -f6)"
-  user_openssh_path="$user_home_path/.ssh"
-  user_authorized_keys_path="$user_openssh_path/authorized_keys"
-  mkdir -p "$user_openssh_path"
-  touch "$user_authorized_keys_path"
-  if [ "$(id -u)" -eq 0 ]; then
-    chown -R "$authorized_user:$authorized_user" "$user_openssh_path"
-  fi
-  chmod 700 "$user_openssh_path"
-  chmod 600 "$user_authorized_keys_path"
-  cat ${qRemotePublic} >> "$user_authorized_keys_path"
-done
-`.trim();
+  const script = authorizeKeyScript(remotePrivate, remotePublic, users);
 
   let hostRsaPubKeyBody = '';
   let runEnv: RemoteRunEnv | undefined;
