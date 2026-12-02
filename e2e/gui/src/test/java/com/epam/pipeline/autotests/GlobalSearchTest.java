@@ -90,6 +90,8 @@ public class GlobalSearchTest extends AbstractSeveralPipelineRunningTest impleme
     private final String configurationDisk = "24";
     private final String configVar = "config.json";
     private final String title = "testIssue" + Utils.randomSuffix();
+    // the count of the ISSUES type button, in the GUI's word for an issue
+    private final String oneIssue = "1 " + C.issueTerm("ISSUE");
     private final String description = "testIssueDescription";
     private String draftVersionName = "";
     private String testRunID = "";
@@ -643,7 +645,7 @@ public class GlobalSearchTest extends AbstractSeveralPipelineRunningTest impleme
                 .ensureAll(GlobalSearchAO.disable, PIPELINES, RUNS, TOOLS, DATA)
                 .ensureAll(enabledType, FOLDERS, ISSUES)
                 .ensure(FOLDERS, text("1 FOLDER"))
-                .ensure(ISSUES, text("1 ISSUE"))
+                .ensure(ISSUES, text(oneIssue))
                 .validateSearchResults(2, title)
                 .click(FOLDERS)
                 // a selected type limits the search to that type, so the other types have no hits
@@ -653,7 +655,7 @@ public class GlobalSearchTest extends AbstractSeveralPipelineRunningTest impleme
                 .click(FOLDERS)
                 .ensureAll(enabledType, FOLDERS, ISSUES)
                 .ensure(FOLDERS, text("1 FOLDER"))
-                .ensure(ISSUES, text("1 ISSUE"))
+                .ensure(ISSUES, text(oneIssue))
                 .validateSearchResults(2, title)
                 .close()
                 .click(ISSUES)
@@ -662,13 +664,13 @@ public class GlobalSearchTest extends AbstractSeveralPipelineRunningTest impleme
                 .search(title)
                 .enter()
                 .ensureAll(GlobalSearchAO.disable, FOLDERS, PIPELINES, RUNS, TOOLS, DATA)
-                .ensure(ISSUES, enabledType, GlobalSearchAO.selected, text("1 ISSUE"))
+                .ensure(ISSUES, enabledType, GlobalSearchAO.selected, text(oneIssue))
                 .validateSearchResults(1, title)
                 .click(ISSUES)
                 .ensureAll(GlobalSearchAO.disable, PIPELINES, RUNS, TOOLS, DATA)
                 .ensureAll(enabledType, FOLDERS, ISSUES)
                 .ensure(FOLDERS, text("1 FOLDER"))
-                .ensure(ISSUES, text("1 ISSUE"))
+                .ensure(ISSUES, text(oneIssue))
                 .validateSearchResults(2, title)
                 .close()
                 .close();
