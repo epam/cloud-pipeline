@@ -137,6 +137,7 @@
     - [A user who can see a cluster run does not see its auto-scaled workers](#a-user-who-can-see-a-cluster-run-does-not-see-its-auto-scaled-workers)
     - [`cluster.keep.alive.minutes` of 60 or more stops every free node at once](#clusterkeepaliveminutes-of-60-or-more-stops-every-free-node-at-once)
     - [GitLab's SMTP was enabled by the platform's own notification config](#gitlabs-smtp-was-enabled-by-the-platforms-own-notification-config)
+    - [VS Code extension: the remote window loses its connection when the window that opened it is closed](#vs-code-extension-the-remote-window-loses-its-connection-when-the-window-that-opened-it-is-closed)
 
 ***
 
@@ -1707,3 +1708,10 @@ Now, with `MINUTES_TILL_HOUR`, `cluster.keep.alive.minutes` must be from 1 to 59
 GitLab turned on its own e-mail notifications (`smtp_enable`) whenever the platform's notification SMTP settings (`CP_NOTIFIER_SMTP_FROM`, `CP_NOTIFIER_SMTP_SERVER_HOST`, `CP_NOTIFIER_SMTP_SERVER_PORT`) were configured, even on deployments that only wanted Cloud Pipeline's own e-mails.
 
 GitLab now has its own set of SMTP parameters - `CP_GITLAB_SMTP_SERVER_HOST`, `CP_GITLAB_SMTP_SERVER_PORT`, `CP_GITLAB_SMTP_FROM`, `CP_GITLAB_SMTP_USER`, `CP_GITLAB_SMTP_PASS`, `CP_GITLAB_SMTP_START_TLS` - and enables its SMTP only when those are set, independently of the platform's notification config.
+
+### VS Code extension: the remote window loses its connection when the window that opened it is closed
+
+[#5029](https://github.com/epam/cloud-pipeline/issues/5029)
+
+Previously, the SSH tunnel of a run was kept by the VS Code or Cursor window from which the run was connected. If that window was closed, the remote window of the run showed "Could not establish connection to `cp-run-<run id>`", and could not reconnect.
+Now, the remote window opens its own connection to the run. It keeps working when the window that opened it is closed, and reconnects after a network break or a sleep. **Stop SSH Tunnel** in any window disconnects the run. A window with the Cloud Pipeline view open closes the tunnel of a run that has ended, and asks to sign in again if the EDGE rejects the credentials of the tunnel.
