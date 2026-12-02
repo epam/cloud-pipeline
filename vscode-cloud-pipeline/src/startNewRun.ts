@@ -8,6 +8,7 @@ import {
   ToolVersionConfigurationPayload,
   ToolVersionSettingRow,
 } from './api';
+import { applyProfileOverlay, fetchLaunchProfiles, LaunchProfile } from './launchProfiles';
 import { defaultVersionTag } from './toolVersions';
 
 const ALLOWED_DOCKER = 'cluster.allowed.instance.types.docker';
@@ -245,6 +246,10 @@ export async function runStartNewRunFlow(
   }
   const t = pickedTool.tool;
 
+  const launchProfilesPromise = fetchLaunchProfiles(api);
+  // Awaited only once a version is picked: a failure before that must not be an unhandled rejection.
+  launchProfilesPromise.catch(() => undefined);
+
   let versionBundle: {
     versionNames: string[];
     settingsRows: ToolVersionSettingRow[];
@@ -320,6 +325,32 @@ export async function runStartNewRunFlow(
 
   const version = pickedVer.version;
 
+  const profiles = await launchProfilesPromise;
+
+  let selectedProfile: LaunchProfile | null = null;
+  if (profiles) {
+    type ProfilePick = vscode.QuickPickItem & { profile: LaunchProfile | null };
+    const profileItems: ProfilePick[] = [
+      {
+        label: 'Tool configuration',
+        description: 'Use the tool\'s own default settings',
+        profile: null,
+      },
+      ...profiles.map((p) => ({
+        label: p.name,
+        description: p.payload.instanceType ?? '',
+        profile: p,
+      })),
+    ];
+    const pickedProfile = await vscode.window.showQuickPick(profileItems, {
+      placeHolder: 'Choose a launch profile or use tool defaults',
+    });
+    if (!pickedProfile) {
+      return;
+    }
+    selectedProfile = pickedProfile.profile;
+  }
+
   const [
     prefInstanceType,
     prefDisk,
@@ -334,16 +365,24 @@ export async function runStartNewRunFlow(
   const useSpot = `${prefSpot}` === 'true';
 
   const rawRegion = versionSettingValue(settingsRows, version, fallbackDefault, 'cloudRegionId');
-  const cloudRegionIdValue = parameterIsNotEmpty(rawRegion)
+  const toolRegionId = parameterIsNotEmpty(rawRegion)
     ? Number(rawRegion)
     : regions.find((r) => r.default)?.id;
+  const cloudRegionIdValue =
+    selectedProfile?.payload.cloudRegionId != null
+      ? selectedProfile.payload.cloudRegionId
+      : toolRegionId;
+
+  const toolIsSpot = parameterIsNotEmpty(versionSettingValue(settingsRows, version, fallbackDefault, 'is_spot'))
+    ? !!versionSettingValue(settingsRows, version, fallbackDefault, 'is_spot')
+    : useSpot;
+  const effectiveIsSpot =
+    selectedProfile?.payload.isSpot != null ? selectedProfile.payload.isSpot : toolIsSpot;
 
   const allowed = await api.getAllowedInstanceAndPriceTypes({
     toolId: t.id,
     regionId: cloudRegionIdValue,
-    spot: parameterIsNotEmpty(versionSettingValue(settingsRows, version, fallbackDefault, 'is_spot'))
-      ? !!versionSettingValue(settingsRows, version, fallbackDefault, 'is_spot')
-      : useSpot,
+    spot: effectiveIsSpot,
   });
 
   const dockerBase = `${t.registryPath}/${t.image}`.replace(/\/+/g, '/').replace(/^\/+/, '');
@@ -365,9 +404,7 @@ export async function runStartNewRunFlow(
     t.defaultCommand,
     prefCmd
   );
-  const isSpot = parameterIsNotEmpty(versionSettingValue(settingsRows, version, fallbackDefault, 'is_spot'))
-    ? !!versionSettingValue(settingsRows, version, fallbackDefault, 'is_spot')
-    : useSpot;
+  const isSpot = toolIsSpot;
   const nodeCountRaw = versionSettingValue(settingsRows, version, fallbackDefault, 'node_count');
   const nodeCount = parameterIsNotEmpty(nodeCountRaw) ? Number(nodeCountRaw) : undefined;
 
@@ -386,6 +423,10 @@ export async function runStartNewRunFlow(
     nodeCount,
     cloudRegionId: cloudRegionIdValue,
   };
+
+  if (selectedProfile) {
+    applyProfileOverlay(payload, selectedProfile);
+  }
 
   clampPayloadToAllowed(payload, allowed);
 
