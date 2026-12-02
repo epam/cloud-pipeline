@@ -111,6 +111,7 @@ public class NavigationMenuAO {
         boolean successfullyLoggedOut = false;
         for (int i = 0; i < 15; i++){
             sleep(1, SECONDS);
+            Utils.closeOpenModals();
             $(byId("navigation-button-logout")).shouldBe(visible).click();
             if ("true".equals(C.AUTH_TOKEN)) {
                 Selenide.clearBrowserCookies();

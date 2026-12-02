@@ -21,6 +21,7 @@ import com.epam.pipeline.autotests.ao.NavigationMenuAO;
 import com.epam.pipeline.autotests.ao.PipelinesLibraryAO;
 import com.epam.pipeline.autotests.utils.C;
 import com.epam.pipeline.autotests.utils.Permission;
+import com.epam.pipeline.autotests.utils.Utils;
 import org.openqa.selenium.Cookie;
 
 import java.util.Arrays;
@@ -79,6 +80,8 @@ public interface Authorization extends Navigation {
     }
 
     default void logout() {
+        // a modal a failed test left open takes the click on LOGOUT and on stop impersonation alike
+        Utils.closeOpenModals();
         if (impersonateMode()) {
             if (checkImpersonation()) {
                 stopImpersonation();

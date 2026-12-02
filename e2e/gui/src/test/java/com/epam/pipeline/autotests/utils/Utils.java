@@ -324,6 +324,30 @@ public class Utils {
     }
 
     /**
+     * Closes the antd modals a failed test left open (the launch form's Configure cluster, say): one covers the page
+     * and takes every click, the navigation menu's included, so the logout in the test's finally fails - its user
+     * then stays signed in for every class that runs after it, and that exception hides the test's own. The close
+     * (x) of a modal closes it as its Cancel does; Escape is the fallback for a modal without one (it does not reach
+     * a modal whose search field takes the keys, as Select system parameter's does). No wait when none is open.
+     */
+    public static void closeOpenModals() {
+        for (int attempt = 0; attempt < 3; attempt++) {
+            final ElementsCollection open = $$(byClassName("ant-modal-wrap")).filter(visible);
+            if (open.isEmpty()) {
+                return;
+            }
+            final SelenideElement close = open.last().find(byClassName("ant-modal-close"));
+            System.out.println("[WARN] closing a modal an earlier step left open");
+            if (close.is(visible)) {
+                close.click();
+            } else {
+                actions().sendKeys(Keys.ESCAPE).perform();
+            }
+            sleep(1, SECONDS);
+        }
+    }
+
+    /**
      * Closes an "ant-confirm" dialog a previous test left unanswered, so it does not intercept the clicks of the
      * test that runs next. Such a dialog is raised, and left for the user to answer, by the navigation blocker of
      * client/src/components/pipelines/configuration/DetachedConfiguration.js (componentDidMount): leaving a
