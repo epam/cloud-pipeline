@@ -71,6 +71,21 @@ function fallbackAvailableForRun (run, maximumCount) {
   return fallbackInstanceTypesAvailable({maximumCount, isSpot: !!spot, pool: poolId});
 }
 
+/**
+ * The fallback instance types a resume request carries, or `undefined` to send no such field.
+ * @returns {string[]|undefined}
+ */
+export function resumeFallbackInstanceTypes (run, selected, maximumCount) {
+  if ((maximumCount || 0) <= 0) {
+    return undefined;
+  }
+  // An empty list rather than no field: the API leaves the run's own fallback types alone when
+  // the field is absent, and a run launched before this rule may still carry some.
+  return fallbackAvailableForRun(run, maximumCount)
+    ? toPlainArray(selected) || []
+    : [];
+}
+
 function isHyperThreadingDisabled (run) {
   const parameters = (run && run.pipelineRunParameters) || [];
   const parameter = parameters.find(
@@ -228,8 +243,13 @@ class ConfirmResumeContainer extends React.Component {
     if (instanceType) {
       payload.instanceType = instanceType;
     }
-    if (fallbackAvailableForRun(run, preferences.maximumFallbackInstanceTypes)) {
-      payload.fallbackInstanceTypes = toPlainArray(fallbackInstanceTypes) || [];
+    const fallback = resumeFallbackInstanceTypes(
+      run,
+      fallbackInstanceTypes,
+      preferences.maximumFallbackInstanceTypes
+    );
+    if (fallback) {
+      payload.fallbackInstanceTypes = fallback;
     }
     resolver(payload);
   };

@@ -1754,14 +1754,6 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
       this.props.allowedInstanceTypes.regionsMerged;
   }
 
-  /**
-   * Whether the fallback node types control is offered, and its value passed to the payload /
-   * configuration, for the given price type and node pool.
-   * @param {Object} options
-   * @param {boolean} [options.isSpot]
-   * @param {*} [options.pool] the selected node pool, or its id
-   * @returns {boolean}
-   */
   fallbackInstanceTypesAllowed = ({isSpot, pool}) => fallbackInstanceTypesAvailable({
     maximumCount: this.props.preferences.maximumFallbackInstanceTypes,
     isSpot,
@@ -2884,8 +2876,8 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
     if (this.state.isDts && this.props.detached) {
       return undefined;
     }
-    // Hiding the form item unregisters its field, and rc-form drops the field's value with it,
-    // so a switch to spot or to a pool also drops whatever was selected.
+    // rc-form drops a field's value when its control unmounts, so returning nothing here also
+    // drops the node types that were selected.
     const allowed = this.fallbackInstanceTypesAllowed({
       isSpot: this.selectedPriceTypeIsSpot,
       pool: this.selectedCapacityBlockPool
@@ -3487,8 +3479,7 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
       pipeline
     } = this.props;
     const {launchCluster, scheduleRules} = this.state;
-    const isSpot = `${this.getSectionFieldValue(ADVANCED)('is_spot') ||
-      this.correctPriceTypeValue(this.getDefaultValue('is_spot'))}` === 'true';
+    const isSpot = this.selectedPriceTypeIsSpot;
 
     if (
       editConfigurationMode ||
@@ -3590,8 +3581,7 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
 
   renderDisableAutoPauseFormItem = () => {
     if (this.disableAutoPauseEnabled) {
-      const isSpot = `${this.getSectionFieldValue(ADVANCED)('is_spot') ||
-        this.correctPriceTypeValue(this.getDefaultValue('is_spot'))}` === 'true';
+      const isSpot = this.selectedPriceTypeIsSpot;
       const {
         autoScaledCluster,
         launchCluster

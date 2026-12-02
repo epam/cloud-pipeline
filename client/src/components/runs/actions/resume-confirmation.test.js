@@ -17,7 +17,10 @@
 import React from 'react';
 import {screen, click, waitFor, stubApi, renderWithStores} from '@test';
 import capacityBlocks from '../../../models/cluster/capacity-blocks';
-import confirmResume, {ConfirmResume} from './resume-confirmation';
+import confirmResume, {
+  ConfirmResume,
+  resumeFallbackInstanceTypes
+} from './resume-confirmation';
 
 const run = {
   id: 1,
@@ -72,8 +75,8 @@ describe('resume-confirmation, capacity blocks', () => {
   });
 });
 
-// `confirmResume` renders one dialog for the whole module, and opening it a second time in
-// the same file is what the dialog below renders directly instead.
+// `confirmResume` renders one dialog for the whole module, so these render the dialog itself
+// rather than opening that one a second time.
 describe('resume-confirmation, fallback node types', () => {
   const fallbackLabel = 'Fallback node types:';
 
@@ -103,8 +106,7 @@ describe('resume-confirmation, fallback node types', () => {
   }
 
   // antd's Dialog only removes its body-level portal node synchronously when `visible` is
-  // already `false` by the time the tree unmounts - see the same note in
-  // `cluster/hot-node-pool/delete-pool-modal.test.js`.
+  // already `false` by the time the tree unmounts; left open, it leaks into the next test.
   afterEach(() => {
     if (closeCurrentDialog) {
       closeCurrentDialog();
@@ -135,5 +137,27 @@ describe('resume-confirmation, fallback node types', () => {
     renderDialog({maximumFallbackInstanceTypes: -1});
 
     expect(screen.queryByText(fallbackLabel)).toBeNull();
+  });
+});
+
+describe('resumeFallbackInstanceTypes', () => {
+  const runOn = (instance) => ({...run, instance: {...run.instance, ...instance}});
+
+  it('carries the selected types for an on-demand run on no pool', () => {
+    expect(resumeFallbackInstanceTypes(runOn({poolId: 0}), ['m5.2xlarge'], 5))
+      .toEqual(['m5.2xlarge']);
+  });
+
+  it('clears the types a run on a node pool still carries', () => {
+    expect(resumeFallbackInstanceTypes(runOn({poolId: pool.id}), ['m5.2xlarge'], 5)).toEqual([]);
+  });
+
+  it('clears the types a spot run still carries', () => {
+    expect(resumeFallbackInstanceTypes(runOn({spot: true}), ['m5.2xlarge'], 5)).toEqual([]);
+  });
+
+  it('carries no field at all while the preference disables fallback instance types', () => {
+    expect(resumeFallbackInstanceTypes(run, ['m5.2xlarge'], -1)).toBeUndefined();
+    expect(resumeFallbackInstanceTypes(run, ['m5.2xlarge'], 0)).toBeUndefined();
   });
 });

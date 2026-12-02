@@ -286,8 +286,6 @@ export default class EditToolForm extends React.Component {
   }
 
   get fallbackInstanceTypesAllowed () {
-    // Hiding the form item unregisters its field, and rc-form drops the field's value with it,
-    // so a switch to spot also drops whatever was selected.
     return fallbackInstanceTypesAvailable({
       maximumCount: this.props.preferences.maximumFallbackInstanceTypes,
       isSpot: this.selectedPriceTypeIsSpot
@@ -884,9 +882,7 @@ export default class EditToolForm extends React.Component {
 
   @computed
   get instanceTypes () {
-    const isSpot = this.props.form.getFieldValue('is_spot') !== undefined
-      ? `${this.props.form.getFieldValue('is_spot')}` === 'true'
-      : `${this.getPriceTypeInitialValue()}` === 'true';
+    const isSpot = this.selectedPriceTypeIsSpot;
     let storeName = 'onDemandToolInstanceTypes';
     if (isSpot) {
       storeName = 'spotToolInstanceTypes';
@@ -1636,6 +1632,8 @@ export default class EditToolForm extends React.Component {
                   </Select>
                 )}
               </Form.Item>
+              {/* rc-form drops a field's value when its control unmounts, so hiding this item
+                  also drops the node types that were selected. */}
               {this.fallbackInstanceTypesAllowed && (
                 <Form.Item
                   {...this.formItemLayout}
