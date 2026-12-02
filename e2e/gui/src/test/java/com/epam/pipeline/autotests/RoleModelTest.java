@@ -59,7 +59,10 @@ public class RoleModelTest
         extends AbstractSeveralPipelineRunningTest
         implements Authorization, Tools {
 
-    private final String userGroup = "DOMAIN USERS";
+    // a platform group of the class's own, with both test users in it (createGroupPrerequisites): "DOMAIN USERS" was
+    // an Active Directory group of the deployment the cases were written on. In upper case, as the platform names it
+    // (ROLE_<NAME>): the permissions dialog takes a typed name for the group only if it is the same.
+    private final String userGroup = "ROLE-MODEL-GROUP-" + Utils.randomSuffix();
     private final String userRoleGroup = C.ROLE_USER;
     private final String priceType = C.DEFAULT_INSTANCE_PRICE_TYPE;
 
@@ -778,7 +781,7 @@ public class RoleModelTest
                 .typeInField(userGroup)
                 .ok()
                 .validateGroupHasPermissions(userGroup)
-                .validateDeleteButtonIsDisplayedOppositeTo(userGroup)
+                .deleteButtonShouldBeShownFor(userGroup)
                 .delete(userGroup)
                 .closeAll();
     }
@@ -792,7 +795,10 @@ public class RoleModelTest
                 .clickOnPipeline(pipelineName)
                 .clickEditButton()
                 .clickOnPermissionsTab()
-                .addNewGroup(userGroup)
+                // typed, as in 578: the dialog's suggestions leave out a group the object has an entry for already
+                .clickAddNewGroup()
+                .typeInField(userGroup)
+                .ok()
                 .closeAll();
         // Remove user permissions
         givePermissions(user,
@@ -833,7 +839,9 @@ public class RoleModelTest
                 .performWithin(registry, group, tool, tool ->
                         tool.permissions()
                                 .deleteIfPresent(userGroup)
-                                .addNewGroup(userGroup)
+                                .clickAddNewGroup()
+                                .typeInField(userGroup)
+                                .ok()
                                 .closeAll()
                 );
         givePermissions(userGroup,

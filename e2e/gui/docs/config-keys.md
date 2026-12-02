@@ -308,9 +308,7 @@ e2e.ui.backup.storage.offset=<hours>
 * The roles flagged `userDefault` must be exactly `ROLE_USER`, `ROLE_PIPELINE_MANAGER`, `ROLE_FOLDER_MANAGER`,
   `ROLE_CONFIGURATION_MANAGER` (`RoleBasedAccessControlTest.addTheUser` creates a user and checks them;
   `GET /restapi/role/loadAll`).
-* Must NOT pre-exist (created with fixed names): user `TEST_SYSTEM_USER_NAME` (SystemLoggingTest); group
-  `DOMAIN USERS` is **deleted if present**, recreated and deleted (RoleModelTest) - destructive for a real AD group of
-  that name.
+* Must NOT pre-exist (created with fixed names): user `TEST_SYSTEM_USER_NAME` (SystemLoggingTest).
 * `ToolsTest` `@BeforeClass`/`@AfterClass deletePersonalGroup` **deletes the admin's personal tool group**
   (`<login lowercased, ._@ -> ->`, e.g. `admin`) in default.registry, with its tools.
 * Edge: `CP_API_SRV_SAML_ALLOW_ANONYMOUS_USER=true`. System logs (ELK `cp-search-elk` API + edge ingest pipelines) must
@@ -408,7 +406,8 @@ e2e.ui.backup.storage.offset=<hours>
   disk 20 (RunToolsInSandBox* use disk 15 and `nginx -g "daemon off;"` / `/start.sh`). The last fallback of the suite
   (ToolsTest `@AfterClass`) wins.
 * **Testing tool ACL**: RunToolsInSandboxCheckDataStorageTest adds another.login with EXECUTE allow (never
-  removed); RoleModelTest adds entries (group `DOMAIN USERS` is deleted at the end, user entries stay).
+  removed); RoleModelTest adds entries (its group `ROLE-MODEL-GROUP-<random>` is deleted at the end, user entries
+  stay).
 * **New docker tag** `tests/e2e-endpoints:test_tag_913_<random>` committed by
   `LaunchParametersTest.addSupportForAutoscalingFilesystemForAWS`, never deleted.
 * **`tests/e2e-empty` tool deleted and re-enabled** (new tool id; settings, metadata, ACL, icon, description lost).
@@ -425,7 +424,8 @@ e2e.ui.backup.storage.offset=<hours>
   deleted (and `<rbacTestUser>-home` storage if `storage.user.home.auto` is on); the admin's "SSH terminal theme"
   (attribute `ui.ssh.theme`) is set to Light if it was another one, as the preparations of TC-TEST-ENVIRONMENT-4
   ask (SshTerminalThemeTest), and never set back.
-* **Groups**: `DOMAIN USERS` deleted (if it existed), created, deleted.
+* **Groups**: `ROLE-MODEL-GROUP-<random>` (RoleModelTest, with another.login and clean.history.login in it) created,
+  deleted.
 * **Admin personal tool group** deleted by ToolsTest.
 * **Preferences** (mode C): `launch.capabilities` is re-typed in the UI from the text read at start
   (ToolsParametersTest `@AfterClass`; CodeMirror only renders visible lines, so a long value can be saved truncated -

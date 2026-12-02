@@ -169,9 +169,14 @@ public class PermissionTabAO implements ClosableAO, AccessObject<PermissionTabAO
         return getTabTable().findAll(byClassName("ant-table-row")).findBy(exactText(userOrGroup));
     }
 
+    /**
+     * Deletes the row of this user or group. The first button of the table is the delete button of its first row,
+     * another entry's when the object has more than one: RoleModelTest 578 removed the user's entry of the
+     * pipeline instead of the group's, and saved the group's.
+     */
     public PermissionTabAO delete(String usersGroup) {
-        $$(byClassName("ant-table-tbody"))
-                .find(text(usersGroup))
+        getTabTable().findAll(byClassName("ant-table-row"))
+                .findBy(text(usersGroup))
                 .find(tagName("button"))
                 .click();
         return this;
