@@ -15,15 +15,17 @@
  */
 
 import { strict as assert } from 'node:assert';
+import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import { Server, utils } from 'ssh2';
 import type { Client, Connection, SFTPWrapper } from 'ssh2';
-import { provisionPasswordlessKey, readRunEnv } from '../keyProvisioning';
+import { authorizeKeyScript, provisionPasswordlessKey, readRunEnv } from '../keyProvisioning';
+import type { MachineSettingsRequest } from '../remoteMachineSettings';
 import { RUN_ENV_PROBE_COMMAND } from '../remoteWorkspacePath';
 import { openTunnelSocket } from '../tunnel';
 import { startFakeEdge } from './support/fakeEdge';
@@ -119,7 +121,7 @@ describe('readRunEnv', () => {
 const RUN_USER = 'U1037187';
 const RUN_PASSWORD = 'U1037187';
 const RUN_HOME = '/home/U1037187';
-const { STATUS_CODE } = utils.sftp;
+const { OPEN_MODE, STATUS_CODE } = utils.sftp;
 
 /** What the fake run answers to the probe of OWNER and OWNER_HOME. */
 type ProbeReply = { code: number; stdout?: string };
@@ -127,6 +129,8 @@ type ProbeReply = { code: number; stdout?: string };
 interface FakeRun {
   port: number;
   commands: string[];
+  /** The files key provisioning wrote over SFTP, by path. */
+  written: Map<string, string>;
   close(): Promise<void>;
 }
 
@@ -141,11 +145,20 @@ function runFile(filename: string): string | undefined {
   return undefined;
 }
 
-function serveRunFiles(sftp: SFTPWrapper): void {
+/** Serves the run files, and keeps what is written to `written`, and the folders made, in the home folder. */
+function serveRunFiles(sftp: SFTPWrapper, written: Map<string, string>): void {
   const opened = new Map<string, Buffer>();
+  const writing = new Map<string, { filename: string; chunks: Buffer[] }>();
+  const dirs = new Set<string>([RUN_HOME]);
   let nextHandle = 0;
-  sftp.on('OPEN', (reqId, filename) => {
-    const text = runFile(filename);
+  sftp.on('OPEN', (reqId, filename, flags) => {
+    if (flags & OPEN_MODE.WRITE) {
+      const handle = Buffer.from(String(nextHandle++));
+      writing.set(handle.toString(), { filename, chunks: [] });
+      sftp.handle(reqId, handle);
+      return;
+    }
+    const text = written.get(filename) ?? runFile(filename);
     if (text === undefined) {
       sftp.status(reqId, STATUS_CODE.NO_SUCH_FILE);
       return;
@@ -170,7 +183,31 @@ function serveRunFiles(sftp: SFTPWrapper): void {
     }
     sftp.data(reqId, data.subarray(offset, offset + len));
   });
+  sftp.on('WRITE', (reqId, handle, _offset, data) => {
+    writing.get(handle.toString())?.chunks.push(Buffer.from(data));
+    sftp.status(reqId, STATUS_CODE.OK);
+  });
+  sftp.on('MKDIR', (reqId, path) => {
+    if (dirs.has(path)) {
+      sftp.status(reqId, STATUS_CODE.FAILURE);
+      return;
+    }
+    dirs.add(path);
+    sftp.status(reqId, STATUS_CODE.OK);
+  });
+  sftp.on('STAT', (reqId, path) => {
+    if (!dirs.has(path)) {
+      sftp.status(reqId, STATUS_CODE.NO_SUCH_FILE);
+      return;
+    }
+    sftp.attrs(reqId, { mode: 0o040755, uid: 0, gid: 0, size: 0, atime: 0, mtime: 0 });
+  });
   sftp.on('CLOSE', (reqId, handle) => {
+    const file = writing.get(handle.toString());
+    if (file) {
+      written.set(file.filename, Buffer.concat(file.chunks).toString('utf8'));
+      writing.delete(handle.toString());
+    }
     opened.delete(handle.toString());
     sftp.status(reqId, STATUS_CODE.OK);
   });
@@ -189,6 +226,7 @@ function execReply(command: string, probe: ProbeReply): ProbeReply {
 /** An SSH server on 127.0.0.1 that plays a run: it answers the commands and SFTP reads of key provisioning. */
 async function startFakeRun(probe: ProbeReply): Promise<FakeRun> {
   const commands: string[] = [];
+  const written = new Map<string, string>();
   const connections: Connection[] = [];
   const server = new Server({ hostKeys: [utils.generateKeyPairSync('ed25519').private] }, (connection) => {
     connections.push(connection);
@@ -212,7 +250,7 @@ async function startFakeRun(probe: ProbeReply): Promise<FakeRun> {
           stream.exit(reply.code);
           stream.end();
         });
-        session.on('sftp', (acceptSftp) => serveRunFiles(acceptSftp()));
+        session.on('sftp', (acceptSftp) => serveRunFiles(acceptSftp(), written));
       });
     });
     connection.on('error', () => undefined);
@@ -221,6 +259,7 @@ async function startFakeRun(probe: ProbeReply): Promise<FakeRun> {
   return {
     port: (server.address() as AddressInfo).port,
     commands,
+    written,
     close: () =>
       new Promise<void>((resolve) => {
         connections.forEach((c) => c.end());
@@ -243,7 +282,7 @@ describe('provisionPasswordlessKey', () => {
     rmSync(keysDir, { recursive: true, force: true });
   });
 
-  async function provision(probe: ProbeReply) {
+  async function provision(probe: ProbeReply, machineSettings?: MachineSettingsRequest) {
     const run = await startFakeRun(probe);
     try {
       const result = await provisionPasswordlessKey(
@@ -251,9 +290,10 @@ describe('provisionPasswordlessKey', () => {
         42,
         keysDir,
         [RUN_USER],
-        RUN_USER
+        RUN_USER,
+        machineSettings
       );
-      return { result, commands: run.commands };
+      return { result, commands: run.commands, written: run.written };
     } finally {
       await run.close();
     }
@@ -312,5 +352,114 @@ describe('provisionPasswordlessKey', () => {
       await edge.close();
       await run.close();
     }
+  });
+
+  it('adds the machine settings to the editor server folder in the home folder of the SSH user', async () => {
+    const settings = { 'search.followSymlinks': false, 'files.exclude': { '**/cloud-data': true } };
+
+    const { result, written } = await provision({ code: 1 }, { serverDirName: '.vscode-server', settings });
+
+    assert.deepEqual(JSON.parse(written.get(`${RUN_HOME}/.vscode-server/data/Machine/settings.json`) ?? ''), settings);
+    assert.equal(result.hostRsaPubKeyBody, 'ssh-rsa AAAAHOSTKEY');
+  });
+
+  it('writes no machine settings, if none are asked for', async () => {
+    const { written } = await provision({ code: 1 });
+
+    assert.deepEqual([...written.keys()], []);
+  });
+});
+
+describe('authorizeKeyScript', () => {
+  // The script chowns ~/.ssh to the user when it runs as root, so the users are this process's own.
+  const USER = userInfo().username;
+  const OTHER_USER = 'cp-test-other-user';
+  let root: string;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'cp-authorize-'));
+    mkdirSync(join(root, 'bin'));
+    // ssh-keygen and getent of the run: the key pair is generated at -f, and a user's home is <root>/home/<user>.
+    writeFileSync(
+      join(root, 'bin', 'ssh-keygen'),
+      '#!/bin/sh\nwhile [ "$1" != "-f" ]; do shift; done\n' +
+        '[ -n "$CP_TEST_KEYGEN_FAILS" ] && exit 1\n' +
+        'echo "PRIVATE KEY" > "$2"\necho "ssh-rsa AAAAUSERKEY" > "$2.pub"\n'
+    );
+    writeFileSync(join(root, 'bin', 'getent'), `#!/bin/sh\necho "$2:x:0:0::${root}/home/$2:/bin/sh"\n`);
+    chmodSync(join(root, 'bin', 'ssh-keygen'), 0o755);
+    chmodSync(join(root, 'bin', 'getent'), 0o755);
+    mkdirSync(join(root, 'home'));
+    mkdirSync(join(root, 'cp_auth_keys'));
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  /** Runs the script for `users`, with the key pair in the home folder of the first one. */
+  function run(users: string[], env: Record<string, string> = {}) {
+    const keyPath = join(root, 'home', users[0], '.pipe', '.keys', 'vscode-cp-42');
+    const script = authorizeKeyScript(keyPath, `${keyPath}.pub`, users, join(root, 'cp_auth_keys'));
+    return spawnSync('bash', ['-c', script], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${join(root, 'bin')}:${process.env.PATH}`, ...env },
+    });
+  }
+
+  function localStore(user: string): string {
+    return join(root, 'cp_auth_keys', user, 'authorized_keys');
+  }
+
+  function homeAuthorizedKeys(user: string): string {
+    return join(root, 'home', user, '.ssh', 'authorized_keys');
+  }
+
+  it('adds the key to the local store of the run and to ~/.ssh/authorized_keys', () => {
+    mkdirSync(join(root, 'cp_auth_keys', USER));
+
+    const result = run([USER]);
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(localStore(USER), 'utf8'), 'ssh-rsa AAAAUSERKEY\n');
+    assert.equal(readFileSync(homeAuthorizedKeys(USER), 'utf8'), 'ssh-rsa AAAAUSERKEY\n');
+  });
+
+  it('adds the key to ~/.ssh/authorized_keys only, if the run has no local store for the user', () => {
+    const result = run([USER]);
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(existsSync(join(root, 'cp_auth_keys', USER)), false);
+    assert.equal(readFileSync(homeAuthorizedKeys(USER), 'utf8'), 'ssh-rsa AAAAUSERKEY\n');
+  });
+
+  it('adds the key to the local store, and does not fail, if ~/.ssh cannot be written', () => {
+    mkdirSync(join(root, 'cp_auth_keys', USER));
+    mkdirSync(join(root, 'home', USER));
+    // A file in place of ~/.ssh: no user, root included, can make the folder, as on a root-squashed NFS home.
+    writeFileSync(join(root, 'home', USER, '.ssh'), '');
+
+    const result = run([USER]);
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(localStore(USER), 'utf8'), 'ssh-rsa AAAAUSERKEY\n');
+  });
+
+  it('still authorizes the other users, if one of them cannot be authorized', () => {
+    mkdirSync(join(root, 'home', OTHER_USER));
+    writeFileSync(join(root, 'home', OTHER_USER, '.ssh'), '');
+    mkdirSync(join(root, 'cp_auth_keys', USER));
+
+    const result = run([OTHER_USER, USER]);
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(localStore(USER), 'utf8'), 'ssh-rsa AAAAUSERKEY\n');
+    assert.equal(readFileSync(homeAuthorizedKeys(USER), 'utf8'), 'ssh-rsa AAAAUSERKEY\n');
+  });
+
+  it('fails, if the key cannot be generated', () => {
+    const result = run([USER], { CP_TEST_KEYGEN_FAILS: '1' });
+
+    assert.notEqual(result.status, 0);
   });
 });

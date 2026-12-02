@@ -33,7 +33,8 @@ import {
   windowsProxyCommand,
   windowsProxyWrapper,
 } from './proxyLaunch';
-import { ensureRemoteSshForConnect } from './remoteSshExtension';
+import { MachineSettingsRequest } from './remoteMachineSettings';
+import { ensureRemoteSshForConnect, remoteServerDirName } from './remoteSshExtension';
 import { RemoteRunEnv, remoteWorkspacePath, WORKSPACE_DIR_PARAMETER, workspaceDirNotOpenedReason } from './remoteWorkspacePath';
 import { isSshBlockedByPauseState } from './runPauseResume';
 import {
@@ -410,6 +411,20 @@ function resolveAuthorizedUsersForKey(
 }
 
 /**
+ * The settings to add to the run's Remote [SSH] machine settings on connect, from
+ * `cloudPipeline.remoteMachineSettings.*`; none, if that is turned off or holds no values.
+ */
+export function remoteMachineSettingsRequest(
+  cfg: Pick<vscode.WorkspaceConfiguration, 'get'>
+): MachineSettingsRequest | undefined {
+  const values = cfg.get<Record<string, unknown>>('remoteMachineSettings.values') ?? {};
+  if (!(cfg.get<boolean>('remoteMachineSettings.enabled') ?? true) || Object.keys(values).length === 0) {
+    return undefined;
+  }
+  return { serverDirName: remoteServerDirName(), settings: values };
+}
+
+/**
  * Connects the run, and opens a Remote-SSH window to it. A run that is connected already gets
  * one more window; a second connect of a run while the first is still going does nothing.
  */
@@ -434,6 +449,7 @@ async function connect(auth: ResolvedAuth, runId: number): Promise<void> {
   const region = (cfg.get<string>('region') ?? '').trim() || undefined;
   const directTunnel = cfg.get<boolean>('directTunnel') ?? false;
   const hostAlias = sshHostAlias(runId);
+  const machineSettings = remoteMachineSettingsRequest(cfg);
 
   const api = new CloudPipelineApi(auth.apiUrl, auth.accessKey);
   const run = await api.getRunWithTasks(runId);
@@ -534,7 +550,8 @@ async function connect(auth: ResolvedAuth, runId: number): Promise<void> {
           runId,
           extensionKeysDir(),
           authorizedUsers,
-          creds.username
+          creds.username,
+          machineSettings
         );
 
         writeRunSshConfig({ runId, hostAlias, target, runtime, keyResult });

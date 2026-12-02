@@ -26,6 +26,7 @@ import {
   claimProxyAuthFailures,
   isRunConnected,
   openRemoteWindow,
+  remoteMachineSettingsRequest,
   refreshRunSshConfigs,
   resetProxyAuthNotices,
   sshHostAlias,
@@ -37,7 +38,7 @@ import type { KeyProvisionResult } from '../keyProvisioning';
 import { posixProxyCommand, ProxyRuntime, ProxyTarget } from '../proxyLaunch';
 import type { RemoteRunEnv } from '../remoteWorkspacePath';
 import { makeSignedInHome } from './support/fakeEdge';
-import { executedCommands, settings, shownErrors, shownInfos, shownWarnings } from './support/vscode';
+import { executedCommands, settings, shownMessages, shownWarnings } from './support/vscode';
 
 function keyResult(sshConfigUser: string, runEnv?: RemoteRunEnv): KeyProvisionResult {
   return {
@@ -271,8 +272,7 @@ describe('the SSH host entry of a run', () => {
 
     beforeEach(() => {
       changes = 0;
-      shownErrors.length = 0;
-      shownInfos.length = 0;
+      shownMessages.length = 0;
       clearPipeAuthInvalidation();
       resetProxyAuthNotices();
       mock.timers.enable({ apis: ['setInterval'] });
@@ -285,6 +285,8 @@ describe('the SSH host entry of a run', () => {
       mock.restoreAll();
     });
 
+    const shown = (kind: 'info' | 'error') => shownMessages.filter((m) => m.kind === kind).map((m) => m.message);
+
     async function settle(): Promise<void> {
       for (let i = 0; i < 10; i++) {
         await new Promise((resolve) => setImmediate(resolve));
@@ -294,19 +296,19 @@ describe('the SSH host entry of a run', () => {
     it('tells the user to sign in when a helper is rejected by the EDGE, once per run until the next sign-in', () => {
       writeFileSync(configD('cloud-pipeline-42.auth-failed'), '{"statusCode":407}');
       mock.timers.tick(5000);
-      assert.equal(shownErrors.length, 1);
-      assert.match(shownErrors[0], /run 42 — proxy authentication failed \(HTTP 407\).*Sign in again/);
+      assert.equal(shown('error').length, 1);
+      assert.match(shown('error')[0], /run 42 — proxy authentication failed \(HTTP 407\).*Sign in again/);
       assert.equal(isPipeAuthInvalidated(), true);
       assert.equal(changes, 1);
 
       writeFileSync(configD('cloud-pipeline-42.auth-failed'), '{"statusCode":407}');
       mock.timers.tick(5000);
-      assert.equal(shownErrors.length, 1);
+      assert.equal(shown('error').length, 1);
 
       resetProxyAuthNotices();
       writeFileSync(configD('cloud-pipeline-42.auth-failed'), '{"statusCode":407}');
       mock.timers.tick(5000);
-      assert.equal(shownErrors.length, 2);
+      assert.equal(shown('error').length, 2);
     });
 
     it('removes the host entries of runs that have ended, and keeps the others', async () => {
@@ -326,8 +328,37 @@ describe('the SSH host entry of a run', () => {
       await settle();
 
       assert.deepEqual(listConnectedRunIds(), [43, 44]);
-      assert.deepEqual(shownInfos, ['Cloud Pipeline: Run 42 has ended (status: STOPPED). SSH tunnel closed.']);
+      assert.deepEqual(shown('info'), ['Cloud Pipeline: Run 42 has ended (status: STOPPED). SSH tunnel closed.']);
       assert.equal(changes, 1);
     });
+  });
+});
+
+describe('remoteMachineSettingsRequest', () => {
+  const VALUES = { 'search.followSymlinks': false, 'files.exclude': { '**/cloud-data': true } };
+
+  function config(settings: Record<string, unknown>) {
+    return { get: <T>(key: string): T | undefined => settings[key] as T | undefined };
+  }
+
+  it('asks for the configured values, in the server folder of the editor', () => {
+    assert.deepEqual(remoteMachineSettingsRequest(config({ 'remoteMachineSettings.values': VALUES })), {
+      serverDirName: '.vscode-server',
+      settings: VALUES,
+    });
+  });
+
+  it('asks for nothing, if it is turned off', () => {
+    assert.equal(
+      remoteMachineSettingsRequest(
+        config({ 'remoteMachineSettings.enabled': false, 'remoteMachineSettings.values': VALUES })
+      ),
+      undefined
+    );
+  });
+
+  it('asks for nothing, if there are no values', () => {
+    assert.equal(remoteMachineSettingsRequest(config({ 'remoteMachineSettings.values': {} })), undefined);
+    assert.equal(remoteMachineSettingsRequest(config({})), undefined);
   });
 });

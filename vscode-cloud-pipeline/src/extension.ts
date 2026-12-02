@@ -24,6 +24,8 @@ import { runListDisplayName } from './runDisplayName';
 import { CloudPipelineRunsProvider, RunTreeItem } from './runsProvider';
 import { syncMcpFromWorkspaceSettings } from './mcpCursorConfig';
 import { runStartNewRunFlow } from './startNewRun';
+import { startUpdateChecker } from './updateChecker';
+import { versionText } from './version';
 
 function normalizeApiBase(input: string): string {
   return input.trim().replace(/\/$/, '');
@@ -76,6 +78,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   });
 
   updateSignInStatusBar();
+  startUpdateChecker(context);
 
   const onTunnelsChanged = () => {
     provider.refresh();
@@ -136,6 +139,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         'workbench.action.openSettings',
         'cloudPipeline'
       );
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('cloudPipeline.showVersion', () => {
+      vscode.window.showInformationMessage(`${brand} version: ${versionText()}`);
     })
   );
 
