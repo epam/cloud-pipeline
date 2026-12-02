@@ -120,7 +120,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**2414_2**](Cluster_nodes/Hot_node_pools/2414/2414_2.md) | [Manual] Notify administrators if several node pools reached its max size | |
 | [**2414_3**](Cluster_nodes/Hot_node_pools/2414/2414_3.md) | [Manual] Notify administrators if node pool reached its max size - autoscaling | |
 | [**4591_1**](Cluster_nodes/Hot_node_pools/4591/4591_1.md) | [MANUAL] Node pool read access | |
-| [**4591_2**](Cluster_nodes/Hot_node_pools/4591/4591_2.md) | [MANUAL] Node pool edit access follows ownership | |
+| [**4591_2**](Cluster_nodes/Hot_node_pools/4591/4591_2.md) | [MANUAL] Node pool edit access follows its permissions | |
 | [**4591_3**](Cluster_nodes/Hot_node_pools/4591/4591_3.md) | [MANUAL] Managing a node pool's permissions | |
 | [**4591_4**](Cluster_nodes/Hot_node_pools/4591/4591_4.md) | Pool AMI and launch configuration as JSON | |
 | [**4591_5**](Cluster_nodes/Hot_node_pools/4591/4591_5.md) | [MANUAL] Node pool Mode field follows the creator's role | |
