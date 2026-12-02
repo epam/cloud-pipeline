@@ -25,6 +25,7 @@ import java.util.List;
 import org.testng.annotations.AfterClass;
 import org.testng.annotations.Test;
 
+import static com.epam.pipeline.autotests.utils.Utils.ON_DEMAND;
 import static com.epam.pipeline.autotests.utils.Json.selectProfileWithName;
 import static com.epam.pipeline.autotests.utils.Json.transferringJsonToObject;
 import static java.util.concurrent.TimeUnit.SECONDS;
@@ -35,7 +36,9 @@ public class StorageRulesTest extends AbstractAutoRemovingPipelineRunningTest {
     private static final String STORAGE_RULES_FOLDER = "storage_rules_folder";
     private static final String FILE_TO_STORE_NAME = "storage_rules_test.test";
     private static final String LAUNCH_SCRIPT = "/saveFilesScript.sh";
-    private final String priceType = C.DEFAULT_INSTANCE_PRICE_TYPE;
+    // what is checked is the output the run copies by the storage rules, not the price type: an on-demand instance
+    // does not wait on the cloud's spot capacity, which can leave the run initializing past its timeout
+    private final String priceType = ON_DEMAND;
     private final String storage = "epmcmbi-test-storage-363-" + Utils.randomSuffix();
 
     @AfterClass(alwaysRun = true)
