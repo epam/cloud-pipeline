@@ -263,9 +263,10 @@ public class NotificationsTest extends AbstractBfxPipelineTest implements Author
                     .searchForTableEntry(title)
                     .deactivate());
             deactivated = true;
-            systemEvents().click(REFRESH);
-            // without a page reload the banners change only when the GUI polls the active notifications
+            // without a page reload the banners change only when the GUI polls the active notifications, and until
+            // then the banner of the warning one covers the top right of the page, REFRESH included
             sleep(ACTIVE_NOTIFICATIONS_POLL_MILLIS);
+            systemEvents().click(REFRESH);
             groupNotifications.forEach(this::ensureNotificationIsAbsent);
         } finally {
             if (!deactivated) {
