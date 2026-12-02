@@ -368,7 +368,7 @@ describe('rendered Default-mode control set is unchanged', () => {
 });
 
 describe('edit-mode round trip is byte-identical', () => {
-  it('SAVE produces the exact pool payload plus poolType and the pool\'s own ' +
+  it('SAVE produces the exact pool payload plus poolType, without the untouched ' +
  'amiConfiguration, and the exact pre-existing schedule payload', async () => {
     const onSave = fn();
     await renderPool({
@@ -391,8 +391,8 @@ describe('edit-mode round trip is byte-identical', () => {
       poolType: 'STANDARD',
       priceType: 'SPOT',
       regionId: 1,
-      // Round-tripped through the textarea's text and back into an object.
-      amiConfiguration: {ami: 'ami-1'},
+      // Not sent: the field was not touched, and `resolveAmiConfiguration` keeps the
+      // stored value for an absent key.
       filter: {},
       autoscaled: false,
       minSize: undefined,

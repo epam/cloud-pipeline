@@ -95,9 +95,10 @@ export function parseJsonObject (text) {
 // `NodePoolManager.resolveAmiConfiguration`/`resolveLaunchConfig` keep the pool's current
 // value whenever the field is absent, and the DAO never nulls the column, so emptying the
 // textarea cannot remove a configuration - it is refused here rather than silently ignored.
-function removedConfigurationError (value, initial) {
+// `stored` is what the pool holds, never what the form merely displays.
+function removedConfigurationError (value, stored) {
   const blank = !value || !`${value}`.trim();
-  return blank && initial
+  return blank && stored
     ? 'Cannot be emptied - the stored configuration would be kept. Replace it instead'
     : undefined;
 }
@@ -113,9 +114,9 @@ export function getValidationErrors (values) {
     region,
     filters,
     amiConfiguration,
-    initialAmiConfiguration,
+    storedAmiConfiguration,
     launchConfig,
-    initialLaunchConfig,
+    storedLaunchConfig,
     autoscaled,
     minSize,
     maxSize,
@@ -147,9 +148,9 @@ export function getValidationErrors (values) {
     commitmentEndError,
     commitmentDurationError;
   const amiConfigurationError = parseJsonObject(amiConfiguration).error ||
-    removedConfigurationError(amiConfiguration, initialAmiConfiguration);
+    removedConfigurationError(amiConfiguration, storedAmiConfiguration);
   const launchConfigError = parseJsonObject(launchConfig).error ||
-    removedConfigurationError(launchConfig, initialLaunchConfig);
+    removedConfigurationError(launchConfig, storedLaunchConfig);
   if (
     Number.isNaN(Number(disk)) ||
     Number(disk) < DISK_MIN_SIZE ||
@@ -439,7 +440,9 @@ export function buildPoolPayload (values) {
     spot: priceType,
     region: regionId,
     amiConfiguration,
+    initialAmiConfiguration,
     launchConfig,
+    initialLaunchConfig,
     filters,
     autoscaled,
     minSize,
@@ -474,13 +477,19 @@ export function buildPoolPayload (values) {
       }
     }), {})
   };
-  // A blank field is omitted rather than sent as null, so a save does not clear the
-  // configuration a pool already carries.
-  const ami = parseJsonObject(amiConfiguration).value;
+  // Only a field the user actually changed is sent. `resolveAmiConfiguration` and
+  // `resolveLaunchConfig` keep the stored value when the key is absent, so an untouched
+  // field needs nothing - and sending one would make `validateReservationPoolUpdate` refuse
+  // a reservation pool whose configuration the form merely displays.
+  const ami = amiConfiguration !== initialAmiConfiguration
+    ? parseJsonObject(amiConfiguration).value
+    : undefined;
   if (ami) {
     payload.amiConfiguration = ami;
   }
-  const launch = parseJsonObject(launchConfig).value;
+  const launch = launchConfig !== initialLaunchConfig
+    ? parseJsonObject(launchConfig).value
+    : undefined;
   if (launch) {
     payload.launchConfig = launch;
   }

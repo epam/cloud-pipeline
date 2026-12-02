@@ -33,8 +33,8 @@ function canCreatePools (user) {
   return hasBlanketManageRights(user) || isNodePoolManager(user);
 }
 
-// `CheckPermissionHelper.isAllowed` grants the owner every permission whatever their roles,
-// so ownership is a capability of its own here, not a role's privilege.
+// `PermissionGrantingStrategyImpl.isGranted` passes any permission whose ACL owner sid is the
+// caller, so ownership is a capability of its own here, not a role's privilege.
 function isPoolOwner (pool, user) {
   const {owner} = pool || {};
   const {userName} = user || {};

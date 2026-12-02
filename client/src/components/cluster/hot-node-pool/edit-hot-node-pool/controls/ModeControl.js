@@ -28,7 +28,7 @@ const MODE_NAMES = {
 // `mode` is client-only: there is no backend field for it, so an existing pool
 // always loads as DEFAULT and this control is locked (via `disabled`) while editing.
 // `modes` narrows which options are offered — a non-admin's forced-future-dated Create
-// passes `['FUTURE_DATED']`, which the form then skips rendering this control for entirely.
+// passes `['FUTURE_DATED']`, and the form then renders this disabled rather than hiding it.
 function ModeControl ({value, disabled, hint, modes, onChange}) {
   return (
     <SelectInput

@@ -220,7 +220,12 @@ function EditHotNodePoolForm ({
     commitmentEnd,
     commitmentDurationDays
   } = values;
-  const futureDated = (mode || MODE_DEFAULT) === MODE_FUTURE_DATED;
+  const currentMode = mode || MODE_DEFAULT;
+  const futureDated = currentMode === MODE_FUTURE_DATED;
+  // An existing pool's mode may be one the caller does not offer - a NODE_POOL_MANAGER is
+  // offered future-dated alone, yet edits the Default pools it owns. Without an option of
+  // its own the Select falls back to showing the raw wire value.
+  const modeOptions = modes.includes(currentMode) ? modes : [currentMode, ...modes];
   const shareable = (poolType || POOL_TYPE_STANDARD) === POOL_TYPE_SHAREABLE;
   return (
     <div>
@@ -238,17 +243,14 @@ function EditHotNodePoolForm ({
         hint={hints.poolTypeHint}
         onChange={value => onChange('poolType', value)}
       />
-      {
-        modes.length > 1 ? (
-          <ModeControl
-            modes={modes}
-            value={mode || MODE_DEFAULT}
-            disabled={disabled || readOnly}
-            hint={hints.modeHint}
-            onChange={value => onChange('mode', value)}
-          />
-        ) : null
-      }
+      {/* Shown even where there is nothing to choose: the pool's kind is invisible without it. */}
+      <ModeControl
+        modes={modeOptions}
+        value={currentMode}
+        disabled={disabled || readOnly || modes.length === 1}
+        hint={hints.modeHint}
+        onChange={value => onChange('mode', value)}
+      />
       <div className={classNames(styles.sectionHeader, 'cp-divider', 'bottom')}>
         <h2>Schedule</h2>
       </div>

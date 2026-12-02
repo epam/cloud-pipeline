@@ -676,6 +676,57 @@ describe('buildPoolPayload', () => {
       });
   });
 
+  // `validateReservationPoolUpdate` refuses an `amiConfiguration` that differs from the
+  // pool's own, so a field the form only displays must not reach the payload. Omitting it
+  // keeps the stored value either way - `resolveAmiConfiguration` does that for an absent
+  // key.
+  describe('the JSON fields are sent only when they changed', () => {
+    it('omits both when the text equals what was loaded', () => {
+      const payload = buildPoolPayload(values({
+        amiConfiguration: '{"ami": "ami-1"}',
+        initialAmiConfiguration: '{"ami": "ami-1"}',
+        launchConfig: '{"cpuRequestsEnabled": true}',
+        initialLaunchConfig: '{"cpuRequestsEnabled": true}'
+      }));
+      expect(Object.keys(payload)).not.toContain('amiConfiguration');
+      expect(Object.keys(payload)).not.toContain('launchConfig');
+    });
+
+    it('sends each one once its text differs', () => {
+      const payload = buildPoolPayload(values({
+        amiConfiguration: '{"ami": "ami-2"}',
+        initialAmiConfiguration: '{"ami": "ami-1"}',
+        launchConfig: '{"cpuRequestsEnabled": false}',
+        initialLaunchConfig: '{"cpuRequestsEnabled": true}'
+      }));
+      expect(payload.amiConfiguration).toEqual({ami: 'ami-2'});
+      expect(payload.launchConfig).toEqual({cpuRequestsEnabled: false});
+    });
+
+    it('sends what a create typed, there being nothing loaded to match', () => {
+      const payload = buildPoolPayload(values({amiConfiguration: '{"ami": "ami-3"}'}));
+      expect(payload.amiConfiguration).toEqual({ami: 'ami-3'});
+    });
+
+    // A legacy pool prefills the field from `instanceImage` and reports it as the loaded
+    // text, so nothing is sent and `validateReservationPoolUpdate` has nothing to refuse.
+    it('omits the prefilled image of a pool that stores none', () => {
+      const payload = buildPoolPayload(values({
+        amiConfiguration: '{\n  "ami": "ami-legacy"\n}',
+        initialAmiConfiguration: '{\n  "ami": "ami-legacy"\n}'
+      }));
+      expect(Object.keys(payload)).not.toContain('amiConfiguration');
+    });
+
+    it('omits an emptied field rather than sending null', () => {
+      const payload = buildPoolPayload(values({
+        amiConfiguration: '',
+        initialAmiConfiguration: '{"ami": "ami-1"}'
+      }));
+      expect(Object.keys(payload)).not.toContain('amiConfiguration');
+    });
+  });
+
   it('Default mode sends poolType too (STANDARD by default, SHAREABLE_NODE when chosen), ' +
     'but no capacityReservationRequest even with every commitment field populated', () => {
     const standardPayload = buildPoolPayload(values({mode: 'DEFAULT', poolType: 'STANDARD'}));
@@ -994,7 +1045,7 @@ describe('getValidationErrors: the two JSON fields', () => {
   it('refuses a field emptied on a pool that carries a configuration', () => {
     const {valid, errors} = getValidationErrors(base({
       amiConfiguration: '',
-      initialAmiConfiguration: '{"ami": "ami-1"}'
+      storedAmiConfiguration: '{"ami": "ami-1"}'
     }));
     expect(errors.amiConfiguration)
       .toBe('Cannot be emptied - the stored configuration would be kept. Replace it instead');
@@ -1004,10 +1055,22 @@ describe('getValidationErrors: the two JSON fields', () => {
   it('refuses an emptied launchConfig the same way', () => {
     const {errors} = getValidationErrors(base({
       launchConfig: '   ',
-      initialLaunchConfig: '{"cpuRequestsEnabled": true}'
+      storedLaunchConfig: '{"cpuRequestsEnabled": true}'
     }));
     expect(errors.launchConfig)
       .toBe('Cannot be emptied - the stored configuration would be kept. Replace it instead');
+  });
+
+  // A legacy pool's image is prefilled for display, with nothing stored behind it, so
+  // clearing the field removes nothing and must not be refused.
+  it('accepts clearing a field the form only prefilled', () => {
+    const {valid, errors} = getValidationErrors(base({
+      amiConfiguration: '',
+      initialAmiConfiguration: '{"ami": "ami-legacy"}',
+      storedAmiConfiguration: undefined
+    }));
+    expect(errors.amiConfiguration).toBeUndefined();
+    expect(valid).toBe(true);
   });
 
   it('accepts a blank field on a pool that carries no configuration', () => {

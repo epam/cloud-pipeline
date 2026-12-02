@@ -151,14 +151,16 @@ test('readOnly=false leaves the Mode select enabled', () => {
 });
 
 test(
-  'allowedModes={["FUTURE_DATED"]} hides the Mode row, future-dated-only rows still render, ' +
-  'and Pool type is not disabled by a single mode (regression)',
+  'allowedModes={["FUTURE_DATED"]} disables the Mode row, future-dated-only rows still ' +
+  'render, and Pool type is not disabled by a single mode (regression)',
   () => {
     renderForm({
       allowedModes: ['FUTURE_DATED'],
       values: baseValues({mode: 'FUTURE_DATED'})
     });
-    expect(screen.queryByText('Mode:')).not.toBeInTheDocument();
+    // Named rather than hidden, so the kind of pool is visible, with nothing to choose.
+    expect(within(row('Mode:')).getByText('Future dated')).toBeInTheDocument();
+    expect(selectIsDisabled('Mode:')).toBe(true);
     expect(screen.getByText('Pool type:')).toBeInTheDocument();
     // A single-mode caller chooses its Pool type like anyone else.
     expect(selectIsDisabled('Pool type:')).toBe(false);

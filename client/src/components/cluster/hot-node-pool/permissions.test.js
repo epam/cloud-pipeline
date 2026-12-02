@@ -129,8 +129,8 @@ describe('canEditPool', () => {
     expect(canEditPool({mask: READ}, {value: nodePoolManager()})).toBe(false);
   });
 
-  // `CheckPermissionHelper.isAllowed` lets the owner through before any mask is read, so
-  // the owner needs no role and no grant of their own.
+  // `PermissionGrantingStrategyImpl.isGranted` passes the ACL owner's sid whatever the
+  // grants say, so the owner needs no role and no grant of their own.
   test('the owner may edit, whatever the mask and whatever their roles', () => {
     expect(canEditPool({owner: 'MANAGER', mask: 0}, {value: nodePoolManager()})).toBe(true);
     expect(canEditPool({owner: 'USER', mask: 0}, {value: plainUser('USER')})).toBe(true);

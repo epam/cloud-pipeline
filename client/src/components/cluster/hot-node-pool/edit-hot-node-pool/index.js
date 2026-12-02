@@ -82,8 +82,10 @@ class EditHotNodePool extends React.Component {
     prevSpot: undefined,
     amiConfiguration: undefined,
     initialAmiConfiguration: undefined,
+    storedAmiConfiguration: undefined,
     launchConfig: undefined,
     initialLaunchConfig: undefined,
+    storedLaunchConfig: undefined,
     name: undefined,
     initialName: undefined,
     region: undefined,
@@ -249,9 +251,10 @@ class EditHotNodePool extends React.Component {
       // Used as loaded: rebuilding it from `currentUserName` would rewrite another user's
       // pool to whoever opened it.
       const mappedFilters = mapFilters(filters);
-      // `resolveAmiConfiguration` back-fills a blank `ami` from the deprecated
-      // `instanceImage`, which this form no longer sends - so a pool carrying only that
-      // field shows it here, and a save keeps the image instead of blanking it.
+      // Shown, not stored: a pool whose image came from the deprecated `instanceImage`
+      // would otherwise display none, the form having dropped that field. The column
+      // survives every update, so this is visibility alone - and the text counts as
+      // unchanged, which is what keeps it out of the payload.
       const amiConfigurationText = amiConfiguration || !instanceImage
         ? formatJson(amiConfiguration)
         : formatJson({ami: instanceImage});
@@ -303,8 +306,10 @@ class EditHotNodePool extends React.Component {
         initialSpot: priceType,
         amiConfiguration: amiConfigurationText,
         initialAmiConfiguration: amiConfigurationText,
+        storedAmiConfiguration: formatJson(amiConfiguration),
         launchConfig: formatJson(launchConfig),
         initialLaunchConfig: formatJson(launchConfig),
+        storedLaunchConfig: formatJson(launchConfig),
         name,
         initialName: name,
         region: regionId,
@@ -387,8 +392,10 @@ class EditHotNodePool extends React.Component {
         initialSpot: undefined,
         amiConfiguration: undefined,
         initialAmiConfiguration: undefined,
+        storedAmiConfiguration: undefined,
         launchConfig: undefined,
         initialLaunchConfig: undefined,
+        storedLaunchConfig: undefined,
         name: undefined,
         initialName: undefined,
         region: undefined,
@@ -420,6 +427,8 @@ class EditHotNodePool extends React.Component {
           name: false,
           region: false,
           filters: false,
+          amiConfiguration: false,
+          launchConfig: false,
           autoscaled: false,
           minSize: false,
           maxSize: false,

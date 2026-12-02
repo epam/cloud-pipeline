@@ -350,12 +350,14 @@ test('a forced-future-dated create never auto-selects the Spot price type', asyn
 });
 
 test(
-  'allowedModes=["FUTURE_DATED"]: opens forced into future-dated mode, with no Mode row, ' +
- 'the Run owner criterion already seeded and the Filters panel enabled',
+  'allowedModes=["FUTURE_DATED"]: opens forced into future-dated mode, with the Mode row ' +
+ 'disabled, the Run owner criterion already seeded and the Filters panel enabled',
   async () => {
     await renderPool({allowedModes: ['FUTURE_DATED']});
 
-    expect(screen.queryByText('Mode:')).not.toBeInTheDocument();
+    // Shown, so the user can see which kind of pool they are creating, with nothing to pick.
+    expect(within(row('Mode:')).getByText('Future dated')).toBeInTheDocument();
+    expect(selectIsDisabled('Mode:')).toBe(true);
     expect(within(row('Pool type:')).getByText('Standard')).toBeInTheDocument();
     // A forced-future-dated Create chooses its Pool type like anyone else.
     expect(selectIsDisabled('Pool type:')).toBe(false);
@@ -553,6 +555,15 @@ test('updateFromProps maps every field from the pool payload', async () => {
   expect(screen.getByText('env:')).toBeInTheDocument();
   expect(screen.getByText('prod')).toBeInTheDocument();
   expect(screen.getByText('Starts on:')).toBeInTheDocument();
+});
+
+// A NODE_POOL_MANAGER is offered future-dated alone, yet edits the Default pools it owns:
+// without an option of its own the Select would show the raw `DEFAULT` instead.
+test('a Default pool edited by a future-dated-only caller still reads "Default"', async () => {
+  await renderPool({pool: fullPool(), allowedModes: ['FUTURE_DATED']});
+
+  expect(within(row('Mode:')).getByText('Default')).toBeInTheDocument();
+  expect(selectIsDisabled('Mode:')).toBe(true);
 });
 
 test(
@@ -820,6 +831,28 @@ test(
     expect(payload.priceType).toBe('ON_DEMAND');
     expect(schedulePayload).toBeUndefined();
     expect(api.calls.every(c => !/nodeSchedule/.test(c.path))).toBe(true);
+  }
+);
+
+// `validateReservationPoolUpdate` refuses an `amiConfiguration` differing from the pool's
+// own, and a legacy pool stores none - so sending the prefilled image would make every
+// SAVE on such a pool fail.
+test(
+  'SAVE on a reservation pool holding only the deprecated instanceImage sends no ' +
+ 'amiConfiguration',
+  async () => {
+    const onSave = fn();
+    const pool = reservationPool({amiConfiguration: undefined, instanceImage: 'ami-legacy'});
+    await renderPool({pool, onSave});
+
+    expect(within(row('AMI Configuration:')).getByRole('textbox'))
+      .toHaveValue('{\n  "ami": "ami-legacy"\n}');
+
+    await click(screen.getByText('SAVE'));
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    const [payload] = onSave.mock.calls[0];
+    expect(Object.keys(payload)).not.toContain('amiConfiguration');
   }
 );
 

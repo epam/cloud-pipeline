@@ -263,15 +263,17 @@ test('NODE_POOL_MANAGER: the edit button on an owned pool opens the pool form', 
 
 test(
   'NODE_POOL_MANAGER: Create opens the modal forced into future-dated mode end to end - ' +
-  'no Mode row, an enabled Pool type, the seeded Run owner criterion with Filters enabled, ' +
-  'and the search-window controls',
+  'a disabled Mode row naming it, an enabled Pool type, the seeded Run owner criterion ' +
+  'with Filters enabled, and the search-window controls',
   async () => {
     await renderCluster(nodePoolManager);
 
     await click(screen.getByText('Create'));
 
     await waitFor(() => expect(screen.getByText('Pool type:')).toBeInTheDocument());
-    expect(screen.queryByText('Mode:')).not.toBeInTheDocument();
+    // The kind of pool being created is named on the form, with nothing to choose.
+    expect(within(row('Mode:')).getByText('Future dated')).toBeInTheDocument();
+    expect(selectIsDisabled('Mode:')).toBe(true);
     // Pool type is not locked by a single-mode caller: a ROLE_NODE_POOL_MANAGER's
     // forced-future-dated Create chooses it like anyone else.
     expect(selectIsDisabled('Pool type:')).toBe(false);
