@@ -22,6 +22,8 @@ import com.epam.pipeline.entity.cluster.pool.NodePool;
 import com.epam.pipeline.entity.cluster.pool.NodePoolUsage;
 import com.epam.pipeline.manager.cluster.pool.NodePoolManager;
 import com.epam.pipeline.manager.cluster.pool.NodePoolUsageService;
+import com.epam.pipeline.manager.security.acl.AclMask;
+import com.epam.pipeline.manager.security.acl.AclMaskList;
 import com.epam.pipeline.security.acl.AclExpressions;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PostAuthorize;
@@ -40,16 +42,19 @@ public class NodePoolApiService {
     private final NodePoolUsageService nodePoolUsageService;
 
     @PostFilter(AclExpressions.NODE_POOL_READ_FILTER)
+    @AclMaskList
     public List<NodePool> loadAll(final boolean loadStatus) {
         return nodeManager.loadAll(loadStatus);
     }
 
     @PostFilter(AclExpressions.NODE_POOL_READ_FILTER)
+    @AclMaskList
     public List<NodePool> filter(final NodePoolFilterVO filter) {
         return nodeManager.filter(filter);
     }
 
     @PostAuthorize(AclExpressions.NODE_POOL_RETURN_OBJECT_READ)
+    @AclMask
     public NodePool load(final Long poolId) {
         return nodeManager.load(poolId);
     }
@@ -59,7 +64,14 @@ public class NodePoolApiService {
         return nodeManager.create(vo);
     }
 
+    /**
+     * {@code @AclSync} on {@link NodePoolManager} already settles the mask of a created pool - the
+     * owner's, so all permissions - and of a deleted one, which is {@code null}. An updated pool
+     * gets nothing from there: that advice stops before the mask for an entity without a parent,
+     * which every pool is. So an update needs its own.
+     */
     @PreAuthorize(AclExpressions.NODE_POOL_ID_WRITE)
+    @AclMask
     public NodePool update(final Long id, final NodePoolVO vo) {
         return nodeManager.update(id, vo);
     }
