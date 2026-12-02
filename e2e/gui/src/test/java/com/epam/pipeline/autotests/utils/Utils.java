@@ -48,6 +48,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -329,22 +330,48 @@ public class Utils {
      * then stays signed in for every class that runs after it, and that exception hides the test's own. The close
      * (x) of a modal closes it as its Cancel does; Escape is the fallback for a modal without one (it does not reach
      * a modal whose search field takes the keys, as Select system parameter's does). No wait when none is open.
+     * A modal that was just closed (a permissions dialog's closeAll, say) still shows for its animation: only one
+     * still open after it is closed here. This never throws: a modal that goes away meanwhile is fine.
      */
     public static void closeOpenModals() {
         for (int attempt = 0; attempt < 3; attempt++) {
-            final ElementsCollection open = $$(byClassName("ant-modal-wrap")).filter(visible);
+            if (openModals().isEmpty()) {
+                return;
+            }
+            sleep(1, SECONDS);
+            final List<WebElement> open = openModals();
             if (open.isEmpty()) {
                 return;
             }
-            final SelenideElement close = open.last().find(byClassName("ant-modal-close"));
             System.out.println("[WARN] closing a modal an earlier step left open");
-            if (close.is(visible)) {
-                close.click();
-            } else {
-                actions().sendKeys(Keys.ESCAPE).perform();
+            try {
+                final List<WebElement> close = open.get(open.size() - 1)
+                        .findElements(org.openqa.selenium.By.className("ant-modal-close"));
+                if (!close.isEmpty() && close.get(0).isDisplayed()) {
+                    close.get(0).click();
+                } else {
+                    actions().sendKeys(Keys.ESCAPE).perform();
+                }
+            } catch (RuntimeException e) {
+                System.out.println("[WARN] the modal could not be closed: " + e.getMessage());
             }
             sleep(1, SECONDS);
         }
+    }
+
+    // a fixed list of the shown modals: a Selenide collection re-reads the page, so its size can change between calls
+    private static List<WebElement> openModals() {
+        final List<WebElement> open = new ArrayList<>();
+        for (final WebElement wrap : getWebDriver().findElements(org.openqa.selenium.By.className("ant-modal-wrap"))) {
+            try {
+                if (wrap.isDisplayed()) {
+                    open.add(wrap);
+                }
+            } catch (RuntimeException e) {
+                // gone from the page meanwhile
+            }
+        }
+        return open;
     }
 
     /**

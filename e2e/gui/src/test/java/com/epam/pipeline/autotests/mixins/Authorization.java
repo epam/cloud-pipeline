@@ -61,6 +61,20 @@ public interface Authorization extends Navigation {
     default NavigationMenuAO loginAs(Account account) {
         if (impersonateMode()) {
             if (C.LOGIN.equalsIgnoreCase(account.login)) {
+                // the admin is the browser's own session: a logoutIfNeeded() before swallows a failed stop of an
+                // impersonation, and the admin's steps would then run as the impersonated user
+                Utils.closeOpenModals();
+                boolean impersonated;
+                try {
+                    impersonated = isImpersonated();
+                } catch (RuntimeException e) {
+                    // no page of the platform open yet (a fresh browser): nothing to stop
+                    impersonated = false;
+                }
+                if (impersonated) {
+                    System.out.println("[WARN] still impersonating a user where the admin is expected: stopping it");
+                    stopImpersonation();
+                }
                 return new NavigationMenuAO();
             }
             impersonateAs(account.login);
