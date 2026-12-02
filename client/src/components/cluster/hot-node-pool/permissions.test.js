@@ -121,12 +121,19 @@ describe('canEditPool', () => {
       .toBe(true);
   });
 
-  // The mask cannot be trusted: with no `@AclMask` on the pool read methods it arrives as
-  // the all-permissions default, which would enable Edit for every viewer.
-  test('no mask bit earns an edit, WRITE included', () => {
-    expect(canEditPool({mask: WRITE}, {value: plainUser()})).toBe(false);
-    expect(canEditPool({mask: 15}, {value: plainUser()})).toBe(false);
-    expect(canEditPool({mask: READ}, {value: nodePoolManager()})).toBe(false);
+  test('a WRITE grant earns an edit on a pool owned by somebody else', () => {
+    expect(canEditPool({owner: 'SOMEONE_ELSE', mask: WRITE}, {value: plainUser('USER')}))
+      .toBe(true);
+    expect(canEditPool({owner: 'SOMEONE_ELSE', mask: 15}, {value: plainUser('USER')}))
+      .toBe(true);
+  });
+
+  test('a READ grant alone, or no mask at all, earns no edit', () => {
+    expect(canEditPool({owner: 'SOMEONE_ELSE', mask: READ}, {value: plainUser('USER')}))
+      .toBe(false);
+    expect(canEditPool({owner: 'SOMEONE_ELSE', mask: 0}, {value: plainUser('USER')}))
+      .toBe(false);
+    expect(canEditPool({owner: 'SOMEONE_ELSE'}, {value: nodePoolManager()})).toBe(false);
   });
 
   // `PermissionGrantingStrategyImpl.isGranted` passes the ACL owner's sid whatever the
@@ -144,6 +151,13 @@ describe('canEditPool', () => {
   test('a NODE_POOL_MANAGER may not edit a pool owned by somebody else', () => {
     expect(canEditPool({owner: 'SOMEONE_ELSE', mask: 0}, {value: nodePoolManager()}))
       .toBe(false);
+  });
+
+  // `openEditPoolModal` requires `canReadPool`, which needs a loaded user, so a WRITE bit
+  // read before the user arrives would render an Edit button that does nothing.
+  test('an unloaded user may not edit, whatever the mask', () => {
+    expect(canEditPool({mask: WRITE}, undefined)).toBe(false);
+    expect(canEditPool({mask: 15}, {loaded: false, value: undefined})).toBe(false);
   });
 
   test('a pool with neither owner nor mask is editable by nobody but an admin', () => {
@@ -222,7 +236,7 @@ describe('canDeletePool', () => {
     expect(canDeletePool({mask: 0}, {value: {admin: true}})).toBe(true);
   });
 
-  // The same untrusted mask `canEditPool` refuses to read.
+  // A maskless pool arrives with the all-permissions default, OWNER bit included.
   test('no mask bit earns a delete, OWNER included', () => {
     expect(canDeletePool({mask: OWNER}, {value: plainUser()})).toBe(false);
     expect(canDeletePool({mask: 15}, {value: plainUser()})).toBe(false);

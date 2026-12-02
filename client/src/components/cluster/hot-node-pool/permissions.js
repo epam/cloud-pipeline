@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import roleModel from '../../../utils/roleModel';
 import {
   isAdmin,
   isClusterReader,
@@ -74,16 +75,20 @@ export function canReadPool (pool, authenticatedUserInfo) {
   return !!pool && !!currentUser(authenticatedUserInfo);
 }
 
-// `NODE_POOL_ID_WRITE` also accepts a per-pool WRITE grant, which this cannot see: the pool
-// read methods carry no `@AclMask`, so `mask` arrives as the all-permissions default and
-// would enable Edit for anyone who can merely list the pool.
+// `NODE_POOL_ID_WRITE`. `getPermissionsMask` singles out ADMIN alone, so a RUN_ADMIN gets 0
+// on a pool it does not own, and a pool with no ACL row answers only through `owner`.
 export function canEditPool (pool, authenticatedUserInfo) {
   const user = currentUser(authenticatedUserInfo);
-  return hasBlanketManageRights(user) || isPoolOwner(pool, user);
+  if (!user) {
+    return false;
+  }
+  return hasBlanketManageRights(user) ||
+    roleModel.writeAllowed(pool) ||
+    isPoolOwner(pool, user);
 }
 
-// `NODE_POOL_ID_OWNER`, read through the `owner` field for the same reason `canEditPool`
-// does. Whether the delete needs forcing is `needsForceToDeletePool`'s question.
+// `NODE_POOL_ID_OWNER`, read through `owner` rather than the mask's OWNER bit: the
+// all-permissions default a maskless pool arrives with sets that bit too.
 export function canDeletePool (pool, authenticatedUserInfo) {
   const user = currentUser(authenticatedUserInfo);
   return hasBlanketManageRights(user) || isPoolOwner(pool, user);

@@ -192,10 +192,27 @@ test('a viewer gets the view button, and the form opens disabled', async () => {
   await click(screen.getByText('CLOSE'));
 });
 
-// The pool read methods carry no `@AclMask`, so every pool arrives with the
-// all-permissions default - which must not become an edit or a delete button.
-test('a full mask on a pool owned by somebody else earns neither button', async () => {
-  await renderCluster(nonAdmin, {}, {...myPool, owner: 'SOMEONE_ELSE', mask: 15});
+// `NODE_POOL_ID_WRITE` accepts a per-pool WRITE grant, while `NODE_POOL_ID_OWNER` behind the
+// delete does not.
+test('a WRITE grant earns the edit button, and an editable form, but no delete', async () => {
+  await renderCluster(nonAdmin, {}, {...myPool, owner: 'SOMEONE_ELSE', mask: 2});
+
+  const card = screen.getByText('my-pool').closest('.cp-hot-node-pool');
+  expect(card.querySelectorAll('.anticon-edit').length).toBe(1);
+  expect(card.querySelectorAll('.anticon-eye-o').length).toBe(0);
+  expect(card.querySelectorAll('.anticon-delete').length).toBe(0);
+
+  await click(card.querySelector('.anticon-edit').closest('button'));
+
+  await waitFor(() => expect(screen.getByText('Pool name:')).toBeInTheDocument());
+  expect(within(row('Pool name:')).getByRole('textbox')).not.toBeDisabled();
+  expect(screen.getByText('SAVE')).toBeInTheDocument();
+
+  await click(screen.getByText('CANCEL'));
+});
+
+test('a READ grant alone earns the view button only', async () => {
+  await renderCluster(nonAdmin, {}, {...myPool, owner: 'SOMEONE_ELSE', mask: 1});
 
   const card = screen.getByText('my-pool').closest('.cp-hot-node-pool');
   expect(card.querySelectorAll('.anticon-eye-o').length).toBe(1);
