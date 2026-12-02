@@ -87,6 +87,17 @@ describe('CloudPipelineApi', () => {
     });
   });
 
+  describe('getAppInfo', () => {
+    it('returns the platform version and the commits of its components', async () => {
+      const info = { version: '0.16.0.1', components: { 'vscode-cloud-pipeline': 'abc' } };
+      reply = () => ok(info);
+
+      assert.deepEqual(await api.getAppInfo(), info);
+      assert.equal(requests[0].method, 'GET');
+      assert.equal(requests[0].url, '/pipeline/restapi/app/info');
+    });
+  });
+
   describe('loadUserMetadata', () => {
     const metadata = {
       entity: { entityId: 7, entityClass: 'PIPELINE_USER' },

@@ -62,6 +62,9 @@ export const Uri = {
   from(components: { scheme: string; authority?: string; path?: string }): object {
     return { ...components };
   },
+  file(path: string): { scheme: string; path: string } {
+    return { scheme: 'file', path };
+  },
 };
 
 export const commands = {
