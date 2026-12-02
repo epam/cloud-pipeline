@@ -26,7 +26,9 @@ import {
   getCapacityReservationStatus,
   getReservationDisplayInstanceCount,
   humanizeReservationStatus,
-  needsForceToDeletePool
+  needsForceToDeletePool,
+  formatJson,
+  parseJsonObject
 } from './helpers';
 import {
   COMMITMENT_DATE_TIME_FORMAT,
@@ -59,11 +61,9 @@ function baseValues (overrides = {}) {
   };
 }
 
-// Now-relative fixtures: the backend's lead-time/duration rules are relative to "now",
-// so a fixed past date (like the old `'2026-01-01 10:00:00.000'`) would fail them. `fmt`
-// formats a moment through the backend's own wire format; `inDays` is "N days from now,
-// in that format"; `futureDatedValues` is a fully valid future-dated values object a
-// single field can be overridden from.
+// The backend's lead-time and duration rules are relative to "now", so a fixed date would
+// fail them. `fmt` formats a moment in the backend's wire format, `inDays` is "N days from
+// now" in it, and `futureDatedValues` is a valid future-dated values object to override.
 const fmt = (m) => m.format(COMMITMENT_DATE_TIME_FORMAT);
 const inDays = (days) => fmt(moment().add(days, 'days'));
 const futureDatedValues = (overrides = {}) => baseValues({
@@ -329,9 +329,8 @@ describe('getValidationErrors', () => {
     it(
       'does not block an existing future-dated pool whose count legitimately loads as 0',
       () => {
-        // `NodePoolManager.create` stores a reservation pool with count 0 until the
-        // reservation is activated, so SAVE must not be blocked by it on an existing
-        // pool - the Count input is disabled and round-trips the value unchanged.
+        // A reservation pool is stored with count 0 until activation, so SAVE must not
+        // block on it.
         const {valid, errors} = getValidationErrors(
           futureDatedValues({count: 0, isExistingReservation: true})
         );
@@ -422,8 +421,10 @@ describe('isModified', () => {
       initialCount: 1,
       spot: 'SPOT',
       initialSpot: 'SPOT',
-      instanceImage: undefined,
-      initialInstanceImage: undefined,
+      amiConfiguration: undefined,
+      initialAmiConfiguration: undefined,
+      launchConfig: undefined,
+      initialLaunchConfig: undefined,
       name: 'pool',
       initialName: 'pool',
       region: 1,
@@ -455,7 +456,8 @@ describe('isModified', () => {
     ['count', 2],
     ['instanceType', 'm5.2xlarge'],
     ['spot', 'ON_DEMAND'],
-    ['instanceImage', 'ami-1'],
+    ['amiConfiguration', '{"ami": "ami-1"}'],
+    ['launchConfig', '{"cpuRequestsEnabled": true}'],
     ['name', 'renamed'],
     ['region', 2]
   ])('is true when %s changes', (field, value) => {
@@ -463,8 +465,7 @@ describe('isModified', () => {
   });
 
   it('ignores minSize/maxSize/thresholds/scaleStep while not autoscaled', () => {
-    // unmodified() already sets these to differ from their initial* counterparts
-    // while autoscaled stays false — this is the quirk under test.
+    // `unmodified()` already sets these to differ while autoscaled stays false.
     expect(isModified(unmodified())).toBe(false);
   });
 
@@ -573,7 +574,6 @@ describe('buildPoolPayload', () => {
       name: 'pool',
       spot: 'SPOT',
       region: 1,
-      instanceImage: 'ami-1',
       filters: {operator: 'AND', filters: []},
       autoscaled: false,
       minSize: 2,
@@ -718,10 +718,8 @@ describe('buildSchedulePayload', () => {
     expect(payload.scheduleEntries.every(e => !('id' in e))).toBe(true);
   });
 
-  // Pins the future-dated-mode regression at the helper level, since driving the real
-  // DatePickers through the UI to reach a savable future-dated state is impractical
-  // under antd 2.13.14 (see index.test.js's "no schedule request" test for the matching
-  // UI-level, weaker check).
+  // At the helper level: antd 2.13.14's DatePickers cannot be driven to a savable
+  // future-dated state through the UI.
   it('is undefined for a future-dated pool: nothing in the future-dated UI can add a schedule' +
     ' entry', () => {
     expect(buildSchedulePayload(futureDatedValues())).toBeUndefined();
@@ -916,5 +914,123 @@ describe('needsForceToDeletePool', () => {
     'FINALIZING'
   ])('is true while the reservation still holds, or may hold, capacity (%s)', (status) => {
     expect(needsForceToDeletePool(futureDatedPool, {status})).toBe(true);
+  });
+});
+
+describe('formatJson', () => {
+  it('pretty-prints an object for the textarea', () => {
+    expect(formatJson({ami: 'ami-1'})).toBe('{\n  "ami": "ami-1"\n}');
+  });
+
+  // An empty textarea rather than the text "null" or "undefined".
+  it('leaves a missing configuration undefined', () => {
+    expect(formatJson(undefined)).toBeUndefined();
+    expect(formatJson(null)).toBeUndefined();
+  });
+});
+
+describe('parseJsonObject', () => {
+  it('parses an object', () => {
+    expect(parseJsonObject('{"ami": "ami-1"}')).toEqual({value: {ami: 'ami-1'}});
+  });
+
+  it('treats blank text and whitespace as nothing to send', () => {
+    expect(parseJsonObject(undefined)).toEqual({value: undefined});
+    expect(parseJsonObject('')).toEqual({value: undefined});
+    expect(parseJsonObject('   \n ')).toEqual({value: undefined});
+  });
+
+  it('reports malformed JSON', () => {
+    expect(parseJsonObject('{"ami":').error).toBe('Invalid JSON');
+    expect(parseJsonObject('not json').error).toBe('Invalid JSON');
+  });
+
+  // The API's field is an object, so these would be refused there.
+  it('rejects valid JSON that is not an object', () => {
+    expect(parseJsonObject('[1, 2]').error).toBe('A JSON object is expected');
+    expect(parseJsonObject('"text"').error).toBe('A JSON object is expected');
+    expect(parseJsonObject('42').error).toBe('A JSON object is expected');
+    expect(parseJsonObject('null').error).toBe('A JSON object is expected');
+  });
+});
+
+describe('getValidationErrors: the two JSON fields', () => {
+  function base (overrides = {}) {
+    return {
+      disk: 50,
+      instanceType: 'm5.xlarge',
+      dockerImages: [],
+      schedule: [],
+      count: 1,
+      name: 'pool',
+      region: 1,
+      labels: [],
+      mode: 'DEFAULT',
+      ...overrides
+    };
+  }
+
+  it('accepts both blank', () => {
+    const {valid, errors} = getValidationErrors(base());
+    expect(errors.amiConfiguration).toBeUndefined();
+    expect(errors.launchConfig).toBeUndefined();
+    expect(valid).toBe(true);
+  });
+
+  it('blocks SAVE on malformed amiConfiguration', () => {
+    const {valid, errors} = getValidationErrors(base({amiConfiguration: '{'}));
+    expect(errors.amiConfiguration).toBe('Invalid JSON');
+    expect(valid).toBe(false);
+  });
+
+  it('blocks SAVE on malformed launchConfig', () => {
+    const {valid, errors} = getValidationErrors(base({launchConfig: '{'}));
+    expect(errors.launchConfig).toBe('Invalid JSON');
+    expect(valid).toBe(false);
+  });
+
+  // The API keeps the stored configuration when the field is absent, so the form must not
+  // let a user believe emptying the textarea removed it.
+  it('refuses a field emptied on a pool that carries a configuration', () => {
+    const {valid, errors} = getValidationErrors(base({
+      amiConfiguration: '',
+      initialAmiConfiguration: '{"ami": "ami-1"}'
+    }));
+    expect(errors.amiConfiguration)
+      .toBe('Cannot be emptied - the stored configuration would be kept. Replace it instead');
+    expect(valid).toBe(false);
+  });
+
+  it('refuses an emptied launchConfig the same way', () => {
+    const {errors} = getValidationErrors(base({
+      launchConfig: '   ',
+      initialLaunchConfig: '{"cpuRequestsEnabled": true}'
+    }));
+    expect(errors.launchConfig)
+      .toBe('Cannot be emptied - the stored configuration would be kept. Replace it instead');
+  });
+
+  it('accepts a blank field on a pool that carries no configuration', () => {
+    const {valid, errors} = getValidationErrors(base({amiConfiguration: ''}));
+    expect(errors.amiConfiguration).toBeUndefined();
+    expect(valid).toBe(true);
+  });
+
+  it('accepts a replacement for a configuration the pool already carries', () => {
+    const {valid} = getValidationErrors(base({
+      amiConfiguration: '{"ami": "ami-2"}',
+      initialAmiConfiguration: '{"ami": "ami-1"}'
+    }));
+    expect(valid).toBe(true);
+  });
+
+  it('accepts any object, whatever keys it holds', () => {
+    const {valid, errors} = getValidationErrors(base({
+      amiConfiguration: '{"anything": {"nested": true}}',
+      launchConfig: '{"whatever": 1}'
+    }));
+    expect(errors.amiConfiguration).toBeUndefined();
+    expect(errors.launchConfig).toBeUndefined();
+    expect(valid).toBe(true);
   });
 });

@@ -102,8 +102,27 @@ const commitmentDurationHint = (
   </div>
 );
 
+const amiConfigurationHint = (
+  <div>
+    The image the pool's nodes launch from, and what is applied on top of it, as a<br />
+    JSON object. A key the API does not know is dropped without an error, so check<br />
+    the names against the documentation.
+  </div>
+);
+
+const launchConfigHint = (
+  <div>
+    How the pool's nodes launch runs - container placement and the resources a run may<br />
+    ask of a node - as a JSON object. The API refuses a key it does not know.<br />
+    Only a <b>Shareable node</b> pool keeps one, so the field is available for that
+    <b>Pool type</b> alone.
+  </div>
+);
+
 export {
   autoScaledHint,
+  amiConfigurationHint,
+  launchConfigHint,
   minSizeHint,
   maxSizeHint,
   scaleDownThresholdHint,

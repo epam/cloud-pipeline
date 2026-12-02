@@ -36,10 +36,8 @@ import {
   RESERVATION_TERMINAL_STATUSES
 } from './constants';
 
-// A new future-dated pool opens with its creator as the run owner - a default the
-// user may edit or remove, not a derived or enforced value. It is the already
-// backend-supported RUN_OWNER/EQUAL criterion, sent in the payload exactly like a
-// hand-made filter.
+// The backend's own RUN_OWNER/EQUAL criterion, sent like a hand-made filter - a default
+// the user may edit or remove, not an enforced value.
 export function buildRunOwnerFilter (userName) {
   return {
     operator: 'AND',
@@ -67,6 +65,43 @@ export function arraysAreEqual (a, b) {
   return true;
 }
 
+// Re-serialized for the textarea so an object from the API arrives readable, and a pool
+// with no configuration gets an empty field rather than the text "null".
+export function formatJson (value) {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  return JSON.stringify(value, null, 2);
+}
+
+// `{value}` for a blank or well-formed object, `{error}` otherwise. The API's field is a
+// JSON object, so an array or a scalar is refused here rather than sent.
+export function parseJsonObject (text) {
+  if (!text || !`${text}`.trim()) {
+    return {value: undefined};
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (e) {
+    return {error: 'Invalid JSON'};
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return {error: 'A JSON object is expected'};
+  }
+  return {value: parsed};
+}
+
+// `NodePoolManager.resolveAmiConfiguration`/`resolveLaunchConfig` keep the pool's current
+// value whenever the field is absent, and the DAO never nulls the column, so emptying the
+// textarea cannot remove a configuration - it is refused here rather than silently ignored.
+function removedConfigurationError (value, initial) {
+  const blank = !value || !`${value}`.trim();
+  return blank && initial
+    ? 'Cannot be emptied - the stored configuration would be kept. Replace it instead'
+    : undefined;
+}
+
 export function getValidationErrors (values) {
   const {
     disk,
@@ -77,6 +112,10 @@ export function getValidationErrors (values) {
     name,
     region,
     filters,
+    amiConfiguration,
+    initialAmiConfiguration,
+    launchConfig,
+    initialLaunchConfig,
     autoscaled,
     minSize,
     maxSize,
@@ -107,6 +146,10 @@ export function getValidationErrors (values) {
     commitmentStartError,
     commitmentEndError,
     commitmentDurationError;
+  const amiConfigurationError = parseJsonObject(amiConfiguration).error ||
+    removedConfigurationError(amiConfiguration, initialAmiConfiguration);
+  const launchConfigError = parseJsonObject(launchConfig).error ||
+    removedConfigurationError(launchConfig, initialLaunchConfig);
   if (
     Number.isNaN(Number(disk)) ||
     Number(disk) < DISK_MIN_SIZE ||
@@ -201,15 +244,11 @@ export function getValidationErrors (values) {
       countError = `Count should be a positive value or zero (pool is disabled)`;
     }
   }
-  // Future-dated pools reserve a single one-time window. These are the backend's own
-  // `NodePoolValidator` rules, pre-validated here so the user sees them before the
-  // request. The minimum-32-vCPU and allowed-instance-family rules are intentionally
-  // left to the backend: both need async lookups this form does not have.
+  // `NodePoolValidator`'s own rules for the one-time window, checked here so the user sees
+  // them first. Its vCPU and instance-family rules stay there: both need async lookups.
   if (mode === MODE_FUTURE_DATED) {
-    // An existing reservation's window cannot be changed through this endpoint, so
-    // there is nothing to validate here, and SAVE must not be blocked by three fields
-    // the form intentionally leaves empty for an existing reservation pool (the
-    // requested duration is never echoed back by GET).
+    // The window cannot be changed through this endpoint, and GET never echoes the
+    // requested duration back, so SAVE must not be blocked by three empty fields.
     if (!isExistingReservation) {
       const start = moment(commitmentStart, COMMITMENT_DATE_TIME_FORMAT, true);
       const end = moment(commitmentEnd, COMMITMENT_DATE_TIME_FORMAT, true);
@@ -219,9 +258,8 @@ export function getValidationErrors (values) {
       } else if (!start.isAfter(now)) {
         commitmentStartError = 'Search from date should be in the future';
       } else {
-        // Matches `ChronoUnit.DAYS.between` on the backend: `Math.floor` on the
-        // fractional diff, not a plain integer `diff(now, 'days')` (which truncates
-        // toward zero and happens to agree here, but is not the same operation).
+        // Matches `ChronoUnit.DAYS.between`: `Math.floor` on the fractional diff, not
+        // `diff(now, 'days')`, which truncates toward zero.
         const leadDays = Math.floor(start.diff(now, 'days', true));
         if (leadDays < MIN_RESERVATION_LEAD_DAYS || leadDays > MAX_RESERVATION_LEAD_DAYS) {
           commitmentStartError = 'Search from date should be between ' +
@@ -255,10 +293,8 @@ export function getValidationErrors (values) {
         commitmentDurationError = 'Duration should fit between "Search from" and "Search until"';
       }
     }
-    // The backend enforces count >= 1 on the reservation request, but it then stores
-    // the pool with count 0 until the reservation is activated - so an existing
-    // future-dated pool legitimately loads with 0 and SAVE must not be blocked by it
-    // (its Count input is disabled and round-trips unchanged anyway).
+    // The backend stores the pool with count 0 until the reservation activates, so an
+    // existing future-dated pool legitimately loads with 0 and SAVE must not block on it.
     if (!isExistingReservation && (Number.isNaN(Number(count)) ||
         Number(count) < RESERVATION_COUNT_MIN_SIZE)) {
       countError = 'Count should be at least 1 for a Future dated pool';
@@ -271,6 +307,8 @@ export function getValidationErrors (values) {
     labelsError = 'There are duplicate node labels';
   }
   const valid = !diskError &&
+    !amiConfigurationError &&
+    !launchConfigError &&
     !instanceTypeError &&
     !dockerImagesError &&
     !scheduleError &&
@@ -291,6 +329,8 @@ export function getValidationErrors (values) {
     valid,
     errors: {
       disk: diskError,
+      amiConfiguration: amiConfigurationError,
+      launchConfig: launchConfigError,
       instanceType: instanceTypeError,
       dockerImages: dockerImagesError,
       schedule: scheduleError,
@@ -325,8 +365,10 @@ export function isModified (values) {
     initialCount,
     spot,
     initialSpot,
-    instanceImage,
-    initialInstanceImage,
+    amiConfiguration,
+    initialAmiConfiguration,
+    launchConfig,
+    initialLaunchConfig,
     name,
     initialName,
     region,
@@ -355,7 +397,8 @@ export function isModified (values) {
     ) ||
     !compareSchedulesArray(schedule, initialSchedule) ||
     spot !== initialSpot ||
-    instanceImage !== initialInstanceImage ||
+    amiConfiguration !== initialAmiConfiguration ||
+    launchConfig !== initialLaunchConfig ||
     name !== initialName ||
     region !== initialRegion ||
     !filtersAreEqual(filters, initialFilters) ||
@@ -367,18 +410,14 @@ export function isModified (values) {
     (autoscaled && Number(scaleStep) !== Number(initialScaleStep));
 }
 
-// The form carries the duration in whole days (`commitmentDurationDays`), the unit a
-// user reasons about; the backend's `commitmentDuration` field is seconds, so the
-// conversion happens exactly once, here, on the way out. `instancePlatform`/`originId`
-// are deliberately not sent (the backend defaults `instancePlatform` to `Linux/UNIX`).
+// The form's duration is whole days, the backend's `commitmentDuration` is seconds, and
+// this is the single conversion point. `instancePlatform`/`originId` are left to default.
 export function buildCapacityReservationRequest (values) {
   const {commitmentStart, commitmentEnd, commitmentDurationDays} = values;
   return {
     reservationType: RESERVATION_TYPE_FUTURE_DATED,
-    // Re-formatting through `moment` (rather than passing the string straight through)
-    // normalizes whatever the picker produced into the backend's exact pattern,
-    // including the mandatory `.SSS`. Never append a `Z` and never call `.utc()` — the
-    // backend field is a zone-less local datetime.
+    // Normalizes the picker's output into the backend's pattern, `.SSS` included. Never
+    // append a `Z` or call `.utc()`: the backend field is a zone-less local datetime.
     requestedStartDate: moment(commitmentStart, COMMITMENT_DATE_TIME_FORMAT, true)
       .format(COMMITMENT_DATE_TIME_FORMAT),
     requestedEndDate: moment(commitmentEnd, COMMITMENT_DATE_TIME_FORMAT, true)
@@ -399,7 +438,8 @@ export function buildPoolPayload (values) {
     name,
     spot: priceType,
     region: regionId,
-    instanceImage,
+    amiConfiguration,
+    launchConfig,
     filters,
     autoscaled,
     minSize,
@@ -419,7 +459,6 @@ export function buildPoolPayload (values) {
     name,
     priceType,
     regionId,
-    instanceImage,
     filter: filters,
     autoscaled,
     minSize: autoscaled ? minSize : undefined,
@@ -435,15 +474,22 @@ export function buildPoolPayload (values) {
       }
     }), {})
   };
-  // `poolType` applies to every pool, not only a future-dated one, and the backend
-  // only reads it on create — its UPDATE statement does not include the `pool_type`
-  // column — so sending it unconditionally can never overwrite an existing pool's type.
+  // A blank field is omitted rather than sent as null, so a save does not clear the
+  // configuration a pool already carries.
+  const ami = parseJsonObject(amiConfiguration).value;
+  if (ami) {
+    payload.amiConfiguration = ami;
+  }
+  const launch = parseJsonObject(launchConfig).value;
+  if (launch) {
+    payload.launchConfig = launch;
+  }
+  // The backend's UPDATE does set `pool_type`, so this must carry the pool's own type on an
+  // edit - which it does, the control being disabled there.
   payload.poolType = poolType;
   if (mode === MODE_FUTURE_DATED) {
-    // `NodePoolManager.update()` never reads `capacityReservationRequest` on an
-    // existing reservation pool — the window cannot be changed through this
-    // endpoint at all (a separate "extend" flow, out of scope) — so it is only ever
-    // sent on create, never on an update of an already-reserved pool.
+    // `NodePoolManager.update()` never reads `capacityReservationRequest`: the window is
+    // changed through a separate "extend" flow, so this is only ever sent on create.
     if (!isExistingReservation) {
       payload.capacityReservationRequest = buildCapacityReservationRequest(values);
     }
@@ -451,13 +497,10 @@ export function buildPoolPayload (values) {
   return payload;
 }
 
-// Returns the pool-card badge status for a future-dated pool. The reservation record is
-// the source of truth for its own lifecycle, so once one is available its `status` is
-// returned verbatim - the ten-state backend enum (REQUIRED_APPROVE through FINISHED, plus
-// the terminal failures) is for the caller to present, not to collapse here. When no record
-// is provided (data still loading, endpoint returned nothing) the function falls back to
-// inferring Approved/Pending from `pool.startDate`/`endDate` so the badge never goes blank.
-// Returns `undefined` for a non-reservation pool.
+// The reservation record owns its lifecycle, so its `status` is returned verbatim for the
+// caller to present. With no record - still loading, or none returned - Approved/Pending is
+// inferred from `pool.startDate`/`endDate` so the badge never goes blank; `undefined` for a
+// non-reservation pool.
 export function getCapacityReservationStatus (pool, reservation) {
   const {isCapacityReservation, startDate, endDate} = pool || {};
   if (!isCapacityReservation) {
@@ -471,10 +514,8 @@ export function getCapacityReservationStatus (pool, reservation) {
     : RESERVATION_STATUS_PENDING;
 }
 
-// A status none of the presentation maps keyed off `getCapacityReservationStatus` knows
-// (an older client against a newer backend release) must still read as something rather
-// than blank out or throw, so they fall back to the raw enum value humanised here:
-// `SOME_NEW_STATUS` -> "Some new status".
+// An older client against a newer backend meets statuses its presentation maps lack, so an
+// unknown one reads as its humanised enum value: `SOME_NEW_STATUS` -> "Some new status".
 export function humanizeReservationStatus (status) {
   const words = `${status}`.toLowerCase().split('_').filter(Boolean);
   if (!words.length) {
@@ -484,10 +525,8 @@ export function humanizeReservationStatus (status) {
     .trim();
 }
 
-// The reserved count a matched reservation record carries is only real while that
-// reservation still holds, or may still hold, capacity - a terminal status (see
-// `RESERVATION_TERMINAL_STATUSES`) means it never will again, so neither the pool card
-// nor the edit form may present its `instanceCount` as currently reserved.
+// A terminal status (`RESERVATION_TERMINAL_STATUSES`) means the reservation will never hold
+// capacity again, so its `instanceCount` must not be shown as currently reserved.
 export function getReservationDisplayInstanceCount (reservation) {
   if (!reservation || RESERVATION_TERMINAL_STATUSES.includes(reservation.status)) {
     return undefined;
@@ -496,19 +535,13 @@ export function getReservationDisplayInstanceCount (reservation) {
   return instanceCount === null || instanceCount === undefined ? undefined : instanceCount;
 }
 
-// Mirrors the backend's `CapacityReservationService#onPoolDeletion`: deleting a pool gives
-// its reservation up too, and the backend refuses that implicit cancellation - unless the
-// caller forces it - while the reservation is still open to anything but these two
-// outcomes: a terminal status (see `RESERVATION_TERMINAL_STATUSES`), where there is
-// nothing left to give up, or `REQUIRED_APPROVE`, where there is nothing yet committed
-// with the cloud provider. Anywhere else (including `ACTIVE`) the capacity is still held,
-// and giving it up may still cost money, which is why the client asks for the same consent
-// the backend requires - from an admin exactly as much as from the pool's own owner.
+// Mirrors `CapacityReservationService#onPoolDeletion`: the backend refuses the implicit
+// cancellation unless forced, except on a terminal status (nothing left to give up) or
+// `REQUIRED_APPROVE` (nothing committed with the provider yet). Anywhere else, `ACTIVE`
+// included, the capacity is still held and may still be charged for.
 //
-// A pool that is not a capacity reservation at all (a `Default` pool) never needs this -
-// the backend's own check short-circuits there too. Nor does one with no reservation
-// record to find: the backend's own check finds nothing to cancel and returns early, so
-// there is nothing for the client to hold the caller to either.
+// A `Default` pool, and a reservation pool with no record to find, need no consent - the
+// backend's own check returns early for both.
 const RESERVATION_SAFE_TO_DELETE_STATUSES = [
   ...RESERVATION_TERMINAL_STATUSES,
   RESERVATION_STATUS_REQUIRED_APPROVE

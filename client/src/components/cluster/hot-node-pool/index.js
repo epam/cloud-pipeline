@@ -39,8 +39,10 @@ import styles from './hot-node-pool.css';
 import roleModel from '../../../utils/roleModel';
 import {
   getPoolPermissions,
+  canReadPool,
   canEditPool,
   canDeletePool,
+  canChangePoolPermissions,
   canViewPoolUsage
 } from './permissions';
 import {MODE_DEFAULT, MODE_FUTURE_DATED} from './edit-hot-node-pool/constants';
@@ -123,7 +125,8 @@ class HotCluster extends React.Component {
         editablePool: undefined
       });
     } else if (pool) {
-      if (!canEditPool(pool, this.props.authenticatedUserInfo)) {
+      // READ, not WRITE: the modal opens read-only for a user who may not write.
+      if (!canReadPool(pool, this.props.authenticatedUserInfo)) {
         return;
       }
       this.setState({
@@ -161,9 +164,8 @@ class HotCluster extends React.Component {
       message.error(request.error, 5);
       return;
     }
-    // The pool is already gone at this point, so a failed schedule delete still
-    // reloads the list and closes the modal: a second DELETE would only fail
-    // with "not found".
+    // The pool is already gone, so a failed schedule delete still reloads and closes:
+    // a second DELETE would only fail with "not found".
     let scheduleError;
     if (poolToRemove.schedule && poolToRemove.schedule.id) {
       const scheduleRequest = new HotNodePoolScheduleDelete(poolToRemove.schedule.id);
@@ -275,10 +277,8 @@ class HotCluster extends React.Component {
       );
     }
     const {value: pools = []} = poolsRequest;
-    // Reservations are rendered without a loading guard, so `res.value` can still be
-    // the model's `defaultValue` here. MobX also wraps a resolved value in an
-    // ObservableArray, which fails a `PropTypes.array` check, so copy it into a plain
-    // array before passing it down — the same thing `nodes` does below.
+    // Reservations are rendered without a loading guard, so this can still be the model's
+    // `defaultValue`. Copied into a plain array: an ObservableArray fails `PropTypes.array`.
     const reservationsList = ((res || {}).value || []).map(reservation => reservation);
     const {
       createNewPool,
@@ -328,13 +328,16 @@ class HotCluster extends React.Component {
                 <PoolCard
                   disabled={pending}
                   canEdit={canEdit}
+                  canView={canReadPool(pool, authenticatedUserInfo)}
                   canDelete={canDeletePool(pool, authenticatedUserInfo)}
                   canViewUsage={canViewPoolUsage(authenticatedUserInfo)}
                   key={pool.id}
                   pool={pool}
                   onEdit={this.openEditPoolModal({pool})}
                   onRemove={this.onRemovePool(pool)}
-                  onClick={canEdit ? () => this.onPoolClick(pool) : undefined}
+                  // Every listed pool passed the backend's READ filter, so its node
+                  // list is open to whoever sees the card.
+                  onClick={() => this.onPoolClick(pool)}
                   nodes={(nodes.value || []).map(node => node)}
                   reservations={reservationsList}
                   router={router}
@@ -347,6 +350,8 @@ class HotCluster extends React.Component {
           disabled={pending}
           visible={!!editablePool || createNewPool}
           pool={editablePool}
+          viewOnly={!!editablePool && !canEditPool(editablePool, authenticatedUserInfo)}
+          canEditPermissions={canChangePoolPermissions(editablePool, authenticatedUserInfo)}
           currentUserName={this.currentUserName}
           allowedModes={canCreateAnyMode ? [MODE_DEFAULT, MODE_FUTURE_DATED] : [MODE_FUTURE_DATED]}
           reservations={reservationsList}

@@ -36,12 +36,8 @@ export function isClusterReader (user) {
   return false;
 }
 
-// `roleModel.userIs.*` resolves through `Array.find`, returning the matching role object
-// rather than a strict boolean - coerced here so these read as real booleans. Two quirks
-// of `userHasRole` underneath are worth knowing before relying on either alone: it
-// answers `true` for an admin that carries at least one role of any kind, and `false` for
-// any user whose `roles` is empty, admin or not. Both are why the admin case belongs on
-// `isAdmin` rather than on these.
+// `roleModel.userIs.*` returns the matching role object, not a boolean - coerced here.
+// Its `userHasRole` mishandles admins and role-less users, so `isAdmin` carries that case.
 export function isNodePoolManager (user) {
   return Boolean(roleModel.userIs.nodePoolManager(user));
 }
@@ -50,21 +46,8 @@ export function isRunAdmin (user) {
   return Boolean(roleModel.userIs.runAdmin(user));
 }
 
-// Who may open the "Hot Node Pools" tab. `NodePoolApiService.loadAll` post-filters on
-// `NODE_POOL_READ_FILTER` - ADMIN, RUN_ADMIN, ROLE_CLUSTER_READER, or a per-pool READ
-// grant - and `NODE_POOL_CREATE` additionally admits a ROLE_NODE_POOL_MANAGER whose
-// request carries a capacity reservation. So a ROLE_NODE_POOL_MANAGER and a non-admin
-// ROLE_RUN_ADMIN both have something to do on that tab, and must be able to reach it at
-// all: the former to create a future dated pool, the latter to manage every pool, which
-// `hot-node-pool/permissions.js` already grants it.
-//
-// RUN_ADMIN is named here rather than folded into `isClusterReader` - which the backend's
-// ADMIN_OR_CLUSTER_READER does admit - because that helper also gates the "Core nodes"
-// page and the "Pools Usage" tab, and neither is this tab's question.
-//
-// `POST /report/pools`, which the "Pools Usage" tab reads, is ADMIN_OR_CLUSTER_READER
-// with no node-pool-manager exception, so that tab deliberately keeps using
-// `isClusterReader`.
+// `NodePoolApiService.loadAll` post-filters on a per-pool READ grant, so a user with no
+// grant reaches the "Hot Node Pools" tab and finds the list empty.
 export function canReadNodePools (user) {
-  return isClusterReader(user) || isRunAdmin(user) || isNodePoolManager(user);
+  return !!user;
 }

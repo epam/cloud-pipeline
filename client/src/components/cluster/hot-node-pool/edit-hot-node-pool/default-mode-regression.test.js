@@ -88,7 +88,6 @@ function fullPool (overrides = {}) {
     },
     count: 2,
     priceType: 'SPOT',
-    instanceImage: 'ami-1',
     name: 'my-pool',
     regionId: 1,
     filter: undefined,
@@ -105,9 +104,7 @@ function fullPool (overrides = {}) {
   };
 }
 
-// Same shape as `helpers.test.js`'s own `baseValues()` plus the four new client-only
-// fields, so `getValidationErrors`/`buildPoolPayload` see a values object exactly like
-// the one `EditHotNodePool`'s state produces.
+// Shaped exactly like the values object `EditHotNodePool`'s state produces.
 function baseValues (overrides = {}) {
   return {
     disk: 50,
@@ -134,13 +131,10 @@ function baseValues (overrides = {}) {
   };
 }
 
-// Mounting always fires an AllowedInstanceTypes request (prevRegion starts at -1),
-// including in create mode with no region yet — this waits for it to settle before the
-// test's assertions and cleanup run, so the pending `.then()` cannot resolve after
-// `stubApi()` has been torn down and leak a "Network access in a unit test" rejection
-// into a later test. A single `handle()` for the whole test, rather than `reply()` per
-// case: `stubApi` matches the first-registered handler for a pattern, so a second
-// `reply()` for the same regex would be shadowed and never reached.
+// Mounting always fires an AllowedInstanceTypes request, so this waits for it: a `.then()`
+// resolving after `stubApi()` is torn down leaks a network-access rejection into the next
+// test. One `handle()` rather than a `reply()` per case - `stubApi` keeps the first handler
+// registered for a pattern, so a second would never be reached.
 async function renderPool (props = {}, instanceTypesForCall = () => instanceAllowedPayload) {
   const api = stubApi();
   api.handle(/\/cluster\/instance\/allowed/, (call) => ({
@@ -161,8 +155,8 @@ function row (labelText) {
 }
 
 describe('payload shape is closed (Default mode)', () => {
-  it('buildPoolPayload exposes exactly the 16 pre-existing backend keys plus poolType, ' +
- 'now sent in Default mode too', () => {
+  it('buildPoolPayload exposes exactly the backend keys, poolType included and ' +
+ 'instanceImage gone', () => {
     const payload = buildPoolPayload(baseValues({
       mode: 'DEFAULT',
       poolType: 'SHAREABLE_NODE',
@@ -175,7 +169,6 @@ describe('payload shape is closed (Default mode)', () => {
       'dockerImages',
       'filter',
       'instanceDisk',
-      'instanceImage',
       'instanceType',
       'kubeLabels',
       'maxSize',
@@ -206,7 +199,6 @@ describe('payload shape is closed (Default mode)', () => {
       'dockerImages',
       'filter',
       'instanceDisk',
-      'instanceImage',
       'instanceType',
       'kubeLabels',
       'maxSize',
@@ -235,13 +227,12 @@ describe('payload shape is closed (Default mode)', () => {
         commitmentDurationDays: 14
       }));
 
-      const seventeenKeys = [
+      const baseKeys = [
         'autoscaled',
         'count',
         'dockerImages',
         'filter',
         'instanceDisk',
-        'instanceImage',
         'instanceType',
         'kubeLabels',
         'maxSize',
@@ -255,9 +246,9 @@ describe('payload shape is closed (Default mode)', () => {
         'scaleUpThreshold'
       ].sort();
 
-      expect(Object.keys(defaultPayload).sort()).toEqual(seventeenKeys);
+      expect(Object.keys(defaultPayload).sort()).toEqual(baseKeys);
       expect(Object.keys(futureDatedPayload).sort()).toEqual(
-        [...seventeenKeys, 'capacityReservationRequest'].sort()
+        [...baseKeys, 'capacityReservationRequest'].sort()
       );
       expect(futureDatedPayload.capacityReservationRequest.reservationType).toBe('FUTURE_DATED');
       ['mode', 'commitmentStart', 'commitmentEnd', 'commitmentDurationDays'].forEach((key) => {
@@ -265,6 +256,19 @@ describe('payload shape is closed (Default mode)', () => {
       });
     }
   );
+
+  it('the two JSON fields are added only when they hold something', () => {
+    const blank = buildPoolPayload(baseValues());
+    expect(Object.keys(blank)).not.toContain('amiConfiguration');
+    expect(Object.keys(blank)).not.toContain('launchConfig');
+
+    const filled = buildPoolPayload(baseValues({
+      amiConfiguration: '{"ami": "ami-1"}',
+      launchConfig: '{"cpuRequestsEnabled": true}'
+    }));
+    expect(filled.amiConfiguration).toEqual({ami: 'ami-1'});
+    expect(filled.launchConfig).toEqual({cpuRequestsEnabled: true});
+  });
 
   it('buildSchedulePayload exposes exactly scheduleEntries and name', () => {
     const payload = buildSchedulePayload(baseValues({
@@ -330,8 +334,7 @@ describe('rendered Default-mode control set is unchanged', () => {
 
     [
       'Mode:',
-      // Pool type applies in every mode: it is offered in
-      // Default mode too, so it belongs in the "present" list, not the "absent" one.
+      // Pool type applies in every mode, so it is offered in Default mode too.
       'Pool type:',
       'Pool name:',
       'Autoscaled:',
@@ -339,8 +342,9 @@ describe('rendered Default-mode control set is unchanged', () => {
       'Region:',
       'Price type:',
       'Instance Type:',
-      'AMI:',
       'Disk:',
+      'AMI Configuration:',
+      'Launch configuration:',
       'Add schedule',
       'Condition:',
       'Filters:',
@@ -364,10 +368,13 @@ describe('rendered Default-mode control set is unchanged', () => {
 });
 
 describe('edit-mode round trip is byte-identical', () => {
-  it('SAVE produces the exact pre-existing pool payload plus poolType, and the exact ' +
- 'pre-existing schedule payload', async () => {
+  it('SAVE produces the exact pool payload plus poolType and the pool\'s own ' +
+ 'amiConfiguration, and the exact pre-existing schedule payload', async () => {
     const onSave = fn();
-    await renderPool({pool: fullPool(), onSave});
+    await renderPool({
+      pool: fullPool({amiConfiguration: {ami: 'ami-1'}}),
+      onSave
+    });
 
     await click(screen.getByText('SAVE'));
 
@@ -384,7 +391,8 @@ describe('edit-mode round trip is byte-identical', () => {
       poolType: 'STANDARD',
       priceType: 'SPOT',
       regionId: 1,
-      instanceImage: 'ami-1',
+      // Round-tripped through the textarea's text and back into an object.
+      amiConfiguration: {ami: 'ami-1'},
       filter: {},
       autoscaled: false,
       minSize: undefined,

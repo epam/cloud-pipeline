@@ -148,7 +148,7 @@ test('admin: Create is present, the pool card shows edit and remove buttons', as
 });
 
 test(
-  'plain non-admin: no Create button, no edit/remove on the card, click does nothing',
+  'plain non-admin: no Create button, no edit/remove on the card, but the node list opens',
   async () => {
     const router = {push: fn()};
     await renderCluster(nonAdmin, {router});
@@ -158,15 +158,52 @@ test(
     // must not be offered to them at all.
     expect(screen.queryByText('Create')).not.toBeInTheDocument();
     const card = screen.getByText('my-pool').closest('.cp-hot-node-pool');
-    // No action at all: edit and remove need ADMIN/RUN_ADMIN or a grant on the pool, and
-    // the "usage" (area-chart) button needs ADMIN_OR_CLUSTER_READER, which the usage page
-    // behind it is gated on.
+    // `myPool` carries no mask, so this user holds nothing on it. The usage
+    // (area-chart) button needs ADMIN_OR_CLUSTER_READER besides.
     expect(card.querySelectorAll('button').length).toBe(0);
 
+    // The pool reached the list, so it passed the backend's READ filter and its node
+    // list is open whatever the mask says.
     await click(card);
 
-    expect(router.push).not.toHaveBeenCalled();
+    expect(router.push).toHaveBeenCalledWith('/cluster?pool_id=1');
   });
+
+test('a READ grant shows the view button and opens the form disabled', async () => {
+  await renderCluster(nonAdmin, {}, {...myPool, mask: 1});
+
+  const card = screen.getByText('my-pool').closest('.cp-hot-node-pool');
+  expect(card.querySelectorAll('.anticon-eye-o').length).toBe(1);
+  expect(card.querySelectorAll('.anticon-edit').length).toBe(0);
+  expect(card.querySelectorAll('.anticon-delete').length).toBe(0);
+
+  await click(card.querySelector('.anticon-eye-o').closest('button'));
+
+  await waitFor(() => expect(screen.getByText('Pool name:')).toBeInTheDocument());
+  expect(within(row('Pool name:')).getByRole('textbox')).toBeDisabled();
+  expect(screen.queryByText('SAVE')).not.toBeInTheDocument();
+  expect(screen.getByText('CLOSE')).toBeInTheDocument();
+
+  await click(screen.getByText('CLOSE'));
+});
+
+test('a WRITE grant shows the edit button instead of the view button', async () => {
+  await renderCluster(nonAdmin, {}, {...myPool, mask: 3});
+
+  const card = screen.getByText('my-pool').closest('.cp-hot-node-pool');
+  expect(card.querySelectorAll('.anticon-edit').length).toBe(1);
+  expect(card.querySelectorAll('.anticon-eye-o').length).toBe(0);
+  // WRITE is not OWNER, and `NODE_POOL_ID_OWNER` is what delete needs.
+  expect(card.querySelectorAll('.anticon-delete').length).toBe(0);
+});
+
+test('an OWNER grant shows the delete button too', async () => {
+  await renderCluster(nonAdmin, {}, {...myPool, mask: 11});
+
+  const card = screen.getByText('my-pool').closest('.cp-hot-node-pool');
+  expect(card.querySelectorAll('.anticon-edit').length).toBe(1);
+  expect(card.querySelectorAll('.anticon-delete').length).toBe(1);
+});
 
 test('unloaded: no Create button', async () => {
   await renderCluster(unloaded);
@@ -174,21 +211,21 @@ test('unloaded: no Create button', async () => {
   expect(screen.queryByText('Create')).not.toBeInTheDocument();
 });
 
-test('NODE_POOL_MANAGER: Create is present, no action on a pool it does not own',
+test('NODE_POOL_MANAGER: Create is present, no card action on a pool it does not own',
   async () => {
     const router = {push: fn()};
     await renderCluster(nodePoolManager, {router});
 
     expect(screen.getByText('Create')).toBeInTheDocument();
     const card = screen.getByText('my-pool').closest('.cp-hot-node-pool');
-    // `myPool` carries no owner, so this manager holds nothing on it: `NODE_POOL_ID_WRITE`
-    // grants the role itself no write. The usage button is gone too - that page is
-    // ADMIN_OR_CLUSTER_READER, with no node-pool-manager exception.
+    // `myPool` carries no owner and no mask, so this manager holds nothing on it:
+    // `NODE_POOL_ID_WRITE` grants the role itself no write. The usage button is gone too -
+    // that page is ADMIN_OR_CLUSTER_READER, with no node-pool-manager exception.
     expect(card.querySelectorAll('button').length).toBe(0);
 
     await click(card);
 
-    expect(router.push).not.toHaveBeenCalled();
+    expect(router.push).toHaveBeenCalledWith('/cluster?pool_id=1');
   });
 
 test('NODE_POOL_MANAGER: a pool it owns is editable from the card', async () => {
@@ -203,8 +240,6 @@ test('NODE_POOL_MANAGER: a pool it owns is editable from the card', async () => 
   expect(card.querySelectorAll('.anticon-area-chart').length).toBe(0);
   expect(card.querySelectorAll('.anticon-delete').length).toBe(1);
 
-  // The card itself is clickable only where editing is allowed, so an owned pool now
-  // opens its state view for a manager, where it did nothing before.
   await click(card);
 
   expect(router.push).toHaveBeenCalledWith('/cluster?pool_id=1');

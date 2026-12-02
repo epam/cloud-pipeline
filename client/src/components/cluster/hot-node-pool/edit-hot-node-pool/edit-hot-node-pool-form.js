@@ -20,6 +20,7 @@ import {observer} from 'mobx-react';
 import {Select} from 'antd';
 import classNames from 'classnames';
 import StringInput from './controls/StringInput';
+import JsonInput from './controls/JsonInput';
 import SelectInput from './controls/SelectInput';
 import CheckboxControl from './controls/CheckboxControl';
 import ModeControl from './controls/ModeControl';
@@ -40,7 +41,8 @@ import {
   COUNT_MIN_SIZE,
   MODE_DEFAULT,
   MODE_FUTURE_DATED,
-  POOL_TYPE_STANDARD
+  POOL_TYPE_STANDARD,
+  POOL_TYPE_SHAREABLE
 } from './constants';
 import styles from '../edit-hot-node-pool.css';
 
@@ -164,9 +166,8 @@ function PriceTypeSelect ({priceTypes, currentProvider, value, onChange, disable
   );
 }
 
-// `values` is built as a fresh inline literal by index.js on every render, which is
-// what keeps mobx-react's shallow-prop shouldComponentUpdate from ever skipping a
-// re-render here, even though index.js mutates arrays in state in place.
+// `values` is a fresh inline literal on every render of index.js, which is what stops
+// mobx-react's shallow-prop check from skipping a re-render after an in-place array mutation.
 function EditHotNodePoolForm ({
   values,
   validation,
@@ -208,17 +209,19 @@ function EditHotNodePoolForm ({
     region,
     spot,
     instanceType,
-    instanceImage,
     disk,
     dockerImages,
     labels,
     schedule,
     filters,
+    amiConfiguration,
+    launchConfig,
     commitmentStart,
     commitmentEnd,
     commitmentDurationDays
   } = values;
   const futureDated = (mode || MODE_DEFAULT) === MODE_FUTURE_DATED;
+  const shareable = (poolType || POOL_TYPE_STANDARD) === POOL_TYPE_SHAREABLE;
   return (
     <div>
       <StringInput
@@ -259,9 +262,8 @@ function EditHotNodePoolForm ({
                 end={reservationEndDate}
               />
             ) : (
-              // Not yet scheduled: show the originally-requested window read-only so the
-              // user can see what was requested; the control itself carries the notice
-              // for the reservation's current status.
+              // Not yet scheduled: the requested window, read-only. The control itself
+              // carries the notice for the reservation's status.
               <ReservationScheduleControl
                 start={reservationRequestedStartDate}
                 end={reservationRequestedEndDate}
@@ -324,11 +326,8 @@ function EditHotNodePoolForm ({
       {
         autoscaled ? null : (
           isExistingReservation && !count && reservationInstanceCount != null ? (
-            // The pool's own `count` stays 0 until the reservation is activated, so
-            // the reserved amount - what the user actually asked for - comes from
-            // the matched reservation record instead. Once the pool reports nodes of
-            // its own, that count is the real one again, the same way the pool card
-            // stops substituting the reserved number.
+            // The pool's `count` stays 0 until the reservation activates, so the reserved
+            // amount comes from the reservation record until the pool reports nodes.
             <div className={styles.formRow}>
               <span className={styles.label}>Nodes count:</span>
               <span>{`${count || 0} out of ${reservationInstanceCount}`}</span>
@@ -339,10 +338,8 @@ function EditHotNodePoolForm ({
               label="Nodes count:"
               value={count}
               onChange={value => onChange('count', value)}
-              // `validateReservationPoolUpdate` rejects an update that changes `count`
-              // on a reservation pool, so the form does not offer the change. This is
-              // narrower than `readOnly={!isNew}` (which already disables other fields
-              // on every edit) and must not be folded into it.
+              // `validateReservationPoolUpdate` rejects a changed `count` on a reservation
+              // pool. Narrower than `readOnly={!isNew}`, so not foldable into it.
               disabled={disabled || isExistingReservation}
               min={COUNT_MIN_SIZE}
               error={validation.count}
@@ -447,12 +444,9 @@ function EditHotNodePoolForm ({
         currentProvider={currentProvider}
         value={spot}
         onChange={value => onChange('spot', value)}
-        // `validateReservationPoolUpdate` rejects an update that changes `priceType`
-        // on a reservation pool, so the form does not offer the change. This is
-        // narrower than `readOnly={!isNew}` (already included below) and must not be
-        // folded into it. `futureDated` is included too: `NodePoolValidator` rejects SPOT
-        // for a capacity reservation outright, so On-demand is the only legal value and
-        // the control has nothing to offer a user to choose between.
+        // `validateReservationPoolUpdate` rejects a changed `priceType` on a reservation
+        // pool, and `NodePoolValidator` rejects SPOT for one at all - leaving On-demand as
+        // the only legal value in future-dated mode, hence both conjuncts.
         disabled={
           disabled || allowedInstanceTypesPending || readOnly ||
           isExistingReservation || futureDated
@@ -467,14 +461,6 @@ function EditHotNodePoolForm ({
         disabled={disabled || allowedInstanceTypesPending || readOnly}
         error={validation.instanceType}
         touched={touched.instanceType}
-      />
-      <StringInput
-        label="AMI:"
-        value={instanceImage}
-        onChange={value => onChange('instanceImage', value)}
-        disabled={disabled || readOnly}
-        error={validation.instanceImage}
-        touched={touched.instanceImage}
       />
       <StringInput
         type="number"
@@ -513,6 +499,31 @@ function EditHotNodePoolForm ({
         onChangeMonitored={key => event => onChange('labels', {
           action: 'update', key, field: 'monitored', value: event.target.checked
         })}
+      />
+      <JsonInput
+        label="AMI Configuration:"
+        value={amiConfiguration}
+        onChange={value => onChange('amiConfiguration', value)}
+        // `validateReservationPoolUpdate` rejects a changed `amiConfiguration` on a
+        // reservation pool, but an update of a Default pool's is accepted - so this is
+        // `isExistingReservation` rather than `readOnly`, as `count` and `priceType` are.
+        disabled={disabled || isExistingReservation}
+        hint={hints.amiConfigurationHint}
+        error={validation.amiConfiguration}
+        touched={touched.amiConfiguration}
+      />
+      <JsonInput
+        label="Launch configuration:"
+        value={launchConfig}
+        onChange={value => onChange('launchConfig', value)}
+        // `resolveLaunchConfig` returns null for any pool type but SHAREABLE_NODE, so what
+        // another type sent would be accepted and then discarded. Offered in every mode,
+        // and on an existing pool - the backend accepts an update of it - but not for a
+        // type that cannot keep it.
+        disabled={disabled || !shareable}
+        hint={hints.launchConfigHint}
+        error={validation.launchConfig}
+        touched={touched.launchConfig}
       />
       <div className={classNames(styles.sectionHeader, 'cp-divider', 'bottom')}>
         <h2>Filters</h2>
