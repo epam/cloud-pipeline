@@ -159,7 +159,8 @@ public class DataStoragesTest extends AbstractBfxPipelineTest implements Navigat
             .clickEditStorageButton()
             .clickDeleteStorageButton()
             .clickCrossButton()
-            .cancel()
+            // the edit dialog's button reads CANCEL, not the "Cancel" of the generic PopupAO.cancel(): its own id
+            .clickCancel()
             .validateStorage(storage)
             .validateTreeItemTitlesAre(treeBefore);
     }
