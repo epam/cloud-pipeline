@@ -23,6 +23,7 @@ import static com.codeborne.selenide.Selenide.$;
 import static com.epam.pipeline.autotests.ao.Primitive.DELETE;
 import static com.epam.pipeline.autotests.ao.Primitive.SAVE;
 import static com.epam.pipeline.autotests.utils.PipelineSelectors.modalWithTitle;
+import static java.util.concurrent.TimeUnit.SECONDS;
 
 public class DetachedConfigurationEditionPopup extends DetachedConfigurationPopup {
 
@@ -36,9 +37,15 @@ public class DetachedConfigurationEditionPopup extends DetachedConfigurationPopu
     }
 
     public Configuration delete() {
-        click(DELETE);
-        $(modalWithTitle("Are you sure you want to delete configuration?"))
-                .find(byId("edit-configuration-delete-dialog-delete-button"))
+        final SelenideElement confirmation = $(modalWithTitle("Are you sure you want to delete configuration?"));
+        // a DELETE clicked as the popup opens (its description field taking the focus) can be lost: the
+        // confirmation then never comes (SamplesMetadataTest's cleanUp, once in a dozen runs) - click it again
+        int attempt = 0;
+        do {
+            click(DELETE);
+            sleep(2, SECONDS);
+        } while (!confirmation.is(visible) && ++attempt < 3);
+        confirmation.find(byId("edit-configuration-delete-dialog-delete-button"))
                 .shouldBe(visible).click();
         return parent();
     }

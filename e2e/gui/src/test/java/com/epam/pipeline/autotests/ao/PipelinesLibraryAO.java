@@ -178,9 +178,15 @@ public class PipelinesLibraryAO implements AccessObject<PipelinesLibraryAO> {
 
     public MetadataSamplesAO metadataSamples(String metadataFolder) {
         sleep(5, SECONDS);
-        $(byId("pipelines-library-tree-container")).shouldBe(visible)
-                .find(titleOfTreeItem(treeItem("Metadata"))).parent().parent()
-                .should(cssClass("ant-tree-node-content-wrapper-open"));
+        final SelenideElement metadataNode = $(byId("pipelines-library-tree-container")).shouldBe(visible)
+                .find(titleOfTreeItem(treeItem("Metadata"))).parent().parent();
+        // selecting the Metadata node opens it as a rule, not always: EPMCMBIBPC-1413 once found it selected,
+        // its content shown, and the node itself still closed - its own switcher opens it then
+        if (!metadataNode.has(cssClass("ant-tree-node-content-wrapper-open"))) {
+            metadataNode.find(byXpath("preceding-sibling::span[contains(@class, 'ant-tree-switcher')]"))
+                    .shouldBe(visible).click();
+        }
+        metadataNode.should(cssClass("ant-tree-node-content-wrapper-open"));
         $(byId("pipelines-library-tree-container")).shouldBe(visible)
                 .find(withText(metadataFolder)).shouldBe(visible).click();
         sleep(1, SECONDS);
