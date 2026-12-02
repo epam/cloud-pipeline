@@ -17,11 +17,40 @@
 /**
  * Stands in for the `vscode` module, which exists only inside the editor, once
  * `registerVscodeStub` is loaded. Holds only the part of the API the tested code calls,
- * and records the commands it executes and the warnings it shows.
+ * records the commands it executes, the messages and quick picks it shows, and answers the quick
+ * picks as a test asks.
  */
 
 export const executedCommands: unknown[][] = [];
 export const shownWarnings: string[] = [];
+export const shownMessages: { kind: 'info' | 'error'; message: string; items: string[] }[] = [];
+export const shownQuickPicks: { placeHolder?: string; labels: string[] }[] = [];
+/** The label the user picks in each next quick pick, in order; `undefined` closes the quick pick. */
+export const quickPickAnswers: (string | undefined)[] = [];
+/** The button the user clicks in each next information message, in order; `undefined` closes it. */
+export const messageAnswers: (string | undefined)[] = [];
+
+/** Forgets what was shown and executed, and the answers not used. */
+export function resetStub(): void {
+  for (const list of [executedCommands, shownWarnings, shownMessages, shownQuickPicks, quickPickAnswers, messageAnswers]) {
+    list.length = 0;
+  }
+}
+
+function pick<T extends { label: string }>(items: readonly T[], placeHolder?: string): T | undefined {
+  shownQuickPicks.push({ placeHolder, labels: items.map((i) => i.label) });
+  const label = quickPickAnswers.shift();
+  if (label === undefined) {
+    return undefined;
+  }
+  const item = items.find((i) => i.label === label);
+  if (!item) {
+    throw new Error(`No "${label}" to pick in: ${items.map((i) => i.label).join(', ')}`);
+  }
+  return item;
+}
+
+export const ProgressLocation = { Notification: 15 };
 
 /** The editor the code runs in; a test may change it. */
 export const env = {
@@ -43,6 +72,58 @@ export const commands = {
 };
 
 export const window = {
+  async showQuickPick<T extends { label: string }>(
+    items: readonly T[],
+    options?: { placeHolder?: string }
+  ): Promise<T | undefined> {
+    return pick(items, options?.placeHolder);
+  },
+
+  createQuickPick<T extends { label: string }>() {
+    let accept = (): void => undefined;
+    let hide = (): void => undefined;
+    const quickPick = {
+      items: [] as readonly T[],
+      placeholder: undefined as string | undefined,
+      matchOnDetail: false,
+      selectedItems: [] as readonly T[],
+      activeItems: [] as readonly T[],
+      onDidAccept(listener: () => void) {
+        accept = listener;
+      },
+      onDidHide(listener: () => void) {
+        hide = listener;
+      },
+      show() {
+        const item = pick(quickPick.items, quickPick.placeholder);
+        if (item) {
+          quickPick.selectedItems = [item];
+          accept();
+        } else {
+          hide();
+        }
+      },
+      dispose() {
+        return undefined;
+      },
+    };
+    return quickPick;
+  },
+
+  async withProgress<R>(_options: unknown, task: (progress: { report(value: unknown): void }) => Promise<R>): Promise<R> {
+    return task({ report: () => undefined });
+  },
+
+  async showInformationMessage(message: string, ...items: string[]): Promise<string | undefined> {
+    shownMessages.push({ kind: 'info', message, items });
+    return messageAnswers.shift();
+  },
+
+  async showErrorMessage(message: string, ...items: string[]): Promise<string | undefined> {
+    shownMessages.push({ kind: 'error', message, items });
+    return undefined;
+  },
+
   /** As in the editor, settles only when the user closes the warning: here, never. */
   showWarningMessage(message: string): Promise<undefined> {
     shownWarnings.push(message);
