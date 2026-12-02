@@ -584,6 +584,9 @@ public class RoleModelTest
 
         final DataStoragesTest bucketTests =
                 getDataStoragesTest(bucketForDataStoragesTests, presetBucketForDataStoragesTests);
+        // the user may not create a storage in the Library root (no WRITE on it on some deployments): 459 deletes its
+        // folder in the bucket shared with it
+        bucketTests.setFolderDeletionStorage(bucketForDataStoragesTests);
 
         //EPMCMBIBPC-448
         bucketTests.createDataStorageAndValidate();
