@@ -94,7 +94,12 @@ class after that at its first page. So:
    deployment can hide a **cluster mode** of the launch form from a group or role (`"ui-launch-form"` in
    `misc.groups.ui.preferences`), while 3404 and 3676 choose the fixed-size "Cluster" as a non-admin user: each test
    user without a `ui-launch-form` metadata key of its own gets one that shows every mode for the run (the GUI takes
-   the user's own key first), removed in step 7. `"test_users_all_cluster_modes": false` keeps them as they are. The
+   the user's own key first), removed in step 7. `"test_users_all_cluster_modes": false` keeps them as they are. A
+   deployment can also hide the **Cluster page** from a group or role (`"ui-pages"` in `misc.groups.ui.preferences`),
+   while 553, 561 and 567 (`RoleModelTest`) open it as a non-admin user. The GUI intersects the `ui-pages` of the
+   user, its roles and groups, so a key of the user's own cannot add a page: each such entry of the test users' roles
+   and groups gets `cluster` for the run, which shows the page to **every user** of those roles and groups meanwhile;
+   step 7 restores the preference. `"test_users_cluster_page": false` keeps it as it is. The
    fixture tools get `CP_CAP_LIMIT_MOUNTS=None` in the settings of their latest version for the run (restored in
    step 7): a run without a limit mounts every data storage its user can see, one after another, which takes many
    minutes on a platform with many storages, and a run with default settings takes the limit only from there or from

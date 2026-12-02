@@ -34,6 +34,9 @@
 #     test browser (fixtures.json "deactivate_blocking_notifications": false keeps them)
 #   - the in-app notifications of the test users and of the anonymous user are muted for the run, as the GUI shows the
 #     unread ones over the top right of every page (fixtures.json "mute_user_notifications": false keeps them)
+#   - the test users see every cluster mode of the launch form (a ui-launch-form metadata key of their own) and the
+#     Cluster page ("cluster" in the ui-pages of their roles and groups in misc.groups.ui.preferences, which shows it to
+#     every user of those for the run: fixtures.json "test_users_all_cluster_modes", "test_users_cluster_page")
 #   - the fixture tools' runs mount no data storage by default (CP_CAP_LIMIT_MOUNTS=None in the settings of their latest
 #     version), as a run without a limit mounts every storage its user can see (fixtures.json "tools_limit_mounts")
 #   - the pipeline templates the tests create pipelines from (fixtures.json "pipeline_templates") that the API does not
@@ -549,6 +552,51 @@ if [ "$(jq -r '.test_users_all_cluster_modes != false' "$_FIXTURES")" == "true" 
     done
 fi
 
+# 7c. The Cluster page: a deployment can hide a page from the users of a group or role, as the "ui-pages" of
+#    misc.groups.ui.preferences ({"ROLE_USER": {"ui-pages": "dashboard, library, tools, runs"}} hides the Cluster page
+#    from its members). The GUI intersects the "ui-pages" of the user, its roles and groups, so a user's own value
+#    can only narrow them: the cases that open the Cluster page as a non-admin user (RoleModelTest 553, 561, 567) need
+#    "cluster" in each such entry of the test users' roles and groups. It is added for the run, which shows the page to
+#    every user of those roles and groups meanwhile (unlike the user's own ui-launch-form of 7b), and revert restores
+#    the preference as it was. "test_users_cluster_page": false keeps it as it is.
+_UI_PREFERENCES="misc.groups.ui.preferences"
+if [ "$(jq -r '.test_users_cluster_page != false' "$_FIXTURES")" == "true" ]; then
+    _groups="$(jq -cn --arg g "$(jq -r '.role_user_group.name // empty' "$_FIXTURES")" '[$g | select(. != "")]')"
+    for _user in "${_USER_LIST[@]}"; do
+        _account="$(cp_api_payload GET "user?name=$_user" 2> /dev/null)"
+        [ "$_account" ] && [ "$_account" != "null" ] || \
+            { e2e_warn "User $_user is not found: the Cluster page may be hidden from its roles and groups"; continue; }
+        _groups="$(jq -c --argjson g "$_groups" '$g + [.roles[]?.name] + [.groups[]?] | unique' <<< "$_account")"
+    done
+    _current="$(cp_api_payload GET "preferences/$_UI_PREFERENCES" 2> /dev/null)"
+    _value="$(jq -r '.value // empty' <<< "$_current" 2> /dev/null | jq -c 'objects' 2> /dev/null)"
+    if [ -z "$_current" ] || [ "$_current" == "null" ]; then
+        e2e_log "Preference $_UI_PREFERENCES is not found: no group or role hides the Cluster page"
+    elif [ -z "$_value" ]; then
+        e2e_warn "Preference $_UI_PREFERENCES is empty or not a JSON object: left as it is"
+    else
+        # the GUI splits "ui-pages" at commas and trims the names
+        _hiding="$(jq -c --argjson g "$_groups" '[to_entries[] | select(.key as $k | $g | index($k))
+            | select(.value | type == "object" and (.["ui-pages"] | type == "string")
+                and (.["ui-pages"] | split(",") | map(test("^\\s*cluster\\s*$"; "i")) | any | not))
+            | .key]' <<< "$_value")"
+        if [ "$(jq 'length' <<< "$_hiding")" -gt 0 ]; then
+            _names="$(jq -r 'join(", ")' <<< "$_hiding")"
+            _new="$(jq -c --argjson h "$_hiding" 'with_entries(if (.key as $k | $h | index($k))
+                then .value["ui-pages"] |= (if test("^\\s*$") then "cluster" else . + ", cluster" end) else . end)' <<< "$_value")"
+            if cp_api POST preferences "[$(jq -c --arg v "$_new" '. + {value: $v}' <<< "$_current")]" > /dev/null; then
+                e2e_log "The ui-pages of $_names get cluster for the run ($_UI_PREFERENCES)"
+                # step 6 may have recorded it already, with the value from before the run
+                jq -e --arg n "$_UI_PREFERENCES" 'any(.preferences[]; .name == $n)' "$_RECORD" > /dev/null || \
+                    _record preferences "$(jq -c '{name, value, type, preferenceGroup, visible}' <<< "$_current")"
+            else
+                e2e_warn "Unable to set the preference $_UI_PREFERENCES: the Cluster page stays hidden from $_names"
+            fi
+        else
+            e2e_log "No ui-pages of the test users' roles and groups hides the Cluster page ($_UI_PREFERENCES)"
+        fi
+    fi
+fi
 # 8. Mounts of the fixture tools' runs: a run without CP_CAP_LIMIT_MOUNTS mounts every data storage its user can see,
 #    one after another, which takes many minutes on a platform with many storages. A run with default settings (a
 #    tool's Run, without the launch form) takes the limit from the settings of the tool's default version or from the
