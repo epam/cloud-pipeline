@@ -40,7 +40,7 @@ The list **updates automatically** so you can see when something finishes starti
 
 ## Folder opened on connect
 
-The remote window opens the folder in the run's **`CP_VSCODE_WORKSPACE_DIR`** parameter, for any user, if it is an absolute path to a folder that user can open. Set it at launch, or as a default parameter of a tool, for example to open a project folder in the image. Do not point it into a mounted data storage (under `/cloud-data`): search and file watching there are very slow.
+The remote window opens the folder in the run's **`CP_VSCODE_WORKSPACE_DIR`** parameter, for any user, if it is an absolute path to a folder that user can open. Set it at launch, or as a default parameter of a tool, for example to open a project folder in the image. Do not point it into a mounted data storage (under `/cloud-data`): the settings below do not apply inside it, so search there is very slow again.
 
 Otherwise, it opens the home folder of the user it connects as:
 
@@ -49,3 +49,70 @@ Otherwise, it opens the home folder of the user it connects as:
 - **Any other user** (for example, on a shared run) — `/home/<user name>`.
 
 If `CP_VSCODE_WORKSPACE_DIR` cannot be opened, a warning says why, and the home folder opens.
+
+---
+
+## Remote settings on connect
+
+By default, the remote window opens your home folder on the run, and `~/cloud-data` there links to the mounted data storages. Searching them is very slow, so without extra settings a chat assistant (for example GitHub Copilot Chat) can wait for a very long time while it collects workspace context.
+
+So on **Connect**, the extension adds these settings to the run's **Remote [SSH]** settings (`~/.vscode-server/data/Machine/settings.json`, or `~/.cursor-server/...` in Cursor):
+
+```json
+{
+    "search.followSymlinks": false,
+    "search.exclude": { "**/cloud-data/**": true },
+    "files.exclude": { "**/cloud-data": true },
+    "files.watcherExclude": { "**/cloud-data/**": true }
+}
+```
+
+- Only missing settings are added. A value you already set on the run is kept.
+- The file must be plain JSON. If it has comments or trailing commas, nothing is added.
+- `~/cloud-data` is hidden from the Explorer. The storages stay available in the terminal.
+- To change what is added, edit **`cloudPipeline.remoteMachineSettings.values`**. Set a key to `null` to skip it — for example `"search.followSymlinks": null`.
+- To turn this off, set **`cloudPipeline.remoteMachineSettings.enabled`** to `false`.
+
+---
+
+## Launch profiles
+
+**Start New Run** offers your launch profiles after you pick the tool version. A launch profile is a named set of launch settings — instance type, disk, price type, region, parameters — kept in the `launch_profiles` attribute of your user metadata.
+
+- A picked profile overrides the tool settings with every value it sets, except the docker image. Its parameters are added to the tool's.
+- Pick **Tool configuration** to launch with the tool settings.
+- If you have no launch profiles, the extension does not ask.
+
+The attribute holds a JSON array, one object per profile. Release 0.16 has no GUI editor for it: set it in the metadata of the user, for example:
+
+```json
+[
+    {
+        "id": 1,
+        "name": "GPU",
+        "payload": {
+            "instanceType": "p3.2xlarge",
+            "hddSize": 100,
+            "isSpot": false,
+            "cloudRegionId": 2,
+            "params": { "CP_CAP_GPU": { "type": "boolean", "value": true } }
+        }
+    }
+]
+```
+
+`payload` takes the fields of a launch request (`POST /run`). An entry with no `name` or no `payload` is skipped.
+
+---
+
+## Updates and version
+
+The extension downloaded from the platform checks every 10 minutes whether the platform has another build of it. If it has, the extension offers to install it, and then to reload the window. It offers an update once per window.
+
+**Cloud Pipeline: Show Version** shows the version of the extension: the platform version and the commit it was built from.
+
+---
+
+## Development
+
+Node 20 and `npm ci` in this directory. `npm run compile` builds the extension into `out/`, `npm test` builds it and runs the unit tests under `src/test/` with the Node test runner. The `vscode` module is only available inside the editor: a test of a module that imports it loads `src/test/support/registerVscodeStub` first, and the stub in `src/test/support/vscode.ts` holds the part of the API the tested code calls.
