@@ -37,6 +37,9 @@
 - [Access to the pipeline repositories for the pipeline roles](#access-to-the-pipeline-repositories-for-the-pipeline-roles)
 - [GitLab 19 support](#gitlab-19-support)
 - [VS Code extension: the folder opened on connect](#vs-code-extension-the-folder-opened-on-connect)
+- [VS Code extension: mounted data storages are kept out of search](#vs-code-extension-mounted-data-storages-are-kept-out-of-search)
+- [VS Code extension: launch profiles](#vs-code-extension-launch-profiles)
+- [VS Code extension: updates and version](#vs-code-extension-updates-and-version)
 - [Launch capabilities: restrict a capability to certain users or roles](#launch-capabilities-restrict-a-capability-to-certain-users-or-roles)
 
 ***
@@ -73,6 +76,7 @@
     - [The backup worker of the GitLab database always fails](#the-backup-worker-of-the-gitlab-database-always-fails)
     - [AWS: `pipe storage` commands fail for a storage registered by an S3 access point alias](#aws-pipe-storage-commands-fail-for-a-storage-registered-by-an-s3-access-point-alias)
     - [VS Code extension: the run owner's home folder is not opened on connect](#vs-code-extension-the-run-owners-home-folder-is-not-opened-on-connect)
+    - [VS Code extension: no connect to a run whose home folders are on NFS with root squash](#vs-code-extension-no-connect-to-a-run-whose-home-folders-are-on-nfs-with-root-squash)
 
 ***
 
@@ -695,6 +699,31 @@ On connect to a run, the Cloud Pipeline Remote extension for VS Code and Cursor 
 In the current version, a run can ask for another folder, e.g. a project folder in the image. For that, set the new system parameter **`CP_VSCODE_WORKSPACE_DIR`** to the absolute path of the folder - at launch, or as a default parameter of a tool. The extension opens this folder for any user who connects to the run, if the user can open it. Otherwise, the extension shows a warning with the reason, and opens the home folder, as before.  
 On a deployment that is updated, not installed anew, the parameter is offered in the list of system parameters only after an admin adds it to the **`launch.system.parameters`** preference. Until then, it can be set as a regular parameter of a run.
 
+## VS Code extension: mounted data storages are kept out of search
+
+[#4610](https://github.com/epam/cloud-pipeline/issues/4610)
+
+On a run, `~/cloud-data` links to the mounted data storages. Search and file watching in them are very slow, so a chat assistant, e.g. GitHub Copilot Chat, could wait a long time while it collected the workspace context.  
+In the current version, on connect to a run, the Cloud Pipeline Remote extension adds settings to the run's **Remote [SSH]** machine settings (`~/.vscode-server/data/Machine/settings.json`, or `~/.cursor-server/...` in Cursor) that keep search and file watching out of `~/cloud-data`, and hide it in the Explorer. The storages stay available in the terminal.  
+Only the missing settings are added: a value the user already set on the run is kept. The settings to add are in the extension setting **`cloudPipeline.remoteMachineSettings.values`**; to turn this off, set **`cloudPipeline.remoteMachineSettings.enabled`** to `false`.
+
+## VS Code extension: launch profiles
+
+A user can keep named sets of launch settings, the launch profiles, in the `launch_profiles` attribute of the user's metadata. A profile may set the instance type, the disk size, the price type, the cloud region, the parameters and other launch settings.  
+In the current version, **Start New Run** in the Cloud Pipeline Remote extension offers the user's launch profiles after the tool version is picked. A picked profile overrides the tool settings with every value it sets, except the docker image; its parameters are added to the tool's. To launch with the tool settings, pick **Tool configuration**. If the user has no launch profiles, the extension does not ask.  
+The current version has no GUI editor for launch profiles. The attribute holds a JSON array of profiles, each with an `id`, a `name` and a `payload` with the fields of a launch request (`POST /run`), e.g.:
+
+```json
+[{"id": 1, "name": "GPU", "payload": {"instanceType": "p3.2xlarge", "hddSize": 100, "isSpot": false, "cloudRegionId": 2}}]
+```
+
+## VS Code extension: updates and version
+
+In the current version, the Cloud Pipeline Remote extension checks every 10 minutes whether the platform has another build of it. If so, it offers to download and install it from the platform, and then to reload the window.  
+The platform reports the commit each build of the extension is made of in the `components` of `GET /app/info`, and the extension from the platform has the address to download its update from. The extension offers the update once per window.  
+The update is downloaded with no sign-in, so its file must be in the **`api.security.public.urls`** of the API. `/cloud-pipeline-remote.vsix` is there by default. A deployment with a branded extension (`VSC_EXTENSION_NAME` is set) serves it as `/<name>-remote.vsix`, and adds that path to the list.  
+The new command **Cloud Pipeline: Show Version** shows the version of the extension: the platform version and the commit.
+
 ## Launch capabilities: restrict a capability to certain users or roles
 
 [#4955](https://github.com/epam/cloud-pipeline/issues/4955)
@@ -938,3 +967,8 @@ See details in [8.1. Create and edit storage](../../manual/08_Manage_Data_Storag
 
 Previously, on connect to a run as the run owner, the Cloud Pipeline Remote extension for VS Code and Cursor always opened `/home/<user name>`, even if the run owner's home folder (the `OWNER_HOME` environment variable of the run) was another one.
 Now, the extension opens the folder from `OWNER_HOME` for the run owner, and `/home/<user name>` only if `OWNER_HOME` is not set or cannot be read. The folder opened for `root` (`/root`) and for other users (`/home/<user name>`) is not changed.
+
+### VS Code extension: no connect to a run whose home folders are on NFS with root squash
+
+Previously, the Cloud Pipeline Remote extension authorized its SSH key only in `~/.ssh/authorized_keys` of the user. If the home folder was on an NFS share that squashes root, the key could not be written there, or `sshd` rejected the file for its permissions, and the extension could not connect to the run.
+Now, a run with SSH keeps an `authorized_keys` file for the run owner out of the home folder, in `/var/run/cp_auth_keys/<owner>/`, and its `sshd` reads it as well as `~/.ssh/authorized_keys`. This file is removed when the run is committed to an image. The extension adds its key to both, so the run owner can connect if either of them can be written. Other users, e.g. on a shared run, and `root` are authorized in `~/.ssh/authorized_keys` only, as before.
