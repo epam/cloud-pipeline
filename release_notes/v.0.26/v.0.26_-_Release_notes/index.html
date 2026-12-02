@@ -61,6 +61,10 @@
                   <li class="toctree-l1 current"><a class="reference internal current" href="#">v.0.26</a>
     <ul class="current">
     <li class="toctree-l2"><a class="reference internal" href="#notable-bug-fixes">Notable Bug fixes</a>
+        <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</a>
+    </li>
+        </ul>
     </li>
     </ul>
                   </li>
@@ -423,10 +427,20 @@
                 <h1 id="cloud-pipeline-v026-release-notes">Cloud Pipeline v.0.26 - Release notes</h1>
 <hr />
 <ul>
-<li><a href="#notable-bug-fixes">Notable Bug fixes</a></li>
+<li><a href="#notable-bug-fixes">Notable Bug fixes</a><ul>
+<li><a href="#5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</a></li>
+</ul>
+</li>
 </ul>
 <hr />
 <h2 id="notable-bug-fixes">Notable Bug fixes</h2>
+<h3 id="5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</h3>
+<p><a href="https://github.com/epam/cloud-pipeline/issues/5025">#5025</a></p>
+<p>Previously, <code>GET /cluster/pool</code>, <code>GET /cluster/pool/{id}</code> and <code>POST /cluster/pool/filter</code> returned every node pool with the "all permissions" mask, whoever asked for it, and so did an update of a pool: none of them computed the caller's own permissions. A pool was already a permission-managed object - read, write and owner could be granted on it - but its mask reported nothing of that.
+Now, those four report the permissions their caller actually holds on each pool. <strong>ROLE_ADMIN</strong> and <strong>ROLE_RUN_ADMIN</strong> hold every permission on every pool, <strong>ROLE_CLUSTER_READER</strong> holds read on every pool, a pool's owner holds every permission on that pool, and anybody else holds what has been granted on the pool itself.
+Reading a pool's grant list back also works now. <code>GET /permissions?aclClass=NODE_POOL</code> used to fail with a server error for every caller, the administrator included, because the pool manager declared the operation unsupported - so a pool could be shared but the sharing could never be reviewed. It now answers, to whoever may read that pool, as it does for any other platform object.</p>
+<p>Please note, the roles scoped to every pool also reach what reading or writing a pool allows elsewhere: a <strong>ROLE_RUN_ADMIN</strong> may now manage a pool's permissions, change its owner and edit a pool's metadata, as it could already edit and remove the pool itself, and both <strong>ROLE_RUN_ADMIN</strong> and <strong>ROLE_CLUSTER_READER</strong> may now read a pool's metadata, its grant list and the capacity reservation that backs it.
+See details in <a href="../../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools/#node-pools-management">9.1. Hot node pools</a>.</p>
               
             </div>
           </div><footer>
