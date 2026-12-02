@@ -584,7 +584,14 @@ public class SamplesMetadataTest
     @Test(priority = 4, dependsOnMethods = {"selectMetadataPopup"})
     @TestCase({"EPMCMBIBPC-1599"})
     public void runPerSampleValidation() {
-        metadataSelection()
+        // refreshPage() runs before every method, so the popup 1596 left open is gone: open it again, the
+        // way 1596 does, and go to the samples it checked
+        library()
+                .cd(project)
+                .configuration(configuration, profile ->
+                        profile.sleep(3, SECONDS).click(run(), MetadataSelection::new))
+                .cd(metadataFolder)
+                .cd("Sample")
                 .samples(samples -> {
                     samples.selectRows(1, 2, 3).performForEachRow(sampleRow ->
                             selectedSampleName.add(sampleRow.getCell(idField).getCellContent()));
@@ -722,7 +729,9 @@ public class SamplesMetadataTest
                                 profile.sleep(1, SECONDS)
                                         .click(run(), MetadataSelection::new)
                 )
-                .cd(project)
+                // the popup opens on the project of the configuration, its tree node already expanded: a
+                // click on that node collapses it again, and its Metadata folder with it - go straight on, as
+                // 1596 does
                 .sleep(1, SECONDS)
                 .cd(metadataFolder)
                 .cd("SampleSet")
@@ -766,10 +775,6 @@ public class SamplesMetadataTest
     private String path(final String... folders) {
         // the first folder is the storage, whose path starts with storage.object.prefix
         return String.format("%s://%s", C.STORAGE_PREFIX, Utils.storagePath(String.join("/", folders)));
-    }
-
-    private MetadataSelection metadataSelection() {
-        return new MetadataSelection();
     }
 
     private PipelinesLibraryAO libraryContent() {
