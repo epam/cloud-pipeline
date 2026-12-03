@@ -1418,7 +1418,7 @@ Now, the extension opens the folder from `OWNER_HOME` for the run owner, and `/h
 ### VS Code extension: no connect to a run whose home folders are on NFS with root squash
 
 Previously, the Cloud Pipeline Remote extension authorized its SSH key only in `~/.ssh/authorized_keys` of the user. If the home folder was on an NFS share that squashes root, the key could not be written there, or `sshd` rejected the file for its permissions, and the extension could not connect to the run.
-Now, a run with SSH keeps an `authorized_keys` file for the run owner out of the home folder, in `/var/run/cp_auth_keys/<owner>/`, and its `sshd` reads it as well as `~/.ssh/authorized_keys`. This file is removed when the run is committed to an image. The extension adds its key to both, so the run owner can connect if either of them can be written. Other users, e.g. on a shared run, and `root` are authorized in `~/.ssh/authorized_keys` only, as before.
+Now, a run with SSH keeps an `authorized_keys` file for the run owner out of the home folder, in `/var/run/cp_auth_keys/<owner>/`, and its `sshd` reads it as well as `~/.ssh/authorized_keys`. This file is removed when the run is committed to an image. When a run starts from an image committed before this change, it removes the keys of all users except the run owner from that folder. The extension adds its key to both, so the run owner can connect if either of them can be written. Other users, e.g. on a shared run, and `root` are authorized in `~/.ssh/authorized_keys` only, as before.
 
 ### Users export: the names of the date columns depend on the API time zone
 
