@@ -1922,9 +1922,14 @@ then
     _CP_AUTH_KEYS_DIR="/var/run/cp_auth_keys"
     # An image committed before the commit removed the store may still hold the keys of other users:
     # keep only the run owner's ones, e.g. of this run before it was paused.
-    if [ -d "$_CP_AUTH_KEYS_DIR" ]; then
-        find "$_CP_AUTH_KEYS_DIR" -mindepth 1 -maxdepth 1 ! -name "$OWNER" -exec rm -rf {} +
-    fi
+    # A plain loop: an image may have no "find". The names are compared as they are, not as patterns.
+    for _cp_keys_entry in "$_CP_AUTH_KEYS_DIR"/* "$_CP_AUTH_KEYS_DIR"/.[!.]* "$_CP_AUTH_KEYS_DIR"/..?*; do
+        { [ -e "$_cp_keys_entry" ] || [ -L "$_cp_keys_entry" ]; } || continue
+        if [ -n "$OWNER" ] && [ "${_cp_keys_entry##*/}" = "$OWNER" ]; then
+            continue
+        fi
+        rm -rf "$_cp_keys_entry"
+    done
     mkdir -p "$_CP_AUTH_KEYS_DIR"
     chmod 755 "$_CP_AUTH_KEYS_DIR"
     if [ -n "$OWNER" ]; then
