@@ -5,6 +5,8 @@
 - [ML Block mode for a hot node pool](#ml-block-mode-for-a-hot-node-pool)
 - [Notable Bug fixes](#notable-bug-fixes)
     - [#5025 A node pool's permission mask was always "all permissions"](#5025-a-node-pools-permission-mask-was-always-all-permissions)
+    - [SSH to a run accepts a key from a group-writable home folder](#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder)
+    - [A committed image keeps the VS Code extension key of the run owner](#a-committed-image-keeps-the-vs-code-extension-key-of-the-run-owner)
 
 ***
 
@@ -34,3 +36,13 @@ Reading a pool's grant list back also works now. `GET /permissions?aclClass=NODE
 
 Please note, the roles scoped to every pool also reach what reading or writing a pool allows elsewhere: a **ROLE_RUN_ADMIN** may now manage a pool's permissions, change its owner and edit a pool's metadata, as it could already edit and remove the pool itself, and both **ROLE_RUN_ADMIN** and **ROLE_CLUSTER_READER** may now read a pool's metadata, its grant list and the capacity reservation that backs it.
 See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#node-pools-management).
+
+### SSH to a run accepts a key from a group-writable home folder
+
+A run with SSH keeps an `authorized_keys` file for the run owner out of the home folder, in `/var/run/cp_auth_keys/<owner>/`, for the Cloud Pipeline Remote extension for VS Code and Cursor. Previously, the command that serves this file to `sshd` also served `~/.ssh/authorized_keys` of the user, and so `sshd` did not check the owner and the permissions of that file, as it does for its own `~/.ssh/authorized_keys`. On a shared home folder that a group can write to, e.g. on NFS, another member of the group could add a key there, and log in to the run as that user.
+Now, the command serves only the file in `/var/run/cp_auth_keys`. `sshd` reads `~/.ssh/authorized_keys` itself, with its checks.
+
+### A committed image keeps the VS Code extension key of the run owner
+
+Previously, a run committed to an image kept `/var/run/cp_auth_keys`, with the key the Cloud Pipeline Remote extension authorized for the run owner. That user could then log in, with that key, to the runs of other users started from the image.
+Now, the commit removes `/var/run/cp_auth_keys`, as it does `/root/.ssh`. A run creates it anew when it starts.

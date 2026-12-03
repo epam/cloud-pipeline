@@ -38,6 +38,16 @@ The list **updates automatically** so you can see when something finishes starti
 
 ---
 
+## Launch profiles
+
+**Start New Run** offers your launch profiles after you pick the tool version. A launch profile is a named set of launch settings — instance type, disk, price type, region, parameters. Make them in the GUI, at **Settings** → **My Profile** → **LAUNCH PROFILES**.
+
+- A picked profile overrides the tool settings with every value it sets, except the docker image. Its parameters are added to the tool's.
+- Pick **Tool configuration** to launch with the tool settings.
+- If you have no launch profiles, the extension does not ask.
+
+---
+
 ## Folder opened on connect
 
 The remote window opens the folder in the run's **`CP_VSCODE_WORKSPACE_DIR`** parameter, for any user, if it is an absolute path to a folder that user can open. Set it at launch, or as a default parameter of a tool, for example to open a project folder in the image. Do not point it into a mounted data storage (under `/cloud-data`): the settings below do not apply inside it, so search there is very slow again.
@@ -77,4 +87,4 @@ So on **Connect**, the extension adds these settings to the run's **Remote [SSH]
 
 ## Development
 
-Node 20 and `npm ci` in this directory. `npm run compile` builds the extension into `out/`, `npm test` builds it and runs the unit tests under `src/test/` with the Node test runner. A tested module must not import `vscode`, which is only available inside the editor.
+Node 20 and `npm ci` in this directory. `npm run compile` builds the extension into `out/`, `npm test` builds it and runs the unit tests under `src/test/` with the Node test runner. The `vscode` module is only available inside the editor: a test of a module that imports it loads `src/test/support/registerVscodeStub` first, and the stub in `src/test/support/vscode.ts` holds the part of the API the tested code calls.
