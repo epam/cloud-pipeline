@@ -66,6 +66,7 @@ class EditHotNodePool extends React.Component {
     reservationStatus: undefined,
     modified: false,
     valid: true,
+    saveError: undefined,
     disk: undefined,
     initialDisk: undefined,
     instanceType: undefined,
@@ -261,6 +262,7 @@ class EditHotNodePool extends React.Component {
       this.setState({
         // Reopening the modal returns to the form, whichever tab was left showing.
         activeTab: TAB_INFO,
+        saveError: undefined,
         mode,
         poolType,
         commitmentStart: undefined,
@@ -358,6 +360,7 @@ class EditHotNodePool extends React.Component {
         : undefined;
       this.setState({
         activeTab: TAB_INFO,
+        saveError: undefined,
         mode,
         poolType: POOL_TYPE_STANDARD,
         commitmentStart: undefined,
@@ -511,7 +514,9 @@ class EditHotNodePool extends React.Component {
     });
   };
 
-  onSave = () => {
+  // Awaits the caller's answer: the modal stays open on a refusal, so the form the user
+  // filled in survives it, and closing is the caller's own job on success.
+  onSave = async () => {
     const {onSave} = this.props;
     const {valid} = this.state;
     if (!valid) {
@@ -539,10 +544,14 @@ class EditHotNodePool extends React.Component {
         }
       });
     } else if (onSave) {
-      onSave(
+      this.setState({saveError: undefined});
+      const saveError = await onSave(
         buildPoolPayload(this.state),
         buildSchedulePayload(this.state)
       );
+      if (saveError) {
+        this.setState({saveError});
+      }
     }
   };
 
@@ -759,6 +768,7 @@ class EditHotNodePool extends React.Component {
       reservationStatus,
       validation,
       touched,
+      saveError,
       allowedInstanceTypes,
       allowedInstanceTypesPending
     } = this.state;
@@ -811,6 +821,7 @@ class EditHotNodePool extends React.Component {
         currentProvider={this.currentProvider}
         roles={this.roles}
         allowedModes={this.props.allowedModes}
+        saveError={saveError}
         onChange={this.onChangeField}
       />
     );

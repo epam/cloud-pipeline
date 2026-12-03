@@ -737,3 +737,43 @@ test('deleting a pool also reloads the capacity-block pools', async () => {
 
   await waitFor(() => expect(capacityBlockLoads(api)).toBeGreaterThan(loadsBefore));
 });
+
+// A refused save used to close the modal, costing the user everything they had typed. The
+// error now comes back to the modal, which keeps it on screen and stays open.
+test('admin: a refused SAVE reports the error in the form and keeps the modal open',
+  async () => {
+    const pool = {...myPool, id: 28, name: 'refused-pool'};
+    const {api} = await renderClusterWithPool(pool);
+    api.fail('/cluster/pool', 'Pool name is taken');
+
+    const card = screen.getByText('refused-pool').closest('.cp-hot-node-pool');
+    await click(card.querySelector('.anticon-edit').closest('button'));
+    await waitFor(() => expect(screen.getByText('Pool name:')).toBeInTheDocument());
+
+    await click(screen.getByText('SAVE'));
+    await flushPromises();
+
+    expect(await screen.findByText('Error updating pool: Pool name is taken'))
+      .toBeInTheDocument();
+    expect(screen.getByText('Pool name:')).toBeInTheDocument();
+    // `operationWrapper`'s `finally` still clears `pending`, so the form is usable again.
+    expect(screen.getByText('SAVE').closest('button')).not.toBeDisabled();
+
+    await click(screen.getByText('CANCEL'));
+  });
+
+test('admin: an accepted SAVE closes the modal', async () => {
+  const pool = {...myPool, id: 29, name: 'accepted-pool'};
+  const {api} = await renderClusterWithPool(pool);
+  api.reply('/cluster/pool', pool);
+  api.reply('/cluster/pool/filter', []);
+
+  const card = screen.getByText('accepted-pool').closest('.cp-hot-node-pool');
+  await click(card.querySelector('.anticon-edit').closest('button'));
+  await waitFor(() => expect(screen.getByText('Pool name:')).toBeInTheDocument());
+
+  await click(screen.getByText('SAVE'));
+  await flushPromises();
+
+  await waitFor(() => expect(screen.queryByText('SAVE')).not.toBeInTheDocument());
+});

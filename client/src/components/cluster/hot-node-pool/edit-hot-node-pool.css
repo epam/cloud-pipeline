@@ -63,3 +63,7 @@
   border-bottom: 1px solid transparent;
   padding: 5px 0;
 }
+
+.save-error {
+  margin: 5px 0;
+}

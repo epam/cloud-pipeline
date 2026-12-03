@@ -1165,6 +1165,78 @@ test('while creating, the CREATE button is disabled and shows its loading state'
   expect(createButton).toHaveClass('ant-btn-loading');
 });
 
+// The caller answers with the API's refusal rather than closing the modal, so what the
+// user typed is still there to correct.
+describe('a refused save', () => {
+  test('a refused CREATE reports the error and keeps the form as the user left it',
+    async () => {
+      const onSave = fn(() => Promise.resolve('Error creating pool: name is taken'));
+      const {api} = await renderPool({onSave});
+
+      await change(within(row('Pool name:')).getByRole('textbox'), 'my-pool');
+      const callsBeforeRegion = api.calls
+        .filter(c => /cluster\/instance\/allowed/.test(c.path)).length;
+      await click(within(row('Region:')).getByRole('combobox'));
+      await click(screen.getByText('eu-central-1'));
+      await waitFor(() => {
+        const callsAfterRegion = api.calls
+          .filter(c => /cluster\/instance\/allowed/.test(c.path)).length;
+        expect(callsAfterRegion).toBeGreaterThan(callsBeforeRegion);
+      });
+      await flushPromises();
+      await click(within(row('Instance Type:')).getByRole('combobox'));
+      await click(screen.getByText('m5.xlarge'));
+      await change(within(row('Disk:')).getByRole('textbox'), '50');
+      await change(within(row('Nodes count:')).getByRole('textbox'), '1');
+
+      await click(screen.getByText('CREATE'));
+
+      expect(onSave).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('Error creating pool: name is taken')).toBeInTheDocument();
+      expect(screen.getByText('CREATE')).toBeInTheDocument();
+      expect(within(row('Pool name:')).getByRole('textbox')).toHaveValue('my-pool');
+      expect(within(row('Disk:')).getByRole('textbox')).toHaveValue('50');
+    });
+
+  test('puts the error at the foot of the Schedule section', async () => {
+    const onSave = fn(() => Promise.resolve('No capacity for that window'));
+    await renderPool({pool: fullPool(), onSave});
+
+    await click(screen.getByText('SAVE'));
+
+    // Scoped to the modal holding the alert: an earlier case's antd portal is still in
+    // the body, so `document.body.textContent` would mix the two forms together.
+    const text = screen.getByText('No capacity for that window')
+      .closest('.ant-modal-body').textContent;
+    expect(text.indexOf('Add schedule'))
+      .toBeLessThan(text.indexOf('No capacity for that window'));
+    expect(text.indexOf('No capacity for that window'))
+      .toBeLessThan(text.indexOf('Configuration'));
+  });
+
+  test('clears the previous error when the user tries again', async () => {
+    const onSave = fn();
+    onSave.mockReturnValueOnce(Promise.resolve('Refused once'));
+    onSave.mockReturnValueOnce(Promise.resolve(undefined));
+    await renderPool({pool: fullPool(), onSave});
+
+    await click(screen.getByText('SAVE'));
+    expect(screen.getByText('Refused once')).toBeInTheDocument();
+
+    await click(screen.getByText('SAVE'));
+    expect(screen.queryByText('Refused once')).not.toBeInTheDocument();
+  });
+
+  test('a save the caller accepts shows nothing', async () => {
+    const onSave = fn(() => Promise.resolve(undefined));
+    await renderPool({pool: fullPool(), onSave});
+
+    await click(screen.getByText('SAVE'));
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
 test('the submit button carries no loading state when no operation is running', async () => {
   await renderPool({pool: fullPool()});
 

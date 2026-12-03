@@ -80,19 +80,15 @@ class HotCluster extends React.Component {
     pending: false
   };
 
-  operationWrapper = (fn) => (...opts) => {
-    this.setState({
-      pending: true
-    }, () => {
-      const onFinish = () => {
-        this.setState({
-          pending: false
-        });
-      };
-      fn(...opts)
-        .then(onFinish)
-        .catch(onFinish);
-    });
+  // Hands the operation's own result back to its caller, which the earlier `setState`
+  // callback form could not: the modal needs the save's answer to decide whether to close.
+  operationWrapper = (fn) => async (...opts) => {
+    await new Promise((resolve) => this.setState({pending: true}, resolve));
+    try {
+      return await fn(...opts);
+    } finally {
+      this.setState({pending: false});
+    }
   };
 
   @computed
@@ -187,6 +183,8 @@ class HotCluster extends React.Component {
     });
   };
 
+  // The error text on a refusal, nothing on success - the modal shows it and stays open, so
+  // the form the user filled in is not lost. Closing on success is this method's own job.
   onSaveEditablePool = async (pool, schedule) => {
     const {createNewPool, editablePool} = this.state;
     const {pools, clusterNodes: nodes, reservations: res} = this.props;
@@ -223,11 +221,12 @@ class HotCluster extends React.Component {
       }
       await Promise.all([pools.fetch(), nodes.fetch(), res.fetch(), capacityBlocks.refresh()]);
     } catch (error) {
-      message.error(error.message, 5);
+      return error.message;
     } finally {
       hide();
     }
     this.closeEditPoolModal();
+    return undefined;
   };
 
   refresh = async () => {

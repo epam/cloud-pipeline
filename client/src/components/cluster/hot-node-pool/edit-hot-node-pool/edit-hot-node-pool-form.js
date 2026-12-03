@@ -17,7 +17,7 @@
 import React from 'react';
 import PropTypes from 'prop-types';
 import {observer} from 'mobx-react';
-import {Select} from 'antd';
+import {Alert, Select} from 'antd';
 import classNames from 'classnames';
 import StringInput from './controls/StringInput';
 import JsonInput from './controls/JsonInput';
@@ -190,6 +190,7 @@ function EditHotNodePoolForm ({
   currentProvider,
   roles,
   allowedModes,
+  saveError,
   onChange
 }) {
   const modes = allowedModes && allowedModes.length > 0
@@ -312,6 +313,17 @@ function EditHotNodePoolForm ({
             onRemove={id => () => onChange('schedule', {action: 'remove', id})}
           />
         )
+      }
+      {
+        // The refusal the API answered the last CREATE/SAVE with. Here rather than as a
+        // toast, so it stays on screen while the user corrects the form and tries again.
+        saveError ? (
+          <Alert
+            className={styles.saveError}
+            type="error"
+            message={saveError}
+          />
+        ) : null
       }
       <div className={classNames(styles.sectionHeader, 'cp-divider', 'bottom')}>
         <h2>Configuration</h2>
@@ -571,6 +583,7 @@ EditHotNodePoolForm.propTypes = {
   currentProvider: PropTypes.string,
   roles: PropTypes.object,
   allowedModes: PropTypes.arrayOf(PropTypes.string),
+  saveError: PropTypes.string,
   onChange: PropTypes.func
 };
 
