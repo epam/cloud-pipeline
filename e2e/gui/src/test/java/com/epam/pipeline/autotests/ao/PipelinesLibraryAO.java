@@ -477,6 +477,12 @@ public class PipelinesLibraryAO implements AccessObject<PipelinesLibraryAO> {
      * (Utils.clickUntilShown).
      */
     public StorageContentAO openStorageFromTable(String name) {
+        // the table of All storages shows one page of them: a storage of a deployment with many storages can be on
+        // another one, so the name goes to its search field first (Browser.js filters the list as it is typed)
+        final SelenideElement search = $(byAttribute("placeholder", "Search storages"));
+        if (search.is(visible)) {
+            search.setValue(name);
+        }
         Utils.clickUntilShown(
                 $(byXpath(format(".//span[@class='object-name browser__object-name-bold'][.='%s']", name))),
                 () -> webdriver().shouldHave(urlContaining("/storage/"), ofSeconds(10)), 3);
