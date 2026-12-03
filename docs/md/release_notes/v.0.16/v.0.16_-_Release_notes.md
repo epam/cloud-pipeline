@@ -788,7 +788,9 @@ The current version has no GUI editor for launch profiles. The attribute holds a
 In the current version, the Cloud Pipeline Remote extension checks every 10 minutes whether the platform has another build of it. If so, it offers to download and install it from the platform, and then to reload the window.  
 The platform reports the commit each build of the extension is made of in the `components` of `GET /app/info`, and the extension from the platform has the address to download its update from. The extension offers the update once per window.  
 The update is downloaded with no sign-in, so its file must be in the **`api.security.public.urls`** of the API. `/cloud-pipeline-remote.vsix` is there by default. A deployment with a branded extension (`VSC_EXTENSION_NAME` is set) serves it as `/<name>-remote.vsix`, and adds that path to the list.  
-The new command **Cloud Pipeline: Show Version** shows the version of the extension: the platform version and the commit.
+The new command **Cloud Pipeline: Show Version** shows the version of the extension: the platform version and the commit.  
+The new command **Cloud Pipeline: Check for Updates** checks the platform at once and says what it found: an update to install, that the extension is up to date, or why it cannot check. It offers an update even after the user picked **Later**.  
+For a branded extension, both commands carry the brand in place of "Cloud Pipeline", e.g. `<brand>: Check for Updates`.
 
 ## The `pipe` CLI on Python 3
 
