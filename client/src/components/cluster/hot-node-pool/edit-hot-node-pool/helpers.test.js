@@ -409,6 +409,8 @@ describe('getValidationErrors', () => {
 describe('isModified', () => {
   function unmodified (overrides = {}) {
     return {
+      poolType: 'STANDARD',
+      initialPoolType: 'STANDARD',
       disk: 50,
       initialDisk: 50,
       instanceType: 'm5.xlarge',
@@ -459,7 +461,8 @@ describe('isModified', () => {
     ['amiConfiguration', '{"ami": "ami-1"}'],
     ['launchConfig', '{"cpuRequestsEnabled": true}'],
     ['name', 'renamed'],
-    ['region', 2]
+    ['region', 2],
+    ['poolType', 'SHAREABLE_NODE']
   ])('is true when %s changes', (field, value) => {
     expect(isModified(unmodified({[field]: value}))).toBe(true);
   });

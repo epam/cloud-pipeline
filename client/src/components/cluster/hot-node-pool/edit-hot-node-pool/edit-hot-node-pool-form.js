@@ -238,8 +238,8 @@ function EditHotNodePoolForm ({
         error={validation.name}
         touched={touched.name}
       />
-      {/* `updateNodePoolQuery` sets `pool_type`, and `validateReservationPoolUpdate` does not
-          freeze it, so an existing pool's type is editable - hence no `readOnly` here. */}
+      {/* `updateNodePoolQuery` sets `pool_type`, and `validateReservationPoolUpdate` does
+          not freeze it, so an existing pool's type is editable. */}
       <PoolTypeControl
         value={poolType || POOL_TYPE_STANDARD}
         disabled={disabled}

@@ -359,6 +359,8 @@ export function getValidationErrors (values) {
 
 export function isModified (values) {
   const {
+    poolType,
+    initialPoolType,
     disk,
     initialDisk,
     instanceType,
@@ -394,7 +396,8 @@ export function isModified (values) {
     scaleStep,
     initialScaleStep
   } = values;
-  return Number(disk) !== Number(initialDisk) ||
+  return poolType !== initialPoolType ||
+    Number(disk) !== Number(initialDisk) ||
     Number(count) !== Number(initialCount) ||
     instanceType !== initialInstanceType ||
     !arraysAreEqual(

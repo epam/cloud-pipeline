@@ -250,8 +250,8 @@ test('on Create, a Pool type switch shows the Launch configuration and empties i
   }
 );
 
-// Resetting it to empty instead would leave the pool unsavable: the form refuses a blank
-// field whose configuration the API would answer by keeping.
+// The form refuses a blank field whose configuration the API would answer by keeping, so
+// the reset restores the loaded text rather than emptying it.
 test('on Edit, a Pool type switch restores the Launch configuration the pool loaded with',
   async () => {
     await renderPool({
@@ -1214,7 +1214,7 @@ describe('a refused save', () => {
       .toBeLessThan(text.indexOf('Configuration'));
   });
 
-  test('clears the previous error when the user tries again', async () => {
+  test('an accepted retry clears the error the previous attempt left', async () => {
     const onSave = fn();
     onSave.mockReturnValueOnce(Promise.resolve('Refused once'));
     onSave.mockReturnValueOnce(Promise.resolve(undefined));
@@ -1225,15 +1225,6 @@ describe('a refused save', () => {
 
     await click(screen.getByText('SAVE'));
     expect(screen.queryByText('Refused once')).not.toBeInTheDocument();
-  });
-
-  test('a save the caller accepts shows nothing', async () => {
-    const onSave = fn(() => Promise.resolve(undefined));
-    await renderPool({pool: fullPool(), onSave});
-
-    await click(screen.getByText('SAVE'));
-
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
 

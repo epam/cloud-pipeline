@@ -21,6 +21,7 @@ import {
   screen,
   within,
   click,
+  change,
   waitFor,
   flushPromises,
   fn,
@@ -738,8 +739,7 @@ test('deleting a pool also reloads the capacity-block pools', async () => {
   await waitFor(() => expect(capacityBlockLoads(api)).toBeGreaterThan(loadsBefore));
 });
 
-// A refused save used to close the modal, costing the user everything they had typed. The
-// error now comes back to the modal, which keeps it on screen and stays open.
+// The error comes back to the modal, which keeps it on screen and stays open.
 test('admin: a refused SAVE reports the error in the form and keeps the modal open',
   async () => {
     const pool = {...myPool, id: 28, name: 'refused-pool'};
@@ -753,8 +753,10 @@ test('admin: a refused SAVE reports the error in the form and keeps the modal op
     await click(screen.getByText('SAVE'));
     await flushPromises();
 
-    expect(await screen.findByText('Error updating pool: Pool name is taken'))
-      .toBeInTheDocument();
+    // Two channels carry it: the form's own alert, and the toast - the alert sits in the
+    // modal's scrollable body and can be out of view when the footer button is clicked.
+    expect(await screen.findAllByText('Error updating pool: Pool name is taken'))
+      .toHaveLength(2);
     expect(screen.getByText('Pool name:')).toBeInTheDocument();
     // `operationWrapper`'s `finally` still clears `pending`, so the form is usable again.
     expect(screen.getByText('SAVE').closest('button')).not.toBeDisabled();
@@ -777,3 +779,83 @@ test('admin: an accepted SAVE closes the modal', async () => {
 
   await waitFor(() => expect(screen.queryByText('SAVE')).not.toBeInTheDocument());
 });
+
+// Fills one weekly schedule entry. rc-time-picker ignores a change to the closed input,
+// so each time goes through the panel the input opens.
+async function fillScheduleEntry () {
+  await click(screen.getByRole('button', {name: 'Add schedule'}));
+  const days = within(row('Starts on:')).getAllByRole('combobox');
+  await selectOption(days[0], 'Monday');
+  await selectOption(days[1], 'Friday');
+  for (let i = 0; i < 2; i += 1) {
+    const input = document.querySelectorAll('.ant-time-picker-input')[i];
+    await click(input);
+    // Each picker keeps its own panel in the body once opened, so the one to type into
+    // is the panel that is currently not hidden.
+    const panels = [...document.querySelectorAll('.ant-time-picker-panel')]
+      .filter(panel => !panel.classList.contains('ant-time-picker-panel-hidden'));
+    await change(panels[panels.length - 1].querySelector('input'), '09:00');
+    await click(input);
+  }
+}
+
+// A Select that has been opened keeps its dropdown in the body, hidden, so an option
+// has to be picked from the dropdown that is open - and by its own node rather than by
+// text, since the pool card behind the modal carries the same instance type.
+function openDropdownOption (optionText) {
+  const items = document.querySelectorAll(
+    '.ant-select-dropdown:not(.ant-select-dropdown-hidden) [role="menuitem"]'
+  );
+  return [...items].find(item => item.textContent.trim() === optionText);
+}
+
+async function selectOption (combobox, optionText) {
+  await click(combobox);
+  await click(openDropdownOption(optionText));
+}
+
+async function fillNewPoolForm (api, name) {
+  await change(within(row('Pool name:')).getByRole('textbox'), name);
+  const allowedCalls = () => api.calls
+    .filter(c => /cluster\/instance\/allowed/.test(c.path)).length;
+  const before = allowedCalls();
+  await selectOption(within(row('Region:')).getByRole('combobox'), 'eu-central-1');
+  await waitFor(() => expect(allowedCalls()).toBeGreaterThan(before));
+  await flushPromises();
+  await selectOption(within(row('Instance Type:')).getByRole('combobox'), 'm5.xlarge');
+  await change(within(row('Disk:')).getByRole('textbox'), '50');
+  await change(within(row('Nodes count:')).getByRole('textbox'), '1');
+  await fillScheduleEntry();
+}
+
+// The schedule is created before the pool, so a refused create leaves one behind. With
+// the modal now staying open, a retry has to reuse it rather than add another.
+test('admin: retrying a refused create updates the schedule it already created',
+  async () => {
+    const {api} = await renderCluster(admin);
+    const scheduleBodies = [];
+    api.handle('/cluster/nodeSchedule', (call) => {
+      scheduleBodies.push(JSON.parse(call.body));
+      return {status: 'OK', payload: {id: 77}};
+    });
+    api.fail('/cluster/pool', 'Pool name is taken');
+
+    await click(screen.getByText('Create'));
+    await waitFor(() => expect(screen.getByText('Pool name:')).toBeInTheDocument());
+    await fillNewPoolForm(api, 'new-pool');
+
+    await click(screen.getByText('CREATE'));
+    await flushPromises();
+    expect(scheduleBodies).toHaveLength(1);
+    expect(scheduleBodies[0].id).toBeUndefined();
+    expect((await screen.findAllByText('Error creating pool: Pool name is taken')).length)
+      .toBeGreaterThan(0);
+
+    await click(screen.getByText('CREATE'));
+    await flushPromises();
+
+    expect(scheduleBodies).toHaveLength(2);
+    expect(scheduleBodies[1].id).toBe(77);
+
+    await click(screen.getByText('CANCEL'));
+  });

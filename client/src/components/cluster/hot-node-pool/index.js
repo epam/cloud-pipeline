@@ -77,15 +77,20 @@ class HotCluster extends React.Component {
     createNewPool: false,
     editablePool: undefined,
     poolToRemove: undefined,
+    // The schedule a refused create already created, reused by its next attempt.
+    createdScheduleId: undefined,
     pending: false
   };
 
-  // Hands the operation's own result back to its caller, which the earlier `setState`
-  // callback form could not: the modal needs the save's answer to decide whether to close.
+  // A rejection is absorbed: `DeletePoolModal` does not await its `onConfirm`, so a throw
+  // would surface as an unhandled rejection.
   operationWrapper = (fn) => async (...opts) => {
     await new Promise((resolve) => this.setState({pending: true}, resolve));
     try {
       return await fn(...opts);
+    } catch (error) {
+      console.error(error);
+      return undefined;
     } finally {
       this.setState({pending: false});
     }
@@ -179,29 +184,35 @@ class HotCluster extends React.Component {
   closeEditPoolModal = () => {
     this.setState({
       createNewPool: false,
-      editablePool: undefined
+      editablePool: undefined,
+      createdScheduleId: undefined
     });
   };
 
   // The error text on a refusal, nothing on success - the modal shows it and stays open, so
   // the form the user filled in is not lost. Closing on success is this method's own job.
   onSaveEditablePool = async (pool, schedule) => {
-    const {createNewPool, editablePool} = this.state;
+    const {createNewPool, editablePool, createdScheduleId} = this.state;
     const {pools, clusterNodes: nodes, reservations: res} = this.props;
     const loadingTitle = createNewPool ? 'Creating new pool...' : 'Update pool...';
     const hide = message.loading(loadingTitle, -1);
     try {
       const {id, schedule: currentSchedule} = editablePool || {};
       const currentPoolId = createNewPool ? undefined : id;
-      const currentScheduleId = currentSchedule && !createNewPool
-        ? currentSchedule.id
-        : undefined;
+      // The schedule is created before the pool, so a refused create has one already.
+      // Retrying updates that one instead of leaving another behind per attempt.
+      const currentScheduleId = createNewPool
+        ? createdScheduleId
+        : (currentSchedule || {}).id;
       let scheduleId = currentScheduleId;
       const hasSchedule = schedule &&
         schedule.scheduleEntries &&
         schedule.scheduleEntries.length > 0;
       if (hasSchedule) {
         scheduleId = await updateSchedule(schedule, scheduleId);
+        if (createNewPool) {
+          this.setState({createdScheduleId: scheduleId});
+        }
       } else {
         scheduleId = undefined;
       }
@@ -221,6 +232,9 @@ class HotCluster extends React.Component {
       }
       await Promise.all([pools.fetch(), nodes.fetch(), res.fetch(), capacityBlocks.refresh()]);
     } catch (error) {
+      // Reported twice on purpose: the form's own alert sits in the modal's scrollable
+      // body, so it can be off-screen when the footer's button is clicked.
+      message.error(error.message, 5);
       return error.message;
     } finally {
       hide();
