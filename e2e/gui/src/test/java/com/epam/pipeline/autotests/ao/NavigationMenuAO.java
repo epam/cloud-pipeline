@@ -89,6 +89,12 @@ public class NavigationMenuAO {
         sleep(2, SECONDS);
         Utils.sendKeysWithControl("F");
         sleep(1, SECONDS);
+        // a page with a search of its own keeps Ctrl+F (the log of a run opens its log search), so the search of the
+        // menu is opened there
+        if (!$(byClassName("earch__search-container")).is(visible)) {
+            $(byId("navigation-button-search")).shouldBe(visible).click();
+            sleep(1, SECONDS);
+        }
         $(byClassName("earch__search-container")).shouldBe(visible, ofMillis(5000));
         return new GlobalSearchAO();
     }
