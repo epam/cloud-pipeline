@@ -60,6 +60,8 @@
                   </li>
                   <li class="toctree-l1 current"><a class="reference internal current" href="#">v.0.26</a>
     <ul class="current">
+    <li class="toctree-l2"><a class="reference internal" href="#ml-block-mode-for-a-hot-node-pool">ML Block mode for a hot node pool</a>
+    </li>
     <li class="toctree-l2"><a class="reference internal" href="#notable-bug-fixes">Notable Bug fixes</a>
         <ul>
     <li class="toctree-l3"><a class="reference internal" href="#5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</a>
@@ -427,11 +429,19 @@
                 <h1 id="cloud-pipeline-v026-release-notes">Cloud Pipeline v.0.26 - Release notes</h1>
 <hr />
 <ul>
+<li><a href="#ml-block-mode-for-a-hot-node-pool">ML Block mode for a hot node pool</a></li>
 <li><a href="#notable-bug-fixes">Notable Bug fixes</a><ul>
 <li><a href="#5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</a></li>
 </ul>
 </li>
 </ul>
+<hr />
+<h2 id="ml-block-mode-for-a-hot-node-pool">ML Block mode for a hot node pool</h2>
+<p>Creating a hot node pool now offers a third <strong>Mode</strong>, <strong>ML Block</strong>, beside <strong>Default</strong> and <strong>Future dated</strong>: a pool backed by an AWS Capacity Block for ML, bought whole for a fixed window AWS currently has for sale, rather than searched for over a date range the way a <strong>Future dated</strong> reservation is.</p>
+<p>In this mode, the <strong>Search from</strong> / <strong>Search until</strong> / <strong>Duration (days)</strong> fields (the last with a 1-day minimum, rather than 14, and <strong>Search until</strong> optional, unlike a <strong>Future dated</strong> reservation's) are joined by a <strong>Search in region</strong> field and one or more candidate instance types, each with a nodes count - the region moves into this section because it is itself a search criterion, and the pool's own <strong>Region</strong> field becomes read-only. As the candidates, the window, the duration or the region change, the platform searches AWS for offerings matching each candidate and shows them as cards, each listing the offering's availability zone, instance type, window and up-front price, in that order - or <strong>No offerings</strong> once a search has settled and found none. Each offering is its own card to pick, whether a row shows one or several. Picking one fills the pool's <strong>Instance type</strong> and <strong>Nodes count</strong> read-only from that exact offering, and <strong>CREATE</strong> is refused until one is picked. Changing <strong>Search in region</strong> clears the candidates, the search results and the pick.</p>
+<p>An offering's window, and a purchased block's own granted window, are now shown converted to the viewer's own local time - an earlier release rendered the backend's UTC wall-clock values as if they were already local, understating a window's start and end by the viewer's own offset from UTC.</p>
+<p>Picking a day for <strong>Search from</strong> / <strong>Search until</strong> - in either a <strong>Future dated</strong> or an <strong>ML Block</strong> reservation - now sends that day's true start and end instant, computed in the viewer's own zone, rather than the day's wall-clock boundary sent as if the viewer were already in UTC; a viewer elsewhere could otherwise search, or request, a window off by their own offset from the day they actually picked.</p>
+<p>The up-front fee is non-refundable, and a purchased block cannot be cancelled - it simply ends at its fixed time. See <a href="../../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools/#ml-block-node-pools">ML Block node pools</a>.</p>
 <hr />
 <h2 id="notable-bug-fixes">Notable Bug fixes</h2>
 <h3 id="5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</h3>
