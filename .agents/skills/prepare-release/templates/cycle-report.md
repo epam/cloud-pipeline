@@ -16,6 +16,7 @@ the working record behind the draft, and what the user is shown before deciding 
 | Expanded | `<sha>` is a squash of <n> commits spanning <first date> to <last date> - see below |
 | Draft | `.agents/.temp/release_notes_v<version>_draft.md`, <n> features and <n> bug fixes, in delivery order |
 | Final build | <not dispatched yet, or> run [<id>](https://github.com/epam/cloud-pipeline/actions/runs/<id>) from `<ref>` with `alias=final`, <status or conclusion> |
+| Next version | <not bumped yet, or> `<version>` -> `<new>`, <n> files edited and left for the user, <n> hits left alone |
 
 ## Delivery order
 

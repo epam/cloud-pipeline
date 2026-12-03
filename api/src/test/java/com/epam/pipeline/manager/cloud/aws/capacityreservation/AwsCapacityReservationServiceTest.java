@@ -16,7 +16,6 @@
 
 package com.epam.pipeline.manager.cloud.aws.capacityreservation;
 
-import com.epam.pipeline.controller.vo.cluster.CapacitySpecification;
 import com.epam.pipeline.controller.vo.cluster.capacityreservation.CapacityBlockOfferingRequest;
 import com.epam.pipeline.entity.cluster.CloudRegionsConfiguration;
 import com.epam.pipeline.entity.cluster.NetworkConfiguration;
@@ -35,6 +34,7 @@ import com.epam.pipeline.manager.preference.PreferenceManager;
 import com.epam.pipeline.manager.preference.SystemPreferences;
 import com.epam.pipeline.manager.region.CloudRegionManager;
 import com.epam.pipeline.test.creator.cluster.capacityreservation.CapacityReservationCreatorUtils;
+import com.epam.pipeline.vo.CapacitySpecification;
 import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -180,7 +180,7 @@ public class AwsCapacityReservationServiceTest {
                 .isEqualTo(reservation.getStartDate().toInstant(ZoneOffset.UTC));
         assertThat(client.createRequest.instanceCount()).isEqualTo(INSTANCE_COUNT);
         assertThat(client.createRequest.clientToken()).isEqualTo(TOKEN);
-        assertThat(client.createRequest.instanceType()).isEqualTo(reservation.getInstanceType());
+        assertThat(client.createRequest.instanceType()).isEqualTo(reservation.getCandidate().getInstanceType());
     }
 
     @Test
@@ -606,7 +606,8 @@ public class AwsCapacityReservationServiceTest {
 
         assertThat(service.candidateZones(reservation())).containsExactly("eu-central-1a", ZONE);
         assertThat(client.offeringsRequest.locationTypeAsString()).isEqualTo("availability-zone");
-        assertThat(client.offeringsRequest.filters().get(0).values()).containsExactly(reservation().getInstanceType());
+        assertThat(client.offeringsRequest.filters().get(0).values())
+                .containsExactly(reservation().getCandidate().getInstanceType());
     }
 
     @Test
@@ -955,6 +956,45 @@ public class AwsCapacityReservationServiceTest {
     }
 
     @Test
+    public void shouldReturnNoOfferingsWhenAwsReportsTheInstanceTypeUnsupportedForCapacityBlocks() {
+        client.capacityBlockOfferingsFailure = ec2Error(HTTP_BAD_REQUEST, INVALID_PARAMETER_VALUE_ERROR_CODE,
+                "The instance type '" + CapacityReservationCreatorUtils.INSTANCE_TYPE + "' is not supported for "
+                        + "Capacity Blocks in '" + REGION_CODE + "'. Specify a compatible instance type and try "
+                        + "again.");
+
+        final List<CapacityBlockOffering> offerings =
+                service.listCapacityBlockOfferings(region(), offeringRequest(), candidate());
+
+        assertThat(offerings).isEmpty();
+    }
+
+    @Test
+    public void shouldFailOnAnUnrelatedInvalidParameterValueError() {
+        client.capacityBlockOfferingsFailure = ec2Error(HTTP_BAD_REQUEST, INVALID_PARAMETER_VALUE_ERROR_CODE,
+                "Value (0) for parameter instanceCount is invalid. Integer length exceeds maximum.");
+
+        assertThatThrownBy(() -> service.listCapacityBlockOfferings(region(), offeringRequest(), candidate()))
+                .isInstanceOf(Ec2Exception.class);
+    }
+
+    @Test
+    public void shouldFailOnAnInvalidParameterValueErrorThatOnlyMentionsCapacityBlocksInPassing() {
+        client.capacityBlockOfferingsFailure = ec2Error(HTTP_BAD_REQUEST, INVALID_PARAMETER_VALUE_ERROR_CODE,
+                "CapacityDurationHours is not supported for Capacity Blocks shorter than 24 hours.");
+
+        assertThatThrownBy(() -> service.listCapacityBlockOfferings(region(), offeringRequest(), candidate()))
+                .isInstanceOf(Ec2Exception.class);
+    }
+
+    @Test
+    public void shouldFailOnAnUnrelatedEc2Error() {
+        client.capacityBlockOfferingsFailure = ec2Error(HTTP_BAD_REQUEST, "UnauthorizedOperation");
+
+        assertThatThrownBy(() -> service.listCapacityBlockOfferings(region(), offeringRequest(), candidate()))
+                .isInstanceOf(Ec2Exception.class);
+    }
+
+    @Test
     public void shouldListInstanceTypesEligibleForCapacityBlocks() {
         client.instanceTypeInfos = Arrays.asList(
                 InstanceTypeInfo.builder()
@@ -999,7 +1039,7 @@ public class AwsCapacityReservationServiceTest {
         assertThat(offerings).hasSize(1);
         final CapacityBlockOffering offering = offerings.get(0);
         assertThat(offering.getOfferingId()).isEqualTo(EXTENSION_OFFERING_ID);
-        assertThat(offering.getInstanceType()).isEqualTo(reservation.getInstanceType());
+        assertThat(offering.getInstanceType()).isEqualTo(reservation.getCandidate().getInstanceType());
         assertThat(offering.getAvailabilityZone()).isEqualTo(ZONE);
         assertThat(offering.getInstanceCount()).isEqualTo(INSTANCE_COUNT);
         assertThat(offering.getCapacityDurationHours()).isEqualTo(durationHours);
@@ -1235,7 +1275,10 @@ public class AwsCapacityReservationServiceTest {
         final CapacityReservation reservation = CapacityReservationCreatorUtils.getReservation(1L);
         reservation.setId(RESERVATION_ID);
         reservation.setRegionId(REGION_ID);
-        reservation.setInstanceCount(INSTANCE_COUNT);
+        reservation.setCandidate(CapacitySpecification.builder()
+                .instanceType(reservation.getCandidate().getInstanceType())
+                .instanceCount(INSTANCE_COUNT)
+                .build());
         reservation.setCommitmentDuration(COMMITMENT_DURATION);
         reservation.setClientToken(TOKEN);
         reservation.setStartDate(DateUtils.nowUTC().plusDays(LEAD_DAYS).withNano(0));
@@ -1248,7 +1291,10 @@ public class AwsCapacityReservationServiceTest {
         final CapacityReservation reservation = CapacityReservationCreatorUtils.getCapacityBlockReservation(1L);
         reservation.setId(RESERVATION_ID);
         reservation.setRegionId(REGION_ID);
-        reservation.setInstanceCount(INSTANCE_COUNT);
+        reservation.setCandidate(CapacitySpecification.builder()
+                .instanceType(reservation.getCandidate().getInstanceType())
+                .instanceCount(INSTANCE_COUNT)
+                .build());
         reservation.setClientToken(TOKEN);
         reservation.setCapacityBlockOfferingId(OFFERING_ID);
         return reservation;
@@ -1294,9 +1340,13 @@ public class AwsCapacityReservationServiceTest {
     }
 
     private static Ec2Exception ec2Error(final int statusCode, final String errorCode) {
+        return ec2Error(statusCode, errorCode, errorCode);
+    }
+
+    private static Ec2Exception ec2Error(final int statusCode, final String errorCode, final String errorMessage) {
         return (Ec2Exception) Ec2Exception.builder()
                 .statusCode(statusCode)
-                .awsErrorDetails(AwsErrorDetails.builder().errorCode(errorCode).errorMessage(errorCode).build())
+                .awsErrorDetails(AwsErrorDetails.builder().errorCode(errorCode).errorMessage(errorMessage).build())
                 .build();
     }
 
@@ -1318,6 +1368,7 @@ public class AwsCapacityReservationServiceTest {
         private DescribeCapacityBlockOfferingsRequest capacityBlockOfferingsRequest;
         private List<software.amazon.awssdk.services.ec2.model.CapacityBlockOffering> capacityBlockOfferings =
                 Collections.emptyList();
+        private RuntimeException capacityBlockOfferingsFailure;
         private DescribeInstanceTypesRequest instanceTypesRequest;
         private List<InstanceTypeInfo> instanceTypeInfos = Collections.emptyList();
         private PurchaseCapacityBlockRequest purchaseRequest;
@@ -1400,6 +1451,9 @@ public class AwsCapacityReservationServiceTest {
         public DescribeCapacityBlockOfferingsResponse describeCapacityBlockOfferings(
                 final DescribeCapacityBlockOfferingsRequest request) {
             this.capacityBlockOfferingsRequest = request;
+            if (capacityBlockOfferingsFailure != null) {
+                throw capacityBlockOfferingsFailure;
+            }
             return DescribeCapacityBlockOfferingsResponse.builder()
                     .capacityBlockOfferings(capacityBlockOfferings)
                     .build();

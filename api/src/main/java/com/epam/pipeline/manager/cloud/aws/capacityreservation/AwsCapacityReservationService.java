@@ -16,7 +16,6 @@
 
 package com.epam.pipeline.manager.cloud.aws.capacityreservation;
 
-import com.epam.pipeline.controller.vo.cluster.CapacitySpecification;
 import com.epam.pipeline.controller.vo.cluster.capacityreservation.CapacityBlockOfferingRequest;
 import com.epam.pipeline.entity.cluster.capacityreservation.CapacityBlockInstanceTypeInfo;
 import com.epam.pipeline.entity.cluster.capacityreservation.CapacityBlockOffering;
@@ -36,6 +35,7 @@ import com.epam.pipeline.manager.cluster.capacityreservation.cloud.CapacityReser
 import com.epam.pipeline.manager.preference.PreferenceManager;
 import com.epam.pipeline.manager.preference.SystemPreferences;
 import com.epam.pipeline.manager.region.CloudRegionManager;
+import com.epam.pipeline.vo.CapacitySpecification;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.ListUtils;
@@ -90,6 +90,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -153,6 +154,9 @@ public class AwsCapacityReservationService implements CapacityReservationCloudSe
     static final Duration UNKNOWN_RESERVATION_GRACE_PERIOD = Duration.ofMinutes(5);
     private static final Set<String> INSUFFICIENT_CAPACITY_ERROR_CODES = new HashSet<>(Arrays.asList(
             "InsufficientCapacity", "InsufficientInstanceCapacity", "InsufficientReservedInstanceCapacity"));
+    private static final String UNSUPPORTED_INSTANCE_TYPE_ERROR_CODE = "InvalidParameterValue";
+    private static final Pattern UNSUPPORTED_INSTANCE_TYPE_MESSAGE_PATTERN = Pattern.compile(
+            "^The instance type '[^']+' is not supported for Capacity Blocks in '[^']+'\\.");
 
     private static final String SUPPORTED_USAGE_CLASS_FILTER = "supported-usage-class";
     private static final String CAPACITY_BLOCK_USAGE_CLASS = "capacity-block";
@@ -211,7 +215,7 @@ public class AwsCapacityReservationService implements CapacityReservationCloudSe
                                         .locationType(LocationType.AVAILABILITY_ZONE)
                                         .filters(Filter.builder()
                                                 .name("instance-type")
-                                                .values(reservation.getInstanceType())
+                                                .values(reservation.getCandidate().getInstanceType())
                                                 .build())
                                         .build())
                                 .instanceTypeOfferings()).stream()
@@ -230,9 +234,9 @@ public class AwsCapacityReservationService implements CapacityReservationCloudSe
     public CloudCapacityReservation createFutureDated(final CapacityReservation reservation) {
         final AwsRegion region = region(reservation);
         final CreateCapacityReservationRequest.Builder request = CreateCapacityReservationRequest.builder()
-                .instanceType(reservation.getInstanceType())
+                .instanceType(reservation.getCandidate().getInstanceType())
                 .instancePlatform(reservation.getInstancePlatform())
-                .instanceCount(reservation.getInstanceCount())
+                .instanceCount(reservation.getCandidate().getInstanceCount())
                 .instanceMatchCriteria(InstanceMatchCriteria.TARGETED)
                 .deliveryPreference(CapacityReservationDeliveryPreference.INCREMENTAL)
                 .startDate(toInstant(reservation.getStartDate()))
@@ -245,7 +249,7 @@ public class AwsCapacityReservationService implements CapacityReservationCloudSe
                 .ifPresent(request::availabilityZone);
 
         log.debug("Submitting future-dated capacity reservation {} to AWS in region {} for {} from {}",
-                reservation.getId(), region.getRegionCode(), reservation.getInstanceType(),
+                reservation.getId(), region.getRegionCode(), reservation.getCandidate().getInstanceType(),
                 reservation.getStartDate());
 
         return uncertainOnTransientFailure(reservation, () -> {
@@ -434,7 +438,10 @@ public class AwsCapacityReservationService implements CapacityReservationCloudSe
 
     /**
      * Searches the capacity block offerings AWS sells now. Nothing is paid for or committed to here, so a failed
-     * search is reported as it comes. It is not retried as uncertain, the way {@link #createFutureDated} is.
+     * search is reported as it comes. It is not retried as uncertain, the way {@link #createFutureDated} is. The
+     * one exception is AWS rejecting {@code candidate}'s instance type as unsupported for capacity blocks at all:
+     * that is answered as no offerings for it, rather than failing the search - see
+     * {@link #emptyOnUnsupportedInstanceType}.
      */
     @Override
     public List<CapacityBlockOffering> listCapacityBlockOfferings(final AbstractCloudRegion region,
@@ -451,11 +458,37 @@ public class AwsCapacityReservationService implements CapacityReservationCloudSe
                 .startDateRange(toInstant(request.getStartDateRange()));
         Optional.ofNullable(request.getEndDateRange())
                 .ifPresent(end -> awsRequest.endDateRange(toInstant(end)));
-        try (Ec2Client client = clientProvider.client((AwsRegion) region)) {
-            return client.describeCapacityBlockOfferingsPaginator(awsRequest.build())
-                    .capacityBlockOfferings().stream()
-                    .map(AwsCapacityReservationService::toCapacityBlockOffering)
-                    .collect(Collectors.toList());
+        return emptyOnUnsupportedInstanceType(candidate, region, () -> {
+            try (Ec2Client client = clientProvider.client((AwsRegion) region)) {
+                return client.describeCapacityBlockOfferingsPaginator(awsRequest.build())
+                        .capacityBlockOfferings().stream()
+                        .map(AwsCapacityReservationService::toCapacityBlockOffering)
+                        .collect(Collectors.toList());
+            }
+        });
+    }
+
+    /**
+     * Runs a capacity block search, answering the one AWS error that means "this instance type has no capacity
+     * blocks at all" as an empty result rather than letting it fail the search - so a batch of fallback candidates
+     * still returns whatever offerings the other candidates have. AWS reports this through the same error code it
+     * uses for every other malformed parameter on this request, so the error message is what tells the two apart;
+     * if AWS ever rewords it, the match simply stops firing and the search goes back to failing on it, rather than
+     * risking a wrong match that swallows an unrelated error.
+     */
+    private static List<CapacityBlockOffering> emptyOnUnsupportedInstanceType(
+            final CapacitySpecification candidate,
+            final AbstractCloudRegion region,
+            final Supplier<List<CapacityBlockOffering>> call) {
+        try {
+            return call.get();
+        } catch (Ec2Exception e) {
+            if (isUnsupportedCapacityBlockInstanceType(e)) {
+                log.debug("No capacity block offerings: instance type {} is not supported for capacity blocks "
+                        + "in {}", candidate.getInstanceType(), region.getRegionCode(), e);
+                return Collections.emptyList();
+            }
+            throw e;
         }
     }
 
@@ -655,6 +688,14 @@ public class AwsCapacityReservationService implements CapacityReservationCloudSe
         return Optional.ofNullable(e.awsErrorDetails())
                 .map(AwsErrorDetails::errorCode)
                 .filter(UNKNOWN_RESERVATION_ERROR_CODES::contains)
+                .isPresent();
+    }
+
+    private static boolean isUnsupportedCapacityBlockInstanceType(final AwsServiceException e) {
+        return Optional.ofNullable(e.awsErrorDetails())
+                .filter(details -> UNSUPPORTED_INSTANCE_TYPE_ERROR_CODE.equals(details.errorCode()))
+                .map(AwsErrorDetails::errorMessage)
+                .filter(message -> UNSUPPORTED_INSTANCE_TYPE_MESSAGE_PATTERN.matcher(message).find())
                 .isPresent();
     }
 

@@ -1,11 +1,11 @@
 /*
- * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2025 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ *       http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing, software
  * distributed under the License is distributed on an "AS IS" BASIS,
@@ -14,25 +14,23 @@
  * limitations under the License.
  */
 
-package com.epam.pipeline.controller.vo.cluster;
+package com.epam.pipeline.controller.vo.async;
 
 import lombok.AllArgsConstructor;
 import lombok.Builder;
-import lombok.Data;
+import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 
-/**
- * An instance type and a count of it. Shared across the requests that need to ask about several
- * instance types at once instead of just one - a capacity block offering search for several
- * candidate types, each with its own count; a future-dated capacity reservation's own fallback
- * types; eventually perhaps a run's fallback instance types too.
- */
-@Data
+@Getter
+@Setter
 @Builder(toBuilder = true)
 @NoArgsConstructor
 @AllArgsConstructor
-public class CapacitySpecification {
+public class AsyncTaskRescheduleVO {
 
-    private String instanceType;
-    private Integer instanceCount;
+    /**
+     * Why the original failed. Goes into its {@code error_message} column, which is what a user reads.
+     */
+    private String errorMessage;
 }

@@ -701,6 +701,14 @@ public class SystemPreferences {
             CLUSTER_GROUP, isGreaterThan(0).or(isEquals(-1)));
 
     /**
+     * How many fallback instance types a {@code FUTURE_DATED} capacity reservation may list. {@code -1} disables
+     * the limit.
+     */
+    public static final IntPreference CLUSTER_CAPACITY_RESERVATION_FALLBACK_CANDIDATES_MAX_COUNT = new IntPreference(
+            "cluster.capacity.reservation.fallback.candidates.max.count", 5,
+            CLUSTER_GROUP, isGreaterThan(0).or(isEquals(-1)));
+
+    /**
      * How long, in seconds, the autoscaler waits for a run bound with CP_CAP_POOL_ID while its pool is taken by
      * another run. {@code 0} means wait without a limit. Default: 86400 (24 hours).
      */
@@ -1242,14 +1250,16 @@ public class SystemPreferences {
     // SYSTEM_GROUP
     /**
      * Everything tunable about the asynchronous tasks the platform runs outside a request: the quota
-     * shared by every task type, the stuck-task threshold, and a section per task type under
-     * {@code tasks}. Read by the api and by the executor services that drain the queue.
+     * shared by every task type, how many times one may be queued again after its worker was lost,
+     * the stuck-task threshold, and a section per task type under {@code tasks}. Read by the api and
+     * by the executor services that drain the queue.
      */
     public static final ObjectPreference<AsyncTasksConfig> SYSTEM_ASYNC_TASKS_CONFIG =
         new ObjectPreference<>(
             "system.async.tasks.config",
             AsyncTasksConfig.builder()
                 .maxUserTasks(AsyncTasksConfig.DEFAULT_MAX_USER_TASKS)
+                .maxTaskRetries(AsyncTasksConfig.DEFAULT_MAX_TASK_RETRIES)
                 .stuckTasksThresholdMinutes(360)
                 .tasks(AsyncTasksConfig.Tasks.builder()
                     .storageDownloadAsArchive(StorageDownloadArchiveTaskConfig.builder()
