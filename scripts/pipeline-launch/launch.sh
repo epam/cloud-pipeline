@@ -1920,6 +1920,11 @@ then
     # The command serves the store only: sshd still reads ~/.ssh/authorized_keys itself,
     # with the StrictModes checks, so a key another user wrote there is not accepted.
     _CP_AUTH_KEYS_DIR="/var/run/cp_auth_keys"
+    # An image committed before the commit removed the store may still hold the keys of other users:
+    # keep only the run owner's ones, e.g. of this run before it was paused.
+    if [ -d "$_CP_AUTH_KEYS_DIR" ]; then
+        find "$_CP_AUTH_KEYS_DIR" -mindepth 1 -maxdepth 1 ! -name "$OWNER" -exec rm -rf {} +
+    fi
     mkdir -p "$_CP_AUTH_KEYS_DIR"
     chmod 755 "$_CP_AUTH_KEYS_DIR"
     if [ -n "$OWNER" ]; then
