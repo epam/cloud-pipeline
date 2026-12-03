@@ -694,6 +694,7 @@ describe('buildPoolPayload', () => {
 
     it('sends each one once its text differs', () => {
       const payload = buildPoolPayload(values({
+        poolType: 'SHAREABLE_NODE',
         amiConfiguration: '{"ami": "ami-2"}',
         initialAmiConfiguration: '{"ami": "ami-1"}',
         launchConfig: '{"cpuRequestsEnabled": false}',
@@ -701,6 +702,17 @@ describe('buildPoolPayload', () => {
       }));
       expect(payload.amiConfiguration).toEqual({ami: 'ami-2'});
       expect(payload.launchConfig).toEqual({cpuRequestsEnabled: false});
+    });
+
+    // `resolveLaunchConfig` answers every other type with null, so a changed text that the
+    // form no longer shows must not be sent either.
+    it('omits a changed launchConfig when the pool type is not shareable', () => {
+      const payload = buildPoolPayload(values({
+        poolType: 'STANDARD',
+        launchConfig: '{"cpuRequestsEnabled": false}',
+        initialLaunchConfig: '{"cpuRequestsEnabled": true}'
+      }));
+      expect(Object.keys(payload)).not.toContain('launchConfig');
     });
 
     it('sends what a create typed, there being nothing loaded to match', () => {
@@ -1035,9 +1047,24 @@ describe('getValidationErrors: the two JSON fields', () => {
   });
 
   it('blocks SAVE on malformed launchConfig', () => {
-    const {valid, errors} = getValidationErrors(base({launchConfig: '{'}));
+    const {valid, errors} = getValidationErrors(base({
+      poolType: 'SHAREABLE_NODE',
+      launchConfig: '{'
+    }));
     expect(errors.launchConfig).toBe('Invalid JSON');
     expect(valid).toBe(false);
+  });
+
+  // The field is hidden for any other type, so an error on it would refuse SAVE with
+  // nothing on screen to explain why.
+  it('ignores launchConfig entirely when the pool type is not shareable', () => {
+    const {valid, errors} = getValidationErrors(base({
+      poolType: 'STANDARD',
+      launchConfig: '{',
+      initialLaunchConfig: '{"cpuRequestsEnabled": true}'
+    }));
+    expect(errors.launchConfig).toBeUndefined();
+    expect(valid).toBe(true);
   });
 
   // The API keeps the stored configuration when the field is absent, so the form must not
@@ -1054,6 +1081,7 @@ describe('getValidationErrors: the two JSON fields', () => {
 
   it('refuses an emptied launchConfig the same way', () => {
     const {errors} = getValidationErrors(base({
+      poolType: 'SHAREABLE_NODE',
       launchConfig: '   ',
       initialLaunchConfig: '{"cpuRequestsEnabled": true}'
     }));

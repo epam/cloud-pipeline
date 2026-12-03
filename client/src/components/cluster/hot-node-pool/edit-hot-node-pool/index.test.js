@@ -221,11 +221,13 @@ test(
   }
 );
 
-// `resolveLaunchConfig` keeps one for SHAREABLE_NODE alone, so text left behind by a type
-// switch would be sent and silently discarded.
-test('switching Pool type away from Shareable node clears the Launch configuration',
+// `resolveLaunchConfig` keeps one for SHAREABLE_NODE alone, so the field belongs to that
+// type, and text left behind by a type switch would be sent and silently discarded.
+test('on Create, a Pool type switch shows the Launch configuration and empties it again',
   async () => {
     await renderPool();
+
+    expect(screen.queryByText('Launch configuration:')).not.toBeInTheDocument();
 
     await click(within(row('Pool type:')).getByRole('combobox'));
     await click(screen.getByText('Shareable node'));
@@ -239,8 +241,38 @@ test('switching Pool type away from Shareable node clears the Launch configurati
     await click(within(row('Pool type:')).getByRole('combobox'));
     await click(screen.getByText('Standard'));
 
+    expect(screen.queryByText('Launch configuration:')).not.toBeInTheDocument();
+
+    await click(within(row('Pool type:')).getByRole('combobox'));
+    await click(screen.getByText('Shareable node'));
+
     expect(within(row('Launch configuration:')).getByRole('textbox')).toHaveValue('');
-    expect(within(row('Launch configuration:')).getByRole('textbox')).toBeDisabled();
+  }
+);
+
+// Resetting it to empty instead would leave the pool unsavable: the form refuses a blank
+// field whose configuration the API would answer by keeping.
+test('on Edit, a Pool type switch restores the Launch configuration the pool loaded with',
+  async () => {
+    await renderPool({
+      pool: fullPool({poolType: 'SHAREABLE_NODE', launchConfig: {cpuRequestsEnabled: true}})
+    });
+
+    const field = within(row('Launch configuration:')).getByRole('textbox');
+    expect(field).not.toBeDisabled();
+    await change(field, '{"cpu": 9}');
+
+    await click(within(row('Pool type:')).getByRole('combobox'));
+    await click(screen.getByText('Standard'));
+
+    expect(screen.queryByText('Launch configuration:')).not.toBeInTheDocument();
+
+    await click(within(row('Pool type:')).getByRole('combobox'));
+    await click(screen.getByText('Shareable node'));
+
+    expect(within(row('Launch configuration:')).getByRole('textbox'))
+      .toHaveValue('{\n  "cpuRequestsEnabled": true\n}');
+    expect(screen.getByText('SAVE')).toBeInTheDocument();
   }
 );
 
@@ -557,7 +589,7 @@ test('without a pool, Region/Disk/AMI Configuration are enabled (create mode)', 
   expect(within(row('AMI Configuration:')).getByRole('textbox')).not.toBeDisabled();
   // A new pool is Standard until its Pool type says otherwise, and only a shareable pool
   // keeps a launch configuration.
-  expect(within(row('Launch configuration:')).getByRole('textbox')).toBeDisabled();
+  expect(screen.queryByText('Launch configuration:')).not.toBeInTheDocument();
 });
 
 test('updateFromProps maps every field from the pool payload', async () => {
@@ -583,22 +615,24 @@ test('a Default pool edited by a future-dated-only caller still reads "Default"'
 });
 
 test(
-  'editing a reservation pool opens in future-dated mode, disabled, with the right Pool type',
+  'editing a reservation pool opens in future-dated mode, its Mode alone disabled',
   async () => {
     await renderPool({pool: reservationPool()});
 
     expect(within(row('Mode:')).getByText('Future dated')).toBeInTheDocument();
     expect(selectIsDisabled('Mode:')).toBe(true);
     expect(within(row('Pool type:')).getByText('Standard')).toBeInTheDocument();
-    expect(selectIsDisabled('Pool type:')).toBe(true);
+    // `validateReservationPoolUpdate` does not freeze `poolType`, unlike the count and the
+    // price type of the same pool.
+    expect(selectIsDisabled('Pool type:')).toBe(false);
   }
 );
 
-test('a SHAREABLE_NODE reservation pool opens showing Shareable node, disabled', async () => {
+test('a SHAREABLE_NODE reservation pool opens showing Shareable node, editable', async () => {
   await renderPool({pool: reservationPool({poolType: 'SHAREABLE_NODE'})});
 
   expect(within(row('Pool type:')).getByText('Shareable node')).toBeInTheDocument();
-  expect(selectIsDisabled('Pool type:')).toBe(true);
+  expect(selectIsDisabled('Pool type:')).toBe(false);
 });
 
 test('editing a Default pool still opens in Default mode (regression)', async () => {
@@ -611,13 +645,13 @@ test('editing a Default pool still opens in Default mode (regression)', async ()
   expect(screen.getByText('Autoscaled:')).toBeInTheDocument();
 });
 
-test('editing a Default pool loaded with poolType SHAREABLE_NODE shows Shareable node, disabled',
+test('editing a Default pool loaded with poolType SHAREABLE_NODE shows Shareable node, editable',
   async () => {
     await renderPool({pool: fullPool({poolType: 'SHAREABLE_NODE'})});
 
     expect(within(row('Mode:')).getByText('Default')).toBeInTheDocument();
     expect(within(row('Pool type:')).getByText('Shareable node')).toBeInTheDocument();
-    expect(selectIsDisabled('Pool type:')).toBe(true);
+    expect(selectIsDisabled('Pool type:')).toBe(false);
   });
 
 test('a reservation pool shows its window read-only', async () => {
@@ -1226,7 +1260,7 @@ describe('the Permissions tab', () => {
 });
 
 test('a read-only viewer gets no SAVE and a disabled form', async () => {
-  await renderPool({pool: fullPool(), viewOnly: true});
+  await renderPool({pool: fullPool({poolType: 'SHAREABLE_NODE'}), viewOnly: true});
 
   expect(screen.queryByText('SAVE')).not.toBeInTheDocument();
   expect(screen.getByText('CLOSE')).toBeInTheDocument();

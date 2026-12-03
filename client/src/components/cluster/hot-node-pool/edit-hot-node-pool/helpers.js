@@ -23,6 +23,7 @@ import {
   DISK_MAX_SIZE,
   COUNT_MIN_SIZE,
   MODE_FUTURE_DATED,
+  POOL_TYPE_SHAREABLE,
   COMMITMENT_DATE_TIME_FORMAT,
   RESERVATION_COUNT_MIN_SIZE,
   SECONDS_PER_DAY,
@@ -124,6 +125,7 @@ export function getValidationErrors (values) {
     scaleStep,
     labels = [],
     mode,
+    poolType,
     commitmentStart,
     commitmentEnd,
     commitmentDurationDays,
@@ -148,8 +150,12 @@ export function getValidationErrors (values) {
     commitmentDurationError;
   const amiConfigurationError = parseJsonObject(amiConfiguration).error ||
     removedConfigurationError(amiConfiguration, initialAmiConfiguration);
-  const launchConfigError = parseJsonObject(launchConfig).error ||
-    removedConfigurationError(launchConfig, initialLaunchConfig);
+  // The field is shown for a shareable pool alone, so any other type must carry no error on
+  // it: nothing on screen would explain why SAVE is refused.
+  const launchConfigError = poolType === POOL_TYPE_SHAREABLE
+    ? parseJsonObject(launchConfig).error ||
+      removedConfigurationError(launchConfig, initialLaunchConfig)
+    : undefined;
   if (
     Number.isNaN(Number(disk)) ||
     Number(disk) < DISK_MIN_SIZE ||
@@ -486,14 +492,14 @@ export function buildPoolPayload (values) {
   if (ami) {
     payload.amiConfiguration = ami;
   }
-  const launch = launchConfig !== initialLaunchConfig
+  const launch = poolType === POOL_TYPE_SHAREABLE && launchConfig !== initialLaunchConfig
     ? parseJsonObject(launchConfig).value
     : undefined;
   if (launch) {
     payload.launchConfig = launch;
   }
-  // The backend's UPDATE does set `pool_type`, so this must carry the pool's own type on an
-  // edit - which it does, the control being disabled there.
+  // The backend's UPDATE sets `pool_type`, so an edit that left this out would reset the
+  // pool's type to the VO's default.
   payload.poolType = poolType;
   if (mode === MODE_FUTURE_DATED) {
     // `NodePoolManager.update()` never reads `capacityReservationRequest`: the window is

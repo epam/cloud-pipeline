@@ -263,6 +263,7 @@ describe('payload shape is closed (Default mode)', () => {
     expect(Object.keys(blank)).not.toContain('launchConfig');
 
     const filled = buildPoolPayload(baseValues({
+      poolType: 'SHAREABLE_NODE',
       amiConfiguration: '{"ami": "ami-1"}',
       launchConfig: '{"cpuRequestsEnabled": true}'
     }));
@@ -344,7 +345,6 @@ describe('rendered Default-mode control set is unchanged', () => {
       'Instance Type:',
       'Disk:',
       'AMI Configuration:',
-      'Launch configuration:',
       'Add schedule',
       'Condition:',
       'Filters:',
@@ -360,7 +360,9 @@ describe('rendered Default-mode control set is unchanged', () => {
     [
       'Search from:',
       'Duration (days):',
-      'Search until:'
+      'Search until:',
+      // Shown for a Shareable node pool alone, and Create opens on Standard.
+      'Launch configuration:'
     ].forEach((text) => {
       expect(screen.queryByText(text)).not.toBeInTheDocument();
     });

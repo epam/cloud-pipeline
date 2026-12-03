@@ -202,9 +202,9 @@ test('Pool type is enabled with readOnly=false in Default mode', () => {
   expect(selectIsDisabled('Pool type:')).toBe(false);
 });
 
-test('Pool type is disabled with readOnly=true in Default mode', () => {
+test('Pool type stays enabled with readOnly=true in Default mode', () => {
   renderForm({values: baseValues({mode: 'DEFAULT'}), readOnly: true});
-  expect(selectIsDisabled('Pool type:')).toBe(true);
+  expect(selectIsDisabled('Pool type:')).toBe(false);
 });
 
 test('Pool type is enabled with readOnly=false in future-dated mode', () => {
@@ -212,8 +212,13 @@ test('Pool type is enabled with readOnly=false in future-dated mode', () => {
   expect(selectIsDisabled('Pool type:')).toBe(false);
 });
 
-test('Pool type is disabled with readOnly=true in future-dated mode', () => {
+test('Pool type stays enabled with readOnly=true in future-dated mode', () => {
   renderForm({values: baseValues({mode: 'FUTURE_DATED'}), readOnly: true});
+  expect(selectIsDisabled('Pool type:')).toBe(false);
+});
+
+test('Pool type is disabled for a viewer who may not write', () => {
+  renderForm({values: baseValues({mode: 'DEFAULT'}), disabled: true});
   expect(selectIsDisabled('Pool type:')).toBe(true);
 });
 
@@ -595,7 +600,7 @@ test('toggling a label\'s Monitored checkbox calls onChange with an update actio
 // end of the Configuration section rather than beside the instance fields.
 describe('the JSON configuration fields', () => {
   test('are shown in Default mode, after the labels and before Filters', () => {
-    renderForm();
+    renderForm({values: baseValues({poolType: 'SHAREABLE_NODE'})});
 
     expect(screen.getByText('AMI Configuration:')).toBeInTheDocument();
     expect(screen.getByText('Launch configuration:')).toBeInTheDocument();
@@ -605,7 +610,9 @@ describe('the JSON configuration fields', () => {
   });
 
   test('are shown in future-dated mode too', () => {
-    renderForm({values: baseValues({mode: MODE_FUTURE_DATED})});
+    renderForm({
+      values: baseValues({mode: MODE_FUTURE_DATED, poolType: 'SHAREABLE_NODE'})
+    });
 
     expect(screen.getByText('AMI Configuration:')).toBeInTheDocument();
     expect(screen.getByText('Launch configuration:')).toBeInTheDocument();
@@ -619,7 +626,10 @@ describe('the JSON configuration fields', () => {
   test('carry their value and report edits under their own key', async () => {
     const onChange = fn();
     renderForm({
-      values: baseValues({amiConfiguration: '{"ami": "ami-1"}'}),
+      values: baseValues({
+        amiConfiguration: '{"ami": "ami-1"}',
+        poolType: 'SHAREABLE_NODE'
+      }),
       onChange
     });
 
@@ -646,13 +656,19 @@ describe('the JSON configuration fields', () => {
 
   // `resolveLaunchConfig` keeps a launch configuration for a SHAREABLE_NODE pool only, and
   // discards what any other type sends.
-  test('Launch configuration is disabled for a Standard pool', () => {
+  test('Launch configuration is not shown for a Standard pool', () => {
     renderForm();
-    expect(within(row('Launch configuration:')).getByRole('textbox')).toBeDisabled();
+    expect(screen.queryByText('Launch configuration:')).not.toBeInTheDocument();
+    expect(screen.getByText('AMI Configuration:')).toBeInTheDocument();
   });
 
   test('Launch configuration is editable for a Shareable node pool', () => {
     renderForm({values: baseValues({poolType: 'SHAREABLE_NODE'})});
+    expect(within(row('Launch configuration:')).getByRole('textbox')).not.toBeDisabled();
+  });
+
+  test('Launch configuration is editable on an existing Shareable node pool', () => {
+    renderForm({values: baseValues({poolType: 'SHAREABLE_NODE'}), readOnly: true});
     expect(within(row('Launch configuration:')).getByRole('textbox')).not.toBeDisabled();
   });
 

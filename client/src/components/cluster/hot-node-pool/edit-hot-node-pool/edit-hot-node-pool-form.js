@@ -237,9 +237,11 @@ function EditHotNodePoolForm ({
         error={validation.name}
         touched={touched.name}
       />
+      {/* `updateNodePoolQuery` sets `pool_type`, and `validateReservationPoolUpdate` does not
+          freeze it, so an existing pool's type is editable - hence no `readOnly` here. */}
       <PoolTypeControl
         value={poolType || POOL_TYPE_STANDARD}
-        disabled={disabled || readOnly}
+        disabled={disabled}
         hint={hints.poolTypeHint}
         onChange={value => onChange('poolType', value)}
       />
@@ -514,19 +516,22 @@ function EditHotNodePoolForm ({
         error={validation.amiConfiguration}
         touched={touched.amiConfiguration}
       />
-      <JsonInput
-        label="Launch configuration:"
-        value={launchConfig}
-        onChange={value => onChange('launchConfig', value)}
+      {
         // `resolveLaunchConfig` returns null for any pool type but SHAREABLE_NODE, so what
-        // another type sent would be accepted and then discarded. Offered in every mode,
-        // and on an existing pool - the backend accepts an update of it - but not for a
-        // type that cannot keep it.
-        disabled={disabled || !shareable}
-        hint={hints.launchConfigHint}
-        error={validation.launchConfig}
-        touched={touched.launchConfig}
-      />
+        // another type sent would be accepted and then discarded. Offered in every mode, and
+        // on an existing pool - the backend accepts an update of it.
+        shareable ? (
+          <JsonInput
+            label="Launch configuration:"
+            value={launchConfig}
+            onChange={value => onChange('launchConfig', value)}
+            disabled={disabled}
+            hint={hints.launchConfigHint}
+            error={validation.launchConfig}
+            touched={touched.launchConfig}
+          />
+        ) : null
+      }
       <div className={classNames(styles.sectionHeader, 'cp-divider', 'bottom')}>
         <h2>Filters</h2>
       </div>

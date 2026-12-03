@@ -580,7 +580,7 @@ class EditHotNodePool extends React.Component {
   // switch never touches filters.
   onPoolKindChange = (key, value) => {
     const {currentUserName} = this.props;
-    const {mode, spot, touched, initialFilters} = this.state;
+    const {mode, spot, touched, initialFilters, initialLaunchConfig} = this.state;
     const nextMode = key === 'mode' ? value : mode;
     const newState = {
       [key]: value,
@@ -596,10 +596,11 @@ class EditHotNodePool extends React.Component {
         newState.spot = 'ON_DEMAND';
       }
     }
-    // `resolveLaunchConfig` keeps a launch configuration for SHAREABLE_NODE alone, so a
-    // switch away from it drops the text rather than sending what would be discarded.
-    if (key === 'poolType' && value !== POOL_TYPE_SHAREABLE) {
-      newState.launchConfig = undefined;
+    // Back to what the pool loaded with, not to empty: a blank field on a pool that has a
+    // stored configuration is refused, the API answering an absent key by keeping it.
+    if (key === 'poolType') {
+      newState.launchConfig = initialLaunchConfig;
+      newState.touched = {...newState.touched, launchConfig: false};
     }
     // Only a real mode switch touches filters - leaving future-dated restores what the form
     // started with - so a Pool type switch cannot discard edits the user has made.
