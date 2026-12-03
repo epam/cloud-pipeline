@@ -31,14 +31,17 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static com.codeborne.selenide.Condition.appear;
 import static com.codeborne.selenide.Selectors.byXpath;
@@ -125,10 +128,11 @@ public class BillingStorageExclusionTest extends AbstractBfxPipelineTest impleme
                 .storageColumn();
         System.out.printf("The billing report of %s - %s shows %d storages: %s%n", from, to, rows.size(), rows);
 
-        // A row is the report name of a storage or, when the API could not load its details, its id (which is no
-        // storage of the platform if it has been deleted)
-        final Map<String, JsonNode> storagesByRow = storagesById.values().stream()
-                .collect(Collectors.toMap(this::reportName, storage -> storage, (first, second) -> first));
+        // A row is one of the report names of a storage or, when the API could not load its details, its id (which
+        // is no storage of the platform if it has been deleted)
+        final Map<String, JsonNode> storagesByRow = new HashMap<>();
+        storagesById.values().forEach(storage ->
+                reportNames(storage).forEach(name -> storagesByRow.putIfAbsent(name, storage)));
         storagesById.forEach(storagesByRow::putIfAbsent);
         final List<String> unknownRows = rows.stream()
                 .filter(row -> !storagesByRow.containsKey(row) && !STORAGE_ID_ROW.matcher(row).matches())
@@ -136,9 +140,9 @@ public class BillingStorageExclusionTest extends AbstractBfxPipelineTest impleme
         assertTrue(unknownRows.isEmpty(), format("The billing report of %s - %s has rows that are not storages of the "
                 + "platform, so its rows can't be compared with the storages: %s", from, to, unknownRows));
 
-        // Each storage is looked for by its own report name and id, so that no other storage can hide it
+        // Each storage is looked for by its own report names and id, so that no other storage can hide it
         final List<String> shownExcluded = excluded.stream()
-                .filter(storage -> rows.contains(reportName(storage)) || rows.contains(id(storage)))
+                .filter(storage -> rows.contains(id(storage)) || reportNames(storage).stream().anyMatch(rows::contains))
                 .map(this::describe)
                 .collect(Collectors.toList());
         assertTrue(shownExcluded.isEmpty(), format("The billing report of %s - %s shows the storages with '%s' = '%s': "
@@ -186,18 +190,20 @@ public class BillingStorageExclusionTest extends AbstractBfxPipelineTest impleme
     }
 
     /**
-     * The storage as the "Storage" column of the billing report shows it (StorageBillingDetailsLoader): the name of an
-     * NFS storage, the path of any other.
+     * The names the "Storage" column of the billing report can show for the storage: the path mask or the name of its
+     * billing details (storage-table.js), which the billing service takes from the storage
+     * (StorageBillingDetailsLoader), so its path mask, name or path.
      */
-    private String reportName(final JsonNode storage) {
-        return "NFS".equals(storage.path("type").asText())
-                ? storage.path("name").asText()
-                : storage.path("path").asText();
+    private Set<String> reportNames(final JsonNode storage) {
+        return Stream.of("pathMask", "name", "path")
+                .map(field -> storage.path(field).asText(""))
+                .filter(name -> !name.isEmpty())
+                .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
     private String describe(final JsonNode storage) {
         return format("%s (id %s, %s)", storage.path("name").asText(), storage.path("id").asText(),
-                reportName(storage));
+                String.join(" / ", reportNames(storage)));
     }
 
     private static String encode(final String value) {
