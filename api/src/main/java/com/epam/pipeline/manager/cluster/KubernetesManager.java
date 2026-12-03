@@ -97,8 +97,7 @@ public class KubernetesManager {
 
     private static final String SERVICE_ROLE_LABEL = KubernetesConstants.CP_LABEL_PREFIX + "role";
     private static final String DUMMY_EMAIL = "test@email.com";
-    private static final String DOCKER_PREFIX = "docker://";
-    private static final String EMPTY = "";
+    private static final String RUNTIME_PREFIX_SEPARATOR = "://";
     private static final int MILLIS_TO_SECONDS = 1000;
     private static final int CONNECTION_TIMEOUT_MS = 2 * MILLIS_TO_SECONDS;
     private static final int NODE_READY_POLLING_DELAY = 5000;
@@ -189,10 +188,21 @@ public class KubernetesManager {
                     .filter(containerStatus -> isRunContainer(containerStatus, dockerImage))
                     .findFirst();
             if (container.isPresent()) {
-                return container.get().getContainerID().replace(DOCKER_PREFIX, EMPTY);
+                return stripRuntimePrefix(container.get().getContainerID());
             }
         }
         return null;
+    }
+
+    // a kubernetes container id carries the runtime as a prefix - docker://, containerd://, and so on
+    private static String stripRuntimePrefix(final String containerId) {
+        if (StringUtils.isEmpty(containerId)) {
+            return containerId;
+        }
+        final int separator = containerId.indexOf(RUNTIME_PREFIX_SEPARATOR);
+        return separator >= 0
+                ? containerId.substring(separator + RUNTIME_PREFIX_SEPARATOR.length())
+                : containerId;
     }
 
     // a pod pinned to a digest reports no image tag, so a run container is matched by its name,
