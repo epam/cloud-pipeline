@@ -210,7 +210,13 @@ public class SystemManagementAO extends SettingsPageAO {
         }
 
         public SystemLogsAO filterByField(final String fieldName, final String value) {
-            selectValue(combobox(fieldName), value);
+            // an option is matched by its whole text when there is one: a substring match picks the first option
+            // containing the value, e.g. a user "CPD_TEST_E2E_ADMIN" listed before "E2E_ADMIN"
+            context().find(combobox(fieldName)).shouldBe(visible).click();
+            final SelenideElement dropdown = $(comboboxDropdown());
+            dropdown.find(withText(value)).shouldBe(visible);
+            final SelenideElement exactOption = dropdown.find(byText(value));
+            (exactOption.exists() ? exactOption : dropdown.find(withText(value))).shouldBe(visible).click();
             click(byText(fieldName));
             return this;
         }
