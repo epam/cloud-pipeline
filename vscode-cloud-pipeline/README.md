@@ -42,7 +42,8 @@ The list **updates automatically** so you can see when something finishes starti
 
 **Start New Run** offers your launch profiles after you pick the tool version. A launch profile is a named set of launch settings — instance type, disk, price type, region, parameters. Make them in the GUI, at **Settings** → **My Profile** → **LAUNCH PROFILES**.
 
-- A picked profile overrides the tool settings with every value it sets, except the docker image. Its parameters are added to the tool's.
+- A picked profile overrides the tool settings with every value it sets, except the docker image. Its parameters are added to the tool's, and replace those of the same name.
+- A profile made in the GUI holds the run capabilities as parameters (`CP_CAP_SGE`, `CP_CAP_SPARK`, `CP_CAP_SLURM`, `CP_CAP_KUBE`, `CP_CAP_AUTOSCALE`), turned off unless the profile turns them on. So it also turns off such a capability the tool sets.
 - Pick **Tool configuration** to launch with the tool settings.
 - If you have no launch profiles, the extension does not ask.
 

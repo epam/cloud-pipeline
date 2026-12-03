@@ -26,7 +26,7 @@ const GPU_PROFILE: LaunchProfile = {
 };
 
 describe('parseLaunchProfiles', () => {
-  it('reads the profiles, as the GUI saves them', () => {
+  it('reads the profiles', () => {
     assert.deepEqual(parseLaunchProfiles(JSON.stringify([GPU_PROFILE, { id: 2, name: 'Small', payload: {} }])), [
       GPU_PROFILE,
       { id: 2, name: 'Small', payload: {} },

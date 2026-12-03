@@ -45,4 +45,4 @@ Now, the command serves only the file in `/var/run/cp_auth_keys`. `sshd` reads `
 ### A committed image keeps the VS Code extension key of the run owner
 
 Previously, a run committed to an image kept `/var/run/cp_auth_keys`, with the key the Cloud Pipeline Remote extension authorized for the run owner. That user could then log in, with that key, to the runs of other users started from the image.
-Now, the commit removes `/var/run/cp_auth_keys`, as it does `/root/.ssh`. A run creates it anew when it starts.
+Now, the commit removes `/var/run/cp_auth_keys`, as it does `/root/.ssh`. A run from an image committed before this fix removes there the keys of every user but the run owner when it starts.
