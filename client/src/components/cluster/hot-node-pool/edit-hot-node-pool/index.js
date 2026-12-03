@@ -826,9 +826,9 @@ class EditHotNodePool extends React.Component {
     } = this.props;
     const {activeTab} = this.state;
     const isNew = !pool;
-    // Create has no pool id to grant on, so the tab belongs to an existing future-dated
-    // pool alone.
-    const permissionsAvailable = !isNew && !!pool.isCapacityReservation;
+    // Create has no pool id to grant on. The pool's mode is no condition: its grants live on
+    // the platform's generic ACL endpoints, which know nothing of it.
+    const permissionsAvailable = !isNew && !!canEditPermissions;
     const onPermissionsTab = permissionsAvailable && activeTab === TAB_PERMISSIONS;
     // PermissionsForm applies its own changes, and a viewer without WRITE has nothing to save.
     const saveAvailable = !onPermissionsTab && !viewOnly;
@@ -878,7 +878,6 @@ class EditHotNodePool extends React.Component {
                 <PermissionsForm
                   objectIdentifier={pool.id}
                   objectType="NODE_POOL"
-                  readonly={!canEditPermissions}
                 />
               </Tabs.TabPane>
             </Tabs>

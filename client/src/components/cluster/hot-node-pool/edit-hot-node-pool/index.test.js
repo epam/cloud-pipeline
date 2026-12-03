@@ -1169,7 +1169,7 @@ test('the Schedule section of a Default pool is editable when nothing is saving'
 describe('the Permissions tab', () => {
   async function renderWithPermissions (props = {}) {
     const result = await renderPool({
-      pool: reservationPool({id: 42}),
+      pool: fullPool({id: 42}),
       canEditPermissions: true,
       ...props
     });
@@ -1182,19 +1182,25 @@ describe('the Permissions tab', () => {
   // Each case renders its own modal: antd's Dialog keeps its body-level portal around
   // until a transition jsdom never fires, so two renders in one test see each other.
   test('is absent on Create', async () => {
-    await renderPool();
+    await renderPool({canEditPermissions: true});
     expect(screen.queryByText('Permissions')).not.toBeInTheDocument();
   });
 
-  test('is absent on a Default pool', async () => {
-    await renderPool({pool: fullPool()});
-    expect(screen.queryByText('Permissions')).not.toBeInTheDocument();
+  test('is present on a Default pool, beside Info', async () => {
+    await renderPool({pool: fullPool({id: 42}), canEditPermissions: true});
+    expect(screen.getByText('Permissions')).toBeInTheDocument();
+    expect(screen.getByText('Info')).toBeInTheDocument();
   });
 
   test('is present on a future-dated pool, beside Info', async () => {
-    await renderPool({pool: reservationPool({id: 42})});
+    await renderPool({pool: reservationPool({id: 42}), canEditPermissions: true});
     expect(screen.getByText('Permissions')).toBeInTheDocument();
     expect(screen.getByText('Info')).toBeInTheDocument();
+  });
+
+  test('is absent for a viewer who may not grant on the pool', async () => {
+    await renderPool({pool: fullPool({id: 42}), canEditPermissions: false});
+    expect(screen.queryByText('Permissions')).not.toBeInTheDocument();
   });
 
   test('replaces SAVE with CLOSE, since PermissionsForm applies its own changes',
@@ -1208,11 +1214,6 @@ describe('the Permissions tab', () => {
   test('offers APPLY to a user who may grant', async () => {
     await renderWithPermissions();
     expect(screen.getByText('APPLY')).toBeInTheDocument();
-  });
-
-  test('withholds APPLY from a user who may not grant', async () => {
-    await renderWithPermissions({canEditPermissions: false});
-    expect(screen.queryByText('APPLY')).not.toBeInTheDocument();
   });
 
   test('asks the backend for the pool\'s own grants', async () => {
