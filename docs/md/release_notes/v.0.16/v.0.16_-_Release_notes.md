@@ -141,6 +141,7 @@
     - [A user who can see a cluster run does not see its auto-scaled workers](#a-user-who-can-see-a-cluster-run-does-not-see-its-auto-scaled-workers)
     - [`cluster.keep.alive.minutes` of 60 or more stops every free node at once](#clusterkeepaliveminutes-of-60-or-more-stops-every-free-node-at-once)
     - [GitLab's SMTP was enabled by the platform's own notification config](#gitlabs-smtp-was-enabled-by-the-platforms-own-notification-config)
+    - [Search: a run that cannot be indexed stops the indexing of all the new runs](#search-a-run-that-cannot-be-indexed-stops-the-indexing-of-all-the-new-runs)
 
 ***
 
@@ -1741,3 +1742,20 @@ Now, with `MINUTES_TILL_HOUR`, `cluster.keep.alive.minutes` must be from 1 to 59
 GitLab turned on its own e-mail notifications (`smtp_enable`) whenever the platform's notification SMTP settings (`CP_NOTIFIER_SMTP_FROM`, `CP_NOTIFIER_SMTP_SERVER_HOST`, `CP_NOTIFIER_SMTP_SERVER_PORT`) were configured, even on deployments that only wanted Cloud Pipeline's own e-mails.
 
 GitLab now has its own set of SMTP parameters - `CP_GITLAB_SMTP_SERVER_HOST`, `CP_GITLAB_SMTP_SERVER_PORT`, `CP_GITLAB_SMTP_FROM`, `CP_GITLAB_SMTP_USER`, `CP_GITLAB_SMTP_PASS`, `CP_GITLAB_SMTP_START_TLS` - and enables its SMTP only when those are set, independently of the platform's notification config.
+
+### Search: a run that cannot be indexed stops the indexing of all the new runs
+
+[#5039](https://github.com/epam/cloud-pipeline/issues/5039)
+
+The search service (`cp-search`) indexes an entity after each change of it, e.g. a new line in a run's log. Each cycle, it takes up to 1000 pending changes of a type (`CP_SEARCH_CHUNK_SIZE`), builds a document for each entity they belong to, and sends the documents to the search Elasticsearch (`cp-search-elk`). The changes of an entity are removed once its document is stored.  
+Previously, a document that could not be stored kept its changes, and the service took them again at each cycle. An entity can have thousands of changes, so they could fill the whole cycle: then no other entity of that type was indexed again. This happened with runs whose logs have very long lines. A run document holds the last 1000 lines of the log, so it could take hundreds of MB. That is more than Elasticsearch accepts in one request (100 MB by default), so the request failed with "Broken pipe" at each cycle, and no new run appeared in the search. The log still said "Successfully finished RUN synchronization".  
+Now:
+
+- the service takes the oldest changes first
+- a request to Elasticsearch holds at most 10 MB of documents (`SYNC_BULK_REQUEST_MAX_SIZE`, in bytes). A larger document is sent in a request of its own
+- if a request fails in a way that a document can cause, e.g. "Broken pipe", while Elasticsearch is available, its documents are sent again one by one, to find the document that fails. If Elasticsearch is not available, the cycle stops, and no attempt is counted
+- after 3 failed cycles in a row for an entity (`SYNC_ENTITY_MAX_FAILED_ATTEMPTS`), the service removes the pending changes of that entity, and logs an error with the type and ID of the entity. The entity is indexed again at its next change. A cycle counts as failed only if the documents of the entity fail by themselves: Elasticsearch rejects them as invalid (400) or too large (413), or Elasticsearch breaks the connection while the document is sent ("Broken pipe", "Connection reset"). A failure of Elasticsearch itself - e.g. a full disk that blocks the writes (403), too many requests (429), an error 5xx or a timeout - is not counted, and the changes are kept. With `0`, the service keeps the changes and tries again at each cycle, as before. The service counts the cycles in memory, so a restart starts the count again
+- a run document holds at most 2 MB of the run log (`SYNC_RUN_LOG_SIZE`, in bytes): the newest lines that fit, and the first line that does not fit is cut to the bytes left. It still holds at most the 1000 newest lines (`SYNC_RUN_LOG_LINES_SIZE`). So the search finds a run only by the text of these lines
+- a cycle with documents that are not stored logs "Finished RUN synchronization with errors" and their number
+
+To set one of these values, add the environment variable to the search service, e.g. to the `cp-config-global` ConfigMap, and restart the service.

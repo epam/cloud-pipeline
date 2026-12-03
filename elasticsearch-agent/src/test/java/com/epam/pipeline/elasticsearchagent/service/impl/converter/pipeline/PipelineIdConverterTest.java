@@ -69,6 +69,14 @@ class PipelineIdConverterTest {
         assertThrows(IllegalArgumentException.class, () -> idConverter.getId(response));
     }
 
+    @Test
+    void shouldGetPipelineIdsFromIndexAndDocumentId() {
+        assertEquals(Long.parseLong(DOCUMENT_ID), (long) idConverter.getId(PIPELINE_INDEX_NAME, DOCUMENT_ID));
+        assertEquals(Long.parseLong(DOCUMENT_ID), (long) idConverter.getId(
+                PIPELINE_CODE_INDEX_NAME + "-" + DOCUMENT_ID, "src/main.py"));
+        assertThrows(IllegalArgumentException.class, () -> idConverter.getId("cp-tool", DOCUMENT_ID));
+    }
+
     private BulkItemResponse getResponseForIndex(final String indexName) {
         final Index index = new Index(indexName, DOCUMENT_ID);
         final ShardId shardId = new ShardId(index, 1);

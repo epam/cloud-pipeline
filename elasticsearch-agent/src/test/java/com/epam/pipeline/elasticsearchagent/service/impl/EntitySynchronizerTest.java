@@ -15,18 +15,42 @@
  */
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
+import com.epam.pipeline.elasticsearchagent.dao.PipelineEventDao;
+import com.epam.pipeline.elasticsearchagent.exception.ElasticClientException;
 import com.epam.pipeline.elasticsearchagent.model.EventType;
 import com.epam.pipeline.elasticsearchagent.model.PipelineEvent;
+import com.epam.pipeline.elasticsearchagent.service.EventToRequestConverter;
 import com.epam.pipeline.elasticsearchagent.utils.EventProcessorUtils;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
+import org.elasticsearch.action.DocWriteRequest;
+import org.elasticsearch.action.index.IndexRequest;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class EntitySynchronizerTest {
+
+    private static final String INDEX = "cp-pipeline-run";
+    private static final String MAPPING = "pipeline_run.json";
+    private static final int CHUNK_SIZE = 1000;
+    private static final int SEND_CHUNK_SIZE = 100;
 
     @Test
     void testUpdatedObjectMergeEvents() {
@@ -62,6 +86,51 @@ class EntitySynchronizerTest {
         assertEquals(2, mergeEvents.size());
     }
 
+    @Test
+    void shouldWarnWhenDocumentsAreNotIndexed() throws ElasticClientException {
+        assertEquals(Collections.singletonList(
+                "Finished RUN synchronization with errors: 1 of 1 documents are not indexed."), synchronize(1));
+    }
+
+    @Test
+    void shouldNotWarnWhenAllDocumentsAreIndexed() throws ElasticClientException {
+        assertEquals(Collections.emptyList(), synchronize(0));
+    }
+
+    private List<String> synchronize(final int failedDocuments) throws ElasticClientException {
+        final PipelineEventDao eventDao = mock(PipelineEventDao.class);
+        final EventToRequestConverter converter = mock(EventToRequestConverter.class);
+        final ElasticIndexService indexService = mock(ElasticIndexService.class);
+        final BulkRequestSender sender = mock(BulkRequestSender.class);
+        final LocalDateTime syncStart = LocalDateTime.now();
+        final List<PipelineEvent> events = Arrays.asList(
+                createEvent(EventType.INSERT, syncStart.minusMinutes(2), PipelineEvent.ObjectType.RUN, 1L),
+                createEvent(EventType.UPDATE, syncStart.minusMinutes(1), PipelineEvent.ObjectType.RUN, 1L));
+        final List<DocWriteRequest> requests = Collections.singletonList(new IndexRequest(INDEX, "_doc", "1"));
+        when(eventDao.loadPipelineEventsByObjectType(PipelineEvent.ObjectType.RUN, syncStart, CHUNK_SIZE))
+                .thenReturn(events);
+        when(converter.buildIndexName()).thenReturn(INDEX);
+        when(converter.convertEventsToRequest(anyList(), eq(INDEX))).thenReturn(requests);
+        when(sender.indexDocuments(INDEX, PipelineEvent.ObjectType.RUN, requests, syncStart, SEND_CHUNK_SIZE))
+                .thenReturn(failedDocuments);
+        final Logger logger = (Logger) LogManager.getLogger(EntitySynchronizer.class);
+        final WarningAppender appender = new WarningAppender();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            new EntitySynchronizer(eventDao, PipelineEvent.ObjectType.RUN, MAPPING, converter, indexService,
+                    sender, CHUNK_SIZE, SEND_CHUNK_SIZE).synchronize(null, syncStart);
+        } finally {
+            logger.removeAppender(appender);
+            appender.stop();
+        }
+
+        verify(indexService).createIndexIfNotExist(INDEX, MAPPING);
+        verify(converter).convertEventsToRequest(argThat(merged -> merged.size() == 1), eq(INDEX));
+        verify(sender).indexDocuments(INDEX, PipelineEvent.ObjectType.RUN, requests, syncStart, SEND_CHUNK_SIZE);
+        return appender.getWarnings();
+    }
+
     private PipelineEvent createEvent(EventType eventType, LocalDateTime createdDate,
                                       PipelineEvent.ObjectType type, Long objectId) {
         PipelineEvent event = new PipelineEvent();
@@ -71,5 +140,25 @@ class EntitySynchronizerTest {
         event.setObjectId(objectId);
 
         return event;
+    }
+
+    private static final class WarningAppender extends AbstractAppender {
+
+        private final List<String> warnings = new ArrayList<>();
+
+        WarningAppender() {
+            super("warnings", null, null, true, Property.EMPTY_ARRAY);
+        }
+
+        @Override
+        public void append(final LogEvent event) {
+            if (event.getLevel().isMoreSpecificThan(Level.WARN)) {
+                warnings.add(event.getMessage().getFormattedMessage());
+            }
+        }
+
+        List<String> getWarnings() {
+            return warnings;
+        }
     }
 }

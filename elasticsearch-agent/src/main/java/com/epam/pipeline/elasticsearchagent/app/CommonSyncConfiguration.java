@@ -55,12 +55,15 @@ public class CommonSyncConfiguration {
     private String commonIndexPrefix;
     @Value("${sync.load.common.entity.chunk.size:1000}")
     private int syncChunkSize;
+    @Value("${sync.bulk.request.max.size:10485760}")
+    private long bulkRequestMaxSize;
 
     @Bean
     public BulkRequestSender bulkRequestSender(
             final ElasticsearchServiceClient elasticsearchClient,
             final BulkResponsePostProcessor responsePostProcessor) {
-        return new BulkRequestSender(elasticsearchClient, responsePostProcessor);
+        return new BulkRequestSender(elasticsearchClient, responsePostProcessor, new ResponseIdConverter() {},
+                BulkRequestSender.DEFAULT_BULK_SIZE, bulkRequestMaxSize);
     }
 
     @Bean
@@ -76,7 +79,8 @@ public class CommonSyncConfiguration {
             final @Value("${sync.run.index.mapping}") String runMapping,
             final @Value("${sync.run.bulk.insert.size:100}") int bulkSize) {
         final BulkRequestSender requestSender = new BulkRequestSender(
-                elasticsearchClient, responsePostProcessor, new ResponseIdConverter() {}, bulkSize);
+                elasticsearchClient, responsePostProcessor, new ResponseIdConverter() {}, bulkSize,
+                bulkRequestMaxSize);
         return new EntitySynchronizer(eventDao,
                 PipelineEvent.ObjectType.RUN,
                 runMapping,
@@ -215,7 +219,8 @@ public class CommonSyncConfiguration {
             final @Value("${sync.run-configuration.index.mapping}") String mapping) {
 
         final BulkRequestSender requestSender = new BulkRequestSender(
-                elasticsearchClient, responsePostProcessor, new ConfigurationIdConverter());
+                elasticsearchClient, responsePostProcessor, new ConfigurationIdConverter(),
+                BulkRequestSender.DEFAULT_BULK_SIZE, bulkRequestMaxSize);
 
         return new EntitySynchronizer(eventDao,
                 PipelineEvent.ObjectType.CONFIGURATION,
