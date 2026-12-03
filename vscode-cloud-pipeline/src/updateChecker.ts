@@ -72,7 +72,8 @@ export async function checkForUpdate(
   }
   try {
     const api = new CloudPipelineApi(auth.apiUrl, auth.accessKey);
-    if (!isUpdateAvailable(await api.getAppInfo())) {
+    // Asked again after the request: the Check for Updates command may have offered it meanwhile.
+    if (!isUpdateAvailable(await api.getAppInfo()) || state.notified) {
       return;
     }
     await offerUpdate(vsixUrl, getBrandName(), state);
@@ -137,6 +138,10 @@ export async function checkForUpdatesNow(
 
 /** Offers to install the update, and installs it if the user agrees. Marks the window as offered. */
 async function offerUpdate(vsixUrl: string, brand: string, state: UpdateCheckState): Promise<void> {
+  if (state.offering) {
+    // Another check got here first while this one waited for the platform: its offer is on the screen.
+    return;
+  }
   state.notified = true;
   state.offering = true;
   try {

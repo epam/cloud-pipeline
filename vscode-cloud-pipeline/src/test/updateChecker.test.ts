@@ -314,6 +314,27 @@ describe('checking the platform for an update', () => {
       assert.equal(shownMessages.length, 1);
       assert.equal(state.offering, false);
     });
+
+    it('shows one offer, if the check every 10 minutes and the command wait for the platform at once', async () => {
+      const answers: ((value: string | undefined) => void)[] = [];
+      const record = window.showInformationMessage;
+      mock.method(window, 'showInformationMessage', (message: string, ...items: string[]) =>
+        items.includes('Update')
+          ? (record(message, ...items), new Promise<string | undefined>((resolve) => answers.push(resolve)))
+          : record(message, ...items)
+      );
+
+      const both = Promise.all([checkForUpdate(vsixUrl(), auth(), state), checkForUpdatesNow(vsixUrl(), auth(), state)]);
+      while (requests.length < 2 || !state.offering) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      answers.forEach((answer) => answer('Later'));
+      await both;
+
+      assert.equal(shownMessages.filter((m) => m.items.includes('Update')).length, 1);
+      assert.equal(state.offering, false);
+    });
   });
 });
 
