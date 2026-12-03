@@ -16,7 +16,7 @@
 
 import React from 'react';
 import {observable} from 'mobx';
-import {renderWithStores, screen, within, click, change, fn} from '@test';
+import {renderWithStores, screen, within, click, change, hover, fn} from '@test';
 import EditHotNodePoolForm from './edit-hot-node-pool-form';
 import {MODE_DEFAULT} from './constants';
 
@@ -477,6 +477,28 @@ test('ML Block mode shows the one-time commitment window, not the weekly schedul
   expect(screen.getByText('Search until:')).toBeInTheDocument();
   expect(screen.getByText('Duration (days):')).toBeInTheDocument();
   expect(screen.queryByText('Add schedule')).not.toBeInTheDocument();
+});
+
+async function hoverHint (labelText) {
+  await hover(within(row(labelText)).getByLabelText('Hint'));
+}
+
+test.each([
+  ['Search from:', /no more than 8 weeks/],
+  ['Search until:', /Optional\. The latest day the capacity block may end/],
+  ['Duration (days):', /1 to 14 days, or 7-day steps/]
+])('ML Block mode shows its own %s hint', async (label, text) => {
+  renderForm({values: baseValues({mode: 'ML_BLOCK'})});
+  await hoverHint(label);
+  expect(await screen.findByText(text)).toBeInTheDocument();
+  expect(screen.queryByText(/Must be between 6 and 121 days/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/minimum 14/)).not.toBeInTheDocument();
+});
+
+test('Future dated mode keeps its own Search from hint', async () => {
+  renderForm({values: baseValues({mode: 'FUTURE_DATED'})});
+  await hoverHint('Search from:');
+  expect(await screen.findByText(/Must be between 6 and 121 days/)).toBeInTheDocument();
 });
 
 test('ML Block mode hides the Autoscaled checkbox but keeps Nodes count', () => {

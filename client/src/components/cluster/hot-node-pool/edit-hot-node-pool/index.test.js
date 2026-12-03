@@ -1263,6 +1263,29 @@ test('a failed catalogue fetch is retried on the next open, unlike a settled one
     await waitFor(() => expect(catalogueCalls()).toHaveLength(2));
   });
 
+test('Retry fetches a failed catalogue again without leaving ML Block mode', async () => {
+  const {api} = await renderMlBlockPool();
+  let attempts = 0;
+  api.handle(/\/cluster\/capacity-reservation\/instance-types/, () => {
+    attempts += 1;
+    return attempts === 1
+      ? {status: 'ERROR', message: 'Temporary failure'}
+      : {status: 'OK', payload: [mlBlockInstanceTypeInfo]};
+  });
+
+  await enterMlBlockMode();
+  await selectRegion('eu-central-1');
+  await waitFor(() => expect(screen.getByText('Temporary failure')).toBeInTheDocument());
+  expect(screen.getByRole('button', {name: 'Add instance type'})).toBeDisabled();
+
+  await click(screen.getByRole('button', {name: 'Retry'}));
+
+  await waitFor(() => expect(attempts).toBe(2));
+  await waitFor(() => expect(screen.getByRole('button', {name: 'Add instance type'}))
+    .not.toBeDisabled());
+  expect(screen.queryByText('Temporary failure')).not.toBeInTheDocument();
+});
+
 test('a freshly added candidate row defaults its nodes count to 1', async () => {
   const {api} = await renderMlBlockPool();
   api.reply(/\/cluster\/capacity-reservation\/instance-types/, [mlBlockInstanceTypeInfo]);

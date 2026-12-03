@@ -310,6 +310,32 @@ describe('canSearchCapacityBlockOfferings', () => {
   it('is false with no complete candidate', () => {
     expect(canSearchCapacityBlockOfferings(values({mlBlockCandidates: []}))).toBe(false);
   });
+
+  it('is true with Search until after Search from', () => {
+    expect(canSearchCapacityBlockOfferings(values({commitmentEnd: inDays(5)}))).toBe(true);
+  });
+
+  it('is false with Search until before Search from', () => {
+    expect(canSearchCapacityBlockOfferings(values({
+      commitmentStart: inDays(5),
+      commitmentEnd: inDays(2)
+    }))).toBe(false);
+  });
+
+  it('is false with an invalid Search until', () => {
+    expect(canSearchCapacityBlockOfferings(values({commitmentEnd: 'not-a-date'}))).toBe(false);
+  });
+
+  // The backend owns these limits and reports them on each candidate row.
+  it.each([
+    ['a 20-day duration', {commitmentDurationDays: 20}],
+    ['a start 10 weeks away', {commitmentStart: inDays(70)}],
+    ['a nodes count of 100', {
+      mlBlockCandidates: [{id: 1, instanceType: 'p5.48xlarge', instanceCount: 100}]
+    }]
+  ])('leaves %s to the backend', (_, overrides) => {
+    expect(canSearchCapacityBlockOfferings(values(overrides))).toBe(true);
+  });
 });
 
 describe('getOfferingsForCandidate', () => {
@@ -804,6 +830,12 @@ describe('getValidationErrors', () => {
   });
 
   describe('ML Block commitment window, candidates and offering', () => {
+    it('ignores an invalid schedule entry left from Default mode', () => {
+      const {valid, errors} = getValidationErrors(mlBlockValues({schedule: [invalidSchedule]}));
+      expect(errors.schedule).toBeUndefined();
+      expect(valid).toBe(true);
+    });
+
     it('is valid, every ML Block error undefined, for a fully valid ML Block values object',
       () => {
         const {valid, errors} = getValidationErrors(mlBlockValues());
@@ -1457,6 +1489,15 @@ describe('buildSchedulePayload', () => {
     ' entry', () => {
     expect(buildSchedulePayload(futureDatedValues())).toBeUndefined();
   });
+
+  it.each(['FUTURE_DATED', 'ML_BLOCK'])(
+    'drops entries left from Default mode in %s mode', (mode) => {
+      expect(buildSchedulePayload({
+        mode,
+        schedule: [{...validSchedule, id: 0}],
+        name: 'pool'
+      })).toBeUndefined();
+    });
 });
 
 describe('arraysAreEqual', () => {

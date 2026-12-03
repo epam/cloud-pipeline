@@ -606,6 +606,27 @@ test('instanceTypesError renders above the rows and disables Add instance type',
   expect(screen.getByRole('button', {name: 'Add instance type'})).toBeDisabled();
 });
 
+test('Retry in the catalogue error calls onRetryInstanceTypes', async () => {
+  const onRetryInstanceTypes = fn();
+  render(
+    <CapacityBlockCandidatesControl
+      candidates={[]}
+      instanceTypes={[]}
+      instanceTypesError="The catalogue could not be loaded"
+      onRetryInstanceTypes={onRetryInstanceTypes}
+    />
+  );
+
+  await click(screen.getByRole('button', {name: 'Retry'}));
+
+  expect(onRetryInstanceTypes).toHaveBeenCalledTimes(1);
+});
+
+test('no Retry button without a catalogue error', () => {
+  render(<CapacityBlockCandidatesControl candidates={[]} instanceTypes={instanceTypes} />);
+  expect(screen.queryByRole('button', {name: 'Retry'})).not.toBeInTheDocument();
+});
+
 test('the error row shows only when both error and touched are truthy', () => {
   const {rerender} = render(
     <CapacityBlockCandidatesControl

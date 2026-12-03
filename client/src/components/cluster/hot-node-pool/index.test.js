@@ -136,6 +136,62 @@ async function renderCluster (authenticatedUserInfo, props = {}, poolsList = myP
   return {...result, api};
 }
 
+function editButton () {
+  return screen.getByRole('button', {name: 'Edit pool'});
+}
+
+// `reservations` is a module singleton that an earlier test may have left loaded, and
+// `invalidateCache()` does not clear that. A failed fetch does, so the render below starts
+// from "not loaded", with its own request held until the test settles it.
+async function renderWithHeldReservations () {
+  const api = stubApi();
+  let settleReservations;
+  let reservationCalls = 0;
+  api.reply(/^\/cluster\/pool\?/, [myPool]);
+  api.reply(/^\/cluster\/node\/loadAll\?/, []);
+  api.handle(/\/cluster\/instance\/allowed/, () => ({
+    status: 'OK',
+    payload: instanceAllowedPayload
+  }));
+  api.handle(/^\/cluster\/capacity-reservation/, () => {
+    reservationCalls += 1;
+    return reservationCalls === 1
+      ? {status: 'ERROR', message: 'reset'}
+      : new Promise((resolve) => {
+        settleReservations = resolve;
+      });
+  });
+  await reservations.fetch();
+  expect(reservations.loaded).toBe(false);
+  reservations.invalidateCache();
+  renderWithStores(<HotCluster router={{push: fn()}} />, stores(admin));
+  await waitFor(() => expect(screen.getByText('my-pool')).toBeInTheDocument());
+  await waitFor(() => expect(settleReservations).toBeDefined());
+  return (body) => settleReservations(body);
+}
+
+test('Edit is disabled until the reservations list is fetched', async () => {
+  const settle = await renderWithHeldReservations();
+
+  expect(editButton()).toBeDisabled();
+
+  settle({status: 'OK', payload: []});
+
+  await waitFor(() => expect(editButton()).not.toBeDisabled());
+});
+
+test('a failed reservations fetch counts as an empty list and enables Edit', async () => {
+  const settle = await renderWithHeldReservations();
+  expect(editButton()).toBeDisabled();
+
+  settle({status: 'ERROR', message: 'Reservations unavailable'});
+
+  await waitFor(() => expect(editButton()).not.toBeDisabled());
+  await click(editButton());
+  await waitFor(() => expect(screen.getByText('Pool type:')).toBeInTheDocument());
+  await flushPromises();
+});
+
 test('admin: Create is present, the pool card shows edit and remove buttons', async () => {
   await renderCluster(admin);
 

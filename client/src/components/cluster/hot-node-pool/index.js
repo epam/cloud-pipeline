@@ -273,9 +273,13 @@ class HotCluster extends React.Component {
       );
     }
     const {value: pools = []} = poolsRequest;
-    // No loading guard, so `res.value` may still be the model's default; the map also copies
-    // it out of MobX's ObservableArray, which fails `PropTypes.array`.
-    const reservationsList = ((res || {}).value || []).map(reservation => reservation);
+    // A failed fetch counts as no reservations. The map copies the value out of MobX's
+    // ObservableArray, which fails `PropTypes.array`.
+    const reservationsList = res && res.loaded
+      ? (res.value || []).map(reservation => reservation)
+      : [];
+    // The edit dialog picks a reservation pool's mode from this list when it opens.
+    const reservationsPending = Boolean(res && res.pending && !res.loaded);
     const {
       createNewPool,
       editablePool,
@@ -323,6 +327,7 @@ class HotCluster extends React.Component {
               return (
                 <PoolCard
                   disabled={pending}
+                  editDisabled={reservationsPending}
                   canEdit={canEdit}
                   canDelete={canDeletePool(pool, authenticatedUserInfo)}
                   canViewUsage={canViewPoolUsage(authenticatedUserInfo)}

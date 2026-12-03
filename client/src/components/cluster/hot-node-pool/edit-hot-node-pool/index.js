@@ -891,6 +891,10 @@ class EditHotNodePool extends React.Component {
       case 'mlBlockOffering':
         this.onMlBlockOfferingChange(value);
         return;
+      case 'mlBlockInstanceTypesRetry':
+        // `componentDidUpdate` fetches again once the region no longer counts as fetched.
+        this.setState({mlBlockInstanceTypesRegion: undefined});
+        return;
       case 'commitmentStart':
       case 'commitmentEnd':
       case 'commitmentDurationDays':

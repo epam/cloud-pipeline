@@ -40,7 +40,8 @@ function CapacityBlockCandidatesControl ({
   onAdd,
   onRemove,
   onChange,
-  onSelectOffering
+  onSelectOffering,
+  onRetryInstanceTypes
 }) {
   const rows = candidates || [];
   const completeIds = getCompleteMlBlockCandidates(rows).map(row => row.id);
@@ -191,7 +192,23 @@ function CapacityBlockCandidatesControl ({
       {
         instanceTypesError && (
           <div className={styles.formRow}>
-            <Alert type="error" message={instanceTypesError} />
+            <Alert
+              type="error"
+              showIcon
+              message={
+                <span>
+                  {instanceTypesError}
+                  <Button
+                    size="small"
+                    disabled={disabled}
+                    className={styles.capacityBlockRetryButton}
+                    onClick={onRetryInstanceTypes}
+                  >
+                    Retry
+                  </Button>
+                </span>
+              }
+            />
           </div>
         )
       }
@@ -237,7 +254,8 @@ CapacityBlockCandidatesControl.propTypes = {
   onAdd: PropTypes.func,
   onRemove: PropTypes.func,
   onChange: PropTypes.func,
-  onSelectOffering: PropTypes.func
+  onSelectOffering: PropTypes.func,
+  onRetryInstanceTypes: PropTypes.func
 };
 
 CapacityBlockCandidatesControl.defaultProps = {
@@ -247,7 +265,8 @@ CapacityBlockCandidatesControl.defaultProps = {
   onAdd: () => {},
   onRemove: () => {},
   onChange: () => {},
-  onSelectOffering: () => {}
+  onSelectOffering: () => {},
+  onRetryInstanceTypes: () => {}
 };
 
 export default CapacityBlockCandidatesControl;

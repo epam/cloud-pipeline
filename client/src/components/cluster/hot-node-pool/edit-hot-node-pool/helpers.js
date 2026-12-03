@@ -139,14 +139,28 @@ export function buildCapacityBlockOfferingRequest (values) {
   return request;
 }
 
+// Only what the request needs to be built; the backend checks the rest and its message is
+// shown on each candidate row.
 export function canSearchCapacityBlockOfferings (values) {
-  const {region, commitmentStart, commitmentDurationDays, mlBlockCandidates} = values;
+  const {
+    region,
+    commitmentStart,
+    commitmentEnd,
+    commitmentDurationDays,
+    mlBlockCandidates
+  } = values;
   if (!region) {
     return false;
   }
-  const start = moment(commitmentStart, COMMITMENT_DATE_ONLY_FORMAT, true);
+  const start = getCommitmentDayStart(commitmentStart);
   if (!commitmentStart || !start.isValid()) {
     return false;
+  }
+  if (commitmentEnd) {
+    const end = getCommitmentDayEnd(commitmentEnd);
+    if (!end.isValid() || !end.isAfter(start)) {
+      return false;
+    }
   }
   const durationDays = Number(commitmentDurationDays);
   if (!Number.isInteger(durationDays) || durationDays < MIN_ML_BLOCK_DURATION_DAYS) {
@@ -319,7 +333,9 @@ export function getValidationErrors (values) {
   if ((new Set(images)).size < images.length) {
     dockerImagesError = 'Duplicates are not allowed';
   }
-  if (schedule.map(scheduleIsValid).filter(o => !o).length > 0) {
+  // A reservation mode hides the schedule and never sends it (`buildSchedulePayload`).
+  const reservation = mode === MODE_FUTURE_DATED || mode === MODE_ML_BLOCK;
+  if (!reservation && schedule.map(scheduleIsValid).filter(o => !o).length > 0) {
     scheduleError = 'Invalid schedule';
   }
   if (!name) {
@@ -693,8 +709,13 @@ export function needsForceToDeletePool (pool, reservation) {
   return !RESERVATION_SAFE_TO_DELETE_STATUSES.includes(reservation.status);
 }
 
+// `NodePoolValidator` rejects a schedule on a reservation pool, so entries left from Default
+// mode are dropped.
 export function buildSchedulePayload (values) {
-  const {schedule, name} = values;
+  const {schedule, name, mode} = values;
+  if (mode === MODE_FUTURE_DATED || mode === MODE_ML_BLOCK) {
+    return undefined;
+  }
   return schedule.length > 0 ? {
     scheduleEntries: schedule.map(({id, ...s}) => s),
     name

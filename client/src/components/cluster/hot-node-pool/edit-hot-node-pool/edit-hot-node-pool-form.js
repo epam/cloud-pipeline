@@ -308,9 +308,11 @@ function EditHotNodePoolForm ({
                 touched.commitmentStart || touched.commitmentEnd ||
                 touched.commitmentDurationDays
               }
-              startHint={hints.searchFromHint}
-              endHint={hints.searchUntilHint}
-              durationHint={hints.commitmentDurationHint}
+              startHint={mlBlock ? hints.mlBlockSearchFromHint : hints.searchFromHint}
+              endHint={mlBlock ? hints.mlBlockSearchUntilHint : hints.searchUntilHint}
+              durationHint={
+                mlBlock ? hints.mlBlockCommitmentDurationHint : hints.commitmentDurationHint
+              }
               onChangeStart={value => onChange('commitmentStart', value)}
               onChangeEnd={value => onChange('commitmentEnd', value)}
               onChangeDuration={value => onChange('commitmentDurationDays', value)}
@@ -348,6 +350,7 @@ function EditHotNodePoolForm ({
                         'mlBlockCandidates', {action: 'update', id, field, value}
                       )}
                       onSelectOffering={offeringId => onChange('mlBlockOffering', offeringId)}
+                      onRetryInstanceTypes={() => onChange('mlBlockInstanceTypesRetry')}
                     />
                   </div>
                 ) : null
