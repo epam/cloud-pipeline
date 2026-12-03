@@ -289,7 +289,10 @@ public class StorageContentAO implements AccessObject<StorageContentAO> {
     public StorageContentAO tryNavigateToAnotherBucket(String anotherBucketName) {
         SelenideElement inputField = getOpenedNavigationBarInput().should(exist);
         String path = inputField.getValue();
-        inputField.setValue(replaceBucket(path, anotherBucketName)).pressEnter();
+        // the path is typed over, not set: Selenide's setValue clears the input first, and WebDriver's clear blurs
+        // it, which turns the input back into the path (DataStorageNavigation.js) before anything is typed
+        setValue(inputField, replaceBucket(path, anotherBucketName));
+        inputField.pressEnter();
         return this;
     }
 
