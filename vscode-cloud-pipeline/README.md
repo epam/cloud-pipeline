@@ -111,6 +111,8 @@ The extension downloaded from the platform checks every 10 minutes whether the p
 
 **Cloud Pipeline: Show Version** shows the version of the extension: the platform version and the commit it was built from.
 
+**Cloud Pipeline: Check for Updates** checks the platform at once and says what it found: an update to install, that the extension is up to date, or why it cannot check. It offers an update even after you picked **Later**.
+
 ---
 
 ## Development
