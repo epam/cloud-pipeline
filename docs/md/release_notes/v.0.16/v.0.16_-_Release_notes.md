@@ -65,6 +65,7 @@
 - [Failed notifications are kept in a dead-letter queue](#failed-notifications-are-kept-in-a-dead-letter-queue)
 - [Run prices are billed per status period](#run-prices-are-billed-per-status-period)
 - [EDGE moved to nginx 1.31](#edge-moved-to-nginx-131)
+- [Tool version deletion: the tag only or the whole image](#tool-version-deletion-the-tag-only-or-the-whole-image)
 
 ***
 
@@ -1172,6 +1173,21 @@ In the current version, the API records the price per hour of a run (its compute
 The **EDGE** service (`cp-edge`) moved from OpenResty **1.15.8.1** (nginx **1.15.8**) to OpenResty **1.31.9.1** (nginx **1.31.9**). This brings the nginx security fixes released since 2018, CVE-2026-1642 among them.
 
 The HTTP `CONNECT` forward proxy, used e.g. by `pipe ssh` and the NoMachine sessions, keeps working as before: it still accepts HTTP/1.0 `CONNECT` and replies `200 Connection Established`.
+
+## Tool version deletion: the tag only or the whole image
+
+Several versions (tags) of a tool often point to the same image, e.g. `latest` and a version tag. Previously, the deletion of a version always deleted its image from the Docker registry. The registry then removed every other version that pointed to this image as well, but the GUI still listed such versions, and they could not be run.
+
+In the current version, a version is deleted in one of two modes:
+
+- **tag** - only the selected version is deleted. The image and the other versions that point to it are kept
+- **digest** - the image is deleted, together with every version that points to it. These versions are now deleted from the tool as well, with their settings and scan results
+
+When a version shares its image with other versions, the GUI confirmation dialog names them and lets you select **Delete tag only** (the default) or **Delete image**. A version that shares its image with no other version is deleted as before. For more details see [here](../../manual/10_Manage_Tools/10.4._Edit_a_Tool.md#versions-that-share-an-image).
+
+The new `pipe delete-tool` command deletes a tool version from the CLI. It deletes only the tag by default, and the image with `--mode digest`. Also, `pipe view-tools` now shows the digest of a tool version. For more details see [here](../../manual/14_CLI/14.8._View_tools_definitions_via_CLI.md#delete-a-tool-version).
+
+The `DELETE /tool/delete` API method has a new `mode` parameter: `TAG` or `DIGEST`. Without it, a version is deleted by `DIGEST`, as before.
 
 ***
 

@@ -26,6 +26,9 @@ from src.utilities.hidden_object_manager import HiddenObjectManager
 KB = 1024
 MB = KB * KB
 
+TAG_DELETION_MODE = 'tag'
+DIGEST_DELETION_MODE = 'digest'
+
 
 def echo_title(title, line=True):
     click.echo(title)
@@ -154,6 +157,7 @@ class ToolOperations(object):
         tool_info_table.add_row(['Group:', group])
         tool_info_table.add_row(['Registry:', registry_model.path])
         tool_info_table.add_row(['Image:', registry_model.path + '/' + tool_model.image + ':' + version])
+        tool_info_table.add_row(['Digest:', tool_settings.get('digest', None)])
         tool_info_table.add_row(['Size:', (str(int(size) // MB) + ' MB') if size else size])
         click.echo(tool_info_table)
         click.echo()
@@ -221,6 +225,68 @@ class ToolOperations(object):
                                                  dependency.version,
                                                  dependency.ecosystem])
                 click.echo(tool_packages_table)
+
+    @classmethod
+    def delete_version(cls, group, tool, version, registry=None, mode=TAG_DELETION_MODE, yes=False):
+        registry_models = list(DockerRegistry.load_tree())
+        registry_model = cls.find_registry(registry_models, registry)
+        group_model = cls.find_tool_group(registry_model, group)
+        tool_model = cls.find_tool(group_model, tool)
+        tool_api = Tool()
+        digests = cls.load_version_digests(tool_api, tool_model.id)
+        if version not in digests:
+            click.echo('Tool version %s wasn\'t found' % version, err=True)
+            sys.exit(1)
+        if len(digests) == 1:
+            click.echo('It is unable to delete the only version of the tool', err=True)
+            sys.exit(1)
+        sharing_versions = cls.find_versions_sharing_digest(digests, version)
+        if mode == DIGEST_DELETION_MODE and len(sharing_versions) + 1 >= len(digests):
+            click.echo('Every version of the tool shares the image of version %s, deleting the image would '
+                       'delete the whole tool. Use --mode %s to delete only the version tag.'
+                       % (version, TAG_DELETION_MODE), err=True)
+            sys.exit(1)
+        if sharing_versions:
+            click.echo('Versions sharing the image of version %s: %s' % (version, ', '.join(sharing_versions)))
+        if not yes:
+            click.confirm(cls.build_deletion_prompt(tool, version, mode, sharing_versions), abort=True)
+        tool_api.delete_version(registry_model.path, tool_model.image, version, mode.upper())
+        if mode == DIGEST_DELETION_MODE:
+            deleted_versions = [version] + sharing_versions
+            click.echo('Image of tool %s is deleted along with versions: %s' % (tool, ', '.join(deleted_versions)))
+        else:
+            click.echo('Version %s of tool %s is deleted' % (version, tool))
+
+    @classmethod
+    def load_version_digests(cls, tool_api, tool_id):
+        """
+        Returns a digest of the image every tool version points to, as recorded by the platform,
+        or None for a version without a recorded digest.
+        """
+        description = tool_api.load_attributes(tool_id)
+        digests = {}
+        for version_attributes in description.get('versions', None) or []:
+            attributes = version_attributes.get('attributes', None) or {}
+            digests[version_attributes.get('version')] = attributes.get('digest', None)
+        return digests
+
+    @classmethod
+    def find_versions_sharing_digest(cls, digests, version):
+        digest = digests.get(version, None)
+        if not digest:
+            return []
+        return sorted(other for other, other_digest in digests.items()
+                      if other != version and other_digest == digest)
+
+    @classmethod
+    def build_deletion_prompt(cls, tool, version, mode, sharing_versions):
+        if mode != DIGEST_DELETION_MODE:
+            return 'Are you sure you want to delete version %s of tool %s? ' \
+                   'Other versions and the image are kept.' % (version, tool)
+        if sharing_versions:
+            return 'Are you sure you want to delete the image of version %s of tool %s? ' \
+                   'Versions %s will be deleted as well.' % (version, tool, ', '.join(sharing_versions))
+        return 'Are you sure you want to delete the image of version %s of tool %s?' % (version, tool)
 
     @classmethod
     def find_registry(cls, registry_models, registry=None):
