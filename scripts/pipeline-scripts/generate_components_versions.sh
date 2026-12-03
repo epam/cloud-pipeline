@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Copyright 2017-2022 EPAM Systems, Inc. (https://www.epam.com/)
+# Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -17,7 +17,7 @@
 project_root_dir="$1"
 versions_file_path="$2"
 
-components_list="pipe-cli data-transfer-service cloud-pipeline-webdav-client"
+components_list="pipe-cli data-transfer-service cloud-pipeline-webdav-client vscode-cloud-pipeline"
 components_json=""
 for component in $components_list; do
     echo $component
