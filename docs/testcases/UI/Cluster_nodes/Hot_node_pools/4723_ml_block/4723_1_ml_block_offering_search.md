@@ -18,8 +18,8 @@ a non-refundable AWS Capacity Block.
 | 3 | Click the **HOT NODE POOLS** tab | |
 | 4 | Click the "**+ Create**" button | The "Create hot node pool" dialog opens |
 | 5 | Click the **Mode** dropdown list and select `ML Block` | The section below "Pool type" is renamed `ML Block`; the `Autoscaled` checkbox and the weekly schedule rows are gone, replaced with `Search from:`, `Search until:` and `Duration (days):` |
-| 6 | Specify "_Search from_" - a date and time in the future (e.g. tomorrow) | |
-| 7 | Specify `0` for "_Duration (days)_" | An error that the duration should be at least `1` day is displayed |
+| 6 | Specify "_Search from_" - a day in the future (e.g. tomorrow) | |
+| 7 | Specify `0` for "_Duration (days)_" | The error `Duration should be a positive number of days` is displayed |
 | 8 | Specify `1` for "_Duration (days)_" | The error from step 7 disappears - `1` day is accepted |
 | 9 | Click the **Search in region** dropdown list and select the AWS region from the prerequisites | An "_Instance types:_" label with an "**+ Add instance type**" button appears below "Duration (days)" |
 | 10 | Click the "**+ Add instance type**" button | A candidate row appears, with an _Instance type_ dropdown and a _Nodes count_ field |

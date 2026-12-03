@@ -18,7 +18,7 @@ observing the reset, short of purchasing anything.
 | 3 | Click the **HOT NODE POOLS** tab | |
 | 4 | Click the "**+ Create**" button | |
 | 5 | Click the **Mode** dropdown list and select `ML Block` | |
-| 6 | Specify "_Search from_" - a date and time in the future | |
+| 6 | Specify "_Search from_" - a day in the future (e.g. tomorrow) | |
 | 7 | Specify `1` for "_Duration (days)_" | |
 | 8 | Click the **Search in region** dropdown list and select the first AWS region from the prerequisites (_Region A_) | |
 | 9 | Click the "**+ Add instance type**" button | |
