@@ -32,13 +32,19 @@ import com.epam.pipeline.autotests.ao.ToolPageAO;
 import com.epam.pipeline.autotests.ao.ToolTab;
 import com.epam.pipeline.autotests.mixins.Navigation;
 import com.epam.pipeline.autotests.utils.C;
+import com.epam.pipeline.autotests.utils.PlatformApi;
 import com.epam.pipeline.autotests.utils.TestCase;
 import com.epam.pipeline.autotests.utils.Utils;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 
 import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
 
 import static com.codeborne.selenide.Condition.empty;
 import static com.codeborne.selenide.Condition.enabled;
@@ -56,6 +62,7 @@ import static com.epam.pipeline.autotests.ao.Profile.advancedTab;
 import static com.epam.pipeline.autotests.utils.C.LOGIN;
 import static com.epam.pipeline.autotests.utils.Utils.ON_DEMAND;
 import static com.epam.pipeline.autotests.utils.Utils.sleep;
+import static java.lang.String.format;
 import static java.util.concurrent.TimeUnit.MINUTES;
 import static java.util.concurrent.TimeUnit.SECONDS;
 
@@ -64,6 +71,12 @@ public class GlobalSearchTest extends AbstractSeveralPipelineRunningTest impleme
     // the type buttons are <div>s, so Selenide's "enabled" always holds; the client marks a disabled one by a class
     private static final Condition enabledType =
             Condition.and("enabled type button", visible, not(GlobalSearchAO.disable));
+    // minutes: the longest a change is waited for in the search, two cycles of the search agent on a deployment where
+    // one takes half an hour
+    private static final int SEARCH_INDEXING_TIMEOUT = 90;
+    // seconds
+    private static final int SEARCH_POLL_INTERVAL = 30;
+    private static final int SEARCH_PAGE_SIZE = 100;
 
     private final String folder = "globalSearchFolder" + Utils.randomSuffix();
     private final String pipeline = "globalSearchPipeline" + Utils.randomSuffix();
@@ -149,7 +162,15 @@ public class GlobalSearchTest extends AbstractSeveralPipelineRunningTest impleme
                 .messageShouldAppear("The query string supports the following special characters:")
                 .close();
 
-        sleep(2, MINUTES);
+        // what the cases search for is in the index
+        awaitFound(folder, "FOLDER");
+        awaitFound(innerFolder1, "FOLDER");
+        awaitFound(innerFolder2, "FOLDER");
+        awaitFound(pipeline, "PIPELINE");
+        awaitFound(configuration, "CONFIGURATION");
+        awaitFound(customConfigurationProfile, "CONFIGURATION");
+        awaitFoundStorage(storage);
+        awaitFound(storageFile, null);
     }
 
     @BeforeMethod
@@ -196,7 +217,9 @@ public class GlobalSearchTest extends AbstractSeveralPipelineRunningTest impleme
                 .cd(folder)
                 .clickOnPipeline(pipeline)
                 .getFirstVersionName();
-        home().sleep(2, MINUTES);
+        // the code of the pipeline is indexed again with the configuration saved
+        awaitFound(format("%s AND %s", pipeline, configurationName), "PIPELINE_CODE");
+        home();
         search()
                 .search(pipeline)
                 .enter()
@@ -370,7 +393,9 @@ public class GlobalSearchTest extends AbstractSeveralPipelineRunningTest impleme
                 .clickEditStorageButton()
                 .setAlias(storageAlias)
                 .ok();
-        home().sleep(C.SEARCH_TIMEOUT + 2, MINUTES);
+        // the files of the storage are indexed with its new name too, and can be before the storage itself
+        awaitFoundStorage(storageAlias);
+        home();
         search()
                 .search(storageAlias)
                 .enter()
@@ -382,7 +407,7 @@ public class GlobalSearchTest extends AbstractSeveralPipelineRunningTest impleme
                 .ensure(PREVIEW, text(storageFolder), text(storageFile))
                 .parent()
                 // the path of the storage starts with storage.object.prefix, and is indexed as a whole
-                .search(Utils.storagePath(storage).toLowerCase())
+                .search(storagePathPhrase())
                 .enter()
                 .sleep(2, SECONDS)
                 .hover(SEARCH_RESULT)
@@ -409,11 +434,12 @@ public class GlobalSearchTest extends AbstractSeveralPipelineRunningTest impleme
                 .launch(this)
                 .showLog(getLastRunId())
                 .waitForCompletion();
-        home().sleep(C.SEARCH_TIMEOUT, MINUTES);
+        awaitFound(format("%s AND id:%s AND status:SUCCESS", storagePathPhrase(), getLastRunId()), "PIPELINE_RUN");
+        home();
         search()
                 .click(RUNS)
                 // the mount line of the log names the storage path, storage.object.prefix included
-                .search(Utils.storagePath(storage).toLowerCase())
+                .search(storagePathPhrase())
                 .enter()
                 .sleep(2, SECONDS)
                 .hover(SEARCH_RESULT)
@@ -451,7 +477,9 @@ public class GlobalSearchTest extends AbstractSeveralPipelineRunningTest impleme
                 .selectStorage(storageAlias)
                 .cd(storageFolder)
                 .createFile(storageFile2);
-        search().sleep(2, MINUTES)
+        // the folder itself is not in the index: the search finds the file in it
+        awaitFound(storageFolder, null);
+        search()
                 .search(storageFolder)
                 .enter()
                 .sleep(2, SECONDS)
@@ -478,7 +506,7 @@ public class GlobalSearchTest extends AbstractSeveralPipelineRunningTest impleme
                 .hover(SEARCH_RESULT)
                 .openSearchResultItem(testingTool)
                 .ensure(TITLE, text(toolEndpoint))
-                .ensure(TITLE_FIELD, text("registry"), text(C.DEFAULT_GROUP))
+                .ensure(TITLE_FIELD, text(C.DEFAULT_REGISTRY), text(C.DEFAULT_GROUP))
                 .ensure(SHORT_DESCRIPTION, text(toolShortDescription))
                 .ensure(HIGHLIGHTS, text("Found in image"))
                 .ensure(PREVIEW, text("latest"), text("test"))
@@ -511,6 +539,7 @@ public class GlobalSearchTest extends AbstractSeveralPipelineRunningTest impleme
         }
         LogAO logAO = new LogAO();
         String endpointLink = logAO.getEndpointLink();
+        awaitFound(format("%s AND status:RUNNING", testRunID_2668), "PIPELINE_RUN");
         String[] instanceParam = new String[] {
             logAO.getParameterValue("Node type"),
             logAO.getParameterValue("Disk").replace(" ", ""),
@@ -563,7 +592,8 @@ public class GlobalSearchTest extends AbstractSeveralPipelineRunningTest impleme
             runsMenu()
                     .activeRuns()
                     .stopRun(testRunID_2668);
-            home().sleep(C.SEARCH_TIMEOUT + 2, MINUTES);
+            awaitFound(format("%s AND status:STOPPED", testRunID_2668), "PIPELINE_RUN");
+            home();
             search()
                     .click(RUNS)
                     .search(testRunID_2668)
@@ -606,7 +636,8 @@ public class GlobalSearchTest extends AbstractSeveralPipelineRunningTest impleme
                 .showIssues()
                 .clickNewIssue()
                 .addNewIssue(title, description);
-        home().sleep(C.SEARCH_TIMEOUT + 2, MINUTES);
+        awaitFound(title, "ISSUE");
+        home();
         new NavigationMenuAO().searchFromMenu()
                 .search(title)
                 .enter()
@@ -637,7 +668,8 @@ public class GlobalSearchTest extends AbstractSeveralPipelineRunningTest impleme
         library()
                 .cd(folder)
                 .createFolder(title);
-        home().sleep(C.SEARCH_TIMEOUT + 2, MINUTES);
+        awaitFound(title, "FOLDER");
+        home();
         new NavigationMenuAO().searchFromMenu()
                 .ensureAll(enabledType, FOLDERS, PIPELINES, RUNS, TOOLS, DATA, ISSUES)
                 .search(title)
@@ -738,7 +770,8 @@ public class GlobalSearchTest extends AbstractSeveralPipelineRunningTest impleme
                 .library()
                 .cd(folder)
                 .createFolder(folderWithExpression);
-        home().sleep(C.SEARCH_TIMEOUT, MINUTES);
+        awaitFound(folderWithExpression, "FOLDER");
+        home();
         search()
                 .search(innerFolder1 + "*")
                 .enter()
@@ -802,8 +835,8 @@ public class GlobalSearchTest extends AbstractSeveralPipelineRunningTest impleme
     @TestCase(value = {"EPMCMBIBPC-2676"})
     public void searchAfterDeleting() {
         library()
-                .removeNotEmptyFolder(folder)
-                .sleep(C.SEARCH_TIMEOUT, MINUTES);
+                .removeNotEmptyFolder(folder);
+        Stream.of(pipeline, configuration, innerFolder1, storageFile, title).forEach(this::awaitNothingFound);
         home();
         new NavigationMenuAO().searchFromMenu()
                 .search(pipeline)
@@ -827,6 +860,69 @@ public class GlobalSearchTest extends AbstractSeveralPipelineRunningTest impleme
 
     private GlobalSearchAO search() {
         return new NavigationMenuAO().search();
+    }
+
+    /**
+     * The path of the storage as a phrase of the search: the search splits a word at a hyphen, so a storage prefix
+     * like "<word>-<word>-" would make the path match about every document of the deployment, the storage far from
+     * the first results.
+     */
+    private String storagePathPhrase() {
+        return format("\"%s\"", Utils.storagePath(storage).toLowerCase());
+    }
+
+    /**
+     * Waits until the search for the query finds a document of the type (any type if null).
+     */
+    private void awaitFound(final String query, final String type) {
+        awaitSearch(query, true, document -> type == null || type.equals(document.path("type").asText()),
+                type == null ? "a document" : "a document of type " + type);
+    }
+
+    /**
+     * Waits until the search for the query finds a storage of any provider (S3_STORAGE, AZ_BLOB_STORAGE, GS_STORAGE,
+     * NFS_STORAGE), not only a file of it.
+     */
+    private void awaitFoundStorage(final String query) {
+        awaitSearch(query, true, document -> document.path("type").asText().endsWith("_STORAGE"), "a storage");
+    }
+
+    private void awaitNothingFound(final String query) {
+        awaitSearch(query, false, document -> true, "a document");
+    }
+
+    /**
+     * Waits until the search for the query finds a document that matches, or finds none if {@code found} is false.
+     * The search agent indexes the changes once a cycle, and a cycle also goes through the files of all the
+     * storages: on a deployment with many of them it takes much longer than its period
+     * (e2e.ui.search.timeout.in.minutes), so a fixed wait is either too short or long everywhere. A cycle takes the
+     * changes made before it started (ElasticsearchAgentService), so a change can take two cycles to show. The search
+     * is the request of the search dialog (POST search), with the rights of the user logged in.
+     */
+    private void awaitSearch(final String query, final boolean found, final Predicate<JsonNode> matches,
+                             final String what) {
+        final String body = JsonNodeFactory.instance.objectNode()
+                .put("query", query)
+                .put("offset", 0)
+                .put("pageSize", SEARCH_PAGE_SIZE)
+                .toString();
+        final long start = System.currentTimeMillis();
+        final long deadline = start + MINUTES.toMillis(Math.max(C.SEARCH_TIMEOUT + 2, SEARCH_INDEXING_TIMEOUT));
+        while (true) {
+            final JsonNode documents = PlatformApi.call("POST", "search", body).path("payload").path("documents");
+            final boolean matched = StreamSupport.stream(documents.spliterator(), false).anyMatch(matches);
+            final long seconds = (System.currentTimeMillis() - start) / 1000;
+            if (matched == found) {
+                System.out.printf("[INFO] The search for '%s' %s %s after %d s%n", query,
+                        found ? "finds" : "no longer finds", what, seconds);
+                return;
+            }
+            if (System.currentTimeMillis() > deadline) {
+                throw new AssertionError(format("The search for '%s' %s %s after %d s", query,
+                        found ? "finds no" : "still finds", what.replaceFirst("^a ", ""), seconds));
+            }
+            sleep(SEARCH_POLL_INTERVAL, SECONDS);
+        }
     }
 
     // the breadcrumb of a sub-folder holds the name of its parent too
