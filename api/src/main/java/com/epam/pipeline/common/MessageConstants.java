@@ -452,11 +452,6 @@ public final class MessageConstants {
     public static final String ERROR_SCALING_LOCAL_CLUSTER = "cluster.local.scaling.error";
     public static final String ERROR_DNS_LOCAL_CLUSTER = "cluster.local.dns.error";
 
-    //CAdvicer
-    public static final String DEBUG_SEND_CADVISOR_REQUEST = "cadvisor.send.request";
-    public static final String DEBUG_RECEIVE_CADVISOR_RESPONSE = "cadvisor.receive.response";
-    public static final String CADVISOR_STATS_REPORTS_NOT_SUPPORTED = "cadvisor.reports.not.supported";
-
     // Users
     public static final String ERROR_USER_ID_NOT_FOUND = "user.id.not.found";
     public static final String ERROR_USER_LIST_EMPTY = "user.list.is.empty";
