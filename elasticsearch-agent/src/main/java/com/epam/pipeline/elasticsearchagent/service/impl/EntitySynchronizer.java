@@ -74,7 +74,13 @@ public class EntitySynchronizer implements ElasticsearchSynchronizer {
                 return;
             }
             log.debug("Creating {} requests for {} entity.", documentRequests.size(), objectType);
-            bulkRequestSender.indexDocuments(indexName, objectType, documentRequests, syncStart, sendRequestChunkSize);
+            final int failed = bulkRequestSender.indexDocuments(indexName, objectType, documentRequests, syncStart,
+                    sendRequestChunkSize);
+            if (failed > 0) {
+                log.warn("Finished {} synchronization with errors: {} of {} documents are not indexed.",
+                        objectType, failed, documentRequests.size());
+                return;
+            }
             log.debug("Successfully finished {} synchronization.", objectType);
         } catch (Exception e) {
             log.error("An error during {} synchronization: {}", objectType, e.getMessage());
