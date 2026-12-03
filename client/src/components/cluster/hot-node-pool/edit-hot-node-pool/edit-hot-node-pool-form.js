@@ -315,8 +315,8 @@ function EditHotNodePoolForm ({
         )
       }
       {
-        // The refusal the API answered the last CREATE/SAVE with. Here rather than as a
-        // toast, so it stays on screen while the user corrects the form and tries again.
+        // The refusal the API answered the last CREATE/SAVE with, kept on screen while
+        // the user corrects the form and tries again.
         saveError ? (
           <Alert
             className={styles.saveError}

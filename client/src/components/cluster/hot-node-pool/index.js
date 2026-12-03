@@ -77,13 +77,13 @@ class HotCluster extends React.Component {
     createNewPool: false,
     editablePool: undefined,
     poolToRemove: undefined,
-    // The schedule a refused create already created, reused by its next attempt.
+    // The schedule created for a pool whose own create was then refused.
     createdScheduleId: undefined,
     pending: false
   };
 
-  // A rejection is absorbed: `DeletePoolModal` does not await its `onConfirm`, so a throw
-  // would surface as an unhandled rejection.
+  // Resolves to what `fn` returned - the modal reads the save's answer. A rejection is
+  // absorbed: `DeletePoolModal` does not await its `onConfirm`.
   operationWrapper = (fn) => async (...opts) => {
     await new Promise((resolve) => this.setState({pending: true}, resolve));
     try {
