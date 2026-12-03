@@ -37,6 +37,8 @@ if [[ "$CLEANUP_USER" = true || "$CLEANUP_USER" = TRUE ]]; then
 fi
 
 rm -rf /root/.ssh/
+# The SSH keys launch.sh authorizes out of the home folders, e.g. the VS Code extension key of the run owner
+rm -rf /var/run/cp_auth_keys
 rm -rf /code-repository
 rm -rf /common
 rm -rf /cloud-data
