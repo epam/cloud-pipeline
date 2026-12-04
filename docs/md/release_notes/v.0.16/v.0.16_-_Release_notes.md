@@ -143,6 +143,7 @@
     - [`cluster.keep.alive.minutes` of 60 or more stops every free node at once](#clusterkeepaliveminutes-of-60-or-more-stops-every-free-node-at-once)
     - [GitLab's SMTP was enabled by the platform's own notification config](#gitlabs-smtp-was-enabled-by-the-platforms-own-notification-config)
     - [Search: a run that cannot be indexed stops the indexing of all the new runs](#search-a-run-that-cannot-be-indexed-stops-the-indexing-of-all-the-new-runs)
+    - [Search: the index preferences have no defaults, and a search without a type filter finds the documents of other services](#search-the-index-preferences-have-no-defaults-and-a-search-without-a-type-filter-finds-the-documents-of-other-services)
 
 ***
 
@@ -1777,3 +1778,44 @@ Now:
 - a cycle with documents that are not stored logs "Finished RUN synchronization with errors" and their number
 
 To set one of these values, add the environment variable to the search service, e.g. to the `cp-config-global` ConfigMap, and restart the service.
+
+### Search: the index preferences have no defaults, and a search without a type filter finds the documents of other services
+
+[#5049](https://github.com/epam/cloud-pipeline/issues/5049)
+
+Previously, the global search read the indices of two preferences that had no default value: **`search.elastic.index.common.prefix`** for a search without a type filter, and **`search.elastic.index.type.prefix`** for a search with a type filter. Without them, a search without a type filter failed, and a search with a type filter failed with "Index filtering is not configured". The installer sets both, but its common prefix `cp-*` also matches the indices of other services, e.g. the billing (`cp-billing-pipeline-run-<date>`, `cp-billing-storage-<date>`) and the storage request statistics (`cp-storage-requests-<month>`). These documents hold the name of a run or a storage, so the search of an admin found them: e.g. a storage showed up twice, once without a name, plus a blank row. Other users did not see them, as these documents grant no permissions. Also, the installer set the Azure blob files to `cp-az-file*`, but the search service writes them to `cp-az-blob-<storage id>`, so a search with the type filter of the Azure blob files found nothing.  
+Now:
+
+- **`search.elastic.index.type.prefix`** has a default that holds every document type, with the index names that the search service (`cp-search`) writes, e.g. `cp-pipeline-run`, `cp-s3-file*`, `cp-az-blob*`, `cp-folder`
+- a search without a type filter reads the indices of all the types of **`search.elastic.index.type.prefix`**, so it no longer finds the documents of other services
+- **`search.elastic.index.common.prefix`** is not used, and the installer no longer sets it
+- the installer sets the Azure blob files to `cp-az-blob*`
+
+See details in [12.10. Manage system-level settings](../../manual/12_Manage_Settings/12.10._Manage_system-level_settings.md#search).
+
+Please note: a default does not replace a value that is already set, and a value that is set replaces the whole default. A search without a type filter now reads only the indices of the value that is set, so a type with a wrong index name in it is no longer found by any search. On a deployment that the installer has set up, **`AZ_BLOB_FILE`** is `cp-az-file*`, so the files of the Azure blob storages are no longer found until it is fixed. Compare the value of **`search.elastic.index.type.prefix`** (**Settings** > **Preferences** > **Search**) with the default, and fix the names that differ, or set it to the default:
+
+```json
+{
+    "PIPELINE_RUN": "cp-pipeline-run",
+    "S3_FILE": "cp-s3-file*",
+    "AZ_BLOB_FILE": "cp-az-blob*",
+    "NFS_FILE": "cp-nfs-file*",
+    "GS_FILE": "cp-gs-file*",
+    "S3_STORAGE": "cp-s3-storage",
+    "AZ_BLOB_STORAGE": "cp-az-storage",
+    "NFS_STORAGE": "cp-nfs-storage",
+    "GS_STORAGE": "cp-gs-storage",
+    "TOOL": "cp-tool",
+    "DOCKER_REGISTRY": "cp-docker-registry",
+    "TOOL_GROUP": "cp-tool-group",
+    "FOLDER": "cp-folder",
+    "CONFIGURATION": "cp-run-configuration",
+    "PIPELINE": "cp-pipeline",
+    "ISSUE": "cp-issue",
+    "METADATA_ENTITY": "cp-metadata-entity",
+    "PIPELINE_CODE": "cp-pipeline-code*"
+}
+```
+
+**`search.elastic.index.common.prefix`** can be deleted.
