@@ -38,20 +38,29 @@ public class ApplicationInfoManager {
     private final String componentVersionFile;
     private final String prettyVersion;
     private final ResourceLoader resourceLoader;
+    private final String vscodeExtensionUrlFull;
+    private final String vscodeExtensionUrlShort;
 
     public ApplicationInfoManager(
             final @Value("${app.component.version.file:classpath:static/components_versions.json}")
                     String componentVersionFile,
             final @Value("${app.component.version.name:}")
                     String prettyVersion,
-            final ResourceLoader resourceLoader) {
+            final ResourceLoader resourceLoader,
+            final @Value("${app.vscode.extension.url.full:}")
+                    String vscodeExtensionUrlFull,
+            final @Value("${app.vscode.extension.url.short:}")
+                    String vscodeExtensionUrlShort) {
         this.componentVersionFile = componentVersionFile;
         this.prettyVersion = prettyVersion;
         this.resourceLoader = resourceLoader;
+        this.vscodeExtensionUrlFull = vscodeExtensionUrlFull;
+        this.vscodeExtensionUrlShort = vscodeExtensionUrlShort;
     }
 
     public ApplicationInfo getInfo() {
-        return new ApplicationInfo(getComponentVersions(), prettyVersion);
+        return new ApplicationInfo(getComponentVersions(), prettyVersion,
+                vscodeExtensionUrlFull, vscodeExtensionUrlShort);
     }
 
     private Map<String, String> getComponentVersions() {
