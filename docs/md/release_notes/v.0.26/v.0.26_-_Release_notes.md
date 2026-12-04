@@ -9,6 +9,7 @@
     - [#5025 A node pool's permission mask was always "all permissions"](#5025-a-node-pools-permission-mask-was-always-all-permissions)
     - [SSH to a run accepts a key from a group-writable home folder](#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder)
     - [A committed image keeps the VS Code extension key of the run owner](#a-committed-image-keeps-the-vs-code-extension-key-of-the-run-owner)
+    - [Searching capacity block offerings in a region that does not support them failed the whole search](#searching-capacity-block-offerings-in-a-region-that-does-not-support-them-failed-the-whole-search)
     - [#5039 Search: a run that cannot be indexed stops the indexing of all the new runs](#5039-search-a-run-that-cannot-be-indexed-stops-the-indexing-of-all-the-new-runs)
     - [#5049 Search: the index preferences have no defaults, and the Azure blob files are not found](#5049-search-the-index-preferences-have-no-defaults-and-the-azure-blob-files-are-not-found)
 
@@ -66,6 +67,12 @@ Now, the command serves only the file in `/var/run/cp_auth_keys`. `sshd` reads `
 
 Previously, a run committed to an image kept `/var/run/cp_auth_keys`, with the key the Cloud Pipeline Remote extension authorized for the run owner. That user could then log in, with that key, to the runs of other users started from the image.
 Now, the commit removes `/var/run/cp_auth_keys`, as it does `/root/.ssh`. When a run starts from an image committed before this change, it removes the keys of all users except the run owner from that folder.
+
+### Searching capacity block offerings in a region that does not support them failed the whole search
+
+Previously, `POST /cluster/capacity-reservation/offerings` failed outright when searched against a region AWS has not rolled Capacity Blocks for ML out to yet - the same way it still fails on any other unexpected AWS error - rather than answering that the candidate has no offerings, the way a candidate instance type AWS does not sell as a capacity block at all already does.
+Now, that region-level refusal is treated the same as the instance-type one: the candidate contributes no offerings instead of failing the whole search.
+See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#browsing-capacity-block-offerings).
 
 ### #5039 Search: a run that cannot be indexed stops the indexing of all the new runs
 

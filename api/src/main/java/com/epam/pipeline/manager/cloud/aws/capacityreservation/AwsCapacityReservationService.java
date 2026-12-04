@@ -157,6 +157,9 @@ public class AwsCapacityReservationService implements CapacityReservationCloudSe
     private static final String UNSUPPORTED_INSTANCE_TYPE_ERROR_CODE = "InvalidParameterValue";
     private static final Pattern UNSUPPORTED_INSTANCE_TYPE_MESSAGE_PATTERN = Pattern.compile(
             "^The instance type '[^']+' is not supported for Capacity Blocks in '[^']+'\\.");
+    private static final String UNSUPPORTED_ACTION_ERROR_CODE = "InvalidAction";
+    private static final Pattern UNSUPPORTED_CR_OFFERING_ACTION_MESSAGE_PATTERN = Pattern.compile(
+            "^The action DescribeCapacityBlockOfferings is not valid for this web service\\.");
 
     private static final String SUPPORTED_USAGE_CLASS_FILTER = "supported-usage-class";
     private static final String CAPACITY_BLOCK_USAGE_CLASS = "capacity-block";
@@ -438,10 +441,10 @@ public class AwsCapacityReservationService implements CapacityReservationCloudSe
 
     /**
      * Searches the capacity block offerings AWS sells now. Nothing is paid for or committed to here, so a failed
-     * search is reported as it comes. It is not retried as uncertain, the way {@link #createFutureDated} is. The
-     * one exception is AWS rejecting {@code candidate}'s instance type as unsupported for capacity blocks at all:
-     * that is answered as no offerings for it, rather than failing the search - see
-     * {@link #emptyOnUnsupportedInstanceType}.
+     * search is reported as it comes. It is not retried as uncertain, the way {@link #createFutureDated} is. Two
+     * AWS errors are answered as no offerings instead of failing the search: {@code candidate}'s instance type
+     * rejected as unsupported for capacity blocks at all, and the region not supporting capacity blocks for ML in
+     * the first place - see {@link #emptyOnUnsupportedOffering}.
      */
     @Override
     public List<CapacityBlockOffering> listCapacityBlockOfferings(final AbstractCloudRegion region,
@@ -458,7 +461,7 @@ public class AwsCapacityReservationService implements CapacityReservationCloudSe
                 .startDateRange(toInstant(request.getStartDateRange()));
         Optional.ofNullable(request.getEndDateRange())
                 .ifPresent(end -> awsRequest.endDateRange(toInstant(end)));
-        return emptyOnUnsupportedInstanceType(candidate, region, () -> {
+        return emptyOnUnsupportedOffering(candidate, region, () -> {
             try (Ec2Client client = clientProvider.client((AwsRegion) region)) {
                 return client.describeCapacityBlockOfferingsPaginator(awsRequest.build())
                         .capacityBlockOfferings().stream()
@@ -469,14 +472,16 @@ public class AwsCapacityReservationService implements CapacityReservationCloudSe
     }
 
     /**
-     * Runs a capacity block search, answering the one AWS error that means "this instance type has no capacity
-     * blocks at all" as an empty result rather than letting it fail the search - so a batch of fallback candidates
-     * still returns whatever offerings the other candidates have. AWS reports this through the same error code it
-     * uses for every other malformed parameter on this request, so the error message is what tells the two apart;
-     * if AWS ever rewords it, the match simply stops firing and the search goes back to failing on it, rather than
-     * risking a wrong match that swallows an unrelated error.
+     * Runs a capacity block search, answering as an empty result - rather than letting it fail the search - the
+     * two AWS errors that mean there is nothing to find rather than something wrong with the request: this
+     * instance type has no capacity blocks at all, or this region does not support the capacity block action in
+     * the first place. Either way, a batch of fallback candidates still returns whatever offerings the other
+     * candidates have. AWS reports each of the two through its own error code, and each of those codes is also
+     * used for unrelated failures, so the error message is what tells a real match from an unrelated one; if AWS
+     * ever rewords either message, that match simply stops firing and the search goes back to failing on it,
+     * rather than risking a wrong match that swallows an unrelated error.
      */
-    private static List<CapacityBlockOffering> emptyOnUnsupportedInstanceType(
+    private static List<CapacityBlockOffering> emptyOnUnsupportedOffering(
             final CapacitySpecification candidate,
             final AbstractCloudRegion region,
             final Supplier<List<CapacityBlockOffering>> call) {
@@ -486,6 +491,11 @@ public class AwsCapacityReservationService implements CapacityReservationCloudSe
             if (isUnsupportedCapacityBlockInstanceType(e)) {
                 log.debug("No capacity block offerings: instance type {} is not supported for capacity blocks "
                         + "in {}", candidate.getInstanceType(), region.getRegionCode(), e);
+                return Collections.emptyList();
+            }
+            if (isUnsupportedCapacityBlockAction(e)) {
+                log.debug("No capacity block offerings: capacity blocks are not supported in {}",
+                        region.getRegionCode(), e);
                 return Collections.emptyList();
             }
             throw e;
@@ -696,6 +706,18 @@ public class AwsCapacityReservationService implements CapacityReservationCloudSe
                 .filter(details -> UNSUPPORTED_INSTANCE_TYPE_ERROR_CODE.equals(details.errorCode()))
                 .map(AwsErrorDetails::errorMessage)
                 .filter(message -> UNSUPPORTED_INSTANCE_TYPE_MESSAGE_PATTERN.matcher(message).find())
+                .isPresent();
+    }
+
+    /**
+     * Whether this is AWS refusing the capacity block action itself as unknown to the endpoint - what a region
+     * that has not rolled out capacity blocks for ML yet answers every request with, this one included.
+     */
+    private static boolean isUnsupportedCapacityBlockAction(final AwsServiceException e) {
+        return Optional.ofNullable(e.awsErrorDetails())
+                .filter(details -> UNSUPPORTED_ACTION_ERROR_CODE.equals(details.errorCode()))
+                .map(AwsErrorDetails::errorMessage)
+                .filter(message -> UNSUPPORTED_CR_OFFERING_ACTION_MESSAGE_PATTERN.matcher(message).find())
                 .isPresent();
     }
 
