@@ -21,6 +21,17 @@ import classNames from 'classnames';
 import HintControl from './HintControl';
 import styles from '../../edit-hot-node-pool.css';
 
+// A launch configuration the API derives for a shareable pool is 18 lines pretty-printed,
+// so the cap is set above that.
+const MAX_ROWS = 20;
+
+// `rows` is the minimum; a value is counted by its newlines, so a single pasted line of
+// minified JSON still gets the minimum.
+function rowsForValue (value, minRows) {
+  const lines = String(value || '').split('\n').length;
+  return Math.max(minRows, Math.min(lines, MAX_ROWS));
+}
+
 // Reports the raw text, never a parsed object: the caller owns both the parsing and the
 // error it produces, so an unparseable draft stays on screen instead of being discarded.
 function JsonInput ({
@@ -45,7 +56,7 @@ function JsonInput ({
           <Input.TextArea
             disabled={disabled}
             value={value}
-            rows={rows}
+            rows={rowsForValue(value, rows)}
             placeholder={placeholder}
             onChange={onChangeText}
           />

@@ -66,12 +66,46 @@ test('the error row shows only when both error and touched are truthy', () => {
   expect(screen.getByText('Invalid JSON')).toBeInTheDocument();
 });
 
-test('rows reaches the textarea, and defaults to 5', () => {
+test('rows sets the minimum height, and defaults to 5', () => {
   const {rerender} = render(<JsonInput label="AMI Configuration:" onChange={fn()} />);
   expect(screen.getByRole('textbox')).toHaveAttribute('rows', '5');
 
   rerender(<JsonInput label="AMI Configuration:" onChange={fn()} rows={2} />);
   expect(screen.getByRole('textbox')).toHaveAttribute('rows', '2');
+});
+
+test('a value shorter than rows keeps the minimum height', () => {
+  render(<JsonInput label="AMI Configuration:" value={'{\n  "ami": "ami-1"\n}'} onChange={fn()} />);
+  expect(screen.getByRole('textbox')).toHaveAttribute('rows', '5');
+});
+
+test('a taller value grows the textarea to its line count', () => {
+  const value = JSON.stringify({a: 1, b: 2, c: 3, d: 4, e: 5}, null, 2);
+  render(<JsonInput label="Launch configuration:" value={value} onChange={fn()} />);
+  expect(screen.getByRole('textbox')).toHaveAttribute('rows', '7');
+});
+
+test('the height stops growing at 20 rows', () => {
+  const value = new Array(50).fill('"line"').join('\n');
+  render(<JsonInput label="Launch configuration:" value={value} onChange={fn()} />);
+  expect(screen.getByRole('textbox')).toHaveAttribute('rows', '20');
+});
+
+// Lines, not wrapped text: a stored configuration always arrives pretty-printed, and only
+// minified JSON a user pastes themselves is affected.
+test('a single long line keeps the minimum height', () => {
+  const value = `{${new Array(40).fill('"key": "value"').join(', ')}}`;
+  render(<JsonInput label="Launch configuration:" value={value} onChange={fn()} />);
+  expect(screen.getByRole('textbox')).toHaveAttribute('rows', '5');
+});
+
+test('a changed value grows the textarea', () => {
+  const props = {label: 'Launch configuration:', value: '{}', onChange: fn()};
+  const {rerender} = render(<JsonInput {...props} />);
+  expect(screen.getByRole('textbox')).toHaveAttribute('rows', '5');
+
+  rerender(<JsonInput {...props} value={'{\n"a":1,\n"b":2,\n"c":3,\n"d":4\n}'} />);
+  expect(screen.getByRole('textbox')).toHaveAttribute('rows', '6');
 });
 
 test('shows a hint when given', () => {
