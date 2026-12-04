@@ -30,6 +30,7 @@ import com.epam.pipeline.entity.docker.ToolDescription;
 import com.epam.pipeline.entity.docker.ToolImageDockerfile;
 import com.epam.pipeline.entity.docker.ToolVersion;
 import com.epam.pipeline.entity.docker.ToolVersionAttributes;
+import com.epam.pipeline.entity.docker.ToolVersionDeletionMode;
 import com.epam.pipeline.entity.execution.OSSpecificLaunchCommandTemplate;
 import com.epam.pipeline.entity.pipeline.DockerRegistry;
 import com.epam.pipeline.entity.pipeline.Tool;
@@ -76,6 +77,7 @@ import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
@@ -490,7 +492,8 @@ public class ToolManager implements SecuredEntityManager {
     }
 
     /**
-     * Deletes Tool's version (a tag) from Docker Registry
+     * Deletes Tool's version (a tag) from Docker Registry by the digest of its manifest,
+     * see {@link #deleteToolVersion(String, String, String, ToolVersionDeletionMode)}.
      *
      * @param registry registry identifier
      * @param image Tool's image
@@ -499,27 +502,84 @@ public class ToolManager implements SecuredEntityManager {
      */
     @Transactional(propagation = Propagation.REQUIRED)
     public Tool deleteToolVersion(String registry, final String image, String version) {
-        Tool tool = loadTool(registry, image);
+        return deleteToolVersion(registry, image, version, ToolVersionDeletionMode.DIGEST);
+    }
+
+    /**
+     * Deletes Tool's version (a tag) from Docker Registry.
+     *
+     * In {@link ToolVersionDeletionMode#DIGEST} mode the manifest, the tag points to, is deleted. A registry
+     * removes every other tag, that points to the same manifest, as well, therefore such tags are deleted
+     * from the database together with the selected one.
+     *
+     * In {@link ToolVersionDeletionMode#TAG} mode only the selected tag is removed, while the manifest
+     * and the other tags, that point to it, are kept.
+     *
+     * @param registry registry identifier
+     * @param image Tool's image
+     * @param version tag from registry
+     * @param mode defines what is removed from a registry
+     * @return Tool entity, which version was deleted
+     */
+    @Transactional(propagation = Propagation.REQUIRED)
+    public Tool deleteToolVersion(final String registry, final String image, final String version,
+                                  final ToolVersionDeletionMode mode) {
+        final Tool tool = loadTool(registry, image);
         validateToolNotNull(tool, image);
         validateToolCanBeModified(tool);
-        deleteToolVersionFromRegistry(tool, version);
-        deleteToolVersionScan(tool.getId(), version);
-        toolVersionManager.deleteToolVersion(tool.getId(), version);
+        final List<String> deletedVersions = mode == ToolVersionDeletionMode.TAG
+                ? deleteToolTagFromRegistry(tool, version)
+                : deleteToolVersionFromRegistry(tool, version);
+        deletedVersions.forEach(deletedVersion -> {
+            deleteToolVersionScan(tool.getId(), deletedVersion);
+            toolVersionManager.deleteToolVersion(tool.getId(), deletedVersion);
+        });
         return tool;
     }
 
     /**
-     * Removes a tool version (a tag) from a docker registry.
+     * Removes a tool version (a tag) from a docker registry by deleting the manifest it points to.
+     *
+     * @return the deleted tag followed by the other tags, that a registry removes together with the manifest
      */
-    private void deleteToolVersionFromRegistry(final Tool tool, final String version) {
+    private List<String> deleteToolVersionFromRegistry(final Tool tool, final String version) {
         final DockerRegistry dockerRegistry = dockerRegistryManager.load(tool.getRegistryId());
         final String image = tool.getImage();
-        dockerRegistryManager.deleteImage(dockerRegistry, image, version);
-        if (!dockerRegistryManager.findImageTags(dockerRegistry, image).contains(version)) {
-            return;
+        final List<String> sharingTags = dockerRegistryManager.findTagsSharingManifest(
+                dockerRegistry, image, version);
+        if (!sharingTags.isEmpty()) {
+            LOGGER.info("Version {} of tool {} shares its manifest with versions {}, they will be deleted as well",
+                    version, image, sharingTags);
         }
+        dockerRegistryManager.deleteImage(dockerRegistry, image, version);
+        final List<String> deletedVersions = new ArrayList<>();
+        deletedVersions.add(version);
+        deletedVersions.addAll(sharingTags);
+        final List<String> listedTags = dockerRegistryManager.findImageTags(dockerRegistry, image);
+        deletedVersions.stream()
+                .filter(listedTags::contains)
+                .forEach(danglingVersion -> removeDanglingTag(dockerRegistry, image, danglingVersion));
+        return deletedVersions;
+    }
+
+    private void removeDanglingTag(final DockerRegistry dockerRegistry, final String image, final String version) {
         LOGGER.warn("Version {} of tool {} is still listed by registry {} after the deletion of its manifest, "
                 + "trying to remove a dangling tag", version, image, dockerRegistry.getPath());
+        removeTag(dockerRegistry, image, version);
+    }
+
+    /**
+     * Removes only a tool version (a tag) from a docker registry, the manifest it points to is kept.
+     *
+     * @return the removed tag
+     */
+    private List<String> deleteToolTagFromRegistry(final Tool tool, final String version) {
+        final DockerRegistry dockerRegistry = dockerRegistryManager.load(tool.getRegistryId());
+        removeTag(dockerRegistry, tool.getImage(), version);
+        return Collections.singletonList(version);
+    }
+
+    private void removeTag(final DockerRegistry dockerRegistry, final String image, final String version) {
         Assert.isTrue(dockerRegistryManager.untagImage(dockerRegistry, image, version),
                 messageHelper.getMessage(MessageConstants.ERROR_TOOL_VERSION_DELETE_FAILED, version, image));
     }

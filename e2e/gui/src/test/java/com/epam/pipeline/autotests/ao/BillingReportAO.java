@@ -24,6 +24,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
@@ -33,7 +34,6 @@ import static com.codeborne.selenide.Condition.cssClass;
 import static com.codeborne.selenide.Condition.enabled;
 import static com.codeborne.selenide.Condition.exactText;
 import static com.codeborne.selenide.Condition.exactValue;
-import static com.codeborne.selenide.Condition.exist;
 import static com.codeborne.selenide.Condition.visible;
 import static com.codeborne.selenide.Selectors.byClassName;
 import static com.codeborne.selenide.Selectors.byCssSelector;
@@ -68,8 +68,9 @@ public class BillingReportAO {
     // animation: until then the calendar before is still there too.
     private static final By CALENDAR_INPUT = byCssSelector(".ant-calendar-picker-container .ant-calendar-input");
     // The table of a storage report, the only table of the page with a "Storage" column
-    private static final By STORAGES_TABLE = byXpath(
-            "//div[contains(@class, 'ant-table-wrapper')][.//th[normalize-space(.) = 'Storage']]");
+    private static final By STORAGES_TABLE = byXpath("//table[.//th[normalize-space(.) = 'Storage']]");
+    // The time between two reads of the rows of the storages table that must be the same
+    private static final Duration STABLE_ROWS_INTERVAL = Duration.ofSeconds(3);
     // The pages of the storages table, the only pagination of the page
     private static final By NEXT_PAGE = byCssSelector("ul.ant-pagination li.ant-pagination-next");
     private static final By ACTIVE_PAGE = byCssSelector("ul.ant-pagination li.ant-pagination-item-active");
@@ -131,35 +132,53 @@ public class BillingReportAO {
     }
 
     /**
-     * The "Storage" column of the storages table, all its pages: the path of an object storage, the name of an NFS
-     * storage (StorageBillingDetailsLoader).
-     * The table shows 10 storages per page, and the pages appear only when there are more. A page is loaded when it
-     * is clicked: the rows of the page before stay, under a spinner, until it has loaded, and the page becomes the
-     * active one as the loading starts. So each page is read once it is the active one and the spinner is gone.
+     * The "Storage" column of the storages table, all its pages: what the billing details of a storage name it
+     * (its path mask or name), or the id of a storage whose details could not be loaded (storage-table.js).
+     * The table is a plain one (no antd Table): it shows 10 storages per page, and the pages appear only when there
+     * are more. Nothing shows a page loading: the report makes a new request for its period, whose table stays empty
+     * until it has loaded, and a page clicked becomes the active one at once while the rows of the page before stay
+     * until it has loaded (the pagination of antd 2 ignores "disabled"). So a page is read once its rows differ from
+     * the ones of the page before and keep the same for a while.
      */
     public List<String> storageColumn() {
-        final List<String> storages = new ArrayList<>(storageColumnOfThePage());
-        for (int page = 2; $(NEXT_PAGE).exists() && !$(NEXT_PAGE).has(cssClass("ant-pagination-disabled")); page++) {
-            if (page > MAX_PAGES) {
+        List<String> page = storageColumnOfThePage(Collections.emptyList());
+        final List<String> storages = new ArrayList<>(page);
+        for (int number = 2; $(NEXT_PAGE).exists() && !$(NEXT_PAGE).has(cssClass("ant-pagination-disabled"));
+             number++) {
+            if (number > MAX_PAGES) {
                 throw new IllegalStateException(format("The storages table has more than %d pages", MAX_PAGES));
             }
             $(NEXT_PAGE).click();
-            $(ACTIVE_PAGE).shouldHave(attribute("title", String.valueOf(page)), REPORT_LOADING_TIMEOUT);
-            storages.addAll(storageColumnOfThePage());
+            $(ACTIVE_PAGE).shouldHave(attribute("title", String.valueOf(number)), REPORT_LOADING_TIMEOUT);
+            page = storageColumnOfThePage(page);
+            storages.addAll(page);
         }
         return storages;
     }
 
     /**
-     * The "Storage" column of the page of the storages table that is shown, once it has loaded. The rows are in a
-     * scrolled box, so the cells are read from the page source rather than as visible text.
+     * The "Storage" column of the page of the storages table that is shown, once it has loaded: its rows are not the
+     * ones of the page before, and are the same in two reads apart. The rows are in a scrolled box, so the cells are
+     * read from the page source rather than as visible text.
      */
-    private List<String> storageColumnOfThePage() {
+    private List<String> storageColumnOfThePage(final List<String> pageBefore) {
         final SelenideElement table = $(STORAGES_TABLE).shouldBe(visible, REPORT_LOADING_TIMEOUT);
-        table.$(byClassName("ant-spin-spinning")).shouldNot(exist, REPORT_LOADING_TIMEOUT);
-        return Selenide.executeJavaScript(
-                "return Array.from(arguments[0].querySelectorAll('tbody tr.ant-table-row'))"
-                        + ".map(row => row.cells[0].textContent.trim());",
-                table.toWebElement());
+        final long deadline = System.currentTimeMillis() + REPORT_LOADING_TIMEOUT.toMillis();
+        List<String> previousRead = null;
+        while (true) {
+            final List<String> rows = Selenide.executeJavaScript(
+                    "return Array.from(arguments[0].querySelectorAll('tbody tr'))"
+                            + ".map(row => row.cells[0].textContent.trim());",
+                    table.toWebElement());
+            if (!rows.isEmpty() && !rows.equals(pageBefore) && rows.equals(previousRead)) {
+                return rows;
+            }
+            if (System.currentTimeMillis() > deadline) {
+                throw new IllegalStateException(format("The storages table has not loaded in %s: it shows %s, the "
+                        + "page before %s", REPORT_LOADING_TIMEOUT, rows, pageBefore));
+            }
+            previousRead = rows;
+            Selenide.sleep(STABLE_ROWS_INTERVAL.toMillis());
+        }
     }
 }

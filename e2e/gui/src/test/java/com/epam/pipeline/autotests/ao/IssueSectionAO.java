@@ -16,6 +16,7 @@
 package com.epam.pipeline.autotests.ao;
 
 import com.codeborne.selenide.SelenideElement;
+import com.epam.pipeline.autotests.utils.C;
 import org.openqa.selenium.Keys;
 
 import java.util.Map;
@@ -38,7 +39,7 @@ import static com.epam.pipeline.autotests.utils.PipelineSelectors.button;
 
 public class IssueSectionAO extends PopupAO<IssueSectionAO, AccessObject> {
     private final Map<Primitive, SelenideElement> elements = initialiseElements(
-            entry(NEW_ISSUE, context().find(button("New issue"))),
+            entry(NEW_ISSUE, context().find(button("New " + C.issueTerm("issue")))),
             entry(TITLE, $(byId("name"))),
             entry(WRITE_TAB, $(".ant-tabs").findAll(".ant-tabs-tab").find(text("Write"))),
             entry(PREVIEW_TAB, $(".ant-tabs").findAll(".ant-tabs-tab").find(text("Preview"))),

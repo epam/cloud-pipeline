@@ -16,6 +16,7 @@
 package com.epam.pipeline.autotests.ao;
 
 import com.codeborne.selenide.Condition;
+import com.codeborne.selenide.CollectionCondition;
 import com.codeborne.selenide.ElementsCollection;
 import com.codeborne.selenide.SelenideElement;
 import com.epam.pipeline.autotests.mixins.Authorization;
@@ -246,12 +247,41 @@ public class SettingsPageAO extends PopupAO<SettingsPageAO, PipelinesLibraryAO> 
             if (titles.isEmpty()) {
                 return ensureTableHasNoDateText();
             }
+            // the table shows 10 events a page: a deployment with more of its own (24 on the deployment tested) spreads them
+            // over several pages, so the rows of every page are read, by the numbered page items
             final SelenideElement table = get(TABLE);
-            table.closest(".ant-spin-container").should(exist).shouldNotHave(cssClass("ant-spin-blur"));
-            final ElementsCollection rows = table.findAll(byXpath(".//tr[contains(@class, 'ant-table-row-level-0')]"));
-            rows.shouldHave(size(titles.size()));
-            titles.forEach(title -> rows.findBy(text(title)).shouldBe(visible));
+            final SelenideElement container = table.closest(".ant-spin-container").should(exist);
+            final List<String> shown = new java.util.ArrayList<>();
+            int page = 1;
+            while (true) {
+                container.shouldNotHave(cssClass("ant-spin-blur"));
+                table.findAll(byXpath(".//tr[contains(@class, 'ant-table-row-level-0')]"))
+                        .shouldHave(CollectionCondition.sizeGreaterThan(0))
+                        .forEach(row -> shown.add(row.text()));
+                final SelenideElement next = container.find(byClassName("ant-pagination-item-" + (page + 1)));
+                if (!next.exists()) {
+                    break;
+                }
+                next.click();
+                next.shouldHave(cssClass("ant-pagination-item-active"));
+                page++;
+            }
+            if (page > 1) {
+                container.find(byClassName("ant-pagination-item-1")).click();
+                container.find(byClassName("ant-pagination-item-1")).shouldHave(cssClass("ant-pagination-item-active"));
+            }
+            assertTrue(shown.size() == titles.size(), format("System events table holds %d entries (%s), expected %d: %s",
+                    shown.size(), shown, titles.size(), titles));
+            // whitespace is compared normalized, as Selenide's text() does: a title can end with a space
+            // and a row's cells are joined by line breaks
+            titles.forEach(title -> assertTrue(shown.stream()
+                            .anyMatch(row -> normalized(row).contains(normalized(title))),
+                    format("System events table has no entry '%s': %s", title, shown)));
             return this;
+        }
+
+        private String normalized(final String text) {
+            return text.replaceAll("\\s+", " ").trim();
         }
 
         public SystemEventsAO ensureTableHasNoText(String text) {

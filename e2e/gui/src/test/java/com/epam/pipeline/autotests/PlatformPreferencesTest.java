@@ -166,19 +166,15 @@ public class PlatformPreferencesTest extends AbstractSeveralPipelineRunningTest 
                     .enableClusterLaunch()
                     .clusterSettingsForm(clusterSettingForm)
                     .clusterEnableCheckboxSelect("Enable GridEngine")
+                    // the case's own steps: the shared FS is set up in the cluster's "Configure File System" section,
+                    // CP_CAP_SHARE_FS_* are reserved parameters that "Add system parameter" does not offer
+                    .setSharedFsType("LustreFS")
+                    .setSharedFsDeploymentType("PERSISTENT_2")
+                    .setSharedFsVolume("1200")
+                    .setSharedFsThroughput("500")
                     .ok()
                     .expandTab(ADVANCED_PANEL)
                     .setPriceType(ON_DEMAND)
-                    .clickAddSystemParameter()
-                    .selectSystemParameters("CP_CAP_SHARE_FS_TYPE",
-                            "CP_CAP_SHARE_FS_THROUGHPUT",
-                            "CP_CAP_SHARE_FS_SIZE",
-                            "CP_CAP_SHARE_FS_DEPLOYMENT_TYPE")
-                    .ok()
-                    .inputSystemParameterValue("CP_CAP_SHARE_FS_TYPE", "lustre")
-                    .inputSystemParameterValue("CP_CAP_SHARE_FS_THROUGHPUT", "500")
-                    .inputSystemParameterValue("CP_CAP_SHARE_FS_SIZE", "1200")
-                    .inputSystemParameterValue("CP_CAP_SHARE_FS_DEPLOYMENT_TYPE", "PERSISTENT_2")
                     .withoutMounts()
                     .launch(this);
             lustreRunId = getLastRunId();
@@ -216,21 +212,15 @@ public class PlatformPreferencesTest extends AbstractSeveralPipelineRunningTest 
                     .enableClusterLaunch()
                     .clusterSettingsForm(clusterSettingForm)
                     .clusterEnableCheckboxSelect("Enable GridEngine")
+                    // as 3404: the cluster's "Configure File System" section, not the reserved system parameters
+                    .setSharedFsType("LustreFS")
+                    .setSharedFsDeploymentType("PERSISTENT_2")
+                    .setSharedFsVolume("1200")
+                    .setSharedFsThroughput("500")
+                    .setSharedFsIops("1500")
                     .ok()
                     .expandTab(ADVANCED_PANEL)
                     .setPriceType(ON_DEMAND)
-                    .clickAddSystemParameter()
-                    .selectSystemParameters("CP_CAP_SHARE_FS_TYPE",
-                            "CP_CAP_SHARE_FS_THROUGHPUT",
-                            "CP_CAP_SHARE_FS_SIZE",
-                            "CP_CAP_SHARE_FS_DEPLOYMENT_TYPE",
-                            "CP_CAP_SHARE_FS_IOPS")
-                    .ok()
-                    .inputSystemParameterValue("CP_CAP_SHARE_FS_TYPE", "lustre")
-                    .inputSystemParameterValue("CP_CAP_SHARE_FS_THROUGHPUT", "500")
-                    .inputSystemParameterValue("CP_CAP_SHARE_FS_SIZE", "1200")
-                    .inputSystemParameterValue("CP_CAP_SHARE_FS_DEPLOYMENT_TYPE", "PERSISTENT_2")
-                    .inputSystemParameterValue("CP_CAP_SHARE_FS_IOPS", "1500")
                     .withoutMounts()
                     .launch(this);
             lustreRunId = getLastRunId();
@@ -243,8 +233,11 @@ public class PlatformPreferencesTest extends AbstractSeveralPipelineRunningTest 
 
             final Set<String> logMess = logAO.logMessages().collect(toSet());
             logAO
+                    // the platform puts the Lustre version between the throughput and the IOPS
+                    // ("...&throughput=500&version=2.15&iops=1500"), so the IOPS is checked on its own
                     .logContainsMessage(logMess, "Creating LustreFS with parameters: " +
-                            "?size=1200&type=PERSISTENT_2&throughput=500&iops=1500")
+                            "?size=1200&type=PERSISTENT_2&throughput=500")
+                    .logContainsMessage(logMess, "&iops=1500")
                     .logContainsMessage(logMess, "Successfully mounted Lustre FS to master node")
                     .waitForTask(INITIALIZE_ENVIRONMENT)
                     .waitForTaskStatus(INITIALIZE_ENVIRONMENT, SUCCESS);

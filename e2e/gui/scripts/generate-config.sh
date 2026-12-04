@@ -345,6 +345,10 @@ fi
 _set e2e.ui.download.folder /headless/Downloads "Chrome downloads directory in the runner container"
 _set e2e.ui.search.prefix "$(_pref ui.pipeline.deployment.name) search" "placeholder of the search: <ui.pipeline.deployment.name> search"
 _set e2e.ui.help.content "$(_escape "$(_pref ui.support.template | tr -d '\r\n')")" "preference ui.support.template without line breaks"
+# The GUI's word for an issue: ui.controls.settings can rename it ({"key": "issue", "defaultValue": "Comment"}), and the
+# search shows its type button and its counts with it (GlobalSearchTest: "COMMENTS", "1 COMMENT")
+_issue_term="$(cp_api_payload GET user/controls 2> /dev/null | jq -r '[.[]? | select(.key == "issue") | .value][0] // empty')"
+_set e2e.ui.localization.issue "${_issue_term:-Issue}" "GET user/controls, key issue (preference ui.controls.settings); Issue without one"
 
 # System notifications of the environment itself (e.g. a disclaimer): EPMCMBIBPC-1205 expects the System events table
 # to hold only these. The titles NotificationsTest gives its notifications (<prefix>-<yyyy-mm-dd>) are left out, so a
@@ -444,6 +448,8 @@ for _path in $(cp_config CP_BKP_STORAGE_LIST | tr ',' ' '); do
     _name="$(jq -r --arg p "${_path%/}" '.[] | select(.path == $p) | .name' <<< "$_STORAGES" | head -1)"
     [ "$_name" ] && _backup_names="${_backup_names:+$_backup_names,}$_name" || _warn "Backup storage $_path is not registered"
 done
+[ "$(cp_config CP_BKP_STORAGE_LIST)" ] || _warn "CP_BKP_STORAGE_LIST is not set in the config map: the deployment" \
+    "keeps its backups in no storage, StorageBackupsTest (TC-DATASTORAGES-2) fails"
 _set e2e.ui.backup.storage.names "$_backup_names" "storages of CP_BKP_STORAGE_LIST"
 _set e2e.ui.backup.storage.path backups "folder of the backup workers"
 _set e2e.ui.backup.storage.offset 24 "hours: the backups of the previous day (the workers run daily)"

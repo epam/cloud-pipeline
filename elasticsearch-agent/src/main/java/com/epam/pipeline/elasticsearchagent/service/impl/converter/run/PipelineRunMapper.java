@@ -33,11 +33,17 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 import static com.epam.pipeline.elasticsearchagent.service.ElasticsearchSynchronizer.DOC_TYPE_FIELD;
 
@@ -47,9 +53,18 @@ public class PipelineRunMapper implements EntityMapper<PipelineRunWithLog> {
     private final DateTimeFormatter dateTimeFormatter = DateTimeFormatter.ofPattern(DATE_PATTERN);
 
     private final int maxLogLines;
+    private final long maxLogSize;
 
-    public PipelineRunMapper(@Value("${sync.run.log.lines.size:1000}") final int maxLogLines) {
+    /**
+     * @param maxLogLines the number of the newest log lines a run document holds
+     * @param maxLogSize the number of bytes (UTF-8) of these lines that a run document holds at most:
+     *                   the newest lines that fit are kept, and the first line that does not fit is cut
+     *                   to the bytes left. 0 or less sets no limit.
+     */
+    public PipelineRunMapper(@Value("${sync.run.log.lines.size:1000}") final int maxLogLines,
+                             @Value("${sync.run.log.size:2097152}") final long maxLogSize) {
         this.maxLogLines = maxLogLines;
+        this.maxLogSize = maxLogSize;
     }
 
     @Override
@@ -155,7 +170,7 @@ public class PipelineRunMapper implements EntityMapper<PipelineRunWithLog> {
         if (CollectionUtils.isEmpty(runLogs)) {
             return;
         }
-        jsonBuilder.array("logs", runLogs.stream()
+        final List<String> lines = runLogs.stream()
                 .sorted(Comparator.comparing(RunLog::getDate).reversed())
                 .limit(maxLogLines)
                 .map(log -> {
@@ -168,7 +183,36 @@ public class PipelineRunMapper implements EntityMapper<PipelineRunWithLog> {
                     }
                     return taskName + " " + logText;
                 })
-                .toArray(String[]::new));
+                .collect(Collectors.toList());
+        jsonBuilder.array("logs", limitSize(lines).toArray(new String[0]));
+    }
+
+    private List<String> limitSize(final List<String> lines) throws CharacterCodingException {
+        if (maxLogSize <= 0) {
+            return lines;
+        }
+        final List<String> limited = new ArrayList<>();
+        long remaining = maxLogSize;
+        for (final String line : lines) {
+            final byte[] bytes = line.getBytes(StandardCharsets.UTF_8);
+            if (bytes.length > remaining) {
+                if (remaining > 0) {
+                    limited.add(cutToBytes(bytes, (int) remaining));
+                }
+                break;
+            }
+            limited.add(line);
+            remaining -= bytes.length;
+        }
+        return limited;
+    }
+
+    private static String cutToBytes(final byte[] bytes, final int length) throws CharacterCodingException {
+        // a character cut in the middle is dropped
+        return StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.IGNORE)
+                .decode(ByteBuffer.wrap(bytes, 0, length))
+                .toString();
     }
 
     private String parseLocalDataToString(LocalDateTime date) {

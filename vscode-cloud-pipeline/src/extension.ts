@@ -24,7 +24,7 @@ import { runListDisplayName } from './runDisplayName';
 import { CloudPipelineRunsProvider, RunTreeItem } from './runsProvider';
 import { syncMcpFromWorkspaceSettings } from './mcpCursorConfig';
 import { runStartNewRunFlow } from './startNewRun';
-import { startUpdateChecker } from './updateChecker';
+import { checkForUpdatesNow, startUpdateChecker } from './updateChecker';
 import { versionText } from './version';
 
 function normalizeApiBase(input: string): string {
@@ -146,6 +146,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand('cloudPipeline.showVersion', () => {
       vscode.window.showInformationMessage(`${brand} version: ${versionText()}`);
     })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('cloudPipeline.checkForUpdates', () => checkForUpdatesNow())
   );
 
   context.subscriptions.push(

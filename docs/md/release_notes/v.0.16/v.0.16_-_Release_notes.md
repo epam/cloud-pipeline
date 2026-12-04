@@ -65,6 +65,7 @@
 - [Failed notifications are kept in a dead-letter queue](#failed-notifications-are-kept-in-a-dead-letter-queue)
 - [Run prices are billed per status period](#run-prices-are-billed-per-status-period)
 - [EDGE moved to nginx 1.31](#edge-moved-to-nginx-131)
+- [Tool version deletion: the tag only or the whole image](#tool-version-deletion-the-tag-only-or-the-whole-image)
 
 ***
 
@@ -141,6 +142,8 @@
     - [A user who can see a cluster run does not see its auto-scaled workers](#a-user-who-can-see-a-cluster-run-does-not-see-its-auto-scaled-workers)
     - [`cluster.keep.alive.minutes` of 60 or more stops every free node at once](#clusterkeepaliveminutes-of-60-or-more-stops-every-free-node-at-once)
     - [GitLab's SMTP was enabled by the platform's own notification config](#gitlabs-smtp-was-enabled-by-the-platforms-own-notification-config)
+    - [Search: a run that cannot be indexed stops the indexing of all the new runs](#search-a-run-that-cannot-be-indexed-stops-the-indexing-of-all-the-new-runs)
+    - [Search: the index preferences have no defaults, and a search without a type filter finds the documents of other services](#search-the-index-preferences-have-no-defaults-and-a-search-without-a-type-filter-finds-the-documents-of-other-services)
     - [VS Code extension: the remote window loses its connection when the window that opened it is closed](#vs-code-extension-the-remote-window-loses-its-connection-when-the-window-that-opened-it-is-closed)
 
 ***
@@ -786,8 +789,10 @@ The current version has no GUI editor for launch profiles. The attribute holds a
 
 In the current version, the Cloud Pipeline Remote extension checks every 10 minutes whether the platform has another build of it. If so, it offers to download and install it from the platform, and then to reload the window.  
 The platform reports the commit each build of the extension is made of in the `components` of `GET /app/info`, and the extension from the platform has the address to download its update from. The extension offers the update once per window.  
-The update is downloaded with no sign-in, so its file must be in the **`api.security.public.urls`** of the API. `/cloud-pipeline-remote.vsix` is there by default. A deployment with a branded extension (`VSC_EXTENSION_NAME` is set) serves it as `/<name>-remote.vsix`, and adds that path to the list.  
-The new command **Cloud Pipeline: Show Version** shows the version of the extension: the platform version and the commit.
+The update is downloaded with no sign-in, so its file must be in the **`api.security.public.urls`** of the API. `/cloud-pipeline-remote.vsix` is there by default. A deployment with a branded extension (`VSC_EXTENSION_NAME` is set) serves it as `/<brand>-remote.vsix` - the brand in lower case, with `-` in place of spaces and other symbols, e.g. `/my-brand-remote.vsix` for `My Brand` - and has to add that path to the list itself, via `CP_API_SECURITY_PUBLIC_URLS`. Otherwise the update offer fails to download.  
+The new command **Cloud Pipeline: Show Version** shows the version of the extension: the platform version and the commit.  
+The new command **Cloud Pipeline: Check for Updates** checks the platform at once and says what it found: an update to install, that the extension is up to date, or why it cannot check. It offers an update even after the user picked **Later**.  
+For a branded extension, both commands carry the brand in place of "Cloud Pipeline", e.g. `<brand>: Check for Updates`.
 
 ## The `pipe` CLI on Python 3
 
@@ -1173,6 +1178,21 @@ The **EDGE** service (`cp-edge`) moved from OpenResty **1.15.8.1** (nginx **1.15
 
 The HTTP `CONNECT` forward proxy, used e.g. by `pipe ssh` and the NoMachine sessions, keeps working as before: it still accepts HTTP/1.0 `CONNECT` and replies `200 Connection Established`.
 
+## Tool version deletion: the tag only or the whole image
+
+Several versions (tags) of a tool often point to the same image, e.g. `latest` and a version tag. Previously, the deletion of a version always deleted its image from the Docker registry. The registry then removed every other version that pointed to this image as well, but the GUI still listed such versions, and they could not be run.
+
+In the current version, a version is deleted in one of two modes:
+
+- **tag** - only the selected version is deleted. The image and the other versions that point to it are kept
+- **digest** - the image is deleted, together with every version that points to it. These versions are now deleted from the tool as well, with their settings and scan results
+
+When a version shares its image with other versions, the GUI confirmation dialog names them and lets you select **Delete tag only** (the default) or **Delete image**. A version that shares its image with no other version is deleted as before. For more details see [here](../../manual/10_Manage_Tools/10.4._Edit_a_Tool.md#versions-that-share-an-image).
+
+The new `pipe delete-tool` command deletes a tool version from the CLI. It deletes only the tag by default, and the image with `--mode digest`. Also, `pipe view-tools` now shows the digest of a tool version. For more details see [here](../../manual/14_CLI/14.8._View_tools_definitions_via_CLI.md#delete-a-tool-version).
+
+The `DELETE /tool/delete` API method has a new `mode` parameter: `TAG` or `DIGEST`. Without it, a version is deleted by `DIGEST`, as before.
+
 ***
 
 ## Notable Bug fixes
@@ -1402,7 +1422,7 @@ Now, the extension opens the folder from `OWNER_HOME` for the run owner, and `/h
 ### VS Code extension: no connect to a run whose home folders are on NFS with root squash
 
 Previously, the Cloud Pipeline Remote extension authorized its SSH key only in `~/.ssh/authorized_keys` of the user. If the home folder was on an NFS share that squashes root, the key could not be written there, or `sshd` rejected the file for its permissions, and the extension could not connect to the run.
-Now, a run with SSH keeps an `authorized_keys` file for the run owner out of the home folder, in `/var/run/cp_auth_keys/<owner>/`, and its `sshd` reads it as well as `~/.ssh/authorized_keys`. This file is removed when the run is committed to an image. The extension adds its key to both, so the run owner can connect if either of them can be written. Other users, e.g. on a shared run, and `root` are authorized in `~/.ssh/authorized_keys` only, as before.
+Now, a run with SSH keeps an `authorized_keys` file for the run owner out of the home folder, in `/var/run/cp_auth_keys/<owner>/`, and its `sshd` reads it as well as `~/.ssh/authorized_keys`. This file is removed when the run is committed to an image. When a run starts from an image committed before this change, it removes the keys of all users except the run owner from that folder. The extension adds its key to both, so the run owner can connect if either of them can be written. Other users, e.g. on a shared run, and `root` are authorized in `~/.ssh/authorized_keys` only, as before.
 
 ### Users export: the names of the date columns depend on the API time zone
 
@@ -1743,9 +1763,68 @@ GitLab turned on its own e-mail notifications (`smtp_enable`) whenever the platf
 
 GitLab now has its own set of SMTP parameters - `CP_GITLAB_SMTP_SERVER_HOST`, `CP_GITLAB_SMTP_SERVER_PORT`, `CP_GITLAB_SMTP_FROM`, `CP_GITLAB_SMTP_USER`, `CP_GITLAB_SMTP_PASS`, `CP_GITLAB_SMTP_START_TLS` - and enables its SMTP only when those are set, independently of the platform's notification config.
 
+### Search: a run that cannot be indexed stops the indexing of all the new runs
+
+[#5039](https://github.com/epam/cloud-pipeline/issues/5039)
+
+The search service (`cp-search`) indexes an entity after each change of it, e.g. a new line in a run's log. Each cycle, it takes up to 1000 pending changes of a type (`CP_SEARCH_CHUNK_SIZE`), builds a document for each entity they belong to, and sends the documents to the search Elasticsearch (`cp-search-elk`). The changes of an entity are removed once its document is stored.  
+Previously, a document that could not be stored kept its changes, and the service took them again at each cycle. An entity can have thousands of changes, so they could fill the whole cycle: then no other entity of that type was indexed again. This happened with runs whose logs have very long lines. A run document holds the last 1000 lines of the log, so it could take hundreds of MB. That is more than Elasticsearch accepts in one request (100 MB by default), so the request failed with "Broken pipe" at each cycle, and no new run appeared in the search. The log still said "Successfully finished RUN synchronization".  
+Now:
+
+- the service takes the oldest changes first
+- a request to Elasticsearch holds at most 10 MB of documents (`CP_SEARCH_BULK_REQUEST_MAX_SIZE`, in bytes). A larger document is sent in a request of its own
+- if a request fails in a way that a document can cause, e.g. "Broken pipe", while Elasticsearch is available, its documents are sent again one by one, to find the document that fails. If Elasticsearch is not available, the cycle stops, and no attempt is counted
+- after 3 failed cycles in a row for an entity (`CP_SEARCH_ENTITY_MAX_FAILED_ATTEMPTS`), the service removes the pending changes of that entity, and logs an error with the type and ID of the entity. The entity is indexed again at its next change. A cycle counts as failed only if the documents of the entity fail by themselves: Elasticsearch rejects them as invalid (400) or too large (413), or Elasticsearch breaks the connection while the document is sent ("Broken pipe", "Connection reset"). A failure of Elasticsearch itself - e.g. a full disk that blocks the writes (403), too many requests (429), an error 5xx or a timeout - is not counted, and the changes are kept. With `0`, the service keeps the changes and tries again at each cycle, as before. The service counts the cycles in memory, so a restart starts the count again
+- a run document holds at most 2 MB of the run log (`CP_SEARCH_RUN_LOG_SIZE`, in bytes): the newest lines that fit, and the first line that does not fit is cut to the bytes left. It still holds at most the 1000 newest lines (`CP_SEARCH_RUN_LOG_LINES_SIZE`). So the search finds a run only by the text of these lines
+- a cycle with documents that are not stored logs "Finished RUN synchronization with errors" and their number
+
+To set one of these values, add the environment variable to the search service, e.g. to the `cp-config-global` ConfigMap, and restart the service.
+
+### Search: the index preferences have no defaults, and a search without a type filter finds the documents of other services
+
+[#5049](https://github.com/epam/cloud-pipeline/issues/5049)
+
+Previously, the global search read the indices of two preferences that had no default value: **`search.elastic.index.common.prefix`** for a search without a type filter, and **`search.elastic.index.type.prefix`** for a search with a type filter. Without them, a search without a type filter failed, and a search with a type filter failed with "Index filtering is not configured". The installer sets both, but its common prefix `cp-*` also matches the indices of other services, e.g. the billing (`cp-billing-pipeline-run-<date>`, `cp-billing-storage-<date>`) and the storage request statistics (`cp-storage-requests-<month>`). These documents hold the name of a run or a storage, so the search of an admin found them: e.g. a storage showed up twice, once without a name, plus a blank row. Other users did not see them, as these documents grant no permissions. Also, the installer set the Azure blob files to `cp-az-file*`, but the search service writes them to `cp-az-blob-<storage id>`, so a search with the type filter of the Azure blob files found nothing.  
+Now:
+
+- **`search.elastic.index.type.prefix`** has a default that holds every document type, with the index names that the search service (`cp-search`) writes, e.g. `cp-pipeline-run`, `cp-s3-file*`, `cp-az-blob*`, `cp-folder`
+- a search without a type filter reads the indices of all the types of **`search.elastic.index.type.prefix`**, so it no longer finds the documents of other services
+- **`search.elastic.index.common.prefix`** is not used, and the installer no longer sets it
+- the installer sets the Azure blob files to `cp-az-blob*`
+
+See details in [12.10. Manage system-level settings](../../manual/12_Manage_Settings/12.10._Manage_system-level_settings.md#search).
+
+Please note: a default does not replace a value that is already set, and a value that is set replaces the whole default. A search without a type filter now reads only the indices of the value that is set, so a type with a wrong index name in it is no longer found by any search. On a deployment that the installer has set up, **`AZ_BLOB_FILE`** is `cp-az-file*`, so the files of the Azure blob storages are no longer found until it is fixed. Compare the value of **`search.elastic.index.type.prefix`** (**Settings** > **Preferences** > **Search**) with the default, and fix the names that differ, or set it to the default:
+
+```json
+{
+    "PIPELINE_RUN": "cp-pipeline-run",
+    "S3_FILE": "cp-s3-file*",
+    "AZ_BLOB_FILE": "cp-az-blob*",
+    "NFS_FILE": "cp-nfs-file*",
+    "GS_FILE": "cp-gs-file*",
+    "S3_STORAGE": "cp-s3-storage",
+    "AZ_BLOB_STORAGE": "cp-az-storage",
+    "NFS_STORAGE": "cp-nfs-storage",
+    "GS_STORAGE": "cp-gs-storage",
+    "TOOL": "cp-tool",
+    "DOCKER_REGISTRY": "cp-docker-registry",
+    "TOOL_GROUP": "cp-tool-group",
+    "FOLDER": "cp-folder",
+    "CONFIGURATION": "cp-run-configuration",
+    "PIPELINE": "cp-pipeline",
+    "ISSUE": "cp-issue",
+    "METADATA_ENTITY": "cp-metadata-entity",
+    "PIPELINE_CODE": "cp-pipeline-code*"
+}
+```
+
+**`search.elastic.index.common.prefix`** can be deleted.
+
 ### VS Code extension: the remote window loses its connection when the window that opened it is closed
 
 [#5029](https://github.com/epam/cloud-pipeline/issues/5029)
 
 Previously, the SSH tunnel of a run was kept by the VS Code or Cursor window from which the run was connected. If that window was closed, the remote window of the run showed "Could not establish connection to `cp-run-<run id>`", and could not reconnect.
 Now, the remote window opens its own connection to the run. It keeps working when the window that opened it is closed, and reconnects after a network break or a sleep. **Stop SSH Tunnel** in any window disconnects the run. A window with the Cloud Pipeline view open closes the tunnel of a run that has ended, and asks to sign in again if the EDGE rejects the credentials of the tunnel.
+

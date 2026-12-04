@@ -90,7 +90,16 @@ class after that at its first page. So:
    `ui.notifications.mute`, which only the GUI reads: emails are still sent), as the GUI shows the unread ones as cards
    over the top right of every page, where they take the clicks meant for the buttons there; the previous value is
    restored in step 7, and a mute an earlier run left behind is removed. `"mute_user_notifications": false` keeps
-   them. The account of `--dummy-session` is muted for good, the admin of an SSO session is not (see above). The
+   them. The account of `--dummy-session` is muted for good, the admin of an SSO session is not (see above). A
+   deployment can hide a **cluster mode** of the launch form from a group or role (`"ui-launch-form"` in
+   `misc.groups.ui.preferences`), while 3404 and 3676 choose the fixed-size "Cluster" as a non-admin user: each test
+   user without a `ui-launch-form` metadata key of its own gets one that shows every mode for the run (the GUI takes
+   the user's own key first), removed in step 7. `"test_users_all_cluster_modes": false` keeps them as they are. A
+   deployment can also hide the **Cluster page** from a group or role (`"ui-pages"` in `misc.groups.ui.preferences`),
+   while 553, 561 and 567 (`RoleModelTest`) open it as a non-admin user. The GUI intersects the `ui-pages` of the
+   user, its roles and groups, so a key of the user's own cannot add a page: each such entry of the test users' roles
+   and groups gets `cluster` for the run, which shows the page to **every user** of those roles and groups meanwhile;
+   step 7 restores the preference. `"test_users_cluster_page": false` keeps it as it is. The
    fixture tools get `CP_CAP_LIMIT_MOUNTS=None` in the settings of their latest version for the run (restored in
    step 7): a run without a limit mounts every data storage its user can see, one after another, which takes many
    minutes on a platform with many storages, and a run with default settings takes the limit only from there or from

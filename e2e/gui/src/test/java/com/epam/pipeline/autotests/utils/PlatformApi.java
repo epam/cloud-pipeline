@@ -67,6 +67,27 @@ public final class PlatformApi {
     }
 
     /**
+     * Returns the payload of a GET of {@code <root address>/restapi/<path>}, or nothing if the response has not
+     * the "OK" status, e.g. for an entity which does not exist (yet).
+     */
+    public static Optional<JsonNode> find(final String path) {
+        final String url = C.ROOT_ADDRESS.replaceAll("/+$", "") + "/restapi/" + path;
+        final Object response = Selenide.executeAsyncJavaScript(
+                "const done = arguments[arguments.length - 1];"
+                        + "fetch(arguments[0], {credentials: 'include'})"
+                        + ".then(r => r.text()).then(done, e => done('fetch failed: ' + e));",
+                url);
+        try {
+            final JsonNode json = JSON.readTree(String.valueOf(response));
+            return "OK".equals(json.path("status").asText())
+                    ? Optional.of(json.path("payload"))
+                    : Optional.empty();
+        } catch (IOException e) {
+            return Optional.empty();
+        }
+    }
+
+    /**
      * The address the notifier sends the emails of a user (as the API returns the user) to: the "email" attribute, in
      * any case.
      */

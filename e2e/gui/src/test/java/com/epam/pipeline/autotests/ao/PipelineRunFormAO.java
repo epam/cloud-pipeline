@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.openqa.selenium.By;
+import org.openqa.selenium.Keys;
 import org.openqa.selenium.NoSuchWindowException;
 
 import static com.codeborne.selenide.CollectionCondition.size;
@@ -773,6 +774,60 @@ public class PipelineRunFormAO implements AccessObject<PipelineRunFormAO> {
                     .shouldBe(visible)
                     .click();
             return this;
+        }
+
+        /**
+         * A field of the "Configure File System" section of a fixed cluster (client/.../launch/form/utilities/
+         * configure-fs/configure-file-system.js): each row starts with its title ("Type:", "Deployment type:",
+         * "Volume (GB):", "Throughput (MB/s/TiB):", "IOPS (IOPS/TiB):"), the field follows it. The CP_CAP_SHARE_FS_*
+         * parameters it sets are reserved: "Add system parameter" does not offer them. Only the title span itself
+         * is matched: "Volume", "Throughput" and "IOPS" are inner spans of it, followed by their unit, not the field.
+         */
+        private SelenideElement sharedFsField(final String title) {
+            return context().find(byXpath(format(
+                    ".//div[contains(@class, 'configure-file-system-container')]" +
+                            "//span[contains(@class, 'configure-fs-title') and starts-with(normalize-space(.), '%s')]" +
+                            "/following-sibling::*[1]", title)));
+        }
+
+        private ConfigureClusterPopupAO selectSharedFsOption(final String title, final String option) {
+            // the list of the field above stays over this one while it closes, and takes the click
+            $$(byClassName("ant-select-dropdown")).filter(visible).shouldHave(size(0));
+            sharedFsField(title).shouldBe(visible).click();
+            $(visible(byClassName("ant-select-dropdown")))
+                    .find(byXpath(format(
+                            ".//li[contains(@class, 'ant-select-dropdown-menu-item') and normalize-space(.) = '%s']",
+                            option)))
+                    .shouldBe(visible)
+                    .click();
+            sharedFsField(title).shouldHave(text(option));
+            return this;
+        }
+
+        /**
+         * @param type "LFS" or "LustreFS"
+         */
+        public ConfigureClusterPopupAO setSharedFsType(final String type) {
+            return selectSharedFsOption("Type:", type);
+        }
+
+        public ConfigureClusterPopupAO setSharedFsDeploymentType(final String deploymentType) {
+            return selectSharedFsOption("Deployment type:", deploymentType);
+        }
+
+        public ConfigureClusterPopupAO setSharedFsVolume(final String volumeGb) {
+            final SelenideElement volume = sharedFsField("Volume");
+            volume.shouldBe(visible, enabled).sendKeys(Keys.chord(Keys.CONTROL, "a"), volumeGb);
+            volume.shouldHave(value(volumeGb));
+            return this;
+        }
+
+        public ConfigureClusterPopupAO setSharedFsThroughput(final String throughput) {
+            return selectSharedFsOption("Throughput", throughput);
+        }
+
+        public ConfigureClusterPopupAO setSharedFsIops(final String iops) {
+            return selectSharedFsOption("IOPS", iops);
         }
 
         public ConfigureClusterPopupAO enableHybridClusterSelect () {

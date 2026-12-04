@@ -59,6 +59,8 @@ public class DataStoragesTest extends AbstractBfxPipelineTest implements Navigat
 
     private final String refreshingTestStorage = "refreshing-test-storage-" + Utils.randomSuffix();
     private final String folderDeletionStorage = "epmcmbi-test-del-folder-" + Utils.randomSuffix();
+    // an existing storage deleteFolder uses instead of a new one of its own (setFolderDeletionStorage)
+    private String existingFolderDeletionStorage;
     private String presetStorage = "preset-test-storage" + Utils.randomSuffix();
 
     private final String folder = "epmcmbi-test-folder-" + Utils.randomSuffix();
@@ -159,7 +161,8 @@ public class DataStoragesTest extends AbstractBfxPipelineTest implements Navigat
             .clickEditStorageButton()
             .clickDeleteStorageButton()
             .clickCrossButton()
-            .cancel()
+            // the edit dialog's button reads CANCEL, not the "Cancel" of the generic PopupAO.cancel(): its own id
+            .clickCancel()
             .validateStorage(storage)
             .validateTreeItemTitlesAre(treeBefore);
     }
@@ -273,15 +276,30 @@ public class DataStoragesTest extends AbstractBfxPipelineTest implements Navigat
     @TestCase(value = {"EPMCMBIBPC-459"})
     public void deleteFolder() {
         final String folderToDelete = "folder-to-delete-" + Utils.randomSuffix();
-        navigateToLibrary()
-            .createStorage(folderDeletionStorage)
-            .selectStorage(folderDeletionStorage)
-            .createFolder(folderToDelete)
+        final String deletionStorage;
+        // in an existing storage, which has content of its own, the folder is made in a folder that is empty again
+        // once it is deleted
+        final String parent;
+        if (existingFolderDeletionStorage == null) {
+            deletionStorage = folderDeletionStorage;
+            parent = null;
+            navigateToLibrary().createStorage(deletionStorage);
+        } else {
+            deletionStorage = existingFolderDeletionStorage;
+            parent = "folder-deletion-" + Utils.randomSuffix();
+        }
+        StorageContentAO content = navigateToLibrary().selectStorage(deletionStorage);
+        if (parent != null) {
+            content = content.createFolder(parent).cd(parent);
+        }
+        content.createFolder(folderToDelete)
             .validateElementIsPresent(folderToDelete);
 
-        navigateToLibrary()
-            .selectStorage(folderDeletionStorage)
-            .selectFolder(folderToDelete)
+        content = navigateToLibrary().selectStorage(deletionStorage);
+        if (parent != null) {
+            content = content.cd(parent);
+        }
+        content.selectFolder(folderToDelete)
             .delete()
             .validateElementNotPresent(folderToDelete)
             .validateCurrentFolderIsEmpty();
@@ -662,5 +680,14 @@ public class DataStoragesTest extends AbstractBfxPipelineTest implements Navigat
 
     public void setPresetStorage(String presetStorage) {
         this.presetStorage = presetStorage;
+    }
+
+    /**
+     * Makes deleteFolder work in this existing storage instead of creating one in the Library root, which a
+     * non-admin user may not be allowed to (RoleModelTest 566: no WRITE on the root folder, no Create button).
+     * The storage is not removed with the class's own ones.
+     */
+    public void setFolderDeletionStorage(final String existingStorage) {
+        this.existingFolderDeletionStorage = existingStorage;
     }
 }

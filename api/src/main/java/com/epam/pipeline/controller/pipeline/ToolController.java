@@ -25,6 +25,7 @@ import com.epam.pipeline.entity.docker.ToolDescription;
 import com.epam.pipeline.entity.docker.ToolImageDockerfile;
 import com.epam.pipeline.entity.docker.ToolVersion;
 import com.epam.pipeline.entity.docker.ToolVersionAttributes;
+import com.epam.pipeline.entity.docker.ToolVersionDeletionMode;
 import com.epam.pipeline.entity.pipeline.Tool;
 import com.epam.pipeline.entity.scan.ToolScanPolicy;
 import com.epam.pipeline.entity.scan.ToolScanResultView;
@@ -151,6 +152,10 @@ public class ToolController extends AbstractRestController {
             summary = "Deletes a tool, specified by image name.",
             description = "Deletes a tool, specified by image name. "
                     + "To delete tools's version, provide a auxiliary parameter \"version\". "
+                    + "A version is deleted according to the \"mode\" parameter: "
+                    + "DIGEST (default) deletes the image manifest the version points to, and with it every "
+                    + "other version that points to the same manifest; TAG deletes only the specified version, "
+                    + "the image and the other versions are kept. "
                     + "To delete the whole tool, provide no \"version\" parameter. "
                     + "Use \"hard\" == true to delete tool from database and docker registry as well.")
     @ApiResponses(
@@ -159,11 +164,13 @@ public class ToolController extends AbstractRestController {
     public Result<Tool> deleteTool(@RequestParam(required = false, value = REGISTRY_PARAM) final String registry,
                                    @RequestParam(value = IMAGE_PARAM) final String image,
                                    @RequestParam(value = VERSION, required = false) final String version,
-                                   @RequestParam(value = "hard", defaultValue = "false") boolean hard) {
+                                   @RequestParam(value = "hard", defaultValue = "false") boolean hard,
+                                   @RequestParam(value = "mode", defaultValue = "DIGEST")
+                                   final ToolVersionDeletionMode mode) {
         if (version == null) {
             return Result.success(toolApiService.delete(registry, image, hard));
         } else {
-            return Result.success(toolApiService.deleteToolVersion(registry, image, version));
+            return Result.success(toolApiService.deleteToolVersion(registry, image, version, mode));
         }
     }
 

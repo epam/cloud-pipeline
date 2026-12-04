@@ -56,6 +56,11 @@ public class StorageBackupsTest extends AbstractBfxPipelineTest implements Navig
         if ("false".equals(C.AUTH_TOKEN)) {
             return;
         }
+        // "".split(",") is one empty name: without a backup storage the case cannot be checked
+        if (backupStorageNames.stream().allMatch(String::isEmpty)) {
+            throw new AssertionError("e2e.ui.backup.storage.names is empty: the deployment keeps its backups in "
+                    + "no storage (CP_BKP_STORAGE_LIST of the config map is not set)");
+        }
         final String currentDate = LocalDateTime.now(ZoneOffset.UTC).minusHours(backupTimeOffset)
                 .format(DateTimeFormatter.ofPattern(Utils.DATE_PATTERN));
         final String date = currentDate.replace("-", "");

@@ -221,14 +221,27 @@ public class SearchRequestBuilder {
         return authorities;
     }
 
-    private String[] buildIndexNames(final List<SearchDocumentType> filterTypes) {
-        if (CollectionUtils.isEmpty(filterTypes)) {
-            return new String[]{preferenceManager.getPreference(SystemPreferences.SEARCH_ELASTIC_CP_INDEX_PREFIX)};
-        }
+    /**
+     * A search without a type filter reads the indices of all the types, rather than a common pattern such as
+     * {@code cp-*}, which also matches the indices of other services, e.g. the billing.
+     */
+    String[] buildIndexNames(final List<SearchDocumentType> filterTypes) {
         final Map<SearchDocumentType, String> typeIndexPrefixes = preferenceManager
                 .getPreference(SystemPreferences.SEARCH_ELASTIC_TYPE_INDEX_PREFIX);
         if (MapUtils.isEmpty(typeIndexPrefixes)) {
             throw new SearchException("Index filtering is not configured");
+        }
+        if (CollectionUtils.isEmpty(filterTypes)) {
+            final String[] indices = typeIndexPrefixes.values().stream()
+                    .filter(StringUtils::isNotBlank)
+                    .distinct()
+                    .sorted()
+                    .toArray(String[]::new);
+            if (indices.length == 0) {
+                // a request without indices reads all of them, including the ones of other services
+                throw new SearchException("Index filtering is not configured");
+            }
+            return indices;
         }
         return filterTypes.stream()
                 .map(type -> Optional.ofNullable(typeIndexPrefixes.get(type))
