@@ -8,6 +8,8 @@
     - [#5025 A node pool's permission mask was always "all permissions"](#5025-a-node-pools-permission-mask-was-always-all-permissions)
     - [SSH to a run accepts a key from a group-writable home folder](#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder)
     - [A committed image keeps the VS Code extension key of the run owner](#a-committed-image-keeps-the-vs-code-extension-key-of-the-run-owner)
+    - [#5039 Search: a run that cannot be indexed stops the indexing of all the new runs](#5039-search-a-run-that-cannot-be-indexed-stops-the-indexing-of-all-the-new-runs)
+    - [#5049 Search: the index preferences have no defaults, and the Azure blob files are not found](#5049-search-the-index-preferences-have-no-defaults-and-the-azure-blob-files-are-not-found)
 
 ***
 
@@ -56,3 +58,60 @@ Now, the command serves only the file in `/var/run/cp_auth_keys`. `sshd` reads `
 
 Previously, a run committed to an image kept `/var/run/cp_auth_keys`, with the key the Cloud Pipeline Remote extension authorized for the run owner. That user could then log in, with that key, to the runs of other users started from the image.
 Now, the commit removes `/var/run/cp_auth_keys`, as it does `/root/.ssh`. When a run starts from an image committed before this change, it removes the keys of all users except the run owner from that folder.
+
+### #5039 Search: a run that cannot be indexed stops the indexing of all the new runs
+
+[#5039](https://github.com/epam/cloud-pipeline/issues/5039)
+
+The search service (`cp-search`) indexes an entity after each change of it, e.g. a new line in a run's log. Each cycle, it takes up to 1000 pending changes of a type (`CP_SEARCH_CHUNK_SIZE`), builds a document for each entity they belong to, and sends the documents to the search Elasticsearch (`cp-search-elk`). The changes of an entity are removed once its document is stored.  
+Previously, a document that could not be stored kept its changes, and the service took them again at each cycle. An entity can have thousands of changes, so they could fill the whole cycle: then no other entity of that type was indexed again. This happened with runs whose logs have very long lines. A run document holds the last 1000 lines of the log, so it could take hundreds of MB. That is more than Elasticsearch accepts in one request (100 MB by default), so the request failed with "Broken pipe" at each cycle, and no new run appeared in the search. The log still said "Successfully finished RUN synchronization".  
+Now:
+
+- the service takes the oldest changes first
+- a request to Elasticsearch holds at most 10 MB of documents (`CP_SEARCH_BULK_REQUEST_MAX_SIZE`, in bytes). A larger document is sent in a request of its own
+- if a request fails in a way that a document can cause, e.g. "Broken pipe", while Elasticsearch is available, its documents are sent again one by one, to find the document that fails. If Elasticsearch is not available, the cycle stops, and no attempt is counted
+- after 3 failed cycles in a row for an entity (`CP_SEARCH_ENTITY_MAX_FAILED_ATTEMPTS`), the service removes the pending changes of that entity, and logs an error with the type and ID of the entity. The entity is indexed again at its next change. A cycle counts as failed only if the documents of the entity fail by themselves: Elasticsearch rejects them as invalid (400) or too large (413), or Elasticsearch breaks the connection while the document is sent ("Broken pipe", "Connection reset", "Connection closed"). A failure of Elasticsearch itself - e.g. a full disk that blocks the writes (403), too many requests (429), an error 5xx or a timeout - is not counted, and the changes are kept. With `0`, the service keeps the changes and tries again at each cycle, as before. The service counts the cycles in memory, so a restart starts the count again
+- a run document holds at most 2 MB of the run log (`CP_SEARCH_RUN_LOG_SIZE`, in bytes): the newest lines that fit, and the first line that does not fit is cut to the bytes left. It still holds at most the 1000 newest lines (`CP_SEARCH_RUN_LOG_LINES_SIZE`). So the search finds a run only by the text of these lines
+- a cycle with documents that are not stored logs "Finished RUN synchronization with errors" and their number
+- with OpenSearch (`CP_SEARCH_ELK_VERSION=V7`), a request that holds a document that is not stored no longer fails as a whole. As with Elasticsearch 6, each document of the request is stored or reported on its own, so the pending changes of the stored documents are removed, and only the other documents are tried again. The billing service (`cp-billing-srv`) on OpenSearch now logs each document that is not stored, instead of one "Partial error during index sync" for the whole request. Also, when the files of a data storage are indexed, a file that is not stored no longer stops the indexing of the whole storage, which kept its previous index. As with Elasticsearch 6, the new index replaces the previous one without that file, and the log says how many files are not stored. Likewise, the NFS observer removes its event files also when some of their files are not stored: those files are indexed again at their next change. And `POST /index/document` of the search service no longer fails if some of the documents are not stored
+
+To set one of these values, add the environment variable to the search service, e.g. to the `cp-config-global` ConfigMap, and restart the service.
+
+### #5049 Search: the index preferences have no defaults, and the Azure blob files are not found
+
+[#5049](https://github.com/epam/cloud-pipeline/issues/5049)
+
+Previously, **`search.elastic.index.type.prefix`**, the indices of the search documents of each type, had no default value. The global search and the faceted search read their indices from it, so without it they failed with "Index filtering is not configured". The installer sets it, but it set the Azure blob files to `cp-az-file*`, while the search service (`cp-search`) writes them to `cp-az-blob-<storage id>`, so a search did not find the files of the Azure blob storages. The installer also set **`search.elastic.index.common.prefix`** to `cp-*`, which the search does not use, and which also matches the indices of other services, e.g. the billing.  
+Now:
+
+- **`search.elastic.index.type.prefix`** has a default that holds every document type, with the index names that the search service writes, e.g. `cp-pipeline-run`, `cp-s3-file*`, `cp-az-blob*`, `cp-folder`
+- the installer sets the Azure blob files to `cp-az-blob*`, and no longer sets **`search.elastic.index.common.prefix`**
+
+See details in [12.10. Manage system-level settings](../../manual/12_Manage_Settings/12.10._Manage_system-level_settings.md#search).
+
+Please note: a default does not replace a value that is already set, and a value that is set replaces the whole default. On a deployment that the installer has set up, **`AZ_BLOB_FILE`** is `cp-az-file*`, so the files of the Azure blob storages are not found until it is fixed. Compare the value of **`search.elastic.index.type.prefix`** (**Settings** > **Preferences** > **Search**) with the default, and fix the names that differ, or set it to the default:
+
+```json
+{
+    "PIPELINE_RUN": "cp-pipeline-run",
+    "S3_FILE": "cp-s3-file*",
+    "AZ_BLOB_FILE": "cp-az-blob*",
+    "NFS_FILE": "cp-nfs-file*",
+    "GS_FILE": "cp-gs-file*",
+    "S3_STORAGE": "cp-s3-storage",
+    "AZ_BLOB_STORAGE": "cp-az-storage",
+    "NFS_STORAGE": "cp-nfs-storage",
+    "GS_STORAGE": "cp-gs-storage",
+    "TOOL": "cp-tool",
+    "DOCKER_REGISTRY": "cp-docker-registry",
+    "TOOL_GROUP": "cp-tool-group",
+    "FOLDER": "cp-folder",
+    "CONFIGURATION": "cp-run-configuration",
+    "PIPELINE": "cp-pipeline",
+    "ISSUE": "cp-issue",
+    "METADATA_ENTITY": "cp-metadata-entity",
+    "PIPELINE_CODE": "cp-pipeline-code*"
+}
+```
+
+**`search.elastic.index.common.prefix`** can be deleted.

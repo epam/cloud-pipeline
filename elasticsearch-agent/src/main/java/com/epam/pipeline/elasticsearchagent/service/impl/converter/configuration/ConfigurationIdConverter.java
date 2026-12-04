@@ -15,7 +15,6 @@
  */
 package com.epam.pipeline.elasticsearchagent.service.impl.converter.configuration;
 
-import com.epam.pipeline.elasticsearch.model.BulkItemResponse;
 import com.epam.pipeline.elasticsearchagent.service.ResponseIdConverter;
 
 import static com.epam.pipeline.elasticsearchagent.service.impl.converter.configuration.RunConfigurationDocumentBuilder.ID_DELIMITER;
@@ -23,8 +22,7 @@ import static com.epam.pipeline.elasticsearchagent.service.impl.converter.config
 public class ConfigurationIdConverter implements ResponseIdConverter {
 
     @Override
-    public Long getId(final BulkItemResponse response) {
-        final String id = response.getId();
+    public Long getId(final String index, final String id) {
         String[] split = id.split(ID_DELIMITER);
         return Long.parseLong(split[0]);
     }
