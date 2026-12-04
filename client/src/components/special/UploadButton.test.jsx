@@ -983,17 +983,34 @@ describe('UploadButton - removing a file from the confirmation pop-up', () => {
     expect(screen.getByRole('button', {name: 'Cancel'})).toBeInTheDocument();
   });
 
-  // Nothing left to extract, and the files can still be uploaded.
+  // Nothing left to extract, so no allowance check, and the files can still be uploaded.
   test('removing the last archive disables Upload and extract alone', async () => {
-    await openConfirmation([textFile('notes.txt'), zipFile('archive.zip')]);
+    const checkActiveTasksLimit = fn().mockResolvedValue({allowed: true, remaining: 5});
+    await openConfirmation(
+      [textFile('notes.txt'), zipFile('archive.zip')],
+      {checkActiveTasksLimit}
+    );
 
     await click(screen.getByRole('button', {name: 'Remove archive.zip'}));
 
-    await waitFor(() => {
-      expect(screen.getByRole('button', {name: 'Upload'})).not.toBeDisabled();
-    });
+    expect(checkActiveTasksLimit).toHaveBeenCalledTimes(1);
+    expect(instance.extractionLimitPoller).toBeUndefined();
+    expect(screen.getByRole('button', {name: 'Upload'})).not.toBeDisabled();
     expect(screen.getByRole('button', {name: 'Upload and extract'})).toBeDisabled();
     expect(screen.getByText('notes.txt')).toBeInTheDocument();
+  });
+
+  test('removing the last archive at the cap clears the alert', async () => {
+    const atTheCap = 'You already have 2 archive tasks in progress, and the limit is 2.';
+    await openConfirmation(
+      [textFile('notes.txt'), zipFile('archive.zip')],
+      {checkActiveTasksLimit: fn().mockResolvedValue({allowed: false, reason: atTheCap})}
+    );
+    expect(screen.getByText(atTheCap)).toBeInTheDocument();
+
+    await click(screen.getByRole('button', {name: 'Remove archive.zip'}));
+
+    expect(screen.queryByText(atTheCap)).not.toBeInTheDocument();
   });
 
   test('removing the last file closes the pop-up and uploads nothing', async () => {

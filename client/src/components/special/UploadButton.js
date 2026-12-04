@@ -335,10 +335,11 @@ class UploadButton extends React.Component {
 
   // Why "Upload and extract" is unavailable, shown in the pop-up's alert.
   get extractionDisabledReason () {
-    return extractionBlockedBy(
-      countArchives(this.state.synchronousUploadingFiles),
-      this.state.extractionLimitCheck
-    );
+    const archives = countArchives(this.state.synchronousUploadingFiles);
+    // No archive left, nothing to explain - even if a late check says "at the cap".
+    return archives > 0
+      ? extractionBlockedBy(archives, this.state.extractionLimitCheck)
+      : undefined;
   }
 
   get extractionUnavailable () {
@@ -352,6 +353,11 @@ class UploadButton extends React.Component {
     const files = synchronousUploadingFiles.filter(file => file.uid !== uid);
     if (files.length === 0) {
       this.cancelConfirmation();
+      return;
+    }
+    if (countArchives(files) === 0) {
+      this.stopExtractionLimitPolling();
+      this.setState({synchronousUploadingFiles: files, extractionCheckPending: false});
       return;
     }
     this.setState({
