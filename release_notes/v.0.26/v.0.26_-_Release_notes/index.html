@@ -62,6 +62,8 @@
     <ul class="current">
     <li class="toctree-l2"><a class="reference internal" href="#ml-block-mode-for-a-hot-node-pool">ML Block mode for a hot node pool</a>
     </li>
+    <li class="toctree-l2"><a class="reference internal" href="#capacity-reservation-policies-may-also-apply-to-an-administrators-own-request">Capacity reservation policies may also apply to an administrator's own request</a>
+    </li>
     <li class="toctree-l2"><a class="reference internal" href="#vs-code-extension-updates-and-version">VS Code extension: updates and version</a>
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#remove-a-file-from-the-upload-pop-up">Remove a file from the upload pop-up</a>
@@ -75,6 +77,8 @@
     <li class="toctree-l3"><a class="reference internal" href="#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder">SSH to a run accepts a key from a group-writable home folder</a>
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#a-committed-image-keeps-the-vs-code-extension-key-of-the-run-owner">A committed image keeps the VS Code extension key of the run owner</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#searching-capacity-block-offerings-in-a-region-that-does-not-support-them-failed-the-whole-search">Searching capacity block offerings in a region that does not support them failed the whole search</a>
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#5039-search-a-run-that-cannot-be-indexed-stops-the-indexing-of-all-the-new-runs">#5039 Search: a run that cannot be indexed stops the indexing of all the new runs</a>
     </li>
@@ -447,12 +451,14 @@
 <hr />
 <ul>
 <li><a href="#ml-block-mode-for-a-hot-node-pool">ML Block mode for a hot node pool</a></li>
+<li><a href="#capacity-reservation-policies-may-also-apply-to-an-administrators-own-request">Capacity reservation policies may also apply to an administrator's own request</a></li>
 <li><a href="#vs-code-extension-updates-and-version">VS Code extension: updates and version</a></li>
 <li><a href="#remove-a-file-from-the-upload-pop-up">Remove a file from the upload pop-up</a></li>
 <li><a href="#notable-bug-fixes">Notable Bug fixes</a><ul>
 <li><a href="#5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</a></li>
 <li><a href="#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder">SSH to a run accepts a key from a group-writable home folder</a></li>
 <li><a href="#a-committed-image-keeps-the-vs-code-extension-key-of-the-run-owner">A committed image keeps the VS Code extension key of the run owner</a></li>
+<li><a href="#searching-capacity-block-offerings-in-a-region-that-does-not-support-them-failed-the-whole-search">Searching capacity block offerings in a region that does not support them failed the whole search</a></li>
 <li><a href="#5039-search-a-run-that-cannot-be-indexed-stops-the-indexing-of-all-the-new-runs">#5039 Search: a run that cannot be indexed stops the indexing of all the new runs</a></li>
 <li><a href="#5049-search-the-index-preferences-have-no-defaults-and-the-azure-blob-files-are-not-found">#5049 Search: the index preferences have no defaults, and the Azure blob files are not found</a></li>
 </ul>
@@ -465,6 +471,10 @@
 <p>An offering's window, and a purchased block's own granted window, are now shown converted to the viewer's own local time - an earlier release rendered the backend's UTC wall-clock values as if they were already local, understating a window's start and end by the viewer's own offset from UTC.</p>
 <p>Picking a day for <strong>Search from</strong> / <strong>Search until</strong> - in either a <strong>Future dated</strong> or an <strong>ML Block</strong> reservation - now sends that day's true start and end instant, computed in the viewer's own zone, rather than the day's wall-clock boundary sent as if the viewer were already in UTC; a viewer elsewhere could otherwise search, or request, a window off by their own offset from the day they actually picked.</p>
 <p>The up-front fee is non-refundable, and a purchased block cannot be cancelled - it simply ends at its fixed time. See <a href="../../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools/#ml-block-node-pools">ML Block node pools</a>.</p>
+<h2 id="capacity-reservation-policies-may-also-apply-to-an-administrators-own-request">Capacity reservation policies may also apply to an administrator's own request</h2>
+<p>Previously, a capacity reservation request an administrator made was always auto-approved, never put to the <strong><code>cluster.capacity.reservation.policies</code></strong> system preference the way any other requester's is.</p>
+<p>Now the new <strong><code>cluster.capacity.reservation.policies.admin.autoapprove</code></strong> system preference, off by default, puts an administrator's own request through the same policies too - a defense against an administrator approving a reservation by mistake. Set it to <code>true</code> to go back to always auto-approving an administrator's request without consulting the policies.
+See details in <a href="../../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools/#pools-backed-by-a-capacity-reservation">9.1. Hot node pools</a>.</p>
 <h2 id="vs-code-extension-updates-and-version">VS Code extension: updates and version</h2>
 <p>The Cloud Pipeline Remote extension checks every 10 minutes whether the platform has another build of it. If so, it offers to download and install it from the platform, and then to reload the window. It offers an update once per window.<br />
 In the current version, this works for the extension downloaded from the platform: the platform reports the commit each build of the extension is made of in the <code>components</code> of <code>GET /app/info</code>, and the extension gets the address to download its update from.<br />
@@ -493,6 +503,10 @@ Now, the command serves only the file in <code>/var/run/cp_auth_keys</code>. <co
 <h3 id="a-committed-image-keeps-the-vs-code-extension-key-of-the-run-owner">A committed image keeps the VS Code extension key of the run owner</h3>
 <p>Previously, a run committed to an image kept <code>/var/run/cp_auth_keys</code>, with the key the Cloud Pipeline Remote extension authorized for the run owner. That user could then log in, with that key, to the runs of other users started from the image.
 Now, the commit removes <code>/var/run/cp_auth_keys</code>, as it does <code>/root/.ssh</code>. When a run starts from an image committed before this change, it removes the keys of all users except the run owner from that folder.</p>
+<h3 id="searching-capacity-block-offerings-in-a-region-that-does-not-support-them-failed-the-whole-search">Searching capacity block offerings in a region that does not support them failed the whole search</h3>
+<p>Previously, <code>POST /cluster/capacity-reservation/offerings</code> failed outright when searched against a region AWS has not rolled Capacity Blocks for ML out to yet - the same way it still fails on any other unexpected AWS error - rather than answering that the candidate has no offerings, the way a candidate instance type AWS does not sell as a capacity block at all already does.
+Now, that region-level refusal is treated the same as the instance-type one: the candidate contributes no offerings instead of failing the whole search.
+See details in <a href="../../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools/#browsing-capacity-block-offerings">9.1. Hot node pools</a>.</p>
 <h3 id="5039-search-a-run-that-cannot-be-indexed-stops-the-indexing-of-all-the-new-runs">#5039 Search: a run that cannot be indexed stops the indexing of all the new runs</h3>
 <p><a href="https://github.com/epam/cloud-pipeline/issues/5039">#5039</a></p>
 <p>The search service (<code>cp-search</code>) indexes an entity after each change of it, e.g. a new line in a run's log. Each cycle, it takes up to 1000 pending changes of a type (<code>CP_SEARCH_CHUNK_SIZE</code>), builds a document for each entity they belong to, and sends the documents to the search Elasticsearch (<code>cp-search-elk</code>). The changes of an entity are removed once its document is stored.<br />
