@@ -918,8 +918,9 @@ public class KubernetesManager {
             return false;
         }
         List<PodCondition> conditions = pod.getStatus().getConditions();
-        return !CollectionUtils.isEmpty(conditions) && KubernetesConstants.POD_UNSCHEDULABLE
-                .equals(conditions.get(0).getReason());
+        return !CollectionUtils.isEmpty(conditions) && conditions.stream()
+                .filter(condition -> KubernetesConstants.POD_SCHEDULED_CONDITION_TYPE.equals(condition.getType()))
+                .anyMatch(condition -> KubernetesConstants.POD_UNSCHEDULABLE.equals(condition.getReason()));
     }
 
     public void getOrCreatePodDnsService() {
