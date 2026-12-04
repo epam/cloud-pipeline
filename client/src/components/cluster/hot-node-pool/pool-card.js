@@ -151,6 +151,7 @@ function getReservationStatusPresentation (status) {
 function PoolCard ({
   awsRegions,
   disabled,
+  editDisabled = false,
   canEdit = false,
   canView = false,
   canDelete = false,
@@ -294,17 +295,19 @@ function PoolCard ({
             <div className={styles.actions}>
               {canEdit && (
                 <Button
-                  disabled={disabled}
+                  aria-label="Edit pool"
+                  disabled={disabled || editDisabled}
                   size="small"
                   onClick={onEdit}
                 >
                   <Icon type="edit" />
                 </Button>
               )}
-              {/* The same handler: the modal's own `viewOnly` prop is what disables it. */}
+              {/* The same handler, so the same `editDisabled` guard: the modal's own
+                  `viewOnly` prop is what makes this one read-only. */}
               {!canEdit && canView && (
                 <Button
-                  disabled={disabled}
+                  disabled={disabled || editDisabled}
                   size="small"
                   onClick={onEdit}
                 >

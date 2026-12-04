@@ -1250,14 +1250,16 @@ public class SystemPreferences {
     // SYSTEM_GROUP
     /**
      * Everything tunable about the asynchronous tasks the platform runs outside a request: the quota
-     * shared by every task type, the stuck-task threshold, and a section per task type under
-     * {@code tasks}. Read by the api and by the executor services that drain the queue.
+     * shared by every task type, how many times one may be queued again after its worker was lost,
+     * the stuck-task threshold, and a section per task type under {@code tasks}. Read by the api and
+     * by the executor services that drain the queue.
      */
     public static final ObjectPreference<AsyncTasksConfig> SYSTEM_ASYNC_TASKS_CONFIG =
         new ObjectPreference<>(
             "system.async.tasks.config",
             AsyncTasksConfig.builder()
                 .maxUserTasks(AsyncTasksConfig.DEFAULT_MAX_USER_TASKS)
+                .maxTaskRetries(AsyncTasksConfig.DEFAULT_MAX_TASK_RETRIES)
                 .stuckTasksThresholdMinutes(360)
                 .tasks(AsyncTasksConfig.Tasks.builder()
                     .storageDownloadAsArchive(StorageDownloadArchiveTaskConfig.builder()
@@ -1562,6 +1564,12 @@ public class SystemPreferences {
             "search.elastic.billing.socket.timeout", 30000, SEARCH_GROUP, pass);
     public static final IntPreference SEARCH_ELASTIC_BILLING_RETRY_TIMEOUT = new IntPreference(
             "search.elastic.billing.retry.timeout", 30000, SEARCH_GROUP, pass);
+    /**
+     * @deprecated not used by the search any more: a search without a type filter reads the indices of
+     * {@link #SEARCH_ELASTIC_TYPE_INDEX_PREFIX}. A pattern such as {@code cp-*} also matched the indices of other
+     * services, e.g. the billing and the storage request statistics.
+     */
+    @Deprecated
     public static final StringPreference SEARCH_ELASTIC_CP_INDEX_PREFIX = new StringPreference(
             "search.elastic.index.common.prefix", null, SEARCH_GROUP, pass);
     public static final StringPreference SEARCH_ELASTIC_REQUESTS_INDEX_PREFIX = new StringPreference(
@@ -1570,7 +1578,27 @@ public class SystemPreferences {
             "search.elastic.type.field", "doc_type", SEARCH_GROUP, pass);
 
     public static final ObjectPreference<Map<SearchDocumentType, String>> SEARCH_ELASTIC_TYPE_INDEX_PREFIX =
-            new ObjectPreference<>("search.elastic.index.type.prefix", null,
+            new ObjectPreference<>("search.elastic.index.type.prefix", CommonUtils.toMap(
+                    // the indices the search agent writes: sync.index.common.prefix and sync.<type>.index.name,
+                    // with a wildcard where it writes an index per storage or per pipeline
+                    Pair.of(SearchDocumentType.PIPELINE_RUN, "cp-pipeline-run"),
+                    Pair.of(SearchDocumentType.S3_FILE, "cp-s3-file*"),
+                    Pair.of(SearchDocumentType.AZ_BLOB_FILE, "cp-az-blob*"),
+                    Pair.of(SearchDocumentType.NFS_FILE, "cp-nfs-file*"),
+                    Pair.of(SearchDocumentType.GS_FILE, "cp-gs-file*"),
+                    Pair.of(SearchDocumentType.S3_STORAGE, "cp-s3-storage"),
+                    Pair.of(SearchDocumentType.AZ_BLOB_STORAGE, "cp-az-storage"),
+                    Pair.of(SearchDocumentType.NFS_STORAGE, "cp-nfs-storage"),
+                    Pair.of(SearchDocumentType.GS_STORAGE, "cp-gs-storage"),
+                    Pair.of(SearchDocumentType.TOOL, "cp-tool"),
+                    Pair.of(SearchDocumentType.DOCKER_REGISTRY, "cp-docker-registry"),
+                    Pair.of(SearchDocumentType.TOOL_GROUP, "cp-tool-group"),
+                    Pair.of(SearchDocumentType.FOLDER, "cp-folder"),
+                    Pair.of(SearchDocumentType.CONFIGURATION, "cp-run-configuration"),
+                    Pair.of(SearchDocumentType.PIPELINE, "cp-pipeline"),
+                    Pair.of(SearchDocumentType.ISSUE, "cp-issue"),
+                    Pair.of(SearchDocumentType.METADATA_ENTITY, "cp-metadata-entity"),
+                    Pair.of(SearchDocumentType.PIPELINE_CODE, "cp-pipeline-code*")),
                     new TypeReference<Map<SearchDocumentType, String>>() {}, SEARCH_GROUP,
                     isNullOrValidJson(new TypeReference<Map<SearchDocumentType, String>>() {}));
 

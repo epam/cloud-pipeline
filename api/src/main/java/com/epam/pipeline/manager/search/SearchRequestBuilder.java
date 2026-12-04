@@ -494,7 +494,7 @@ public class SearchRequestBuilder {
         return authorities;
     }
 
-    private String[] buildIndexNames(final List<SearchDocumentType> filterTypes) {
+    String[] buildIndexNames(final List<SearchDocumentType> filterTypes) {
         if (CollectionUtils.isEmpty(filterTypes)) {
             return buildAllIndexTypes();
         }
@@ -505,8 +505,21 @@ public class SearchRequestBuilder {
                 .toArray(String[]::new);
     }
 
+    /**
+     * The indices of all the types, rather than a common pattern such as {@code cp-*}, which also matches the
+     * indices of other services, e.g. the billing.
+     */
     private String[] buildAllIndexTypes() {
-        return getSearchIndexPrefixes().values().toArray(Strings.EMPTY_ARRAY);
+        final String[] indices = getSearchIndexPrefixes().values().stream()
+                .filter(StringUtils::isNotBlank)
+                .distinct()
+                .sorted()
+                .toArray(String[]::new);
+        if (indices.length == 0) {
+            // a request without indices reads all of them, including the ones of other services
+            throw new SearchException("Index filtering is not configured");
+        }
+        return indices;
     }
 
     private Map<SearchDocumentType, String> getSearchIndexPrefixes() {

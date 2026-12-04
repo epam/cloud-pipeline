@@ -45,7 +45,7 @@ import {
   canChangePoolPermissions,
   canViewPoolUsage
 } from './permissions';
-import {MODE_DEFAULT, MODE_FUTURE_DATED} from './edit-hot-node-pool/constants';
+import {MODE_DEFAULT, MODE_FUTURE_DATED, MODE_ML_BLOCK} from './edit-hot-node-pool/constants';
 
 async function updateSchedule (payload, scheduleId) {
   const scheduleRequest = new HotNodePoolScheduleUpdate();
@@ -165,7 +165,7 @@ class HotCluster extends React.Component {
       message.error(request.error, 5);
       return;
     }
-    // The pool is already gone, so a failed schedule delete still reloads and closes:
+    // The pool is already gone, so a failed schedule delete still reloads and closes the modal:
     // a second DELETE would only fail with "not found".
     let scheduleError;
     if (poolToRemove.schedule && poolToRemove.schedule.id) {
@@ -290,9 +290,13 @@ class HotCluster extends React.Component {
       );
     }
     const {value: pools = []} = poolsRequest;
-    // Reservations are rendered without a loading guard, so this can still be the model's
-    // `defaultValue`. Copied into a plain array: an ObservableArray fails `PropTypes.array`.
-    const reservationsList = ((res || {}).value || []).map(reservation => reservation);
+    // A failed fetch counts as no reservations. The map copies the value out of MobX's
+    // ObservableArray, which fails `PropTypes.array`.
+    const reservationsList = res && res.loaded
+      ? (res.value || []).map(reservation => reservation)
+      : [];
+    // The edit dialog picks a reservation pool's mode from this list when it opens.
+    const reservationsPending = Boolean(res && res.pending && !res.loaded);
     const {
       createNewPool,
       editablePool,
@@ -340,6 +344,7 @@ class HotCluster extends React.Component {
               return (
                 <PoolCard
                   disabled={pending}
+                  editDisabled={reservationsPending}
                   canEdit={canEdit}
                   canView={canReadPool(pool, authenticatedUserInfo)}
                   canDelete={canDeletePool(pool, authenticatedUserInfo)}
@@ -348,9 +353,8 @@ class HotCluster extends React.Component {
                   pool={pool}
                   onEdit={this.openEditPoolModal({pool})}
                   onRemove={this.onRemovePool(pool)}
-                  // The node list behind this is `NODE_READ_FILTER`, which denies a
-                  // run-less node to anyone but an admin, a RUN_ADMIN or a cluster
-                  // reader - so the page may legitimately come up empty.
+                  // The node list behind this is `NODE_READ_FILTER`, which denies a run-less
+                  // node to anyone but an admin, a RUN_ADMIN or a cluster reader.
                   onClick={() => this.onPoolClick(pool)}
                   nodes={(nodes.value || []).map(node => node)}
                   reservations={reservationsList}
@@ -367,7 +371,11 @@ class HotCluster extends React.Component {
           viewOnly={!!editablePool && !canEditPool(editablePool, authenticatedUserInfo)}
           canEditPermissions={canChangePoolPermissions(editablePool, authenticatedUserInfo)}
           currentUserName={this.currentUserName}
-          allowedModes={canCreateAnyMode ? [MODE_DEFAULT, MODE_FUTURE_DATED] : [MODE_FUTURE_DATED]}
+          // Never put MODE_ML_BLOCK first: `edit-hot-node-pool/index.js` relies on a
+          // reopened dialog not defaulting to it.
+          allowedModes={canCreateAnyMode
+            ? [MODE_DEFAULT, MODE_FUTURE_DATED, MODE_ML_BLOCK]
+            : [MODE_FUTURE_DATED, MODE_ML_BLOCK]}
           reservations={reservationsList}
           onCancel={this.closeEditPoolModal}
           onSave={this.operationWrapper(this.onSaveEditablePool)}

@@ -70,7 +70,9 @@ test('a cluster reader gains no management rights beyond a plain non-admin', () 
   expect(permissions.canCreateAnyMode).toBe(false);
 });
 
-test('a NODE_POOL_MANAGER may create a future-dated pool only', () => {
+// The reservation-backed modes are Future dated and ML Block; the API's create expression
+// requires such a request from this role, so Default is the mode it may not reach.
+test('a NODE_POOL_MANAGER may create a reservation-backed pool only', () => {
   const permissions = getPoolPermissions({
     loaded: true,
     value: {admin: false, roles: [{name: 'ROLE_NODE_POOL_MANAGER'}]}

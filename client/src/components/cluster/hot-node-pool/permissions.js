@@ -22,14 +22,13 @@ import {
   isNodePoolManager
 } from '../utilities/access-permissions';
 
-// `isAdmin` hands back the user's own `admin` field rather than a strict boolean, so this
-// is coerced to keep every capability below a real boolean.
+// `isAdmin` returns the user's raw `admin` field, not a strict boolean.
 function hasBlanketManageRights (user) {
   return Boolean(isAdmin(user) || isRunAdmin(user));
 }
 
-// `NODE_POOL_CREATE`: ADMIN, RUN_ADMIN, or a NODE_POOL_MANAGER whose request carries a
-// capacity reservation - which is why `canCreateAnyMode` forces that caller into future dated.
+// `NODE_POOL_CREATE`: ADMIN, RUN_ADMIN, or a NODE_POOL_MANAGER whose request carries a capacity
+// reservation (`#vo.capacityReservationRequest != null`) - hence `canCreateAnyMode` below.
 function canCreatePools (user) {
   return hasBlanketManageRights(user) || isNodePoolManager(user);
 }
@@ -63,7 +62,8 @@ export function getPoolPermissions (authenticatedUserInfo) {
   }
   const user = authenticatedUserInfo.value;
   return {
-    // choose between Default and future-dated on create
+    // Without it, only the reservation-backed modes: the API requires a reservation in a
+    // NODE_POOL_MANAGER's create request.
     canCreateAnyMode: hasBlanketManageRights(user),
     canCreate: canCreatePools(user)
   };

@@ -288,9 +288,14 @@ public class NodePoolManager implements SecuredEntityManager {
         throw new UnsupportedOperationException();
     }
 
+    /**
+     * A pool is a root-level secured entity - its parent is always {@code null} - so there is no
+     * hierarchy to load and this is {@link #load(Long)}. It is how {@code GET /permissions} reaches
+     * a pool, which is why the pool's own grant list is readable at all.
+     */
     @Override
     public AbstractSecuredEntity loadWithParents(final Long id) {
-        throw new UnsupportedOperationException();
+        return load(id);
     }
 
     private Optional<NodePool> findByNameOrId(final String identifier) {

@@ -26,27 +26,30 @@ import CheckboxControl from './controls/CheckboxControl';
 import ModeControl from './controls/ModeControl';
 import PoolTypeControl from './controls/PoolTypeControl';
 import ReservationScheduleControl from './controls/ReservationScheduleControl';
-import ReservationSummary, {isReservationScheduled} from './controls/ReservationSummary';
+import ReservationSummary from './controls/ReservationSummary';
 import ScheduleControls from './controls/ScheduleControls';
 import DockerImagesControl from './controls/DockerImagesControl';
 import LabelsControl from './controls/LabelsControl';
 import FiltersControl from './controls/FiltersControl';
+import CapacityBlockCandidatesControl from './controls/CapacityBlockCandidatesControl';
 import InstanceDetails from '../instance-details';
 import * as hints from '../hot-node-pool-hints';
 import AWSRegionTag from '../../../special/AWSRegionTag';
 import {getSpotTypeName} from '../../../special/spot-instance-names';
+import {isReservationScheduled} from './helpers';
 import {
   DISK_MIN_SIZE,
   DISK_MAX_SIZE,
   COUNT_MIN_SIZE,
   MODE_DEFAULT,
   MODE_FUTURE_DATED,
+  MODE_ML_BLOCK,
   POOL_TYPE_STANDARD,
   POOL_TYPE_SHAREABLE
 } from './constants';
 import styles from '../edit-hot-node-pool.css';
 
-function RegionSelect ({regions, value, onChange, disabled, error, touched}) {
+function RegionSelect ({regions, value, onChange, disabled, error, touched, label}) {
   const providers = [...(new Set(regions.map(r => r.provider)))];
   const data = providers.map(provider => ({
     provider,
@@ -54,7 +57,7 @@ function RegionSelect ({regions, value, onChange, disabled, error, touched}) {
   }));
   return (
     <SelectInput
-      label="Region:"
+      label={label}
       showSearch
       value={value ? `${value}` : undefined}
       onChange={onChange}
@@ -87,6 +90,10 @@ function RegionSelect ({regions, value, onChange, disabled, error, touched}) {
     </SelectInput>
   );
 }
+
+RegionSelect.defaultProps = {
+  label: 'Region:'
+};
 
 function InstanceTypeSelect ({
   instanceTypes,
@@ -135,10 +142,10 @@ function InstanceTypeSelect ({
   );
 }
 
-function PriceTypeSelect ({priceTypes, currentProvider, value, onChange, disabled, futureDated}) {
-  // `NodePoolValidator` rejects a `SPOT` price type for a capacity reservation, so the
-  // option is not offered in future-dated mode.
-  const availablePriceTypes = futureDated ? priceTypes.filter(pt => !pt) : priceTypes;
+function PriceTypeSelect ({priceTypes, currentProvider, value, onChange, disabled, reservation}) {
+  // `NodePoolValidator` rejects SPOT for either reservation mode. A `priceTypes` entry is a
+  // boolean, `true` meaning spot, so dropping spot is `filter(pt => !pt)`.
+  const availablePriceTypes = reservation ? priceTypes.filter(pt => !pt) : priceTypes;
   return (
     <SelectInput
       label="Price type:"
@@ -166,8 +173,8 @@ function PriceTypeSelect ({priceTypes, currentProvider, value, onChange, disable
   );
 }
 
-// `values` is a fresh inline literal on every render of index.js, which is what stops
-// mobx-react's shallow-prop check from skipping a re-render after an in-place array mutation.
+// `index.js` passes a fresh inline `values` literal every render; that is what keeps
+// mobx-react's shallow-prop check from skipping a re-render after an in-place mutation.
 function EditHotNodePoolForm ({
   values,
   validation,
@@ -191,11 +198,17 @@ function EditHotNodePoolForm ({
   roles,
   allowedModes,
   saveError,
+  mlBlockInstanceTypes,
+  mlBlockInstanceTypesPending,
+  mlBlockInstanceTypesError,
+  mlBlockOfferingsByCandidate,
+  mlBlockOfferingsFullRefetchPending,
+  mlBlockOfferingId,
   onChange
 }) {
-  const modes = allowedModes && allowedModes.length > 0
+  const providedModes = allowedModes && allowedModes.length > 0
     ? allowedModes
-    : [MODE_DEFAULT, MODE_FUTURE_DATED];
+    : [MODE_DEFAULT, MODE_FUTURE_DATED, MODE_ML_BLOCK];
   const {
     mode,
     poolType,
@@ -219,14 +232,19 @@ function EditHotNodePoolForm ({
     launchConfig,
     commitmentStart,
     commitmentEnd,
-    commitmentDurationDays
+    commitmentDurationDays,
+    mlBlockCandidates
   } = values;
-  const currentMode = mode || MODE_DEFAULT;
-  const futureDated = currentMode === MODE_FUTURE_DATED;
-  // An existing pool's mode may be one the caller does not offer - a NODE_POOL_MANAGER is
-  // offered future-dated alone, yet edits the Default pools it owns. Without an option of
-  // its own the Select falls back to showing the raw wire value.
-  const modeOptions = modes.includes(currentMode) ? modes : [currentMode, ...modes];
+  const normalizedMode = mode || MODE_DEFAULT;
+  const futureDated = normalizedMode === MODE_FUTURE_DATED;
+  const mlBlock = normalizedMode === MODE_ML_BLOCK;
+  // Both reservation modes reserve an absolute window rather than Default's weekly schedule.
+  const reservation = futureDated || mlBlock;
+  // A loaded pool's mode may not be one `allowedModes` offers - a NODE_POOL_MANAGER edits the
+  // Default pools it owns; without an option of its own the Select would show the wire value.
+  const modes = providedModes.includes(normalizedMode)
+    ? providedModes
+    : [...providedModes, normalizedMode];
   const shareable = (poolType || POOL_TYPE_STANDARD) === POOL_TYPE_SHAREABLE;
   return (
     <div>
@@ -248,28 +266,28 @@ function EditHotNodePoolForm ({
       />
       {/* Shown even where there is nothing to choose: the pool's kind is invisible without it. */}
       <ModeControl
-        modes={modeOptions}
-        value={currentMode}
+        modes={modes}
+        value={normalizedMode}
         disabled={disabled || readOnly || modes.length === 1}
         hint={hints.modeHint}
         onChange={value => onChange('mode', value)}
       />
       <div className={classNames(styles.sectionHeader, 'cp-divider', 'bottom')}>
-        <h2>Schedule</h2>
+        <h2>{mlBlock ? 'ML Block' : 'Schedule'}</h2>
       </div>
       {
-        futureDated ? (
+        reservation ? (
           isExistingReservation ? (
             isReservationScheduled(reservationStartDate, reservationEndDate) ? (
-              // Granted window: show as read-only text.
               <ReservationSummary
                 start={reservationStartDate}
                 end={reservationEndDate}
               />
             ) : (
-              // Not yet scheduled: the requested window, read-only. The control itself
-              // carries the notice for the reservation's status.
+              // Shows the originally-requested window; the control itself carries the notice
+              // for the reservation's current status.
               <ReservationScheduleControl
+                mode={mode}
                 start={reservationRequestedStartDate}
                 end={reservationRequestedEndDate}
                 durationDays={reservationCommitmentDurationDays}
@@ -281,8 +299,8 @@ function EditHotNodePoolForm ({
               />
             )
           ) : (
-            // New pool: editable controls.
             <ReservationScheduleControl
+              mode={mode}
               start={commitmentStart}
               end={commitmentEnd}
               durationDays={commitmentDurationDays}
@@ -294,13 +312,54 @@ function EditHotNodePoolForm ({
                 touched.commitmentStart || touched.commitmentEnd ||
                 touched.commitmentDurationDays
               }
-              startHint={hints.searchFromHint}
-              endHint={hints.searchUntilHint}
-              durationHint={hints.commitmentDurationHint}
+              startHint={mlBlock ? hints.mlBlockSearchFromHint : hints.searchFromHint}
+              endHint={mlBlock ? hints.mlBlockSearchUntilHint : hints.searchUntilHint}
+              durationHint={
+                mlBlock ? hints.mlBlockCommitmentDurationHint : hints.commitmentDurationHint
+              }
               onChangeStart={value => onChange('commitmentStart', value)}
               onChangeEnd={value => onChange('commitmentEnd', value)}
               onChangeDuration={value => onChange('commitmentDurationDays', value)}
-            />
+            >
+              {
+                mlBlock ? (
+                  // One wrapper: React 15 has no `Fragment` to hold both controls.
+                  <div>
+                    <RegionSelect
+                      label="Search in region:"
+                      regions={regions}
+                      value={region}
+                      onChange={value => onChange('region', value)}
+                      disabled={disabled || readOnly}
+                      error={validation.region}
+                      touched={touched.region}
+                    />
+                    <CapacityBlockCandidatesControl
+                      candidates={mlBlockCandidates}
+                      instanceTypes={mlBlockInstanceTypes}
+                      instanceTypesPending={mlBlockInstanceTypesPending}
+                      instanceTypesError={mlBlockInstanceTypesError}
+                      offeringsByCandidate={mlBlockOfferingsByCandidate}
+                      fullRefetchPending={mlBlockOfferingsFullRefetchPending}
+                      selectedOfferingId={mlBlockOfferingId}
+                      disabled={disabled}
+                      readOnly={readOnly}
+                      // One error slot: a candidate problem comes first, since it blocks
+                      // picking an offering at all.
+                      error={validation.mlBlockCandidates || validation.mlBlockOffering}
+                      touched={touched.mlBlockCandidates || touched.mlBlockOffering}
+                      onAdd={() => onChange('mlBlockCandidates', {action: 'add'})}
+                      onRemove={id => onChange('mlBlockCandidates', {action: 'remove', id})}
+                      onChange={(id, field, value) => onChange(
+                        'mlBlockCandidates', {action: 'update', id, field, value}
+                      )}
+                      onSelectOffering={offeringId => onChange('mlBlockOffering', offeringId)}
+                      onRetryInstanceTypes={() => onChange('mlBlockInstanceTypesRetry')}
+                    />
+                  </div>
+                ) : null
+              }
+            </ReservationScheduleControl>
           )
         ) : (
           <ScheduleControls
@@ -329,7 +388,7 @@ function EditHotNodePoolForm ({
         <h2>Configuration</h2>
       </div>
       {
-        futureDated ? null : (
+        reservation ? null : (
           <CheckboxControl
             label="Autoscaled:"
             checked={autoscaled}
@@ -342,8 +401,8 @@ function EditHotNodePoolForm ({
       {
         autoscaled ? null : (
           isExistingReservation && !count && reservationInstanceCount != null ? (
-            // The pool's `count` stays 0 until the reservation activates, so the reserved
-            // amount comes from the reservation record until the pool reports nodes.
+            // `count` stays 0 until the reservation is activated, so the reserved amount comes
+            // from the matched record, as the pool card does.
             <div className={styles.formRow}>
               <span className={styles.label}>Nodes count:</span>
               <span>{`${count || 0} out of ${reservationInstanceCount}`}</span>
@@ -354,9 +413,10 @@ function EditHotNodePoolForm ({
               label="Nodes count:"
               value={count}
               onChange={value => onChange('count', value)}
-              // `validateReservationPoolUpdate` rejects a changed `count` on a reservation
-              // pool. Narrower than `readOnly={!isNew}`, so not foldable into it.
-              disabled={disabled || isExistingReservation}
+              // `validateReservationPoolUpdate` rejects a `count` change on a reservation pool -
+              // narrower than `readOnly={!isNew}`, so do not fold it in. An ML Block pool's
+              // count comes from the offering it bought.
+              disabled={disabled || isExistingReservation || mlBlock}
               min={COUNT_MIN_SIZE}
               error={validation.count}
               touched={touched.count}
@@ -365,7 +425,7 @@ function EditHotNodePoolForm ({
         )
       }
       {
-        autoscaled && !futureDated ? (
+        autoscaled && !reservation ? (
           <StringInput
             type="number"
             label="Min Size:"
@@ -381,7 +441,7 @@ function EditHotNodePoolForm ({
         ) : null
       }
       {
-        autoscaled && !futureDated ? (
+        autoscaled && !reservation ? (
           <StringInput
             type="number"
             label="Max Size:"
@@ -397,7 +457,7 @@ function EditHotNodePoolForm ({
         ) : null
       }
       {
-        autoscaled && !futureDated ? (
+        autoscaled && !reservation ? (
           <StringInput
             type="number"
             label="Scale Up Threshold:"
@@ -414,7 +474,7 @@ function EditHotNodePoolForm ({
         ) : null
       }
       {
-        autoscaled && !futureDated ? (
+        autoscaled && !reservation ? (
           <StringInput
             type="number"
             label="Scale Down Threshold:"
@@ -431,7 +491,7 @@ function EditHotNodePoolForm ({
         ) : null
       }
       {
-        autoscaled && !futureDated ? (
+        autoscaled && !reservation ? (
           <StringInput
             type="number"
             label="Scale Step:"
@@ -451,30 +511,33 @@ function EditHotNodePoolForm ({
         regions={regions}
         value={region}
         onChange={value => onChange('region', value)}
-        disabled={disabled || readOnly}
-        error={validation.region}
-        touched={touched.region}
+        // In ML Block mode the "Search in region" control above sets this value instead - but
+        // only for a new pool, which is where that control renders and why the next two lines
+        // test `!isExistingReservation`.
+        disabled={disabled || readOnly || mlBlock}
+        error={mlBlock && !isExistingReservation ? undefined : validation.region}
+        touched={mlBlock && !isExistingReservation ? undefined : touched.region}
       />
       <PriceTypeSelect
         priceTypes={priceTypes}
         currentProvider={currentProvider}
         value={spot}
         onChange={value => onChange('spot', value)}
-        // `validateReservationPoolUpdate` rejects a changed `priceType` on a reservation
-        // pool, and `NodePoolValidator` rejects SPOT for one at all - leaving On-demand as
-        // the only legal value in future-dated mode, hence both conjuncts.
+        // `validateReservationPoolUpdate` rejects a `priceType` change on a reservation pool,
+        // and SPOT being rejected outright leaves On-demand the only value in either mode.
         disabled={
           disabled || allowedInstanceTypesPending || readOnly ||
-          isExistingReservation || futureDated
+          isExistingReservation || reservation
         }
-        futureDated={futureDated}
+        reservation={reservation}
       />
       <InstanceTypeSelect
         instanceTypes={instanceTypes}
         allowedInstanceTypes={allowedInstanceTypes}
         value={instanceType}
         onChange={value => onChange('instanceType', value)}
-        disabled={disabled || allowedInstanceTypesPending || readOnly}
+        // ML Block mode fills this from the selected offering, never from the user.
+        disabled={disabled || allowedInstanceTypesPending || readOnly || mlBlock}
         error={validation.instanceType}
         touched={touched.instanceType}
       />
@@ -575,8 +638,7 @@ EditHotNodePoolForm.propTypes = {
   reservationStatus: PropTypes.string,
   regions: PropTypes.array,
   instanceTypes: PropTypes.array,
-  // MobX wraps a Remote's resolved value in an ObservableArray, which fails a
-  // strict PropTypes.array (Array.isArray) check despite behaving as one.
+  // MobX wraps a `Remote`'s value in an ObservableArray, which fails `PropTypes.array`.
   allowedInstanceTypes: PropTypes.oneOfType([PropTypes.array, PropTypes.object]),
   allowedInstanceTypesPending: PropTypes.bool,
   priceTypes: PropTypes.array,
@@ -584,6 +646,13 @@ EditHotNodePoolForm.propTypes = {
   roles: PropTypes.object,
   allowedModes: PropTypes.arrayOf(PropTypes.string),
   saveError: PropTypes.string,
+  // MobX wraps a `Remote`'s value in an ObservableArray, which fails `PropTypes.array`.
+  mlBlockInstanceTypes: PropTypes.oneOfType([PropTypes.array, PropTypes.object]),
+  mlBlockInstanceTypesPending: PropTypes.bool,
+  mlBlockInstanceTypesError: PropTypes.string,
+  mlBlockOfferingsByCandidate: PropTypes.object,
+  mlBlockOfferingsFullRefetchPending: PropTypes.bool,
+  mlBlockOfferingId: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
   onChange: PropTypes.func
 };
 

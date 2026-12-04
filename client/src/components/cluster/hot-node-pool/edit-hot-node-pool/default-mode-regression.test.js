@@ -30,10 +30,10 @@ import {
 } from '@test';
 import EditHotNodePool from './index';
 import {getValidationErrors, buildPoolPayload, buildSchedulePayload} from './helpers';
-import {COMMITMENT_DATE_TIME_FORMAT} from './constants';
+import {COMMITMENT_DATE_ONLY_FORMAT} from './constants';
 
-// Now-relative fixtures: see helpers.test.js for why a fixed past date no longer works.
-const inDays = (days) => moment().add(days, 'days').format(COMMITMENT_DATE_TIME_FORMAT);
+// The backend's lead-time and duration rules are relative to "now", so fixtures use offsets.
+const inDays = (days) => moment().add(days, 'days').format(COMMITMENT_DATE_ONLY_FORMAT);
 
 const loaded = (value) => observable({loaded: true, pending: false, value});
 
@@ -104,7 +104,7 @@ function fullPool (overrides = {}) {
   };
 }
 
-// Shaped exactly like the values object `EditHotNodePool`'s state produces.
+// Matches what `EditHotNodePool`'s own state produces, client-only fields included.
 function baseValues (overrides = {}) {
   return {
     disk: 50,
@@ -131,12 +131,12 @@ function baseValues (overrides = {}) {
   };
 }
 
-// Mounting always fires an AllowedInstanceTypes request, so this waits for it: a `.then()`
-// resolving after `stubApi()` is torn down leaks a network-access rejection into the next
-// test. One `handle()` rather than a `reply()` per case - `stubApi` keeps the first handler
-// registered for a pattern, so a second would never be reached.
+// Waits for the mount's AllowedInstanceTypes request: a `.then()` resolving after `stubApi()`
+// is torn down leaks a network-access rejection into the next test.
 async function renderPool (props = {}, instanceTypesForCall = () => instanceAllowedPayload) {
   const api = stubApi();
+  // `stubApi` matches only the first-registered handler for a pattern, so a second `reply()`
+  // here would be shadowed.
   api.handle(/\/cluster\/instance\/allowed/, (call) => ({
     status: 'OK',
     payload: instanceTypesForCall(call)
@@ -145,6 +145,8 @@ async function renderPool (props = {}, instanceTypesForCall = () => instanceAllo
     <EditHotNodePool visible disabled={false} currentUserName="USER1" {...props} />,
     stores()
   );
+  // Mounting always fires this request; awaiting it stops its `.then()` from rejecting after
+  // `stubApi` tears down.
   await waitFor(() => expect(api.calls.length).toBeGreaterThan(0));
   await flushPromises();
   return {...result, api};
@@ -335,7 +337,7 @@ describe('rendered Default-mode control set is unchanged', () => {
 
     [
       'Mode:',
-      // Pool type applies in every mode, so it is offered in Default mode too.
+      // Pool type applies in every mode, Default included.
       'Pool type:',
       'Pool name:',
       'Autoscaled:',
@@ -388,8 +390,7 @@ describe('edit-mode round trip is byte-identical', () => {
       dockerImages: ['registry.com/group/image:1'],
       instanceType: 'm5.xlarge',
       name: 'my-pool',
-      // poolType is sent for every pool; fullPool() carries none of its own,
-      // so the form falls back to Standard.
+      // Sent for every pool; `fullPool()` carries none, so the form falls back to Standard.
       poolType: 'STANDARD',
       priceType: 'SPOT',
       regionId: 1,

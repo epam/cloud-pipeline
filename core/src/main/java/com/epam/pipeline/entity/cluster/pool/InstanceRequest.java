@@ -28,4 +28,11 @@ public class InstanceRequest {
     private Map<String, String> runtimeParameters;
     private String requestedImage;
     private Map<String, String> tags;
+
+    /**
+     * The node pool this request is bound to via {@code CP_CAP_POOL_ID}, if any. Unlike
+     * {@link RunInstance#getPoolId()} on {@link #instance}, which records the pool a node actually
+     * came from once assigned, this is the pool the request itself may only ever be satisfied from.
+     */
+    private Long requiredPoolId;
 }

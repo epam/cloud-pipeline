@@ -65,7 +65,7 @@ import java.util.stream.Stream;
 
 @Service
 @Slf4j
-@ConditionalOnProperty(name = "monitoring.backend", havingValue = "elastic")
+@ConditionalOnProperty(name = "monitoring.backend", havingValue = "elastic", matchIfMissing = true)
 public class ESMonitoringManager implements UsageMonitoringManager {
 
     private static final ELKUsageMetric[] MONITORING_METRICS = {ELKUsageMetric.CPU, ELKUsageMetric.MEM,
