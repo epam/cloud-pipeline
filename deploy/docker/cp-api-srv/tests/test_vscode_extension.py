@@ -14,7 +14,7 @@
 
 # Covers configure_vscode_extension of "init-api": the VS Code extension bundled into the API jar as
 # cloud-pipeline-remote.<version>.vsix is published as <name>-remote.<version>.vsix, with <name>-remote.vsix
-# linked to it, and the update URL inside the package is the unversioned one.
+# linked to it; the update URL inside the package is the unversioned one, and both URLs are exported for the API.
 # Needs bash, zip, unzip and GNU sed (the image's tools), e.g. in a python:3 Linux container.
 # Run with `python3 -m unittest discover -s tests` from inside deploy/docker/cp-api-srv.
 
@@ -28,6 +28,7 @@ import zipfile
 THIS_DIR = os.path.dirname(os.path.abspath(__file__))
 INIT_SCRIPT = os.path.join(os.path.dirname(THIS_DIR), 'init-api')
 FUNCTION_START = 'function configure_vscode_extension() {'
+BASE_URL = 'https://cp.example.com:443/pipeline/'
 VERSION = '0.16.0.1111.0123456789abcdef0123456789abcdef01234567'
 ENV_EXAMPLE = ('# CLOUD_PIPELINE_DEFAULT_API_URL=https://example.com/pipeline/restapi\n'
                '# CLOUD_PIPELINE_BRAND_NAME=My Brand\n'
@@ -81,12 +82,19 @@ class ConfigureVscodeExtensionTest(unittest.TestCase):
                    CP_API_SRV_EXTERNAL_HOST='cp.example.com',
                    CP_API_SRV_EXTERNAL_PORT='443',
                    CP_API_SRV_STATIC_DIR=self.static_dir)
-        env.pop('VSC_EXTENSION_NAME', None)
+        for name in ('VSC_EXTENSION_NAME', 'CP_API_VSC_EXTENSION_URL_FULL', 'CP_API_VSC_EXTENSION_URL_SHORT'):
+            env.pop(name, None)
         if brand:
             env['VSC_EXTENSION_NAME'] = brand
-        script = '%s\nconfigure_vscode_extension "$1" "$2"' % _extract_function()
+        script = ('%s\nconfigure_vscode_extension "$1" "$2"\n'
+                  'echo "URL_FULL=$CP_API_VSC_EXTENSION_URL_FULL"\n'
+                  'echo "URL_SHORT=$CP_API_VSC_EXTENSION_URL_SHORT"') % _extract_function()
         return subprocess.run(['bash', '-c', script, 'init-api', self.jar, self.static_dir],
                               env=env, check=True, capture_output=True, text=True)
+
+    def _exported_urls(self, result):
+        lines = result.stdout.splitlines()
+        return [line.split('=', 1)[1] for line in lines if line.startswith(('URL_FULL=', 'URL_SHORT='))]
 
     def _published(self):
         return sorted(name for name in os.listdir(self.static_dir) if name.endswith('.vsix'))
@@ -97,8 +105,10 @@ class ConfigureVscodeExtensionTest(unittest.TestCase):
 
     def test_versioned_file_with_fixed_name_linked_to_it(self):
         self._build_jar('cloud-pipeline-remote.%s.vsix' % VERSION)
-        self._configure()
+        result = self._configure()
         versioned = 'cloud-pipeline-remote.%s.vsix' % VERSION
+        self.assertEqual([BASE_URL + versioned, BASE_URL + 'cloud-pipeline-remote.vsix'],
+                         self._exported_urls(result))
         self.assertEqual(sorted(['cloud-pipeline-remote.vsix', versioned]), self._published())
         link = os.path.join(self.static_dir, 'cloud-pipeline-remote.vsix')
         self.assertTrue(os.path.islink(link))
@@ -112,8 +122,9 @@ class ConfigureVscodeExtensionTest(unittest.TestCase):
 
     def test_branded_versioned_file_with_fixed_name_linked_to_it(self):
         self._build_jar('cloud-pipeline-remote.%s.vsix' % VERSION)
-        self._configure(brand='My Brand')
+        result = self._configure(brand='My Brand')
         versioned = 'my-brand-remote.%s.vsix' % VERSION
+        self.assertEqual([BASE_URL + versioned, BASE_URL + 'my-brand-remote.vsix'], self._exported_urls(result))
         self.assertEqual(sorted(['my-brand-remote.vsix', versioned]), self._published())
         self.assertEqual(versioned, os.readlink(os.path.join(self.static_dir, 'my-brand-remote.vsix')))
         env = self._read('my-brand-remote.vsix', 'extension/.env')
@@ -124,7 +135,8 @@ class ConfigureVscodeExtensionTest(unittest.TestCase):
 
     def test_unversioned_bundle_published_under_fixed_name_only(self):
         self._build_jar('cloud-pipeline-remote.vsix')
-        self._configure()
+        result = self._configure()
+        self.assertEqual([BASE_URL + 'cloud-pipeline-remote.vsix'] * 2, self._exported_urls(result))
         self.assertEqual(['cloud-pipeline-remote.vsix'], self._published())
         self.assertFalse(os.path.islink(os.path.join(self.static_dir, 'cloud-pipeline-remote.vsix')))
 
@@ -133,6 +145,7 @@ class ConfigureVscodeExtensionTest(unittest.TestCase):
         result = self._configure()
         self.assertEqual([], self._published())
         self.assertIn('VS Code extension is not found', result.stdout)
+        self.assertEqual(['', ''], self._exported_urls(result))
 
 
 if __name__ == '__main__':
