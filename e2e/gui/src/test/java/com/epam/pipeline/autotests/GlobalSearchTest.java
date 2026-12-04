@@ -314,6 +314,8 @@ public class GlobalSearchTest extends AbstractSeveralPipelineRunningTest impleme
     @Test(dependsOnMethods = {"searchForPipelineWithRuns"})
     @TestCase(value = {"EPMCMBIBPC-2663"})
     public void searchForPipelineRun() {
+        // the completed run of 2662 is in the index
+        awaitFound(format("%s AND status:SUCCESS", testRunID), "PIPELINE_RUN");
         home();
         search()
                 .click(RUNS)
@@ -337,6 +339,8 @@ public class GlobalSearchTest extends AbstractSeveralPipelineRunningTest impleme
     @Test(dependsOnMethods = {"searchForPipelineWithRuns"})
     @TestCase(value = {"EPMCMBIBPC-2665"})
     public void searchForPipelineRunByID() {
+        // the completed run of 2662 is in the index
+        awaitFound(format("%s AND status:SUCCESS", testRunID), "PIPELINE_RUN");
         home();
         search()
                 .search(testRunID)
