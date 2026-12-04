@@ -141,7 +141,7 @@ public class CapacityReservationApprovalService {
             return CapacityReservationStatus.APPROVED;
         }
 
-        if (authManager.isAdmin() && !applyPoliciesToAdmins()) {
+        if (authManager.isAdmin() && !needToApplyPoliciesToAdmins()) {
             log.debug("Capacity reservation for node pool {} auto-approved: requester is an administrator",
                     reservation.getNodePoolId());
             reservation.setStatusReason(messageHelper.getMessage(
@@ -205,7 +205,7 @@ public class CapacityReservationApprovalService {
      * Whether an administrator's own request is still put to the policies rather than auto-approved, per
      * {@code cluster.capacity.reservation.policies.admin.enabled}.
      */
-    private boolean applyPoliciesToAdmins() {
+    private boolean needToApplyPoliciesToAdmins() {
         return Optional.ofNullable(
                 preferenceManager.getPreference(SystemPreferences.CLUSTER_CAPACITY_RESERVATION_POLICIES_ADMIN_ENABLED)
         ).orElse(false);
