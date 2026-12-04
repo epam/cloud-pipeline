@@ -871,22 +871,33 @@ class EditHotNodePool extends React.Component {
     });
   };
 
+  // Info wins when errors sit on more than one tab: it holds the required fields a refused
+  // save is usually about.
+  tabHoldingValidationError = () => {
+    const {validation, activeTab} = this.state;
+    const failed = Object.keys(validation).filter((key) => validation[key]);
+    if (failed.some((key) => key !== 'launchConfig' && key !== 'amiConfiguration')) {
+      return TAB_INFO;
+    }
+    if (validation.launchConfig) {
+      return TAB_LAUNCH_CONFIG;
+    }
+    if (validation.amiConfiguration) {
+      return TAB_AMI_CONFIGURATION;
+    }
+    return activeTab;
+  };
+
   // Awaits the caller's answer: the modal stays open on a refusal, so the form the user
   // filled in survives it, and closing is the caller's own job on success.
   onSave = async () => {
     const {onSave} = this.props;
-    const {valid, validation, activeTab} = this.state;
+    const {valid} = this.state;
     if (!valid) {
-      // An error on a field behind a tab is invisible unless that tab becomes active;
-      // Info holds no JSON field, so an Info-only error leaves the tab alone.
-      let nextActiveTab = activeTab;
-      if (validation.launchConfig) {
-        nextActiveTab = TAB_LAUNCH_CONFIG;
-      } else if (validation.amiConfiguration) {
-        nextActiveTab = TAB_AMI_CONFIGURATION;
-      }
       this.setState({
-        activeTab: nextActiveTab,
+        // A refused validation raises no notification, so an error behind another tab
+        // would make the button look dead.
+        activeTab: this.tabHoldingValidationError(),
         touched: {
           instanceType: true,
           disk: true,
@@ -992,8 +1003,8 @@ class EditHotNodePool extends React.Component {
     if (key === 'poolType') {
       newState.launchConfig = initialLaunchConfig;
       newState.touched = {...newState.touched, launchConfig: false};
-      // Leaving the tab's own field no longer shown behind it - antd 2 renders an empty
-      // body rather than falling back on its own.
+      // A safety net: Pool type sits on the Info tab, so nobody reaches this from the
+      // Launch configuration tab today, and antd 2 would render an empty body if they did.
       if (value !== POOL_TYPE_SHAREABLE && this.state.activeTab === TAB_LAUNCH_CONFIG) {
         newState.activeTab = TAB_INFO;
       }
@@ -1344,7 +1355,6 @@ class EditHotNodePool extends React.Component {
         mlBlockOfferingsByCandidate={mlBlockOfferingsByCandidate}
         mlBlockOfferingsFullRefetchPending={mlBlockOfferingsFullRefetchPending}
         mlBlockOfferingId={mlBlockOfferingId}
-        // A prop, not a read inside the form, so a form test can render both states.
         mlBlockCreationDisabledInDevelopment={mlBlockCreationDisabledInDevelopment()}
         onChange={this.onChangeField}
       />

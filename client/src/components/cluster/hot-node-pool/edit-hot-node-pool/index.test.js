@@ -1369,8 +1369,7 @@ describe('the modal\'s tabs', () => {
       expect(screen.queryByText('Launch configuration')).not.toBeInTheDocument();
     });
 
-  // antd 2 shows an empty body for an activeKey with no matching pane, so leaving the tab
-  // active is not an option - `onPoolKindChange` resets it to Info instead.
+  // antd 2 shows an empty body for an activeKey whose pane is gone.
   test('the active tab falls back to Info once the Launch configuration tab it was on ' +
    'disappears', async () => {
     await renderPool();
@@ -1387,8 +1386,7 @@ describe('the modal\'s tabs', () => {
     expect(tabIsActive('Pool name:')).toBe(true);
   });
 
-  // `onSave`'s invalid branch sets every `touched` flag, which is what surfaces a validation
-  // error - one behind a tab is invisible unless that tab becomes active too.
+  // A validation error renders inside its own tab's pane, hidden until that tab is active.
   test('an invalid save switches to the AMI Configuration tab when only it holds an error',
     async () => {
       const onSave = fn();
@@ -1448,6 +1446,22 @@ describe('the modal\'s tabs', () => {
     expect(tabIsActive('Launch configuration:')).toBe(true);
     expect(tabIsActive('AMI Configuration:')).toBe(false);
   });
+
+  // A refused validation raises no notification of its own.
+  test('an invalid save switches back to Info when an Info field holds the error',
+    async () => {
+      const onSave = fn();
+      await renderPool({onSave});
+
+      await openAmiConfigurationTab();
+      await change(within(row('AMI Configuration:')).getByRole('textbox'), '{"a": 1}');
+
+      await click(screen.getByText('CREATE'));
+
+      expect(onSave).not.toHaveBeenCalled();
+      expect(tabIsActive('Pool name:')).toBe(true);
+      expect(screen.getByText('Name is required')).toBeInTheDocument();
+    });
 
   test('both tabs stay available on a future-dated reservation pool', async () => {
     await renderPool({pool: reservationPool({poolType: 'SHAREABLE_NODE'})});

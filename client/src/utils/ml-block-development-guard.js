@@ -25,12 +25,14 @@ export function mlBlockCreationDisabledInDevelopment () {
   return DEVELOPMENT_ENVIRONMENTS.indexOf(process.env.NODE_ENV) >= 0;
 }
 
-// True for the one request an ML Block purchase sends: `buildPoolPayload` attaches
-// `capacityReservationRequest` with this reservation type on create only.
-// An offering id counts on its own - it is the field only a capacity block carries, and the
-// purchase must not go through because the type was left out.
+// The backend `CapacityReservationType` value, repeated rather than imported from the pool
+// form's constants, so this guard does not depend on a component.
+const RESERVATION_TYPE_CAPACITY_BLOCK = 'CAPACITY_BLOCK';
+
+// `buildPoolPayload` attaches `capacityReservationRequest` on create only. An offering id
+// counts on its own: no other kind of reservation carries one.
 export function isMlBlockCreationPayload (body) {
   const request = (body || {}).capacityReservationRequest || {};
-  return request.reservationType === 'CAPACITY_BLOCK' ||
+  return request.reservationType === RESERVATION_TYPE_CAPACITY_BLOCK ||
     Boolean(request.capacityBlockOfferingId);
 }

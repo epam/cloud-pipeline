@@ -18,8 +18,7 @@ import {stubApi} from '@test';
 import {ML_BLOCK_DEVELOPMENT_MODE_ERROR} from '../../utils/ml-block-development-guard';
 import HotNodePoolUpdate from './HotNodePoolUpdate';
 
-// The unit suite runs with NODE_ENV=test, so the guard is live here - this is the
-// requirement that a UI unit test cannot create an ML Block pool, asserted directly.
+// The unit suite runs with NODE_ENV=test, so the guard is live here.
 
 test('HotNodePoolUpdate rejects an ML Block capacity-reservation payload and sends nothing',
   async () => {

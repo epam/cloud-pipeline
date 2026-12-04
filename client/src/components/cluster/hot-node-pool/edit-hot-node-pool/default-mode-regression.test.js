@@ -358,7 +358,6 @@ describe('rendered Default-mode control set is unchanged', () => {
     expect(screen.getByText('CREATE')).toBeInTheDocument();
     expect(screen.getByText('CANCEL')).toBeInTheDocument();
 
-    // AMI Configuration and Launch configuration moved out to their own tabs.
     [
       'Search from:',
       'Duration (days):',
