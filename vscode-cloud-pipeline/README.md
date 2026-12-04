@@ -38,6 +38,17 @@ The list **updates automatically** so you can see when something finishes starti
 
 ---
 
+## Launch profiles
+
+**Start New Run** offers your launch profiles after you pick the tool version. A launch profile is a named set of launch settings — instance type, disk, price type, region, parameters. Make them in the GUI, at **Settings** → **My Profile** → **LAUNCH PROFILES**.
+
+- A picked profile overrides the tool settings with every value it sets, except the docker image. Its parameters are added to the tool's, and replace those of the same name.
+- A profile made in the GUI holds the run capabilities as parameters (`CP_CAP_SGE`, `CP_CAP_SPARK`, `CP_CAP_SLURM`, `CP_CAP_KUBE`, `CP_CAP_AUTOSCALE`), turned off unless the profile turns them on. So it also turns off such a capability the tool sets.
+- Pick **Tool configuration** to launch with the tool settings.
+- If you have no launch profiles, the extension does not ask.
+
+---
+
 ## Folder opened on connect
 
 The remote window opens the folder in the run's **`CP_VSCODE_WORKSPACE_DIR`** parameter, for any user, if it is an absolute path to a folder that user can open. Set it at launch, or as a default parameter of a tool, for example to open a project folder in the image. Do not point it into a mounted data storage (under `/cloud-data`): the settings below do not apply inside it, so search there is very slow again.
@@ -75,6 +86,16 @@ So on **Connect**, the extension adds these settings to the run's **Remote [SSH]
 
 ---
 
+## Updates and version
+
+The extension downloaded from the platform checks every 10 minutes whether the platform has another build of it. If it has, the extension offers to install it, and then to reload the window. It offers an update once per window.
+
+**Cloud Pipeline: Check for Updates** checks the platform at once and says what it found: an update to install, that the extension is up to date, or why it cannot check. It offers an update even after you picked **Later**.
+
+**Cloud Pipeline: Show Version** shows the version of the extension: the platform version and the commit it was built from.
+
+---
+
 ## Development
 
-Node 20 and `npm ci` in this directory. `npm run compile` builds the extension into `out/`, `npm test` builds it and runs the unit tests under `src/test/` with the Node test runner. A tested module must not import `vscode`, which is only available inside the editor.
+Node 20 and `npm ci` in this directory. `npm run compile` builds the extension into `out/`, `npm test` builds it and runs the unit tests under `src/test/` with the Node test runner. The `vscode` module is only available inside the editor: a test of a module that imports it loads `src/test/support/registerVscodeStub` first, and the stub in `src/test/support/vscode.ts` holds the part of the API the tested code calls.

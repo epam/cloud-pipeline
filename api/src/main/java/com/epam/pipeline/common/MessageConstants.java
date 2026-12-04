@@ -452,11 +452,6 @@ public final class MessageConstants {
     public static final String ERROR_SCALING_LOCAL_CLUSTER = "cluster.local.scaling.error";
     public static final String ERROR_DNS_LOCAL_CLUSTER = "cluster.local.dns.error";
 
-    //CAdvicer
-    public static final String DEBUG_SEND_CADVISOR_REQUEST = "cadvisor.send.request";
-    public static final String DEBUG_RECEIVE_CADVISOR_RESPONSE = "cadvisor.receive.response";
-    public static final String CADVISOR_STATS_REPORTS_NOT_SUPPORTED = "cadvisor.reports.not.supported";
-
     // Users
     public static final String ERROR_USER_ID_NOT_FOUND = "user.id.not.found";
     public static final String ERROR_USER_LIST_EMPTY = "user.list.is.empty";
@@ -804,6 +799,8 @@ public final class MessageConstants {
             "error.capacity.reservation.type.not.supported";
     public static final String ERROR_CAPACITY_RESERVATION_OFFERING_ID_REQUIRED =
             "error.capacity.reservation.offering.id.required";
+    public static final String ERROR_CAPACITY_RESERVATION_OFFERING_MISMATCH =
+            "error.capacity.reservation.offering.mismatch";
     public static final String ERROR_CAPACITY_RESERVATION_DATES_REQUIRED =
             "error.capacity.reservation.dates.required";
     public static final String ERROR_CAPACITY_RESERVATION_START_DATE_IN_PAST =
@@ -826,6 +823,16 @@ public final class MessageConstants {
             "error.capacity.reservation.platform.not.supported";
     public static final String ERROR_CAPACITY_RESERVATION_FAMILY_NOT_SUPPORTED =
             "error.capacity.reservation.family.not.supported";
+    public static final String ERROR_CAPACITY_RESERVATION_FALLBACK_NOT_SUPPORTED =
+            "error.capacity.reservation.fallback.not.supported";
+    public static final String ERROR_CAPACITY_RESERVATION_FALLBACK_INSTANCE_TYPE_REQUIRED =
+            "error.capacity.reservation.fallback.instance.type.required";
+    public static final String ERROR_CAPACITY_RESERVATION_FALLBACK_INSTANCE_COUNT_REQUIRED =
+            "error.capacity.reservation.fallback.instance.count.required";
+    public static final String ERROR_CAPACITY_RESERVATION_FALLBACK_CANDIDATES_EXCEEDS_LIMIT =
+            "error.capacity.reservation.fallback.candidates.exceeds.limit";
+    public static final String ERROR_CAPACITY_RESERVATION_INSTANCE_TYPE_NOT_FOUND =
+            "error.capacity.reservation.instance.type.not.found";
     public static final String ERROR_CAPACITY_BLOCK_OFFERING_REGION_REQUIRED =
             "error.capacity.block.offering.region.required";
     public static final String ERROR_CAPACITY_BLOCK_OFFERING_INSTANCE_TYPE_REQUIRED =
@@ -836,6 +843,10 @@ public final class MessageConstants {
             "error.capacity.block.offering.duration.required";
     public static final String ERROR_CAPACITY_BLOCK_OFFERING_START_DATE_REQUIRED =
             "error.capacity.block.offering.start.date.required";
+    public static final String ERROR_CAPACITY_BLOCK_OFFERING_CANDIDATES_REQUIRED =
+            "error.capacity.block.offering.candidates.required";
+    public static final String ERROR_CAPACITY_BLOCK_OFFERING_CANDIDATES_EXCEEDS_LIMIT =
+            "error.capacity.block.offering.candidates.exceeds.limit";
     public static final String ERROR_CAPACITY_BLOCK_RESOURCE_TYPE_NOT_SUPPORTED =
             "error.capacity.block.resource.type.not.supported";
     public static final String ERROR_CAPACITY_BLOCK_EXTENSION_NOT_FOUND =
@@ -1070,6 +1081,11 @@ public final class MessageConstants {
             "error.async.task.transition.not.allowed";
     public static final String ERROR_ASYNC_TASK_CHANGED_MEANWHILE = "error.async.task.changed.meanwhile";
     public static final String ERROR_ASYNC_TASK_ALREADY_FINISHED = "error.async.task.already.finished";
+    public static final String ERROR_ASYNC_TASK_NOT_RUNNING = "error.async.task.not.running";
+    public static final String ERROR_ASYNC_TASK_ERROR_MESSAGE_REQUIRED =
+            "error.async.task.error.message.required";
+    public static final String ERROR_ASYNC_TASK_RETRIED = "error.async.task.retried";
+    public static final String ERROR_ASYNC_TASK_RETRY_LIMIT_REACHED = "error.async.task.retry.limit.reached";
     public static final String ERROR_ASYNC_TASK_RESULT_INVALID = "error.async.task.result.invalid";
     public static final String ERROR_ASYNC_TASK_PAYLOAD_TYPE_MISMATCH =
             "error.async.task.payload.type.mismatch";

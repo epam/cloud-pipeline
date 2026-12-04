@@ -45,6 +45,8 @@ public class KubernetesManagerContainerIdTest {
     private static final String DIGEST_IMAGE = "registry:443/group/tool@sha256:digest";
     private static final String ANOTHER_IMAGE = "registry:443/group/another:latest";
     private static final String ANOTHER_NAME = "sidecar";
+    private static final String DOCKER_PREFIX = "docker://";
+    private static final String CONTAINERD_PREFIX = "containerd://";
 
     private final KubernetesManager kubernetesManager = spy(new KubernetesManager());
     private final KubernetesClient client = mock(KubernetesClient.class);
@@ -57,37 +59,67 @@ public class KubernetesManagerContainerIdTest {
 
     @Test
     public void shouldFindContainerOfPodPinnedToDigestByName() {
-        mockPod(containerStatus(KubernetesConstants.PIPELINE_CONTAINER_NAME, DIGEST_IMAGE));
+        mockPod(containerStatus(KubernetesConstants.PIPELINE_CONTAINER_NAME, DIGEST_IMAGE,
+                DOCKER_PREFIX + CONTAINER_ID));
 
         assertEquals(CONTAINER_ID, kubernetesManager.getContainerIdFromKubernetesPod(POD_ID, TAG_IMAGE));
     }
 
     @Test
     public void shouldFindContainerOfPodWithTagByName() {
-        mockPod(containerStatus(KubernetesConstants.PIPELINE_CONTAINER_NAME, TAG_IMAGE));
+        mockPod(containerStatus(KubernetesConstants.PIPELINE_CONTAINER_NAME, TAG_IMAGE, DOCKER_PREFIX + CONTAINER_ID));
 
         assertEquals(CONTAINER_ID, kubernetesManager.getContainerIdFromKubernetesPod(POD_ID, TAG_IMAGE));
     }
 
     @Test
     public void shouldFindContainerWithAnotherNameByImage() {
-        mockPod(containerStatus(ANOTHER_NAME, TAG_IMAGE));
+        mockPod(containerStatus(ANOTHER_NAME, TAG_IMAGE, DOCKER_PREFIX + CONTAINER_ID));
 
         assertEquals(CONTAINER_ID, kubernetesManager.getContainerIdFromKubernetesPod(POD_ID, TAG_IMAGE));
     }
 
     @Test
     public void shouldNotFindContainerWithAnotherNameAndImage() {
-        mockPod(containerStatus(ANOTHER_NAME, ANOTHER_IMAGE));
+        mockPod(containerStatus(ANOTHER_NAME, ANOTHER_IMAGE, DOCKER_PREFIX + CONTAINER_ID));
 
         assertNull(kubernetesManager.getContainerIdFromKubernetesPod(POD_ID, TAG_IMAGE));
     }
 
-    private ContainerStatus containerStatus(final String name, final String image) {
+    @Test
+    public void shouldStripContainerdPrefix() {
+        mockPod(containerStatus(KubernetesConstants.PIPELINE_CONTAINER_NAME, TAG_IMAGE,
+                CONTAINERD_PREFIX + CONTAINER_ID));
+
+        assertEquals(CONTAINER_ID, kubernetesManager.getContainerIdFromKubernetesPod(POD_ID, TAG_IMAGE));
+    }
+
+    @Test
+    public void shouldPassThroughContainerIdWithNoPrefix() {
+        mockPod(containerStatus(KubernetesConstants.PIPELINE_CONTAINER_NAME, TAG_IMAGE, CONTAINER_ID));
+
+        assertEquals(CONTAINER_ID, kubernetesManager.getContainerIdFromKubernetesPod(POD_ID, TAG_IMAGE));
+    }
+
+    @Test
+    public void shouldPassThroughEmptyContainerId() {
+        mockPod(containerStatus(KubernetesConstants.PIPELINE_CONTAINER_NAME, TAG_IMAGE, ""));
+
+        assertEquals("", kubernetesManager.getContainerIdFromKubernetesPod(POD_ID, TAG_IMAGE));
+    }
+
+    @Test
+    public void shouldPassThroughNullContainerId() {
+        mockPod(containerStatus(KubernetesConstants.PIPELINE_CONTAINER_NAME, TAG_IMAGE, null));
+
+        assertNull(kubernetesManager.getContainerIdFromKubernetesPod(POD_ID, TAG_IMAGE));
+    }
+
+    private ContainerStatus containerStatus(final String name, final String image, final String containerId) {
         return new ContainerStatusBuilder()
                 .withName(name)
                 .withImage(image)
-                .withContainerID("docker://" + CONTAINER_ID)
+                .withContainerID(containerId)
                 .build();
     }
 

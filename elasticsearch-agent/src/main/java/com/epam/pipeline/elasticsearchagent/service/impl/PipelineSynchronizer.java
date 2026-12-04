@@ -84,6 +84,7 @@ public class PipelineSynchronizer implements ElasticsearchSynchronizer {
             final @Value("${sync.pipeline-code.index.name}") String pipelineCodeIndexName,
             final @Value("${sync.pipeline-code.index.paths}") String pipelineFileIndexPaths,
             final @Value("${sync.pipeline-code.bulk.insert.size}") Integer bulkInsertSize,
+            final @Value("${sync.bulk.request.max.size:10485760}") long bulkRequestMaxSize,
             final CloudPipelineAPIClient cloudPipelineAPIClient,
             final ElasticsearchServiceClient elasticsearchServiceClient,
             final ElasticIndexService indexService,
@@ -107,7 +108,7 @@ public class PipelineSynchronizer implements ElasticsearchSynchronizer {
         PipelineIdConverter idConverter = new PipelineIdConverter(indexPrefix + pipelineIndexName,
                 indexPrefix + pipelineCodeIndexName);
         this.requestSender = new BulkRequestSender(
-                elasticsearchClient, bulkResponsePostProcessor, idConverter, bulkInsertSize);
+                elasticsearchClient, bulkResponsePostProcessor, idConverter, bulkInsertSize, bulkRequestMaxSize);
     }
 
     @Override
@@ -126,19 +127,34 @@ public class PipelineSynchronizer implements ElasticsearchSynchronizer {
             return;
         }
 
-        Stream.of(pipelineEvents, pipelineCodeEvents)
-                .flatMap(Collection::stream)
-                .collect(Collectors.groupingBy(PipelineEvent::getObjectId))
-                .forEach((id, events) -> synchronizePipelineEvents(id, events, syncStart));
+        final int failed;
+        try {
+            failed = Stream.of(pipelineEvents, pipelineCodeEvents)
+                    .flatMap(Collection::stream)
+                    .collect(Collectors.groupingBy(PipelineEvent::getObjectId))
+                    .entrySet().stream()
+                    .mapToInt(entry -> synchronizePipelineEvents(entry.getKey(), entry.getValue(), syncStart))
+                    .sum();
+        } catch (BulkRequestSender.ElasticsearchUnavailableException e) {
+            log.error("Stopped {} and {} synchronization: {}", PipelineEvent.ObjectType.PIPELINE,
+                    PipelineEvent.ObjectType.PIPELINE_CODE, e.getMessage());
+            return;
+        }
 
+        if (failed > 0) {
+            log.warn("Finished {} and {} synchronization with {} errors.",
+                    PipelineEvent.ObjectType.PIPELINE, PipelineEvent.ObjectType.PIPELINE_CODE, failed);
+            return;
+        }
         log.debug("Successfully finished {} and {} synchronization.", PipelineEvent.ObjectType.PIPELINE,
                 PipelineEvent.ObjectType.PIPELINE_CODE);
     }
 
     @SuppressWarnings("PMD.AvoidCatchingGenericException")
-    private void synchronizePipelineEvents(final Long pipelineId,
-                                           final List<PipelineEvent> events,
-                                           final LocalDateTime syncStart) {
+    private int synchronizePipelineEvents(final Long pipelineId,
+                                          final List<PipelineEvent> events,
+                                          final LocalDateTime syncStart) {
+        int failed = 0;
         try {
             final String indexNameForPipeline = indexPrefix + pipelineIndexName;
             final String indexNameForPipelineCode = String.format(
@@ -148,18 +164,22 @@ public class PipelineSynchronizer implements ElasticsearchSynchronizer {
                     indexNameForPipeline, indexNameForPipelineCode);
             indexService.createIndexIfNotExist(indexNameForPipeline, pipelineIndexMappingFile);
             if (CollectionUtils.isNotEmpty(pipelineRequests.getPipelineRequests())) {
-                requestSender.indexDocuments(indexNameForPipeline,
+                failed += requestSender.indexDocuments(indexNameForPipeline,
                         Arrays.asList(PipelineEvent.ObjectType.PIPELINE, PipelineEvent.ObjectType.PIPELINE_CODE),
                         pipelineRequests.getPipelineRequests(), syncStart);
             }
             if (CollectionUtils.isNotEmpty(pipelineRequests.getCodeRequests())) {
                 indexService.createIndexIfNotExist(indexNameForPipelineCode, pipelineCodeIndexMappingFile);
-                requestSender.indexDocuments(indexNameForPipelineCode, PipelineEvent.ObjectType.PIPELINE_CODE,
-                        pipelineRequests.getCodeRequests(), syncStart);
+                failed += requestSender.indexDocuments(indexNameForPipelineCode,
+                        PipelineEvent.ObjectType.PIPELINE_CODE, pipelineRequests.getCodeRequests(), syncStart);
             }
+            return failed;
+        } catch (BulkRequestSender.ElasticsearchUnavailableException e) {
+            throw e;
         } catch (Exception e) {
             log.error("An error during pipeline {} synchronization: {}", pipelineId, e.getMessage());
             log.error(e.getMessage(), e);
+            return failed + 1;
         }
     }
 

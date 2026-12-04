@@ -15,7 +15,6 @@
  */
 package com.epam.pipeline.elasticsearchagent.service.impl.converter.pipeline;
 
-import com.epam.pipeline.elasticsearch.model.BulkItemResponse;
 import com.epam.pipeline.elasticsearchagent.service.ResponseIdConverter;
 import com.epam.pipeline.elasticsearchagent.utils.Utils;
 import lombok.RequiredArgsConstructor;
@@ -29,16 +28,14 @@ public class PipelineIdConverter implements ResponseIdConverter {
     private final String pipelineCodeIndexPrefix;
 
     @Override
-    public Long getId(final BulkItemResponse response) {
-        final String index = response.getIndex();
+    public Long getId(final String index, final String id) {
         if (pipelineIndexName.equals(index)) {
-            return ResponseIdConverter.super.getId(response);
+            return ResponseIdConverter.super.getId(index, id);
         }
         if (index.startsWith(pipelineCodeIndexPrefix)) {
-            final String id = Utils.last(Arrays.asList(index.split("-")));
-            return Long.parseLong(id);
+            return Long.parseLong(Utils.last(Arrays.asList(index.split("-"))));
         }
         throw new IllegalArgumentException(
-                String.format("Cannot parse id for item {} index {}", response.getId(), index));
+                String.format("Cannot parse id for item %s index %s", id, index));
     }
 }

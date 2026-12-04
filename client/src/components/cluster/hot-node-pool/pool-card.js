@@ -153,6 +153,7 @@ function getReservationStatusPresentation (status) {
 function PoolCard ({
   awsRegions,
   disabled,
+  editDisabled = false,
   canEdit = false,
   canDelete = false,
   canViewUsage = false,
@@ -296,7 +297,8 @@ function PoolCard ({
             <div className={styles.actions}>
               {canEdit && (
                 <Button
-                  disabled={disabled}
+                  aria-label="Edit pool"
+                  disabled={disabled || editDisabled}
                   size="small"
                   onClick={onEdit}
                 >

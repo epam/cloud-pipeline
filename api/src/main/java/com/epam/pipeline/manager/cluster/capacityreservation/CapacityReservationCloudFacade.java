@@ -28,6 +28,7 @@ import com.epam.pipeline.entity.region.AbstractCloudRegion;
 import com.epam.pipeline.entity.region.CloudProvider;
 import com.epam.pipeline.entity.utils.DateUtils;
 import com.epam.pipeline.manager.cluster.capacityreservation.cloud.CapacityReservationCloudService;
+import com.epam.pipeline.vo.CapacitySpecification;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.ListUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -147,8 +148,9 @@ public class CapacityReservationCloudFacade {
      * provider from, so the provider of the region is used instead.
      */
     public List<CapacityBlockOffering> listCapacityBlockOfferings(final AbstractCloudRegion region,
-                                                                   final CapacityBlockOfferingRequest request) {
-        return serviceFor(region.getProvider()).listCapacityBlockOfferings(region, request);
+                                                                   final CapacityBlockOfferingRequest request,
+                                                                   final CapacitySpecification candidate) {
+        return serviceFor(region.getProvider()).listCapacityBlockOfferings(region, request, candidate);
     }
 
     public List<CapacityBlockInstanceTypeInfo> listCapacityBlockInstanceTypes(final AbstractCloudRegion region) {

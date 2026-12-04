@@ -234,6 +234,20 @@ async function runHealthCheck(runId: number): Promise<void> {
   }
 }
 
+/**
+ * The settings to add to the run's Remote [SSH] machine settings on connect, from
+ * `cloudPipeline.remoteMachineSettings.*`; none, if that is turned off or holds no values.
+ */
+export function remoteMachineSettingsRequest(
+  cfg: Pick<vscode.WorkspaceConfiguration, 'get'>
+): MachineSettingsRequest | undefined {
+  const values = cfg.get<Record<string, unknown>>('remoteMachineSettings.values') ?? {};
+  if (!(cfg.get<boolean>('remoteMachineSettings.enabled') ?? true) || Object.keys(values).length === 0) {
+    return undefined;
+  }
+  return { serverDirName: remoteServerDirName(), settings: values };
+}
+
 export async function connectToRun(auth: ResolvedAuth, runId: number): Promise<void> {
   if (!(await ensureRemoteSshForConnect(getBrandName()))) {
     return;
@@ -244,11 +258,7 @@ export async function connectToRun(auth: ResolvedAuth, runId: number): Promise<v
   const directTunnel = cfg.get<boolean>('directTunnel') ?? false;
   const hostPrefix = (cfg.get<string>('sshHostAliasPrefix') ?? 'cp-run-').trim() || 'cp-run-';
   const hostAlias = `${hostPrefix}${runId}`;
-  const machineSettingsValues = cfg.get<Record<string, unknown>>('remoteMachineSettings.values') ?? {};
-  const machineSettings: MachineSettingsRequest | undefined =
-    (cfg.get<boolean>('remoteMachineSettings.enabled') ?? true) && Object.keys(machineSettingsValues).length > 0
-      ? { serverDirName: remoteServerDirName(), settings: machineSettingsValues }
-      : undefined;
+  const machineSettings = remoteMachineSettingsRequest(cfg);
 
   const api = new CloudPipelineApi(auth.apiUrl, auth.accessKey);
   const run = await api.getRunWithTasks(runId);

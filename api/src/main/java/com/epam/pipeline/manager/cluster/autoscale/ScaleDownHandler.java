@@ -126,6 +126,11 @@ public class ScaleDownHandler {
             return;
         }
 
+        if (!isAvailable(node)) {
+            log.debug("Skipping node {} #{} which has not reported its readiness yet...", name, label);
+            return;
+        }
+
         if (isRecovered(node)) {
             log.debug("Processing recovered node {} #{}...", name, label);
             processRecoveredNode(node);
@@ -165,9 +170,13 @@ public class ScaleDownHandler {
         return kubernetesManager.isNodeUnavailable(node);
     }
 
+    private boolean isAvailable(final Node node) {
+        return kubernetesManager.isNodeAvailable(node);
+    }
+
     private void processUnavailableNode(final KubernetesClient client, final Node node, final Duration defaultGrace) {
         final LocalDateTime now = DateUtils.nowUTC();
-        final LocalDateTime timestamp = kubernetesManager.getLastConditionDateTime(node).orElse(now);
+        final LocalDateTime timestamp = kubernetesManager.getReadyTransitionDateTime(node).orElse(now);
 
         final Optional<PipelineRun> pipelineRun = findRun(node);
         final Duration grace = findNodeUnavailableGraceDuration(pipelineRun, defaultGrace);
@@ -287,7 +296,7 @@ public class ScaleDownHandler {
 
     private void processRecoveredNode(final Node node) {
         final LocalDateTime now = DateUtils.nowUTC();
-        final LocalDateTime timestamp = kubernetesManager.getLastConditionDateTime(node).orElse(now);
+        final LocalDateTime timestamp = kubernetesManager.getReadyTransitionDateTime(node).orElse(now);
         log.debug("Marking recovered node {} #{}", getNodeName(node), getNodeLabel(node));
         labelRecoveredNode(node);
         findRun(node).ifPresent(run -> {
@@ -345,9 +354,10 @@ public class ScaleDownHandler {
             cloudFacade.scaleDownPoolNode(nodeLabel);
             return;
         }
+        final RunningInstance poolInstance = nodePool.toRunningInstance();
         final Optional<InstanceRequest> matchingPipeline = requiredInstances.stream()
-                .filter(instance -> autoscalerService
-                        .requirementsMatch(nodePool.toRunningInstance(), instance))
+                .filter(instance -> isEligibleForNode(instance, poolInstance))
+                .filter(instance -> autoscalerService.requirementsMatch(poolInstance, instance))
                 .findFirst();
         if (matchingPipeline.isPresent()) {
             requiredInstances.remove(matchingPipeline.get());
@@ -377,7 +387,12 @@ public class ScaleDownHandler {
             return;
         }
 
+        // A run bound to a node pool with CP_CAP_POOL_ID may only ever take that pool's own free node
+        // (ReassignHandler.attemptReassign enforces this). This node is of that pool too when it is a
+        // pool node reassigned to a previous run: reassignment does not touch pool_id, so it (and so
+        // previousConfiguration.getPool()) still names the pool the node belongs to.
         final Optional<InstanceRequest> matchingPipeline = requiredInstances.stream()
+                .filter(instance -> isEligibleForNode(instance, previousConfiguration))
                 .filter(instance -> autoscalerService
                         .requirementsMatch(previousConfiguration, instance))
                 .findFirst();
@@ -394,6 +409,25 @@ public class ScaleDownHandler {
                 log.debug("Leaving node {} free.", nodeLabel);
             }
         }
+    }
+
+    /**
+     * A request bound to a node pool is eligible for this node only when the node is that pool's own -
+     * never a node with no pool, and never another pool's. An unbound request is eligible for any node.
+     * Shared by {@link #scaleDownRunNodeIfNotRequired} (a plain node, or a pool node reassigned to a run
+     * and so still labeled with its pool) and {@link #scaleDownPoolNodeIfNotRequired} (a pool's own,
+     * still-unassigned node) - both pass a {@link RunningInstance} whose {@link RunningInstance#getPool()}
+     * names the pool the node actually belongs to, or {@code null} for a node with none.
+     */
+    private boolean isEligibleForNode(final InstanceRequest instance, final RunningInstance node) {
+        final Long requiredPoolId = instance.getRequiredPoolId();
+        if (requiredPoolId == null) {
+            return true;
+        }
+        return Optional.ofNullable(node.getPool())
+                .map(NodePool::getId)
+                .filter(requiredPoolId::equals)
+                .isPresent();
     }
 
     private boolean matchesActivePool(final String nodeLabel,
@@ -432,6 +466,11 @@ public class ScaleDownHandler {
     /**
      * Collects the instances of the pending runs that a free node can be kept for.
      * A pending run that may not get a free node is left out: it will never take one.
+     *
+     * <p>A run bound to a node pool with {@code CP_CAP_POOL_ID} is included, but its request carries
+     * {@link InstanceRequest#getRequiredPoolId()}: only that pool's own free nodes may take it, so
+     * neither {@link #scaleDownRunNodeIfNotRequired} nor {@link #scaleDownPoolNodeIfNotRequired} may
+     * match it against a node of no pool or another pool - see {@link #isEligibleForNode}.
      */
     private List<InstanceRequest> getRequiredInstances(
             final Set<String> scheduledRuns,
@@ -448,6 +487,7 @@ public class ScaleDownHandler {
                     final InstanceRequest instanceRequest = new InstanceRequest();
                     instanceRequest.setRequestedImage(pipelineRun.getActualDockerImage());
                     instanceRequest.setInstance(autoscalerService.fillInstance(pipelineRun.getInstance()));
+                    instanceRequest.setRequiredPoolId(reassignHandler.requiredPoolId(pipelineRun).orElse(null));
                     return instanceRequest;
                 })
                 .collect(Collectors.toList());
