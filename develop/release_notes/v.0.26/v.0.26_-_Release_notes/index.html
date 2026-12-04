@@ -64,6 +64,8 @@
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#vs-code-extension-updates-and-version">VS Code extension: updates and version</a>
     </li>
+    <li class="toctree-l2"><a class="reference internal" href="#remove-a-file-from-the-upload-pop-up">Remove a file from the upload pop-up</a>
+    </li>
     <li class="toctree-l2"><a class="reference internal" href="#notable-bug-fixes">Notable Bug fixes</a>
         <ul>
     <li class="toctree-l3"><a class="reference internal" href="#5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</a>
@@ -441,6 +443,7 @@
 <ul>
 <li><a href="#ml-block-mode-for-a-hot-node-pool">ML Block mode for a hot node pool</a></li>
 <li><a href="#vs-code-extension-updates-and-version">VS Code extension: updates and version</a></li>
+<li><a href="#remove-a-file-from-the-upload-pop-up">Remove a file from the upload pop-up</a></li>
 <li><a href="#notable-bug-fixes">Notable Bug fixes</a><ul>
 <li><a href="#5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</a></li>
 <li><a href="#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder">SSH to a run accepts a key from a group-writable home folder</a></li>
@@ -464,6 +467,9 @@ The update is downloaded with no sign-in, so its file must be in the <strong><co
 The new command <strong>Cloud Pipeline: Check for Updates</strong> checks the platform at once and says what it found: an update to install, that the extension is up to date, or why it cannot check. It offers an update even after the user picked <strong>Later</strong>. <strong>Cloud Pipeline: Show Version</strong> shows the version of the extension: the platform version and the commit.<br />
 For a branded extension, both commands carry the brand in place of "Cloud Pipeline", e.g. <code>&lt;brand&gt;: Check for Updates</code>.<br />
 For more details see <a href="../../../manual/15_Interactive_services/15.5._VSCode_interactions/#updates">here</a>.</p>
+<h2 id="remove-a-file-from-the-upload-pop-up">Remove a file from the upload pop-up</h2>
+<p>The pop-up that opens when you upload an archive now has a cross on each file row, to drop that file from the upload. So a batch with more archives than your archive-task allowance can be cut down without picking the files again.<br />
+For more details see <a href="../../../manual/08_Manage_Data_Storage/8.2._Upload_Download_data/#upload-data">here</a>.</p>
 <hr />
 <h2 id="notable-bug-fixes">Notable Bug fixes</h2>
 <h3 id="5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</h3>
