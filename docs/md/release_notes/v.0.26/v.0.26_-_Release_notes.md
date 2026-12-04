@@ -6,6 +6,7 @@
 - [Notable Bug fixes](#notable-bug-fixes)
     - [#5025 A node pool's permission mask was always "all permissions"](#5025-a-node-pools-permission-mask-was-always-all-permissions)
     - [#5039 Search: a run that cannot be indexed stops the indexing of all the new runs](#5039-search-a-run-that-cannot-be-indexed-stops-the-indexing-of-all-the-new-runs)
+    - [#5049 Search: the index preferences have no defaults, and the Azure blob files are not found](#5049-search-the-index-preferences-have-no-defaults-and-the-azure-blob-files-are-not-found)
 
 ***
 
@@ -53,3 +54,42 @@ Now:
 - with OpenSearch (`CP_SEARCH_ELK_VERSION=V7`), a request that holds a document that is not stored no longer fails as a whole. As with Elasticsearch 6, each document of the request is stored or reported on its own, so the pending changes of the stored documents are removed, and only the other documents are tried again. The billing service (`cp-billing-srv`) on OpenSearch now logs each document that is not stored, instead of one "Partial error during index sync" for the whole request. Also, when the files of a data storage are indexed, a file that is not stored no longer stops the indexing of the whole storage, which kept its previous index. As with Elasticsearch 6, the new index replaces the previous one without that file, and the log says how many files are not stored. Likewise, the NFS observer removes its event files also when some of their files are not stored: those files are indexed again at their next change. And `POST /index/document` of the search service no longer fails if some of the documents are not stored
 
 To set one of these values, add the environment variable to the search service, e.g. to the `cp-config-global` ConfigMap, and restart the service.
+
+### #5049 Search: the index preferences have no defaults, and the Azure blob files are not found
+
+[#5049](https://github.com/epam/cloud-pipeline/issues/5049)
+
+Previously, **`search.elastic.index.type.prefix`**, the indices of the search documents of each type, had no default value. The global search and the faceted search read their indices from it, so without it they failed with "Index filtering is not configured". The installer sets it, but it set the Azure blob files to `cp-az-file*`, while the search service (`cp-search`) writes them to `cp-az-blob-<storage id>`, so a search did not find the files of the Azure blob storages. The installer also set **`search.elastic.index.common.prefix`** to `cp-*`, which the search does not use, and which also matches the indices of other services, e.g. the billing.  
+Now:
+
+- **`search.elastic.index.type.prefix`** has a default that holds every document type, with the index names that the search service writes, e.g. `cp-pipeline-run`, `cp-s3-file*`, `cp-az-blob*`, `cp-folder`
+- the installer sets the Azure blob files to `cp-az-blob*`, and no longer sets **`search.elastic.index.common.prefix`**
+
+See details in [12.10. Manage system-level settings](../../manual/12_Manage_Settings/12.10._Manage_system-level_settings.md#search).
+
+Please note: a default does not replace a value that is already set, and a value that is set replaces the whole default. On a deployment that the installer has set up, **`AZ_BLOB_FILE`** is `cp-az-file*`, so the files of the Azure blob storages are not found until it is fixed. Compare the value of **`search.elastic.index.type.prefix`** (**Settings** > **Preferences** > **Search**) with the default, and fix the names that differ, or set it to the default:
+
+```json
+{
+    "PIPELINE_RUN": "cp-pipeline-run",
+    "S3_FILE": "cp-s3-file*",
+    "AZ_BLOB_FILE": "cp-az-blob*",
+    "NFS_FILE": "cp-nfs-file*",
+    "GS_FILE": "cp-gs-file*",
+    "S3_STORAGE": "cp-s3-storage",
+    "AZ_BLOB_STORAGE": "cp-az-storage",
+    "NFS_STORAGE": "cp-nfs-storage",
+    "GS_STORAGE": "cp-gs-storage",
+    "TOOL": "cp-tool",
+    "DOCKER_REGISTRY": "cp-docker-registry",
+    "TOOL_GROUP": "cp-tool-group",
+    "FOLDER": "cp-folder",
+    "CONFIGURATION": "cp-run-configuration",
+    "PIPELINE": "cp-pipeline",
+    "ISSUE": "cp-issue",
+    "METADATA_ENTITY": "cp-metadata-entity",
+    "PIPELINE_CODE": "cp-pipeline-code*"
+}
+```
+
+**`search.elastic.index.common.prefix`** can be deleted.
