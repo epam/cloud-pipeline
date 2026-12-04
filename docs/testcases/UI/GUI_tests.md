@@ -869,7 +869,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Run_tools_in_sandbox</b> (154 tests, 75 automated)</summary>
+<summary><b>Run_tools_in_sandbox</b> (153 tests, 75 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
@@ -944,9 +944,8 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**4656_5**](Run_tools_in_sandbox/4656_digest_pinning/4656_5.md) | A run launched before the digest pinning is enabled keeps working with the tag |  |
 | [**4656_6**](Run_tools_in_sandbox/4656_digest_pinning/4656_6.md) | Disabling the digest pinning does not affect the runs that are already pinned |  |
 | [**4656_7**](Run_tools_in_sandbox/4656_digest_pinning/4656_7.md) | A rerun of a pinned run is pinned to the digest its tag points to at the rerun |  |
-| [**5024_1**](Run_tools_in_sandbox/5024/5024_1.md) | "Fallback node types" are offered only for the "On-demand" price type |  |
-| [**5024_2**](Run_tools_in_sandbox/5024/5024_2.md) | "Fallback node types" are not offered for a node type from a pool |  |
-| [**5024_3**](Run_tools_in_sandbox/5024/5024_3.md) | Resuming a run launched on a pool offers no "Fallback node types" |  |
+| [**5024_1**](Run_tools_in_sandbox/5024/5024_1.md) | "Fallback node types" are not offered for a node type from a pool |  |
+| [**5024_2**](Run_tools_in_sandbox/5024/5024_2.md) | Resuming a run launched on a pool offers no "Fallback node types" |  |
 | [**223**](Run_tools_in_sandbox/Launch_parameters/223.md) | Check the launch system parameters preference (CP_FSBROWSER_ENABLED) | :white_check_mark: |
 | [**2234**](Run_tools_in_sandbox/Launch_parameters/2234.md) | "Custom" capabilities implementation | :white_check_mark: |
 | [**2295**](Run_tools_in_sandbox/Launch_parameters/2295.md) | "Custom" capabilities with configured job parameters | :white_check_mark: |
@@ -1181,7 +1180,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Tools</b> (64 tests, 30 automated)</summary>
+<summary><b>Tools</b> (63 tests, 30 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
@@ -1198,7 +1197,6 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**4664_7**](Tools/4664_default_version/4664_7.md) | A docker image without a tag is launched with the default version |  |
 | [**4664_8**](Tools/4664_default_version/4664_8.md) | A version without own settings is launched with the settings of the default version |  |
 | [**4664_9**](Tools/4664_default_version/4664_9.md) | The security messages name the default version |  |
-| [**5024**](Tools/5024.md) | A tool's "Execution defaults" offer "Fallback node types" only for the "On-demand" price type |  |
 | [**EPMCMBIBPC-1296**](Tools/EPMCMBIBPC-1296.md) | Run tool with custom settings validation (EXECUTION DEFAULTS aren't filled) | :white_check_mark: |
 | [**EPMCMBIBPC-1404**](Tools/EPMCMBIBPC-1404.md) | Delete tool validation | :white_check_mark: |
 | [**EPMCMBIBPC-1407**](Tools/EPMCMBIBPC-1407.md) | Enable tool validation | :white_check_mark: |
