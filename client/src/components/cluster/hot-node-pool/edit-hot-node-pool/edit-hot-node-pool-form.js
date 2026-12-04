@@ -37,6 +37,7 @@ import * as hints from '../hot-node-pool-hints';
 import AWSRegionTag from '../../../special/AWSRegionTag';
 import {getSpotTypeName} from '../../../special/spot-instance-names';
 import {isReservationScheduled} from './helpers';
+import {ML_BLOCK_DEVELOPMENT_MODE_ERROR} from '../../../../utils/ml-block-development-guard';
 import {
   DISK_MIN_SIZE,
   DISK_MAX_SIZE,
@@ -204,6 +205,7 @@ function EditHotNodePoolForm ({
   mlBlockOfferingsByCandidate,
   mlBlockOfferingsFullRefetchPending,
   mlBlockOfferingId,
+  mlBlockCreationDisabled,
   onChange
 }) {
   const providedModes = allowedModes && allowedModes.length > 0
@@ -275,6 +277,19 @@ function EditHotNodePoolForm ({
       <div className={classNames(styles.sectionHeader, 'cp-divider', 'bottom')}>
         <h2>{mlBlock ? 'ML Block' : 'Schedule'}</h2>
       </div>
+      {
+        mlBlock && mlBlockCreationDisabled && !isExistingReservation ? (
+          <Alert
+            type="info"
+            message={ML_BLOCK_DEVELOPMENT_MODE_ERROR}
+            description={
+              'A capacity block is bought whole and its up-front fee is non-refundable, ' +
+              'so a development or test build never sends the purchase.'
+            }
+            style={{margin: '5px 0'}}
+          />
+        ) : null
+      }
       {
         reservation ? (
           isExistingReservation ? (
@@ -653,6 +668,7 @@ EditHotNodePoolForm.propTypes = {
   mlBlockOfferingsByCandidate: PropTypes.object,
   mlBlockOfferingsFullRefetchPending: PropTypes.bool,
   mlBlockOfferingId: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
+  mlBlockCreationDisabled: PropTypes.bool,
   onChange: PropTypes.func
 };
 
