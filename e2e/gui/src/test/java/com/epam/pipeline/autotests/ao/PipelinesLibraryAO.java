@@ -178,9 +178,15 @@ public class PipelinesLibraryAO implements AccessObject<PipelinesLibraryAO> {
 
     public MetadataSamplesAO metadataSamples(String metadataFolder) {
         sleep(5, SECONDS);
-        $(byId("pipelines-library-tree-container")).shouldBe(visible)
-                .find(titleOfTreeItem(treeItem("Metadata"))).parent().parent()
-                .should(cssClass("ant-tree-node-content-wrapper-open"));
+        final SelenideElement metadataNode = $(byId("pipelines-library-tree-container")).shouldBe(visible)
+                .find(titleOfTreeItem(treeItem("Metadata"))).parent().parent();
+        // selecting the Metadata node opens it as a rule, not always: EPMCMBIBPC-1413 once found it selected,
+        // its content shown, and the node itself still closed - its own switcher opens it then
+        if (!metadataNode.has(cssClass("ant-tree-node-content-wrapper-open"))) {
+            metadataNode.find(byXpath("preceding-sibling::span[contains(@class, 'ant-tree-switcher')]"))
+                    .shouldBe(visible).click();
+        }
+        metadataNode.should(cssClass("ant-tree-node-content-wrapper-open"));
         $(byId("pipelines-library-tree-container")).shouldBe(visible)
                 .find(withText(metadataFolder)).shouldBe(visible).click();
         sleep(1, SECONDS);
@@ -329,12 +335,19 @@ public class PipelinesLibraryAO implements AccessObject<PipelinesLibraryAO> {
         return ensure(byText(pipelineName), not(visible));
     }
 
-    public PipelinesLibraryAO validateOnlyPipelineInTree(final String pipelineName) {
+    /**
+     * Checks that the "Library" branch of the tree shows {@code pipelineName} and none of {@code otherPipelines}.
+     * The pipelines the platform itself shares with the user stay in the tree as well (a shared deployment has
+     * some, e.g. a pipeline in the Library root that every ROLE_USER reads), so the tree's pipelines are not counted.
+     */
+    public PipelinesLibraryAO validateOnlyPipelineInTree(final String pipelineName, final String... otherPipelines) {
         // "All pipelines" repeats every pipeline, so only the "Library" branch of the tree is checked
         final SelenideElement library = $(byId("pipelines-library-tree-container")).shouldBe(visible)
                 .find(treeItem).shouldBe(visible);
         library.find(pipelineWithName(pipelineName)).shouldBe(visible);
-        library.findAll(byCssSelector("[class*='pipelines-library-tree-node-pipeline_']")).shouldHave(size(1));
+        for (final String other : otherPipelines) {
+            library.find(pipelineWithName(other)).shouldNot(exist);
+        }
         return this;
     }
 
@@ -464,6 +477,12 @@ public class PipelinesLibraryAO implements AccessObject<PipelinesLibraryAO> {
      * (Utils.clickUntilShown).
      */
     public StorageContentAO openStorageFromTable(String name) {
+        // the table of All storages shows one page of them: a storage of a deployment with many storages can be on
+        // another one, so the name goes to its search field first (Browser.js filters the list as it is typed)
+        final SelenideElement search = $(byAttribute("placeholder", "Search storages"));
+        if (search.is(visible)) {
+            search.setValue(name);
+        }
         Utils.clickUntilShown(
                 $(byXpath(format(".//span[@class='object-name browser__object-name-bold'][.='%s']", name))),
                 () -> webdriver().shouldHave(urlContaining("/storage/"), ofSeconds(10)), 3);

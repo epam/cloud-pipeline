@@ -289,7 +289,10 @@ public class StorageContentAO implements AccessObject<StorageContentAO> {
     public StorageContentAO tryNavigateToAnotherBucket(String anotherBucketName) {
         SelenideElement inputField = getOpenedNavigationBarInput().should(exist);
         String path = inputField.getValue();
-        inputField.setValue(replaceBucket(path, anotherBucketName)).pressEnter();
+        // the path is typed over, not set: Selenide's setValue clears the input first, and WebDriver's clear blurs
+        // it, which turns the input back into the path (DataStorageNavigation.js) before anything is typed
+        setValue(inputField, replaceBucket(path, anotherBucketName));
+        inputField.pressEnter();
         return this;
     }
 
@@ -656,10 +659,13 @@ public class StorageContentAO implements AccessObject<StorageContentAO> {
     }
 
     public StorageContentAO markCheckboxByName(String name) {
-        SelenideElement checkBox = context().shouldBe(visible)
+        final SelenideElement cell = context().shouldBe(visible)
                 .find(byText(format("%s", name)))
                 .find(byXpath("preceding-sibling::*[contains(@class, 'browser__checkbox-cell')]"));
-        checkBox.shouldBe(visible).click();
+        // the cell of a versioned storage (browser__checkbox-cell-versions) holds an indent before its checkbox, so a
+        // click in the middle of the cell misses it: the checkbox itself is clicked when the cell has one
+        final SelenideElement checkBox = cell.shouldBe(visible).find(byClassName("ant-checkbox-wrapper"));
+        (checkBox.exists() ? checkBox : cell).click();
         return this;
     }
 
@@ -953,8 +959,9 @@ public class StorageContentAO implements AccessObject<StorageContentAO> {
                     .ensure(DESCRIPTION, visible)
                     .performIf(C.CLOUD_PROVIDER.equalsIgnoreCase(Cloud.AWS.name())
                             || C.CLOUD_PROVIDER.equalsIgnoreCase(Cloud.GCP.name()), popup -> popup
-                            .ensure(STS_DURATION, visible)
-                            .ensure(LTS_DURATION, visible)
+                            // the short and long term storage durations of the form went to the storage's
+                            // lifecycle (transition) rules on release/0.16 (#2759, client DataStorageEditDialog.js);
+                            // versioning, and the backup duration of a versioned storage, stay in the form
                             .ensure(ENABLE_VERSIONING, visible))
                     .ensure(MOUNT_POINT, visible)
                     .ensure(MOUNT_OPTIONS, visible)

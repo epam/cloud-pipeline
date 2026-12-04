@@ -23,6 +23,7 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.Properties;
 
 /**
@@ -105,6 +106,10 @@ public class C {
         SYNC_STORAGE_PERMISSIONS = conf.getProperty("e2e.ui.sync.storage.permissions");
         ROLE_USER = conf.getProperty("e2e.ui.role.user");
         SUPPORT_CONTENT = conf.getProperty("e2e.ui.help.content");
+        // the GUI's word for an issue, which ui.controls.settings can rename (e.g. "Comment")
+        ISSUE_TERM = Optional.ofNullable(conf.getProperty("e2e.ui.localization.issue"))
+                .filter(term -> !term.trim().isEmpty())
+                .orElse("Issue");
         LUSTRE_MOUNT_OPTIONS = conf.getProperty("e2e.ui.lustre.fs.mount.options");
         LAUNCH_SYSTEM_PARAMETERS_CONFIG_PATH = conf.getProperty("e2e.ui.launch.system.parameters.path");
         LAUNCH_CONTAINER_CPU_RESOURCES_VALUE = conf.getProperty("e2e.ui.launch.container.cpu.resource");
@@ -220,6 +225,7 @@ public class C {
     public static final String SYNC_STORAGE_PERMISSIONS;
 
     public static final String SUPPORT_CONTENT;
+    public static final String ISSUE_TERM;
     public static final String LUSTRE_MOUNT_OPTIONS;
     public static final String LAUNCH_SYSTEM_PARAMETERS_CONFIG_PATH;
     public static final String LAUNCH_CONTAINER_CPU_RESOURCES_VALUE;
@@ -280,4 +286,19 @@ public class C {
      * (CP_VM_MONITOR_NODE_THRESHOLD_RESEND_DELAY_MINUTES); optional, blank means 120.
      */
     public static final String VM_MONITOR_NODE_RESEND_DELAY_MINUTES;
+
+    /**
+     * The GUI's word for an issue ({@link #ISSUE_TERM}), cased as the GUI cases the key it localizes
+     * (client utils/localization.js localizedString): "ISSUE" upper-cased, "issue" lower-cased, "Issue" capitalized.
+     */
+    public static String issueTerm(final String key) {
+        if (key.equals(key.toUpperCase())) {
+            return ISSUE_TERM.toUpperCase();
+        }
+        final String lower = ISSUE_TERM.toLowerCase();
+        if (key.equals(key.toLowerCase())) {
+            return lower;
+        }
+        return Character.toUpperCase(lower.charAt(0)) + lower.substring(1);
+    }
 }

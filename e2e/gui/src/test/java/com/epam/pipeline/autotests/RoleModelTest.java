@@ -38,7 +38,9 @@ import java.util.Map;
 
 import static com.codeborne.selenide.Condition.*;
 import static com.codeborne.selenide.Selectors.byClassName;
+import static com.codeborne.selenide.Selectors.byId;
 import static com.codeborne.selenide.Selectors.byText;
+import static com.codeborne.selenide.Selenide.$;
 import static com.codeborne.selenide.Selenide.$$;
 import static com.epam.pipeline.autotests.ao.Primitive.*;
 import static com.epam.pipeline.autotests.ao.ToolDescription.editButtonFor;
@@ -57,7 +59,10 @@ public class RoleModelTest
         extends AbstractSeveralPipelineRunningTest
         implements Authorization, Tools {
 
-    private final String userGroup = "DOMAIN USERS";
+    // a platform group of the class's own, with both test users in it (createGroupPrerequisites): "DOMAIN USERS" was
+    // an Active Directory group of the deployment the cases were written on. In upper case, as the platform names it
+    // (ROLE_<NAME>): the permissions dialog takes a typed name for the group only if it is the same.
+    private final String userGroup = "ROLE-MODEL-GROUP-" + Utils.randomSuffix();
     private final String userRoleGroup = C.ROLE_USER;
     private final String priceType = C.DEFAULT_INSTANCE_PRICE_TYPE;
 
@@ -73,7 +78,9 @@ public class RoleModelTest
     private final String folderInBucket = "folder-in-bucket";
     private final String anotherBucket = "another-bucket-" + Utils.randomSuffix();
     private final String bucketForDataStoragesTests = "role-model-bucket-for-ds-test-" + Utils.randomSuffix();
-    private final String presetBucketForDataStoragesTests = "role-model-preset-bucket-for-ds-test-" + Utils.randomSuffix();
+    // an S3 bucket name is 63 characters at most, the deployment's storage prefix included: with a 9-character
+    // prefix, "role-model-preset-bucket-for-ds-test-<19 digits>" made 65 of them, and the storage was not created
+    private final String presetBucketForDataStoragesTests = "role-model-preset-bucket-" + Utils.randomSuffix();
     private final String registry = C.DEFAULT_REGISTRY;
     private final String group = C.DEFAULT_GROUP;
     private final String tool = C.TESTING_TOOL_NAME;
@@ -241,7 +248,7 @@ public class RoleModelTest
         logout();
         loginAs(user)
                 .library()
-                .validateOnlyPipelineInTree(pipelineName)
+                .validateOnlyPipelineInTree(pipelineName, firstOfTheSeveralPipelines, secondOfTheSeveralPipelines)
                 .validatePipelineIsNotPresent(folderWithSeveralPipelines);
     }
 
@@ -577,15 +584,22 @@ public class RoleModelTest
 
         final DataStoragesTest bucketTests =
                 getDataStoragesTest(bucketForDataStoragesTests, presetBucketForDataStoragesTests);
+        // the user may not create a storage in the Library root (no WRITE on it on some deployments): 459 deletes its
+        // folder in the bucket shared with it
+        bucketTests.setFolderDeletionStorage(bucketForDataStoragesTests);
 
         //EPMCMBIBPC-448
         bucketTests.createDataStorageAndValidate();
         bucketTests.createPresetStorage();
 
+        // READ as well: on a deployment whose Library root gives users nothing to inherit, a bucket
+        // with WRITE alone is not even listed for the user, so its editing could not be checked
         addNewUserToBucketPermissions(user, bucketForDataStoragesTests);
-        givePermissions(user, BucketPermission.allow(WRITE, bucketForDataStoragesTests));
+        givePermissions(user, BucketPermission.allow(READ, bucketForDataStoragesTests),
+                BucketPermission.allow(WRITE, bucketForDataStoragesTests));
         addNewUserToBucketPermissions(user, presetBucketForDataStoragesTests);
-        givePermissions(user, BucketPermission.allow(WRITE, presetBucketForDataStoragesTests));
+        givePermissions(user, BucketPermission.allow(READ, presetBucketForDataStoragesTests),
+                BucketPermission.allow(WRITE, presetBucketForDataStoragesTests));
         logout();
 
         loginAs(user);
@@ -705,6 +719,7 @@ public class RoleModelTest
             // registry permissions of the user or of its role would give EXECUTE on the tools of every group
             removeRegistryPermissions(Arrays.asList(userWithoutCompletedRuns.login, userRoleGroup),
                     removedPermissions);
+            inheritToolPermissions(userWithoutCompletedRuns);
             List<String> adminTools = tools().perform(registry, group, ToolGroup::allToolsNames);
             givePermissions(userWithoutCompletedRuns,
                     GroupPermission.allow(READ, registry, group),
@@ -732,6 +747,7 @@ public class RoleModelTest
     public void checkToolsPageByEditPermissionUser() {
         logoutIfNeeded();
         loginAs(admin);
+        inheritToolPermissions(userWithoutCompletedRuns);
         addNewUserToGroupPermissions(userWithoutCompletedRuns, registry, group);
         givePermissions(userWithoutCompletedRuns, GroupPermission.allow(WRITE, registry, group));
         givePermissions(userWithoutCompletedRuns, GroupPermission.deny(EXECUTE, registry, group));
@@ -768,7 +784,7 @@ public class RoleModelTest
                 .typeInField(userGroup)
                 .ok()
                 .validateGroupHasPermissions(userGroup)
-                .validateDeleteButtonIsDisplayedOppositeTo(userGroup)
+                .deleteButtonShouldBeShownFor(userGroup)
                 .delete(userGroup)
                 .closeAll();
     }
@@ -782,7 +798,10 @@ public class RoleModelTest
                 .clickOnPipeline(pipelineName)
                 .clickEditButton()
                 .clickOnPermissionsTab()
-                .addNewGroup(userGroup)
+                // typed, as in 578: the dialog's suggestions leave out a group the object has an entry for already
+                .clickAddNewGroup()
+                .typeInField(userGroup)
+                .ok()
                 .closeAll();
         // Remove user permissions
         givePermissions(user,
@@ -823,7 +842,9 @@ public class RoleModelTest
                 .performWithin(registry, group, tool, tool ->
                         tool.permissions()
                                 .deleteIfPresent(userGroup)
-                                .addNewGroup(userGroup)
+                                .clickAddNewGroup()
+                                .typeInField(userGroup)
+                                .ok()
                                 .closeAll()
                 );
         givePermissions(userGroup,
@@ -901,7 +922,9 @@ public class RoleModelTest
                 .switchToUserManagement()
                 .switchToUsers()
                 .clickSearch()
-                .ensure(SEARCH, cssClass("ant-input-affix-wrapper"));
+                .ensure(SEARCH, visible);
+        // the id is on the input itself: antd's search field wraps it in the affix wrapper
+        $(byId("search-users-input")).parent().shouldHave(cssClass("ant-input-affix-wrapper"));
     }
 
     private PermissionTabAO.UserPermissionsTableAO getUserPipelinePermissions(final Account user,
@@ -1007,6 +1030,26 @@ public class RoleModelTest
                     .set(READ, values.get(0))
                     .closeAll();
         });
+    }
+
+    /**
+     * Sets the entries the tool itself has for {@code account} to inherit, so that only the group permissions a case
+     * gives apply: a tool's own entry overrides its group's, and a run that failed in another permissions case can
+     * leave one on the fixture tool (the tests/e2e-endpoints fixture tool once kept USER3 with NO_WRITE and NO_EXECUTE).
+     */
+    private void inheritToolPermissions(final Account account) {
+        final boolean[] present = {false};
+        tools().performWithin(registry, group, tool, t -> {
+            final PermissionTabAO permissions = t.permissions();
+            present[0] = permissions.rowExists(account.login);
+            permissions.closeAll();
+        });
+        if (present[0]) {
+            givePermissions(account,
+                    ToolPermission.inherit(READ, tool, registry, group),
+                    ToolPermission.inherit(WRITE, tool, registry, group),
+                    ToolPermission.inherit(EXECUTE, tool, registry, group));
+        }
     }
 
     private void addNewUserToToolPermissions(final Account account, final String registryName, final String groupName,

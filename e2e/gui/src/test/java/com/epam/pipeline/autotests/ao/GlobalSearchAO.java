@@ -61,7 +61,8 @@ public class GlobalSearchAO implements AccessObject<GlobalSearchAO> {
             entry(RUNS, context().find(type("RUN"))),
             entry(TOOLS, context().find(type("TOOL"))),
             entry(DATA, context().find(type("DATA"))),
-            entry(ISSUES, context().find(type("ISSUE"))),
+            // ui.controls.settings can rename an issue ("COMMENTS" on a deployment that calls it a comment)
+            entry(ISSUES, context().find(type(C.issueTerm("ISSUE")))),
             entry(SEARCH, context().find(byAttribute("placeholder", C.SEARCH_PREFIX))),
             entry(QUESTION_MARK, context().find(byClassName("earch__hint-icon-container"))),
             entry(SEARCH_RESULT, context().find(byId("search-results")))
@@ -231,11 +232,10 @@ public class GlobalSearchAO implements AccessObject<GlobalSearchAO> {
             };
         }
 
+        // the tags are read as the text of the whole row: a run can have tags of its own in front of the instance's
+        // (e.g. LONG_RUNNING, IDLE), which moved the instance's tags from their positions
         public SearchResultItemPreviewAO checkTags(String ... list) {
-            String tags = String.format("%s %s %s %s", get(TAGS).find(By.xpath(".//span[2]/span")).text(),
-                    get(TAGS).find(By.xpath(".//span[3]")).text(),
-                    get(TAGS).find(By.xpath(".//span[4]")).text(),
-                    get(TAGS).find(By.xpath(".//span[5]")).text());
+            final String tags = get(TAGS).shouldBe(visible).text();
             Arrays.stream(list).forEach(s -> assertTrue(tags.contains(s), String.format("Tag %s isn't found in '%s'", s, tags)));
             return this;
         }

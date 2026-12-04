@@ -44,7 +44,8 @@ public interface PipelineSelectors {
     By attributesMenu = visible(byClassName("rc-dropdown-menu"));
     By showAttributes = confine(byText("Attributes"), attributesMenu,"show attributes");
     By hideAttributes = confine(byText("Hide attributes"), attributesMenu, "hide attributes");
-    By showIssues = confine(byText("Issue"), attributesMenu,"show issues");
+    // "Issue" is a word the deployment can rename (ui.controls.settings), as the GUI's menu does
+    By showIssues = confine(byText(C.issueTerm("Issue")), attributesMenu,"show issues");
     By showInstanceManagement = confine(byText("Instance management"), attributesMenu,"show instance management");
 
     /**

@@ -81,9 +81,11 @@ public class DnsHostsManagementTest extends AbstractSeveralPipelineRunningTest
                     .showLog(userRunId1)
                     .waitForSshLink()
                     .sshInNewTab(shell -> {
+                        // the result is read once the prompt is back: right after the command it is not drawn yet
                         userRunIP[0] = getRunIP(shell
                                 .waitUntilTextAppears(userRunId1)
-                                .execute(format(command[0], "$HOSTNAME"))
+                                .executeAndWaitForPrompt(format(command[0], "$HOSTNAME"),
+                                        format("pipeline-%s", userRunId1))
                                 .lastCommandResult(format(command[0], "$HOSTNAME")));
                     });
             runsMenu()
@@ -182,6 +184,8 @@ public class DnsHostsManagementTest extends AbstractSeveralPipelineRunningTest
         if (!matcher.find()) {
             final String screenName = format("DnsHostsManagementTest_%s", Utils.randomSuffix());
             screenshot(screenName);
+            throw new AssertionError(format("No IP address in the command output '%s' (screenshot %s)",
+                    logMessage, screenName));
         }
         return matcher.group();
     }
