@@ -75,6 +75,16 @@ So on **Connect**, the extension adds these settings to the run's **Remote [SSH]
 
 ---
 
+## Updates and version
+
+The extension downloaded from the platform checks every 10 minutes whether the platform has another build of it. If it has, the extension offers to install it, and then to reload the window. It offers an update once per window.
+
+**Cloud Pipeline: Check for Updates** checks the platform at once and says what it found: an update to install, that the extension is up to date, or why it cannot check. It offers an update even after you picked **Later**.
+
+**Cloud Pipeline: Show Version** shows the version of the extension: the platform version and the commit it was built from.
+
+---
+
 ## Development
 
-Node 20 and `npm ci` in this directory. `npm run compile` builds the extension into `out/`, `npm test` builds it and runs the unit tests under `src/test/` with the Node test runner. A tested module must not import `vscode`, which is only available inside the editor.
+Node 20 and `npm ci` in this directory. `npm run compile` builds the extension into `out/`, `npm test` builds it and runs the unit tests under `src/test/` with the Node test runner. The `vscode` module is only available inside the editor: a test of a module that imports it loads `src/test/support/registerVscodeStub` first, and the stub in `src/test/support/vscode.ts` holds the part of the API the tested code calls.
