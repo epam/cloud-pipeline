@@ -751,6 +751,10 @@
 <td>Maximal number of tries to start the node. Can be overridden for a specific run by the <code>CP_NODEUP_RETRY_COUNT</code> parameter</td>
 </tr>
 <tr>
+<td><strong><code>cluster.fallback.instance.types.max.count</code></strong></td>
+<td>How many fallback node types a run may name - other instance types to start the node with when there is no capacity for the selected one. <strong>5</strong> by default; <code>-1</code> disables the feature and hides the "Fallback node types" control. The control is not offered for a run on a node pool</td>
+</tr>
+<tr>
 <td><strong><code>cluster.node.unavailable.grace.period.minutes</code></strong></td>
 <td>How long a node may stay unavailable before it is terminated (in minutes). A node is unavailable when its Kubernetes <code>Ready</code> condition is <code>Unknown</code>, i.e. the node has stopped reporting its status. The period is counted from the moment Kubernetes marked the node unavailable. During the period, the node's run gets the <code>NODE_UNAVAILABLE</code> tag and a message in the <code>NodeAvailabilityMonitor</code> task logs. If the node reports its status again, the tag is removed. When the period ends, the node is terminated and its run fails. If the node is already stopped in the Cloud Provider when it is first marked unavailable, it is terminated at once. Can be overridden for a specific run by the <code>NODE_UNAVAILABLE_GRACE_PERIOD_MINUTES</code> parameter</td>
 </tr>

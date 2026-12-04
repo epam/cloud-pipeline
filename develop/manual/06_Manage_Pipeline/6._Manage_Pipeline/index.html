@@ -719,6 +719,11 @@ To create your own scenario the default template of the main file shall be edite
 </tr>
 <tr>
 <td></td>
+<td><strong>Fallback node types</strong></td>
+<td>Other instance types to start the compute node with, tried in the order they are listed, when there is no capacity for the <strong>Node type</strong> (optional).<br /><br />Not offered for a node pool from the <strong>Pools</strong> group: a run on a pool takes the pool's own instance type. Hidden as well when the <code>cluster.fallback.instance.types.max.count</code> system preference is <code>-1</code>.</td>
+</tr>
+<tr>
+<td></td>
 <td><strong>Capacity retries</strong></td>
 <td>How many times to try to start a compute node before the run fails (optional). Shown if the <code>ui.launch.allow.nodeup.count</code> system preference is <code>true</code>.</td>
 </tr>
