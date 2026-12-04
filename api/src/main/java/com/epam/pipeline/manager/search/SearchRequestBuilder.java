@@ -232,11 +232,16 @@ public class SearchRequestBuilder {
             throw new SearchException("Index filtering is not configured");
         }
         if (CollectionUtils.isEmpty(filterTypes)) {
-            return typeIndexPrefixes.values().stream()
+            final String[] indices = typeIndexPrefixes.values().stream()
                     .filter(StringUtils::isNotBlank)
                     .distinct()
                     .sorted()
                     .toArray(String[]::new);
+            if (indices.length == 0) {
+                // a request without indices reads all of them, including the ones of other services
+                throw new SearchException("Index filtering is not configured");
+            }
+            return indices;
         }
         return filterTypes.stream()
                 .map(type -> Optional.ofNullable(typeIndexPrefixes.get(type))

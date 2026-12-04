@@ -88,6 +88,14 @@ class SearchRequestBuilderIndexNamesTest {
     }
 
     @Test
+    void shouldFailWithoutTypeFilterIfNoIndexIsSet() {
+        when(preferenceManager.getPreference(SystemPreferences.SEARCH_ELASTIC_TYPE_INDEX_PREFIX))
+                .thenReturn(Collections.singletonMap(SearchDocumentType.TOOL, ""));
+
+        assertThrows(SearchException.class, () -> builder.buildIndexNames(Collections.emptyList()));
+    }
+
+    @Test
     void shouldFailForTypeWithoutIndex() {
         when(preferenceManager.getPreference(SystemPreferences.SEARCH_ELASTIC_TYPE_INDEX_PREFIX))
                 .thenReturn(Collections.singletonMap(SearchDocumentType.TOOL, "cp-tool"));
