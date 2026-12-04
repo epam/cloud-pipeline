@@ -144,6 +144,7 @@
     - [GitLab's SMTP was enabled by the platform's own notification config](#gitlabs-smtp-was-enabled-by-the-platforms-own-notification-config)
     - [Search: a run that cannot be indexed stops the indexing of all the new runs](#search-a-run-that-cannot-be-indexed-stops-the-indexing-of-all-the-new-runs)
     - [Search: the index preferences have no defaults, and a search without a type filter finds the documents of other services](#search-the-index-preferences-have-no-defaults-and-a-search-without-a-type-filter-finds-the-documents-of-other-services)
+    - [VS Code extension: the remote window loses its connection when the window that opened it is closed](#vs-code-extension-the-remote-window-loses-its-connection-when-the-window-that-opened-it-is-closed)
 
 ***
 
@@ -1819,3 +1820,11 @@ Please note: a default does not replace a value that is already set, and a value
 ```
 
 **`search.elastic.index.common.prefix`** can be deleted.
+
+### VS Code extension: the remote window loses its connection when the window that opened it is closed
+
+[#5029](https://github.com/epam/cloud-pipeline/issues/5029)
+
+Previously, the SSH tunnel of a run was kept by the VS Code or Cursor window from which the run was connected. If that window was closed, the remote window of the run showed "Could not establish connection to `cp-run-<run id>`", and could not reconnect.
+Now, the remote window opens its own connection to the run. It keeps working when the window that opened it is closed, and reconnects after a network break or a sleep. **Stop SSH Tunnel** in any window disconnects the run. A window with the Cloud Pipeline view open closes the tunnel of a run that has ended, and asks to sign in again if the EDGE rejects the credentials of the tunnel.
+

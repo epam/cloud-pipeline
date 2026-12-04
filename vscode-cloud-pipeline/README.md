@@ -32,9 +32,19 @@ The list **updates automatically** so you can see when something finishes starti
 ## Operations: start, connect, stop
 
 - **Start** — Toolbar **Start new run**: pick a tool and version; the run appears in the list when it is up. You get a confirmation with the run id.
-- **Connect** — When the run is ready for SSH: **Connect via SSH** from the context menu, or open the run from the tree (same as your list open mode). Opens a remote window on the machine. **Sensitive** runs cannot be connected.
+- **Connect** — When the run is ready for SSH: **Connect via SSH** from the context menu, or open the run from the tree (same as your list open mode). Opens a remote window on the machine. On a run that is connected already, **Connect via SSH** opens one more remote window. **Sensitive** runs cannot be connected.
 - **Stop run** — Ends the job in Cloud Pipeline (with confirmation) and closes any SSH tunnel for that run.
-- **Stop SSH Tunnel** — Closes only the local tunnel and remote session; the run keeps running. If nothing is selected, choose which tunnel to close.
+- **Stop SSH Tunnel** — Closes only the tunnel and the remote session; the run keeps running. Works from any window, not only the one that connected the run. If nothing is selected, choose which tunnel to close.
+
+---
+
+## The remote window
+
+The remote window opens its own connection to the run. You can close the window you connected from, and the remote window keeps working. If the network breaks, or the computer sleeps, the remote window reconnects by itself; if it gives up, use **Reload Window** in it. After you quit the editor, you can open the remote window again from **File > Open Recent**.
+
+The run stays connected until you use **Stop SSH Tunnel**, or the run ends. A window with the Cloud Pipeline view open checks the connected runs, and closes the tunnel of a run that has ended. A connected run is shown with a green link icon in the runs list of every window.
+
+Each connection uses your current sign-in. If your session has expired, the remote window cannot reconnect, and a window with the Cloud Pipeline view open asks you to **Sign in** again. Sign in, then reload the remote window.
 
 ---
 

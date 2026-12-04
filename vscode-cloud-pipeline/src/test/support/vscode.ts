@@ -58,6 +58,15 @@ export const env = {
   uriScheme: 'vscode',
 };
 
+/** Settings, by full key (`cloudPipeline.sshHostAliasPrefix`); a key that is not here is not set. */
+export const settings: Record<string, unknown> = {};
+
+export const workspace = {
+  getConfiguration(section: string): { get<T>(key: string): T | undefined } {
+    return { get: <T>(key: string) => settings[`${section}.${key}`] as T | undefined };
+  },
+};
+
 export const Uri = {
   from(components: { scheme: string; authority?: string; path?: string }): object {
     return { ...components };

@@ -8,35 +8,24 @@ export class TunnelProxyAuthError extends Error {
   }
 }
 
-export interface TunnelTarget {
-  /** When direct, connect TCP to this host:port */
-  directHost?: string;
-  directPort?: number;
-  /** When not direct, HTTP CONNECT proxy */
-  proxyHost?: string;
-  proxyPort?: number;
-  /** CONNECT target host:port (pod IP and remote port) */
-  remoteHost: string;
-  remotePort: number;
-  /** Basic auth user for Proxy-Authorization (static fallback) */
-  proxyAuthUser: string;
-  /** Basic auth password / access key (static fallback) */
-  proxyAuthPassword: string;
-  /**
-   * If provided, called on each incoming connection to obtain current credentials.
-   * Returning null falls back to proxyAuthUser / proxyAuthPassword.
-   * Use this to supply a freshly-read JWT so long-lived tunnels survive token rotation.
-   */
-  getProxyAuth?: () => { user: string; password: string } | null;
-  /** Called when the EDGE proxy rejects the CONNECT request with HTTP 401 or 407. */
-  onProxyAuthError?: (err: TunnelProxyAuthError) => void;
-  /** Called when the net.Server encounters an error after it starts listening. */
-  onServerError?: (err: Error) => void;
+/** How to reach port 22 of a run: through the EDGE (HTTP CONNECT), or directly to the pod IP. */
+export type TunnelRoute =
+  | { kind: 'edge'; edgeHost: string; edgePort: number; host: string; port: number }
+  | { kind: 'direct'; host: string; port: number };
+
+/** Basic auth of the CONNECT request: the user name and the access key. */
+export interface ProxyCredentials {
+  user: string;
+  password: string;
 }
+
+const CONNECT_TIMEOUT_MS = 30000;
 
 function base64Basic(user: string, pass: string): string {
   return Buffer.from(`${user}:${pass}`, 'utf8').toString('base64');
 }
+
+const HEADER_END = Buffer.from('\r\n\r\n');
 
 export function httpProxyTunnelConnect(
   proxyHost: string,
@@ -45,7 +34,7 @@ export function httpProxyTunnelConnect(
   targetPort: number,
   proxyAuthUser: string,
   proxyAuthPassword: string,
-  connectionTimeoutMs = 30000
+  connectionTimeoutMs = CONNECT_TIMEOUT_MS
 ): Promise<net.Socket> {
   return new Promise((resolve, reject) => {
     const sock = net.createConnection({ host: proxyHost, port: proxyPort }, () => {
@@ -62,26 +51,35 @@ export function httpProxyTunnelConnect(
       reject(new Error('CONNECT timeout'));
     }, connectionTimeoutMs);
 
-    let buf = '';
+    let buf = Buffer.alloc(0);
     const onData = (chunk: Buffer) => {
-      buf += chunk.toString('utf8');
-      if (buf.includes('\r\n\r\n')) {
-        clearTimeout(timer);
-        sock.off('data', onData);
-        const statusMatch = buf.match(/HTTP\/1\.\d\s+(\d+)/);
-        const statusCode = statusMatch ? parseInt(statusMatch[1], 10) : 0;
-        if (statusCode === 401 || statusCode === 407) {
-          sock.destroy();
-          reject(new TunnelProxyAuthError(statusCode, `CONNECT auth failed (${statusCode}): ${buf.slice(0, 300)}`));
-          return;
-        }
-        if (!buf.toLowerCase().includes('200 connection established')) {
-          sock.destroy();
-          reject(new Error(`CONNECT failed: ${buf.slice(0, 300)}`));
-          return;
-        }
-        resolve(sock);
+      buf = Buffer.concat([buf, chunk]);
+      const headerEnd = buf.indexOf(HEADER_END);
+      if (headerEnd < 0) {
+        return;
       }
+      clearTimeout(timer);
+      sock.off('data', onData);
+      sock.pause();
+      const head = buf.subarray(0, headerEnd).toString('utf8');
+      const statusMatch = head.match(/HTTP\/1\.\d\s+(\d+)/);
+      const statusCode = statusMatch ? parseInt(statusMatch[1], 10) : 0;
+      if (statusCode === 401 || statusCode === 407) {
+        sock.destroy();
+        reject(new TunnelProxyAuthError(statusCode, `CONNECT auth failed (${statusCode}): ${head.slice(0, 300)}`));
+        return;
+      }
+      if (statusCode !== 200) {
+        sock.destroy();
+        reject(new Error(`CONNECT failed: ${head.slice(0, 300)}`));
+        return;
+      }
+      // The SSH server speaks first: its banner may come in the same packet as the CONNECT reply.
+      const rest = buf.subarray(headerEnd + HEADER_END.length);
+      if (rest.length > 0) {
+        sock.unshift(rest);
+      }
+      resolve(sock);
     };
     sock.on('data', onData);
     sock.on('error', (e) => {
@@ -91,9 +89,13 @@ export function httpProxyTunnelConnect(
   });
 }
 
-function directConnect(host: string, port: number, connectionTimeoutMs: number): Promise<net.Socket> {
+export function directConnect(host: string, port: number, connectionTimeoutMs = CONNECT_TIMEOUT_MS): Promise<net.Socket> {
   return new Promise((resolve, reject) => {
-    const sock = net.createConnection({ host, port }, () => resolve(sock));
+    const sock = net.createConnection({ host, port }, () => {
+      // The timeout is for the connect only: an idle SSH session must not be cut.
+      sock.setTimeout(0);
+      resolve(sock);
+    });
     sock.setTimeout(connectionTimeoutMs, () => {
       sock.destroy();
       reject(new Error('Direct connect timeout'));
@@ -102,95 +104,22 @@ function directConnect(host: string, port: number, connectionTimeoutMs: number):
   });
 }
 
-function pipeSockets(a: net.Socket, b: net.Socket): void {
-  a.pipe(b);
-  b.pipe(a);
-  const onEnd = () => {
-    try {
-      a.destroy();
-      b.destroy();
-    } catch {
-      /* ignore */
-    }
-  };
-  a.on('close', onEnd);
-  b.on('close', onEnd);
-  a.on('error', onEnd);
-  b.on('error', onEnd);
-}
-
-export interface TunnelServerHandle {
-  readonly localPort: number;
-  /** Whether the underlying net.Server is currently accepting connections. */
-  readonly listening: boolean;
-  close(): Promise<void>;
-}
-
-/**
- * Listens on 127.0.0.1:<bindPort> (default 0 = OS-assigned port).
- * Each incoming connection opens a fresh tunnel to remoteHost:remotePort.
- * Pass a specific bindPort to rebind to the same port after a restart.
- */
-export async function startLocalTunnelServer(target: TunnelTarget, bindPort = 0): Promise<TunnelServerHandle> {
-  const server = net.createServer();
-  await new Promise<void>((resolve, reject) => {
-    server.listen(bindPort, '127.0.0.1', () => resolve());
-    server.once('error', reject);
-  });
-  const addr = server.address() as net.AddressInfo;
-  const localPort = addr.port;
-
-  // Persistent error handler after listen succeeds; prevents unhandled-error crashes.
-  server.on('error', (err) => {
-    target.onServerError?.(err);
-  });
-
-  server.on('connection', (clientSocket) => {
-    (async () => {
-      // Prefer fresh credentials from the caller; fall back to the static values captured at tunnel creation.
-      const creds = target.getProxyAuth?.() ?? { user: target.proxyAuthUser, password: target.proxyAuthPassword };
-
-      let remoteSocket: net.Socket;
-      if (target.directHost && target.directPort !== undefined) {
-        remoteSocket = await directConnect(target.directHost, target.directPort, 30000);
-      } else if (target.proxyHost && target.proxyPort !== undefined) {
-        remoteSocket = await httpProxyTunnelConnect(
-          target.proxyHost,
-          target.proxyPort,
-          target.remoteHost,
-          target.remotePort,
-          creds.user,
-          creds.password
-        );
-      } else {
-        clientSocket.destroy();
-        return;
-      }
-      pipeSockets(clientSocket, remoteSocket);
-    })().catch((err) => {
-      if (err instanceof TunnelProxyAuthError) {
-        target.onProxyAuthError?.(err);
-      }
-      try {
-        clientSocket.destroy();
-      } catch {
-        /* ignore */
-      }
-    });
-  });
-
-  return {
-    localPort,
-    get listening() {
-      return server.listening;
-    },
-    close: () =>
-      new Promise<void>((resolve) => {
-        const s = server as NodeJS.EventEmitter & { closeAllConnections?: () => void };
-        s.closeAllConnections?.();
-        server.close(() => resolve());
-      }),
-  };
+/** Opens one TCP stream to port 22 of the run along `route`; the credentials are used for the EDGE only. */
+export function openTunnelSocket(route: TunnelRoute, credentials: ProxyCredentials | null): Promise<net.Socket> {
+  if (route.kind === 'direct') {
+    return directConnect(route.host, route.port);
+  }
+  if (!credentials) {
+    return Promise.reject(new TunnelProxyAuthError(401, 'Not signed in, or the session has expired'));
+  }
+  return httpProxyTunnelConnect(
+    route.edgeHost,
+    route.edgePort,
+    route.host,
+    route.port,
+    credentials.user,
+    credentials.password
+  );
 }
 
 export function parseEdgeUrl(externalUrl: string): { host: string; port: number } {

@@ -2,13 +2,15 @@ import * as vscode from 'vscode';
 import { jwtDecode } from 'jwt-decode';
 import { ApiAuthError, CloudPipelineApi } from './api';
 import { clearPipeAuthInvalidation, invalidatePipeAuth } from './authState';
-import { resolveCredentials, writePipeConfigMerged } from './config';
+import { listConnectedRunIds, resolveCredentials, writePipeConfigMerged } from './config';
 import {
   connectToRun,
-  getActiveTunnel,
-  listActiveTunnelRunIds,
-  reconnectTunnel,
-  stopAllTunnels,
+  isRunConnected,
+  isRunConnecting,
+  refreshConnectedRuns,
+  resetProxyAuthNotices,
+  setExtensionInstallation,
+  startTunnelMonitors,
   stopTunnelForRun,
 } from './connectService';
 import { runBrowserLogin } from './pipePkceLogin';
@@ -77,6 +79,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   updateSignInStatusBar();
   startUpdateChecker(context);
+
+  const onTunnelsChanged = () => {
+    provider.refresh();
+    updateSignInStatusBar();
+  };
+  setExtensionInstallation(context.extensionPath, context.extension.id);
+  context.subscriptions.push(startTunnelMonitors(onTunnelsChanged));
+  void refreshConnectedRuns(onTunnelsChanged);
 
   context.subscriptions.push(
     vscode.commands.registerCommand('cloudPipeline.refreshRuns', () => {
@@ -204,6 +214,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           access_key: token,
         });
         clearPipeAuthInvalidation();
+        resetProxyAuthNotices();
         provider.refresh();
         updateSignInStatusBar();
         const mcpCfg = vscode.workspace.getConfiguration('cloudPipeline');
@@ -233,7 +244,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   context.subscriptions.push(
     vscode.commands.registerCommand('cloudPipeline.connectRunFromTree', async (runId: unknown) => {
-      if (typeof runId !== 'number' || !Number.isFinite(runId) || getActiveTunnel(runId)) {
+      if (typeof runId !== 'number' || !Number.isFinite(runId) || isRunConnecting(runId)) {
         return;
       }
 
@@ -290,7 +301,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
       let runId: number | undefined = runIdFromConnectArg(arg);
 
-      if (runId !== undefined && getActiveTunnel(runId)) {
+      if (runId !== undefined && isRunConnecting(runId)) {
         return;
       }
 
@@ -344,7 +355,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         return;
       }
 
-      if (getActiveTunnel(runId)) {
+      if (isRunConnecting(runId)) {
         return;
       }
 
@@ -412,7 +423,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         } else {
           await api.stopRun(runId);
         }
-        if (getActiveTunnel(runId)) {
+        if (isRunConnected(runId)) {
           await stopTunnelForRun(runId);
         }
         vscode.window.showInformationMessage(
@@ -510,37 +521,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('cloudPipeline.reconnectTunnel', async (item?: RunTreeItem) => {
-      let chosen: number | undefined = item?.run.id;
-      if (chosen === undefined) {
-        const ids = listActiveTunnelRunIds();
-        if (!ids.length) {
-          vscode.window.showInformationMessage(`No active ${brand} SSH tunnels to reconnect in this window.`);
-          return;
-        }
-        if (ids.length === 1) {
-          chosen = ids[0];
-        } else {
-          const pick = await vscode.window.showQuickPick(
-            ids.map((id) => ({ label: `Run ${id}`, id })),
-            { placeHolder: 'Reconnect tunnel for run' }
-          );
-          chosen = pick?.id;
-        }
-      }
-      if (chosen !== undefined) {
-        await reconnectTunnel(chosen);
-      }
-    })
-  );
-
-  context.subscriptions.push(
     vscode.commands.registerCommand('cloudPipeline.stopTunnel', async (item?: RunTreeItem) => {
       let chosen: number | undefined = item?.run.id;
       if (chosen === undefined) {
-        const ids = listActiveTunnelRunIds();
+        const ids = listConnectedRunIds();
         if (!ids.length) {
-          vscode.window.showInformationMessage(`No active ${brand} SSH tunnels in this window.`);
+          vscode.window.showInformationMessage(`No active ${brand} SSH tunnels.`);
           return;
         }
         if (ids.length === 1) {
@@ -562,6 +548,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
 }
 
-export function deactivate(): Thenable<void> {
-  return stopAllTunnels();
+/**
+ * Leaves the SSH host entries in place: a Remote-SSH window this window opened keeps working,
+ * and can reconnect, after this window is closed. The checks stop with `context.subscriptions`.
+ */
+export function deactivate(): void {
+  /* nothing to stop */
 }

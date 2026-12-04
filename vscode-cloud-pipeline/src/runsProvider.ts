@@ -8,7 +8,7 @@ import {
 import { jwtDecode } from 'jwt-decode';
 import { resolveCredentials } from './config';
 import { invalidatePipeAuth } from './authState';
-import { getActiveTunnel } from './connectService';
+import { isRunConnected, sshHostAlias } from './connectService';
 import { getBrandName } from './extensionEnv';
 import { runListDisplayName } from './runDisplayName';
 import {
@@ -67,8 +67,7 @@ export class RunTreeItem extends vscode.TreeItem {
     super(`${run.id} — ${name}`, vscode.TreeItemCollapsibleState.None);
     this.id = `cp-run-${run.id}`;
 
-    const tunnel = getActiveTunnel(run.id);
-    const connected = tunnel !== undefined;
+    const connected = isRunConnected(run.id);
     const { sshReady, pauseEligible, resumeEligible, displayStatus } = flags;
 
     const ctxParts = ['cpRunItem'];
@@ -103,7 +102,7 @@ export class RunTreeItem extends vscode.TreeItem {
         new vscode.ThemeColor('terminal.ansiGreen')
       );
       const owner = run.owner ?? '';
-      this.description = `tunnel :${tunnel.localPort}${owner ? ` · ${owner}` : ''}`;
+      this.description = `tunnel${owner ? ` · ${owner}` : ''}`;
     } else {
       this.contextValue = ctxParts.join(' ');
       if (displayStatus === 'PAUSED') {
@@ -144,8 +143,8 @@ export class RunTreeItem extends vscode.TreeItem {
     }
     const sshLine = sshStateLabel;
     let tipText = `**Run** ${run.id}\n\n**Tool:** ${fullTool}\n\n${nodeBlock}\n\n${sshLine}**Owner:** ${run.owner ?? '—'}\n\n**Status:** ${displayStatus}`;
-    if (connected && tunnel) {
-      tipText += `\n\n**SSH tunnel:** \`127.0.0.1:${tunnel.localPort}\` → run`;
+    if (connected) {
+      tipText += `\n\n**SSH tunnel:** SSH host \`${sshHostAlias(run.id)}\` → run`;
     }
     this.tooltip = new vscode.MarkdownString(tipText);
   }
