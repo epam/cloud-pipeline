@@ -20,6 +20,7 @@ import {inject, observer} from 'mobx-react';
 import {computed} from 'mobx';
 import {Button, Modal, Tabs} from 'antd';
 import EditHotNodePoolForm from './edit-hot-node-pool-form';
+import JsonInput from './controls/JsonInput';
 import PermissionsForm from '../../../roleModel/PermissionsForm';
 import {
   getValidationErrors as computeValidationErrors,
@@ -38,6 +39,7 @@ import {
   offeringBelongsToCandidate
 } from './helpers';
 import {mapFilters} from '../filters-control';
+import * as hints from '../hot-node-pool-hints';
 import AllowedInstanceTypes from '../../../../models/utils/AllowedInstanceTypes';
 import Roles from '../../../../models/user/Roles';
 import CapacityBlockInstanceTypes from '../../../../models/cluster/CapacityBlockInstanceTypes';
@@ -57,6 +59,8 @@ import {
 import styles from '../edit-hot-node-pool.css';
 
 const TAB_INFO = 'info';
+const TAB_LAUNCH_CONFIG = 'launchConfig';
+const TAB_AMI_CONFIGURATION = 'amiConfiguration';
 const TAB_PERMISSIONS = 'permissions';
 
 @inject('awsRegions')
@@ -871,9 +875,18 @@ class EditHotNodePool extends React.Component {
   // filled in survives it, and closing is the caller's own job on success.
   onSave = async () => {
     const {onSave} = this.props;
-    const {valid} = this.state;
+    const {valid, validation, activeTab} = this.state;
     if (!valid) {
+      // An error on a field behind a tab is invisible unless that tab becomes active;
+      // Info holds no JSON field, so an Info-only error leaves the tab alone.
+      let nextActiveTab = activeTab;
+      if (validation.launchConfig) {
+        nextActiveTab = TAB_LAUNCH_CONFIG;
+      } else if (validation.amiConfiguration) {
+        nextActiveTab = TAB_AMI_CONFIGURATION;
+      }
       this.setState({
+        activeTab: nextActiveTab,
         touched: {
           instanceType: true,
           disk: true,
@@ -979,6 +992,11 @@ class EditHotNodePool extends React.Component {
     if (key === 'poolType') {
       newState.launchConfig = initialLaunchConfig;
       newState.touched = {...newState.touched, launchConfig: false};
+      // Leaving the tab's own field no longer shown behind it - antd 2 renders an empty
+      // body rather than falling back on its own.
+      if (value !== POOL_TYPE_SHAREABLE && this.state.activeTab === TAB_LAUNCH_CONFIG) {
+        newState.activeTab = TAB_INFO;
+      }
     }
     if (key === 'mode' && value !== mode) {
       // Only a real mode switch touches filters: entering a reservation mode seeds the
@@ -1247,8 +1265,6 @@ class EditHotNodePool extends React.Component {
       labels,
       schedule,
       filters,
-      amiConfiguration,
-      launchConfig,
       commitmentStart,
       commitmentEnd,
       commitmentDurationDays,
@@ -1294,8 +1310,6 @@ class EditHotNodePool extends React.Component {
           labels,
           schedule,
           filters,
-          amiConfiguration,
-          launchConfig,
           commitmentStart,
           commitmentEnd,
           commitmentDurationDays,
@@ -1337,6 +1351,40 @@ class EditHotNodePool extends React.Component {
     );
   }
 
+  renderLaunchConfigurationTab () {
+    const {disabled, viewOnly} = this.props;
+    const {launchConfig, validation, touched} = this.state;
+    return (
+      <JsonInput
+        label="Launch configuration:"
+        value={launchConfig}
+        onChange={value => this.onChangeField('launchConfig', value)}
+        disabled={disabled || viewOnly}
+        hint={hints.launchConfigHint}
+        error={validation.launchConfig}
+        touched={touched.launchConfig}
+      />
+    );
+  }
+
+  // `isExistingReservation` locks it: the API accepts an AMI update on a Default pool but
+  // refuses one on a reservation pool.
+  renderAmiConfigurationTab () {
+    const {disabled, viewOnly} = this.props;
+    const {amiConfiguration, isExistingReservation, validation, touched} = this.state;
+    return (
+      <JsonInput
+        label="AMI Configuration:"
+        value={amiConfiguration}
+        onChange={value => this.onChangeField('amiConfiguration', value)}
+        disabled={disabled || viewOnly || isExistingReservation}
+        hint={hints.amiConfigurationHint}
+        error={validation.amiConfiguration}
+        touched={touched.amiConfiguration}
+      />
+    );
+  }
+
   render () {
     const {
       onCancel,
@@ -1346,11 +1394,13 @@ class EditHotNodePool extends React.Component {
       viewOnly,
       canEditPermissions
     } = this.props;
-    const {activeTab, mode, mlBlockOfferingId} = this.state;
+    const {activeTab, mode, poolType, mlBlockOfferingId} = this.state;
     const isNew = !pool;
     // Create has no pool id to grant on. The pool's mode is no condition: its grants live on
     // the platform's generic ACL endpoints, which know nothing of it.
     const permissionsAvailable = !isNew && !!canEditPermissions;
+    // `resolveLaunchConfig` keeps a launch configuration for SHAREABLE_NODE alone.
+    const launchConfigAvailable = (poolType || POOL_TYPE_STANDARD) === POOL_TYPE_SHAREABLE;
     const onPermissionsTab = permissionsAvailable && activeTab === TAB_PERMISSIONS;
     // PermissionsForm applies its own changes, and a viewer without WRITE has nothing to save.
     const saveAvailable = !onPermissionsTab && !viewOnly;
@@ -1389,25 +1439,35 @@ class EditHotNodePool extends React.Component {
           </div>
         )}
       >
-        {
-          permissionsAvailable ? (
-            <Tabs
-              size="small"
-              activeKey={activeTab}
-              onChange={this.onTabChange}
-            >
-              <Tabs.TabPane key={TAB_INFO} tab="Info">
-                {this.renderForm()}
+        <Tabs
+          size="small"
+          activeKey={activeTab}
+          onChange={this.onTabChange}
+        >
+          <Tabs.TabPane key={TAB_INFO} tab="Info">
+            {this.renderForm()}
+          </Tabs.TabPane>
+          {
+            launchConfigAvailable ? (
+              <Tabs.TabPane key={TAB_LAUNCH_CONFIG} tab="Launch configuration">
+                {this.renderLaunchConfigurationTab()}
               </Tabs.TabPane>
+            ) : null
+          }
+          <Tabs.TabPane key={TAB_AMI_CONFIGURATION} tab="AMI Configuration">
+            {this.renderAmiConfigurationTab()}
+          </Tabs.TabPane>
+          {
+            permissionsAvailable ? (
               <Tabs.TabPane key={TAB_PERMISSIONS} tab="Permissions">
                 <PermissionsForm
                   objectIdentifier={pool.id}
                   objectType="NODE_POOL"
                 />
               </Tabs.TabPane>
-            </Tabs>
-          ) : this.renderForm()
-        }
+            ) : null
+          }
+        </Tabs>
       </Modal>
     );
   }

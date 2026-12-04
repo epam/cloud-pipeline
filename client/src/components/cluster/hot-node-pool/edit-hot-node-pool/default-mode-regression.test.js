@@ -346,7 +346,6 @@ describe('rendered Default-mode control set is unchanged', () => {
       'Price type:',
       'Instance Type:',
       'Disk:',
-      'AMI Configuration:',
       'Add schedule',
       'Condition:',
       'Filters:',
@@ -359,12 +358,11 @@ describe('rendered Default-mode control set is unchanged', () => {
     expect(screen.getByText('CREATE')).toBeInTheDocument();
     expect(screen.getByText('CANCEL')).toBeInTheDocument();
 
+    // AMI Configuration and Launch configuration moved out to their own tabs.
     [
       'Search from:',
       'Duration (days):',
-      'Search until:',
-      // Shown for a Shareable node pool alone, and Create opens on Standard.
-      'Launch configuration:'
+      'Search until:'
     ].forEach((text) => {
       expect(screen.queryByText(text)).not.toBeInTheDocument();
     });

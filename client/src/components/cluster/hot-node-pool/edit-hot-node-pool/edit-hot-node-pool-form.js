@@ -20,7 +20,6 @@ import {observer} from 'mobx-react';
 import {Alert, Select} from 'antd';
 import classNames from 'classnames';
 import StringInput from './controls/StringInput';
-import JsonInput from './controls/JsonInput';
 import SelectInput from './controls/SelectInput';
 import CheckboxControl from './controls/CheckboxControl';
 import ModeControl from './controls/ModeControl';
@@ -45,8 +44,7 @@ import {
   MODE_DEFAULT,
   MODE_FUTURE_DATED,
   MODE_ML_BLOCK,
-  POOL_TYPE_STANDARD,
-  POOL_TYPE_SHAREABLE
+  POOL_TYPE_STANDARD
 } from './constants';
 import styles from '../edit-hot-node-pool.css';
 
@@ -230,8 +228,6 @@ function EditHotNodePoolForm ({
     labels,
     schedule,
     filters,
-    amiConfiguration,
-    launchConfig,
     commitmentStart,
     commitmentEnd,
     commitmentDurationDays,
@@ -247,7 +243,6 @@ function EditHotNodePoolForm ({
   const modes = providedModes.includes(normalizedMode)
     ? providedModes
     : [...providedModes, normalizedMode];
-  const shareable = (poolType || POOL_TYPE_STANDARD) === POOL_TYPE_SHAREABLE;
   return (
     <div>
       <StringInput
@@ -594,34 +589,6 @@ function EditHotNodePoolForm ({
           action: 'update', key, field: 'monitored', value: event.target.checked
         })}
       />
-      <JsonInput
-        label="AMI Configuration:"
-        value={amiConfiguration}
-        onChange={value => onChange('amiConfiguration', value)}
-        // `validateReservationPoolUpdate` rejects a changed `amiConfiguration` on a
-        // reservation pool, but an update of a Default pool's is accepted - so this is
-        // `isExistingReservation` rather than `readOnly`, as `count` and `priceType` are.
-        disabled={disabled || isExistingReservation}
-        hint={hints.amiConfigurationHint}
-        error={validation.amiConfiguration}
-        touched={touched.amiConfiguration}
-      />
-      {
-        // `resolveLaunchConfig` returns null for any pool type but SHAREABLE_NODE, so what
-        // another type sent would be accepted and then discarded. Offered in every mode, and
-        // on an existing pool - the backend accepts an update of it.
-        shareable ? (
-          <JsonInput
-            label="Launch configuration:"
-            value={launchConfig}
-            onChange={value => onChange('launchConfig', value)}
-            disabled={disabled}
-            hint={hints.launchConfigHint}
-            error={validation.launchConfig}
-            touched={touched.launchConfig}
-          />
-        ) : null
-      }
       <div className={classNames(styles.sectionHeader, 'cp-divider', 'bottom')}>
         <h2>Filters</h2>
       </div>

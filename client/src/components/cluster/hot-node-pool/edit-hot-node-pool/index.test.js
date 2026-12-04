@@ -167,6 +167,21 @@ function selectIsDisabled (labelText) {
   return combobox.closest('.ant-select').classList.contains('ant-select-disabled');
 }
 
+// A TabPane never shown yet renders nothing - the click is what mounts its field.
+async function openLaunchConfigurationTab () {
+  await click(screen.getByText('Launch configuration'));
+}
+
+async function openAmiConfigurationTab () {
+  await click(screen.getByText('AMI Configuration'));
+}
+
+// rc-tabs keeps a pane mounted once visited, marking only the active one `aria-hidden="false"`.
+function tabIsActive (fieldLabelText) {
+  const pane = screen.getByText(fieldLabelText).closest('[role="tabpanel"]');
+  return pane.getAttribute('aria-hidden') === 'false';
+}
+
 test('shows "Create" chrome with no pool and "Edit" chrome with one', async () => {
   await renderPool();
   expect(screen.getByText('Create hot node pool')).toBeInTheDocument();
@@ -248,6 +263,7 @@ test('on Create, a Pool type switch shows the Launch configuration and empties i
 
     await click(within(row('Pool type:')).getByRole('combobox'));
     await click(screen.getByText('Shareable node'));
+    await openLaunchConfigurationTab();
 
     const field = within(row('Launch configuration:')).getByRole('textbox');
     expect(field).not.toBeDisabled();
@@ -255,6 +271,8 @@ test('on Create, a Pool type switch shows the Launch configuration and empties i
     expect(within(row('Launch configuration:')).getByRole('textbox'))
       .toHaveValue('{"cpu": 2}');
 
+    // Pool type lives on Info; `getByRole` excludes an `aria-hidden` tab's own controls.
+    await click(screen.getByText('Info'));
     await click(within(row('Pool type:')).getByRole('combobox'));
     await click(screen.getByText('Standard'));
 
@@ -262,6 +280,7 @@ test('on Create, a Pool type switch shows the Launch configuration and empties i
 
     await click(within(row('Pool type:')).getByRole('combobox'));
     await click(screen.getByText('Shareable node'));
+    await openLaunchConfigurationTab();
 
     expect(within(row('Launch configuration:')).getByRole('textbox')).toHaveValue('');
   }
@@ -274,11 +293,14 @@ test('on Edit, a Pool type switch restores the Launch configuration the pool loa
     await renderPool({
       pool: fullPool({poolType: 'SHAREABLE_NODE', launchConfig: {cpuRequestsEnabled: true}})
     });
+    await openLaunchConfigurationTab();
 
     const field = within(row('Launch configuration:')).getByRole('textbox');
     expect(field).not.toBeDisabled();
     await change(field, '{"cpu": 9}');
 
+    // Pool type lives on Info; `getByRole` excludes an `aria-hidden` tab's own controls.
+    await click(screen.getByText('Info'));
     await click(within(row('Pool type:')).getByRole('combobox'));
     await click(screen.getByText('Standard'));
 
@@ -286,6 +308,7 @@ test('on Edit, a Pool type switch restores the Launch configuration the pool loa
 
     await click(within(row('Pool type:')).getByRole('combobox'));
     await click(screen.getByText('Shareable node'));
+    await openLaunchConfigurationTab();
 
     expect(within(row('Launch configuration:')).getByRole('textbox'))
       .toHaveValue('{\n  "cpuRequestsEnabled": true\n}');
@@ -553,6 +576,7 @@ test('readOnly (!isNew): Region and Disk are disabled with a pool, AMI Configura
     const regionSelect = within(row('Region:')).getByRole('combobox').closest('.ant-select');
     expect(regionSelect).toHaveClass('ant-select-disabled');
     expect(within(row('Disk:')).getByRole('textbox')).toBeDisabled();
+    await openAmiConfigurationTab();
     // A Default pool's own configuration can be updated, so this stays editable on an edit.
     expect(within(row('AMI Configuration:')).getByRole('textbox')).not.toBeDisabled();
   });
@@ -562,6 +586,7 @@ test('readOnly (!isNew): Region and Disk are disabled with a pool, AMI Configura
 test('a pool carrying only the deprecated instanceImage shows it as an ami key', async () => {
   const pool = fullPool({amiConfiguration: undefined, instanceImage: 'ami-legacy'});
   await renderPool({pool});
+  await openAmiConfigurationTab();
 
   expect(within(row('AMI Configuration:')).getByRole('textbox'))
     .toHaveValue('{\n  "ami": "ami-legacy"\n}');
@@ -573,6 +598,7 @@ test('clearing the AMI Configuration a legacy pool prefilled blocks SAVE', async
   const onSave = fn();
   const pool = fullPool({amiConfiguration: undefined, instanceImage: 'ami-legacy'});
   await renderPool({pool, onSave});
+  await openAmiConfigurationTab();
 
   await change(within(row('AMI Configuration:')).getByRole('textbox'), '');
   await click(screen.getByText('SAVE'));
@@ -586,6 +612,7 @@ test('clearing the AMI Configuration a legacy pool prefilled blocks SAVE', async
 test('a stored amiConfiguration wins over the deprecated instanceImage', async () => {
   const pool = fullPool({instanceImage: 'ami-legacy'});
   await renderPool({pool});
+  await openAmiConfigurationTab();
 
   expect(within(row('AMI Configuration:')).getByRole('textbox'))
     .toHaveValue('{\n  "ami": "ami-1"\n}');
@@ -593,6 +620,7 @@ test('a stored amiConfiguration wins over the deprecated instanceImage', async (
 
 test('an existing shareable pool may have its Launch configuration edited', async () => {
   await renderPool({pool: fullPool({poolType: 'SHAREABLE_NODE'})});
+  await openLaunchConfigurationTab();
   expect(within(row('Launch configuration:')).getByRole('textbox')).not.toBeDisabled();
 });
 
@@ -601,10 +629,11 @@ test('without a pool, Region/Disk/AMI Configuration are enabled (create mode)', 
   const regionSelect = within(row('Region:')).getByRole('combobox').closest('.ant-select');
   expect(regionSelect).not.toHaveClass('ant-select-disabled');
   expect(within(row('Disk:')).getByRole('textbox')).not.toBeDisabled();
+  await openAmiConfigurationTab();
   expect(within(row('AMI Configuration:')).getByRole('textbox')).not.toBeDisabled();
   // A new pool is Standard until its Pool type says otherwise, and only a shareable pool
   // keeps a launch configuration.
-  expect(screen.queryByText('Launch configuration:')).not.toBeInTheDocument();
+  expect(screen.queryByText('Launch configuration')).not.toBeInTheDocument();
 });
 
 test('updateFromProps maps every field from the pool payload', async () => {
@@ -613,6 +642,7 @@ test('updateFromProps maps every field from the pool payload', async () => {
   expect(within(row('Pool name:')).getByRole('textbox')).toHaveValue('my-pool');
   expect(within(row('Disk:')).getByRole('textbox')).toHaveValue('50');
   expect(within(row('Nodes count:')).getByRole('textbox')).toHaveValue('2');
+  await openAmiConfigurationTab();
   expect(within(row('AMI Configuration:')).getByRole('textbox'))
     .toHaveValue('{\n  "ami": "ami-1"\n}');
   expect(screen.getByText('env:')).toBeInTheDocument();
@@ -956,6 +986,7 @@ test(
     const onSave = fn();
     const pool = reservationPool({amiConfiguration: undefined, instanceImage: 'ami-legacy'});
     await renderPool({pool, onSave});
+    await openAmiConfigurationTab();
 
     expect(within(row('AMI Configuration:')).getByRole('textbox'))
       .toHaveValue('{\n  "ami": "ami-legacy"\n}');
@@ -1258,8 +1289,10 @@ describe('a refused save', () => {
       .closest('.ant-modal-body').textContent;
     expect(text.indexOf('Add schedule'))
       .toBeLessThan(text.indexOf('No capacity for that window'));
+    // `lastIndexOf`: the "AMI Configuration" tab title also contains the word, and the
+    // tab bar precedes the Info pane's own content in the DOM.
     expect(text.indexOf('No capacity for that window'))
-      .toBeLessThan(text.indexOf('Configuration'));
+      .toBeLessThan(text.lastIndexOf('Configuration'));
   });
 
   test('an accepted retry clears the error the previous attempt left', async () => {
@@ -1305,6 +1338,140 @@ test('the Schedule section of a Default pool is editable when nothing is saving'
   });
   within(row('Starts on:')).getAllByRole('textbox').forEach(input => {
     expect(input).not.toBeDisabled();
+  });
+});
+
+describe('the modal\'s tabs', () => {
+  test('render in order: Info, Launch configuration, AMI Configuration, Permissions',
+    async () => {
+      await renderPool({
+        pool: fullPool({id: 42, poolType: 'SHAREABLE_NODE'}),
+        canEditPermissions: true
+      });
+
+      const text = document.body.textContent;
+      expect(text.indexOf('Info')).toBeLessThan(text.indexOf('Launch configuration'));
+      expect(text.indexOf('Launch configuration')).toBeLessThan(text.indexOf('AMI Configuration'));
+      expect(text.indexOf('AMI Configuration')).toBeLessThan(text.indexOf('Permissions'));
+    });
+
+  test('Launch configuration appears for a Shareable pool and disappears for a Standard one',
+    async () => {
+      await renderPool();
+      expect(screen.queryByText('Launch configuration')).not.toBeInTheDocument();
+
+      await click(within(row('Pool type:')).getByRole('combobox'));
+      await click(screen.getByText('Shareable node'));
+      expect(screen.getByText('Launch configuration')).toBeInTheDocument();
+
+      await click(within(row('Pool type:')).getByRole('combobox'));
+      await click(screen.getByText('Standard'));
+      expect(screen.queryByText('Launch configuration')).not.toBeInTheDocument();
+    });
+
+  // antd 2 shows an empty body for an activeKey with no matching pane, so leaving the tab
+  // active is not an option - `onPoolKindChange` resets it to Info instead.
+  test('the active tab falls back to Info once the Launch configuration tab it was on ' +
+   'disappears', async () => {
+    await renderPool();
+
+    await click(within(row('Pool type:')).getByRole('combobox'));
+    await click(screen.getByText('Shareable node'));
+    await openLaunchConfigurationTab();
+    expect(tabIsActive('Launch configuration:')).toBe(true);
+
+    // Info's own pane is `aria-hidden` while Launch configuration is active, so this needs
+    // `hidden: true` - the point of the case is that the Pool type control still works then.
+    await click(within(row('Pool type:')).getByRole('combobox', {hidden: true}));
+    await click(screen.getByText('Standard'));
+    expect(tabIsActive('Pool name:')).toBe(true);
+  });
+
+  // `onSave`'s invalid branch sets every `touched` flag, which is what surfaces a validation
+  // error - one behind a tab is invisible unless that tab becomes active too.
+  test('an invalid save switches to the AMI Configuration tab when only it holds an error',
+    async () => {
+      const onSave = fn();
+      await renderPool({onSave});
+
+      await change(within(row('Pool name:')).getByRole('textbox'), 'default-pool');
+      await click(within(row('Region:')).getByRole('combobox'));
+      await click(screen.getByText('eu-central-1'));
+      await waitFor(() => {
+        const select = within(row('Instance Type:')).getByRole('combobox')
+          .closest('.ant-select');
+        expect(select).not.toHaveClass('ant-select-disabled');
+      });
+      await click(within(row('Instance Type:')).getByRole('combobox'));
+      await click(screen.getByText('m5.xlarge'));
+      await change(within(row('Disk:')).getByRole('textbox'), '50');
+      await change(within(row('Nodes count:')).getByRole('textbox'), '1');
+
+      await openAmiConfigurationTab();
+      await change(within(row('AMI Configuration:')).getByRole('textbox'), '{');
+      await click(screen.getByText('Info'));
+
+      await click(screen.getByText('CREATE'));
+
+      expect(onSave).not.toHaveBeenCalled();
+      expect(tabIsActive('AMI Configuration:')).toBe(true);
+    });
+
+  test('an invalid save prefers the Launch configuration tab over AMI Configuration when ' +
+   'both hold an error', async () => {
+    const onSave = fn();
+    await renderPool({onSave});
+
+    await change(within(row('Pool name:')).getByRole('textbox'), 'default-pool');
+    await click(within(row('Pool type:')).getByRole('combobox'));
+    await click(screen.getByText('Shareable node'));
+    await click(within(row('Region:')).getByRole('combobox'));
+    await click(screen.getByText('eu-central-1'));
+    await waitFor(() => {
+      const select = within(row('Instance Type:')).getByRole('combobox').closest('.ant-select');
+      expect(select).not.toHaveClass('ant-select-disabled');
+    });
+    await click(within(row('Instance Type:')).getByRole('combobox'));
+    await click(screen.getByText('m5.xlarge'));
+    await change(within(row('Disk:')).getByRole('textbox'), '50');
+    await change(within(row('Nodes count:')).getByRole('textbox'), '1');
+
+    await openAmiConfigurationTab();
+    await change(within(row('AMI Configuration:')).getByRole('textbox'), '{');
+    await openLaunchConfigurationTab();
+    await change(within(row('Launch configuration:')).getByRole('textbox'), '{');
+    await click(screen.getByText('Info'));
+
+    await click(screen.getByText('CREATE'));
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(tabIsActive('Launch configuration:')).toBe(true);
+    expect(tabIsActive('AMI Configuration:')).toBe(false);
+  });
+
+  test('both tabs stay available on a future-dated reservation pool', async () => {
+    await renderPool({pool: reservationPool({poolType: 'SHAREABLE_NODE'})});
+
+    expect(screen.getByText('AMI Configuration')).toBeInTheDocument();
+    expect(screen.getByText('Launch configuration')).toBeInTheDocument();
+  });
+
+  // `validateReservationPoolUpdate` rejects a changed `amiConfiguration` on a reservation
+  // pool, and says nothing about `launchConfig`.
+  test('an existing reservation pool locks AMI Configuration and leaves Launch configuration ' +
+   'open', async () => {
+    await renderPool({pool: reservationPool({poolType: 'SHAREABLE_NODE'})});
+
+    await openAmiConfigurationTab();
+    expect(within(row('AMI Configuration:')).getByRole('textbox')).toBeDisabled();
+
+    await openLaunchConfigurationTab();
+    expect(within(row('Launch configuration:')).getByRole('textbox')).not.toBeDisabled();
+  });
+
+  test('the old plain AMI field is gone', async () => {
+    await renderPool();
+    expect(screen.queryByText('AMI:')).not.toBeInTheDocument();
   });
 });
 
@@ -1392,9 +1559,11 @@ test('a read-only viewer gets no SAVE and a disabled form', async () => {
   expect(screen.getByText('CLOSE')).toBeInTheDocument();
   expect(within(row('Pool name:')).getByRole('textbox')).toBeDisabled();
   expect(screen.getByRole('button', {name: 'Add schedule'})).toBeDisabled();
-  // The two JSON fields ignore `readOnly`, so `disabled` is the only thing locking them
-  // for a viewer.
+  // The two JSON fields ignore `readOnly`, so `disabled`/`viewOnly` are the only things
+  // locking them for a viewer.
+  await openAmiConfigurationTab();
   expect(within(row('AMI Configuration:')).getByRole('textbox')).toBeDisabled();
+  await openLaunchConfigurationTab();
   expect(within(row('Launch configuration:')).getByRole('textbox')).toBeDisabled();
 });
 
@@ -1414,6 +1583,7 @@ test('a read-only viewer of an ML Block pool gets no SAVE and a disabled form', 
   expect(screen.queryByText('SAVE')).not.toBeInTheDocument();
   expect(screen.getByText('CLOSE')).toBeInTheDocument();
   expect(within(row('Pool name:')).getByRole('textbox')).toBeDisabled();
+  await openAmiConfigurationTab();
   expect(within(row('AMI Configuration:')).getByRole('textbox')).toBeDisabled();
 });
 
