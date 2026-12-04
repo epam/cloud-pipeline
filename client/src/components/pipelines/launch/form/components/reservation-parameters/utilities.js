@@ -285,6 +285,17 @@ export async function ensureValidReservationParametersForLaunchPayloads (payload
       parameters: appliedReservationParameters
     } = reservationRequests[i];
     payloads[i].params = appliedReservationParameters;
+    if (payloads[i].capacityBlockPoolId) {
+      // A run on a pool takes the pool's own instance type. An empty list rather than no field:
+      // without the field, the API takes the default configuration's fallback types.
+      payloads[i].fallbackInstanceTypes = [];
+    } else if (
+      Array.isArray(payloads[i].fallbackInstanceTypes) &&
+      payloads[i].fallbackInstanceTypes.length === 0
+    ) {
+      // The list set above for a pool that the launch confirmation dialog has since replaced.
+      delete payloads[i].fallbackInstanceTypes;
+    }
     // A launch form field, removed before the request.
     delete payloads[i].capacityBlockPoolId;
   }

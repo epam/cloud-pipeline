@@ -137,10 +137,7 @@ import RescheduleRunControl, {
   rescheduleRunParameterValue
 } from './utilities/reschedule-run-control';
 import {getSelectOptions} from '../../../special/instance-type-info';
-import {
-  FallbackInstanceTypesInput,
-  fallbackInstanceTypesAvailable
-} from '../../../special/fallback-instance-types-input';
+import {FallbackInstanceTypesInput} from '../../../special/fallback-instance-types-input';
 import {
   correctLimitMountsParameterValue
 } from '../../../../utils/limit-mounts/get-limit-mounts-storages';
@@ -796,11 +793,6 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
     return decodeInstanceTypeValue(value, capacityBlocks.pools).pool;
   }
 
-  get selectedPriceTypeIsSpot () {
-    return `${this.getSectionFieldValue(ADVANCED)('is_spot') ||
-      this.correctPriceTypeValue(this.getDefaultValue('is_spot'))}` === 'true';
-  }
-
   getIsInstanceTypeWithReservation () {
     // True when the chosen node type is a pool option.
     return formOffersCapacityBlocks(this.props) && !!this.selectedCapacityBlockPool;
@@ -1239,13 +1231,9 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
       instanceType,
       poolId: capacityBlockPoolId
     } = decodeInstanceTypeValue(values[EXEC_ENVIRONMENT].type, capacityBlocks.pools);
-    const isSpot = (values[ADVANCED].is_spot || `${this.getDefaultValue('is_spot')}`) === 'true';
-    const fallbackInstanceTypes = this.fallbackInstanceTypesAllowed({
-      isSpot,
-      pool: capacityBlockPoolId
-    })
-      ? (values[EXEC_ENVIRONMENT].fallbackInstanceTypes || []).slice()
-      : [];
+    const fallbackInstanceTypes = this.fallbackInstanceTypesDisabled
+      ? []
+      : (values[EXEC_ENVIRONMENT].fallbackInstanceTypes || []).slice();
     let payload = {
       // Always the plain instance type: a saved configuration has no field
       // for the chosen pool's id, so it launches without a reservation. Do
@@ -1267,7 +1255,7 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
       parameters,
       conditional_parameters: conditionalParameters,
       configuration: values.configuration,
-      is_spot: isSpot,
+      is_spot: (values[ADVANCED].is_spot || `${this.getDefaultValue('is_spot')}`) === 'true',
       cloudRegionId: values[EXEC_ENVIRONMENT].cloudRegionId
         ? +values[EXEC_ENVIRONMENT].cloudRegionId
         : undefined,
@@ -1434,13 +1422,9 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
     } else {
       disk = undefined;
     }
-    const isSpot = (values[ADVANCED].is_spot || `${this.getDefaultValue('is_spot')}`) === 'true';
-    const fallbackInstanceTypes = this.fallbackInstanceTypesAllowed({
-      isSpot,
-      pool: capacityBlockPoolId
-    })
-      ? (values[EXEC_ENVIRONMENT].fallbackInstanceTypes || []).slice()
-      : [];
+    const fallbackInstanceTypes = this.fallbackInstanceTypesDisabled
+      ? []
+      : (values[EXEC_ENVIRONMENT].fallbackInstanceTypes || []).slice();
     const payload = {
       instanceType,
       // The chosen pool, if any. A launch form field, removed before the request.
@@ -1457,7 +1441,7 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
       version: this.props.version,
       tags,
       params: parameterUtilities.parametersToPayloadParams(this.getParameters(parametersPayloadId)),
-      isSpot,
+      isSpot: (values[ADVANCED].is_spot || `${this.getDefaultValue('is_spot')}`) === 'true',
       cloudRegionId: values[EXEC_ENVIRONMENT].cloudRegionId
         ? +values[EXEC_ENVIRONMENT].cloudRegionId
         : undefined,
@@ -1472,7 +1456,8 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
     if (this.state.runNameAlias) {
       payload.runNameAlias = this.state.runNameAlias;
     }
-    if (!isSpot &&
+    if ((values[ADVANCED].is_spot ||
+      `${this.getDefaultValue('is_spot')}`) !== 'true' &&
       !this.state.autoScaledCluster &&
       !this.state.launchCluster &&
       !this.state.autoPause) {
@@ -1754,11 +1739,12 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
       this.props.allowedInstanceTypes.regionsMerged;
   }
 
-  fallbackInstanceTypesAllowed = ({isSpot, pool}) => fallbackInstanceTypesAvailable({
-    maximumCount: this.props.preferences.maximumFallbackInstanceTypes,
-    isSpot,
-    pool
-  });
+  @computed
+  get fallbackInstanceTypesDisabled () {
+    // when no fallback instance types are allowed, the control is hidden
+    // and fallback instance types are not passed to the payload / configuration
+    return (this.props.preferences.maximumFallbackInstanceTypes || 0) <= 0;
+  }
 
   @computed
   get priceTypes () {
@@ -2876,13 +2862,9 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
     if (this.state.isDts && this.props.detached) {
       return undefined;
     }
-    // rc-form drops a field's value when its control unmounts, so returning nothing here also
-    // drops the node types that were selected.
-    const allowed = this.fallbackInstanceTypesAllowed({
-      isSpot: this.selectedPriceTypeIsSpot,
-      pool: this.selectedCapacityBlockPool
-    });
-    if (!allowed) {
+    // A run on a pool takes the pool's own instance type. rc-form drops a field's value when its
+    // control unmounts, so hiding the control also drops the selected types.
+    if (this.fallbackInstanceTypesDisabled || this.selectedCapacityBlockPool) {
       return undefined;
     }
     const disabled = (this.props.readOnly && !this.props.canExecute) ||
@@ -3479,7 +3461,8 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
       pipeline
     } = this.props;
     const {launchCluster, scheduleRules} = this.state;
-    const isSpot = this.selectedPriceTypeIsSpot;
+    const isSpot = `${this.getSectionFieldValue(ADVANCED)('is_spot') ||
+      this.correctPriceTypeValue(this.getDefaultValue('is_spot'))}` === 'true';
 
     if (
       editConfigurationMode ||
@@ -3581,7 +3564,8 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
 
   renderDisableAutoPauseFormItem = () => {
     if (this.disableAutoPauseEnabled) {
-      const isSpot = this.selectedPriceTypeIsSpot;
+      const isSpot = `${this.getSectionFieldValue(ADVANCED)('is_spot') ||
+        this.correctPriceTypeValue(this.getDefaultValue('is_spot'))}` === 'true';
       const {
         autoScaledCluster,
         launchCluster

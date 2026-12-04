@@ -114,7 +114,7 @@ describe('resume-confirmation, fallback node types', () => {
     }
   });
 
-  it('offers them for an on-demand run on no pool', () => {
+  it('offers them for a run on no pool', () => {
     // A run on no pool comes back with `poolId: 0`, not `null`.
     renderDialog({instance: {poolId: 0}});
 
@@ -123,12 +123,6 @@ describe('resume-confirmation, fallback node types', () => {
 
   it('offers none for a run on a node pool', () => {
     renderDialog({instance: {poolId: pool.id}});
-
-    expect(screen.queryByText(fallbackLabel)).toBeNull();
-  });
-
-  it('offers none for a spot run', () => {
-    renderDialog({instance: {spot: true}});
 
     expect(screen.queryByText(fallbackLabel)).toBeNull();
   });
@@ -143,17 +137,21 @@ describe('resume-confirmation, fallback node types', () => {
 describe('resumeFallbackInstanceTypes', () => {
   const runOn = (instance) => ({...run, instance: {...run.instance, ...instance}});
 
-  it('carries the selected types for an on-demand run on no pool', () => {
+  it('carries the selected types for a run on no pool', () => {
     expect(resumeFallbackInstanceTypes(runOn({poolId: 0}), ['m5.2xlarge'], 5))
       .toEqual(['m5.2xlarge']);
   });
 
-  it('clears the types a run on a node pool still carries', () => {
-    expect(resumeFallbackInstanceTypes(runOn({poolId: pool.id}), ['m5.2xlarge'], 5)).toEqual([]);
+  it('carries the selected types for a run on no pool with resource request parameters', () => {
+    const withRequests = {
+      ...runOn({poolId: 0}),
+      pipelineRunParameters: [{name: 'CP_CAP_REQUESTS_CPU', value: '2'}]
+    };
+    expect(resumeFallbackInstanceTypes(withRequests, ['m5.2xlarge'], 5)).toEqual(['m5.2xlarge']);
   });
 
-  it('clears the types a spot run still carries', () => {
-    expect(resumeFallbackInstanceTypes(runOn({spot: true}), ['m5.2xlarge'], 5)).toEqual([]);
+  it('clears the types a run on a node pool still carries', () => {
+    expect(resumeFallbackInstanceTypes(runOn({poolId: pool.id}), ['m5.2xlarge'], 5)).toEqual([]);
   });
 
   it('carries no field at all while the preference disables fallback instance types', () => {

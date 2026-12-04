@@ -33,10 +33,7 @@ import {names} from '../../../models/utils/ContextualPreference';
 import preferences from '../../../models/preferences/PreferencesLoad';
 import RunDisplayName from './run-display-name';
 import {getSelectOptions} from '../../special/instance-type-info';
-import {
-  FallbackInstanceTypesInput,
-  fallbackInstanceTypesAvailable
-} from '../../special/fallback-instance-types-input';
+import {FallbackInstanceTypesInput} from '../../special/fallback-instance-types-input';
 import {
   RUN_CAPABILITIES,
   RUN_CAPABILITIES_PARAMETERS
@@ -66,9 +63,10 @@ const disableHyperThreadingParameter = RUN_CAPABILITIES_PARAMETERS[
   RUN_CAPABILITIES.disableHyperThreading
 ];
 
+// A run on a pool takes the pool's own instance type. A run on no pool has `poolId: 0`.
 function fallbackAvailableForRun (run, maximumCount) {
-  const {spot, poolId} = (run && run.instance) || {};
-  return fallbackInstanceTypesAvailable({maximumCount, isSpot: !!spot, pool: poolId});
+  const {poolId} = (run && run.instance) || {};
+  return (maximumCount || 0) > 0 && !poolId;
 }
 
 /**
