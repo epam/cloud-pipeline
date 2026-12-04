@@ -4,6 +4,7 @@
 
 - [ML Block mode for a hot node pool](#ml-block-mode-for-a-hot-node-pool)
 - [VS Code extension: updates and version](#vs-code-extension-updates-and-version)
+- [Remove a file from the upload pop-up](#remove-a-file-from-the-upload-pop-up)
 - [Notable Bug fixes](#notable-bug-fixes)
     - [#5025 A node pool's permission mask was always "all permissions"](#5025-a-node-pools-permission-mask-was-always-all-permissions)
     - [SSH to a run accepts a key from a group-writable home folder](#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder)
@@ -33,6 +34,11 @@ The update is downloaded with no sign-in, so its file must be in the **`api.secu
 The new command **Cloud Pipeline: Check for Updates** checks the platform at once and says what it found: an update to install, that the extension is up to date, or why it cannot check. It offers an update even after the user picked **Later**. **Cloud Pipeline: Show Version** shows the version of the extension: the platform version and the commit.  
 For a branded extension, both commands carry the brand in place of "Cloud Pipeline", e.g. `<brand>: Check for Updates`.  
 For more details see [here](../../manual/15_Interactive_services/15.5._VSCode_interactions.md#updates).
+
+## Remove a file from the upload pop-up
+
+The pop-up that opens when you upload an archive now has a cross on each file row, to drop that file from the upload. So a batch with more archives than your archive-task allowance can be cut down without picking the files again.  
+For more details see [here](../../manual/08_Manage_Data_Storage/8.2._Upload_Download_data.md#upload-data).
 
 ***
 
