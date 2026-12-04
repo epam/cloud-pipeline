@@ -1,5 +1,7 @@
 # Cloud Pipeline v.0.26 - Release notes
 
+- [Fallback node types are not offered for a node pool](#fallback-node-types-are-not-offered-for-a-node-pool)
+
 ***
 
 - [ML Block mode for a hot node pool](#ml-block-mode-for-a-hot-node-pool)
@@ -41,6 +43,12 @@ The pop-up that opens when you upload an archive now has a cross on each file ro
 For more details see [here](../../manual/08_Manage_Data_Storage/8.2._Upload_Download_data.md#upload-data).
 
 ***
+
+## Fallback node types are not offered for a node pool
+
+[#5024](https://github.com/epam/cloud-pipeline/issues/5024)
+
+Picking a node pool on the **Launch** page now hides the **Fallback node types** control, since a run on a pool takes the pool's own instance type. The resume-run dialog of a run on a pool hides it too. See [Manage Pipeline](../../manual/06_Manage_Pipeline/6._Manage_Pipeline.md#configuration).
 
 ## Notable Bug fixes
 

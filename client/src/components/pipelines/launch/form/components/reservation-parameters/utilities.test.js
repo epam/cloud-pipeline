@@ -267,6 +267,51 @@ describe('buildLaunchParametersFromReservationParameters with an explicit poolId
 
     expect('capacityBlockPoolId' in payloads[0]).toBe(false);
   });
+
+  it('sends an empty fallback list for a run on a pool, and keeps the list of a plain run',
+    async () => {
+      stubApi({'/cluster/pool/filter': [lowerIdPool, higherIdPool]});
+
+      const payloads = [
+        {
+          instanceType: 'm5.2xlarge',
+          params: {},
+          cloudRegionId: 1,
+          capacityBlockPoolId: higherIdPool.id,
+          fallbackInstanceTypes: ['m5.xlarge']
+        },
+        {
+          instanceType: 'm5.2xlarge',
+          params: {},
+          cloudRegionId: 1,
+          fallbackInstanceTypes: ['m5.xlarge']
+        }
+      ];
+
+      await ensureValidReservationParametersForLaunchPayloads(payloads);
+
+      expect(payloads[0].fallbackInstanceTypes).toEqual([]);
+      expect(payloads[1].fallbackInstanceTypes).toEqual(['m5.xlarge']);
+    });
+
+  it('drops that empty list once the confirmation dialog replaces the pool with a plain type',
+    async () => {
+      stubApi({'/cluster/pool/filter': [lowerIdPool, higherIdPool]});
+
+      const payload = {
+        instanceType: 'm5.2xlarge',
+        params: {},
+        cloudRegionId: 1,
+        capacityBlockPoolId: higherIdPool.id
+      };
+
+      await ensureValidReservationParametersForLaunchPayloads([payload]);
+      // `run.js` reuses the same payload, with the dialog's own choice of no pool.
+      payload.capacityBlockPoolId = undefined;
+      await ensureValidReservationParametersForLaunchPayloads([payload]);
+
+      expect('fallbackInstanceTypes' in payload).toBe(false);
+    });
 });
 
 describe('writeReservationParameters', () => {
