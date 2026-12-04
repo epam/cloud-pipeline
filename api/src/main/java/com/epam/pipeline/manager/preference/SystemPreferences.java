@@ -666,10 +666,19 @@ public class SystemPreferences {
     public static final StringPreference CLUSTER_CAPACITY_RESERVATION_MONITOR_CRON = new StringPreference(
             "cluster.capacity.reservation.monitor.cron", "0 * * * * ?", CLUSTER_GROUP, isNotBlank);
 
+    /**
+     * Whether {@code cluster.capacity.reservation.policies} is also evaluated for a request an administrator
+     * makes. Off, an administrator's request is always auto-approved; on, it goes through the policies exactly
+     * like any other requester's, as a defense against an administrator approving a reservation by mistake.
+     */
+    public static final BooleanPreference CLUSTER_CAPACITY_RESERVATION_POLICIES_ADMIN_ENABLED =
+            new BooleanPreference("cluster.capacity.reservation.policies.admin.enabled", true,
+                    CLUSTER_GROUP, pass, true);
+
     public static final ObjectPreference<List<CapacityReservationPolicy>> CLUSTER_CAPACITY_RESERVATION_POLICIES =
             new ObjectPreference<>("cluster.capacity.reservation.policies", Collections.emptyList(),
-                                   new TypeReference<List<CapacityReservationPolicy>>() {}, CLUSTER_GROUP,
-                                   isNullOrValidJson(new TypeReference<List<CapacityReservationPolicy>>() {}), true);
+                    new TypeReference<List<CapacityReservationPolicy>>() {}, CLUSTER_GROUP,
+                    isNullOrValidJson(new TypeReference<List<CapacityReservationPolicy>>() {}), true);
 
     /**
      * The instance types the platform may reserve capacity for, per {@link CapacityReservationType}. The value

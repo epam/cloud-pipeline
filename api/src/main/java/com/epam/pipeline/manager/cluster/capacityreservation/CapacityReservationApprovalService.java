@@ -60,8 +60,10 @@ import java.util.stream.Stream;
 /**
  * Decides whether a capacity reservation request may proceed without a human.
  *
- * <p>Two requests need no policy at all: one that inherits the approval of the reservation it replaces
- * ({@code originId}), and one an administrator makes. Every other request is put to the policies in the
+ * <p>One request needs no policy at all: one that inherits the approval of the reservation it replaces
+ * ({@code originId}). One an administrator makes needs no policy either, unless
+ * {@code cluster.capacity.reservation.policies.admin.enabled} says otherwise - a defense against an
+ * administrator approving a reservation by mistake. Every other request is put to the policies in the
  * {@code cluster.capacity.reservation.policies} preference, each a condition over the request's
  * {@link com.epam.pipeline.utils.condition.field.CapacityReservationField}s:
  * <ul>
@@ -138,7 +140,8 @@ public class CapacityReservationApprovalService {
                     MessageConstants.INFO_CAPACITY_RESERVATION_APPROVAL_INHERITED, reservation.getOriginId()));
             return CapacityReservationStatus.APPROVED;
         }
-        if (authManager.isAdmin()) {
+
+        if (authManager.isAdmin() && !applyPoliciesToAdmins()) {
             log.debug("Capacity reservation for node pool {} auto-approved: requester is an administrator",
                     reservation.getNodePoolId());
             reservation.setStatusReason(messageHelper.getMessage(
@@ -196,6 +199,16 @@ public class CapacityReservationApprovalService {
                 .filter(origin -> CapacityReservationStatus.FAILED == origin.getStatus())
                 .filter(origin -> sameEssentials(origin, reservation))
                 .isPresent();
+    }
+
+    /**
+     * Whether an administrator's own request is still put to the policies rather than auto-approved, per
+     * {@code cluster.capacity.reservation.policies.admin.enabled}.
+     */
+    private boolean applyPoliciesToAdmins() {
+        return Optional.ofNullable(
+                preferenceManager.getPreference(SystemPreferences.CLUSTER_CAPACITY_RESERVATION_POLICIES_ADMIN_ENABLED)
+        ).orElse(false);
     }
 
     private boolean sameEssentials(final CapacityReservation origin, final CapacityReservation retry) {

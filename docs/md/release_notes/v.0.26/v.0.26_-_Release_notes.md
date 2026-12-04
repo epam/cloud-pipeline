@@ -3,6 +3,7 @@
 ***
 
 - [ML Block mode for a hot node pool](#ml-block-mode-for-a-hot-node-pool)
+- [Capacity reservation policies may also apply to an administrator's own request](#capacity-reservation-policies-may-also-apply-to-an-administrators-own-request)
 - [VS Code extension: updates and version](#vs-code-extension-updates-and-version)
 - [Notable Bug fixes](#notable-bug-fixes)
     - [#5025 A node pool's permission mask was always "all permissions"](#5025-a-node-pools-permission-mask-was-always-all-permissions)
@@ -24,6 +25,13 @@ An offering's window, and a purchased block's own granted window, are now shown 
 Picking a day for **Search from** / **Search until** - in either a **Future dated** or an **ML Block** reservation - now sends that day's true start and end instant, computed in the viewer's own zone, rather than the day's wall-clock boundary sent as if the viewer were already in UTC; a viewer elsewhere could otherwise search, or request, a window off by their own offset from the day they actually picked.
 
 The up-front fee is non-refundable, and a purchased block cannot be cancelled - it simply ends at its fixed time. See [ML Block node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#ml-block-node-pools).
+
+## Capacity reservation policies may also apply to an administrator's own request
+
+Previously, a capacity reservation request an administrator made was always auto-approved, never put to the **`cluster.capacity.reservation.policies`** system preference the way any other requester's is.
+
+Now the new **`cluster.capacity.reservation.policies.admin.enabled`** system preference, on by default, puts an administrator's own request through the same policies too - a defense against an administrator approving a reservation by mistake. Set it to `false` to go back to always auto-approving an administrator's request without consulting the policies.
+See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pools-backed-by-a-capacity-reservation).
 
 ## VS Code extension: updates and version
 
