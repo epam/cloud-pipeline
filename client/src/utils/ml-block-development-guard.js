@@ -17,10 +17,12 @@
 // Shared by the model, which refuses the request, and the form, which explains why.
 export const ML_BLOCK_DEVELOPMENT_MODE_ERROR = 'ML Block creation is disabled in development mode';
 
-// `NODE_ENV` is 'production' only for a production webpack build (config/env.js);
-// `npm start` and the unit suite (test/setup/env.js) both leave it short of that.
+// `npm start` sets 'development' (scripts/start.js) and the unit suite sets 'test'
+// (test/setup/env.js); a production build sets 'production' (scripts/build.js).
+const DEVELOPMENT_ENVIRONMENTS = ['development', 'test'];
+
 export function mlBlockCreationDisabledInDevelopment () {
-  return process.env.NODE_ENV !== 'production';
+  return DEVELOPMENT_ENVIRONMENTS.indexOf(process.env.NODE_ENV) >= 0;
 }
 
 // True for the one request an ML Block purchase sends: `buildPoolPayload` attaches
