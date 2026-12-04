@@ -633,7 +633,7 @@ test_search_preferences() {
     "$(jq -r '[length == (map(.name) | unique | length), all(.[]; (.value | contains("$") | not) and (.name | startswith("search.elastic.")))] | join(" ")' <<<"$preferences")" \
     'true true'
   check "every preference the installer sets is there" \
-    "$(jq -r 'map(.name) | contains(["search.elastic.allowed.users.field", "search.elastic.index.common.prefix", "search.elastic.type.field"])' <<<"$preferences")" \
+    "$(jq -r 'map(.name) | contains(["search.elastic.allowed.users.field", "search.elastic.allowed.groups.field", "search.elastic.type.field"])' <<<"$preferences")" \
     true
 
   mkdir -p "$(dirname "$installer")"
