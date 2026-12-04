@@ -16,6 +16,7 @@
 package com.epam.pipeline.autotests.ao;
 
 import com.codeborne.selenide.Driver;
+import com.codeborne.selenide.CollectionCondition;
 import com.codeborne.selenide.Condition;
 import com.codeborne.selenide.ElementsCollection;
 import com.codeborne.selenide.SelenideElement;
@@ -206,6 +207,36 @@ public class ToolVersions extends ToolTab<ToolVersions> {
         return this;
     }
 
+    /**
+     * Clicks the Delete button of a version, the dialog that asks to confirm the deletion is returned.
+     */
+    public ToolVersionDeletionAO openVersionDeletion(final String version) {
+        versionRow(version).find(buttonByIconClass("anticon-delete")).shouldBe(visible).click();
+        return new ToolVersionDeletionAO(this);
+    }
+
+    public ToolVersions ensureVersionsAre(final String... versions) {
+        $$(byClassName("ant-table-row-level-0")).shouldHave(CollectionCondition.size(versions.length));
+        Arrays.stream(versions).forEach(version -> versionRow(version).shouldBe(visible));
+        return this;
+    }
+
+    /**
+     * The Digest column shows the full digest of a version.
+     */
+    public ToolVersions ensureVersionHasDigest(final String version, final String digest) {
+        versionRow(version).shouldHave(text(digest));
+        return this;
+    }
+
+    // the name of a version is the header cell of a table in its first cell: the other cells may name it as well,
+    // e.g. the digest cell names the other versions of the same image
+    private SelenideElement versionRow(final String version) {
+        return $(byClassName("ant-table-tbody"))
+                .find(byXpath(String.format(".//tr[contains(@class, 'ant-table-row-level-0')"
+                        + " and .//th[normalize-space(.) = '%s']]", version)));
+    }
+
     public static boolean hasOnPage(String customTag) {
         return $(byClassName("ant-table-tbody"))
                 .find(byXpath(String.format(".//tr[contains(@class, 'ant-table-row-level-0') and contains(., '%s')]", customTag)))
@@ -215,6 +246,20 @@ public class ToolVersions extends ToolTab<ToolVersions> {
     public PipelineRunFormAO runVersion(final String version) {
         actions().click($(toolVersion(version)).find(byId(String.format("run-%s-button", version)))).perform();
         return new PipelineRunFormAO();
+    }
+
+    /**
+     * Waits for the versions to load and shows the unscanned ones too: with the security scan on, the table shows only
+     * the scanned versions, and the button that shows the others appears once the versions are loaded.
+     */
+    public ToolVersions showAllVersions() {
+        $$(byXpath(".//tr[contains(@class, 'ant-table-row-level-0')]"
+                + " | .//button[contains(., 'VIEW UNSCANNED VERSIONS')]"))
+                .shouldHave(CollectionCondition.sizeGreaterThan(0));
+        if ($(viewUnscannedVersions).exists()) {
+            click(viewUnscannedVersions);
+        }
+        return this;
     }
 
     public ToolVersions viewUnscannedVersions() {
