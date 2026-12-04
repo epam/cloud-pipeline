@@ -17,10 +17,13 @@
 package com.epam.pipeline.acl.cluster.pool;
 
 import com.epam.pipeline.controller.vo.cluster.pool.CapacityReservationRequest;
+import com.epam.pipeline.controller.vo.cluster.pool.NodePoolFilterVO;
 import com.epam.pipeline.controller.vo.cluster.pool.NodePoolVO;
+import com.epam.pipeline.entity.AbstractSecuredEntity;
 import com.epam.pipeline.entity.cluster.capacityreservation.CapacityReservationType;
 import com.epam.pipeline.entity.cluster.pool.NodePool;
 import com.epam.pipeline.manager.cluster.pool.NodePoolManager;
+import com.epam.pipeline.security.acl.AclPermission;
 import com.epam.pipeline.test.acl.AbstractAclTest;
 import com.epam.pipeline.test.creator.cluster.pool.NodePoolCreatorUtils;
 import org.junit.jupiter.api.Test;
@@ -28,14 +31,22 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.test.context.support.WithMockUser;
 
+import java.util.List;
+
+import static com.epam.pipeline.test.creator.CommonCreatorConstants.ID;
+import static com.epam.pipeline.test.creator.CommonCreatorConstants.ID_2;
 import static com.epam.pipeline.util.CustomAssertions.assertThrows;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doReturn;
 
 public class NodePoolApiServiceTest extends AbstractAclTest {
 
     private static final String NODE_POOL_MANAGER_ROLE = "NODE_POOL_MANAGER";
+    private static final String CLUSTER_READER_ROLE = "CLUSTER_READER";
+    private static final int READ_MASK = 1;
+    private static final int WRITE_MASK = 2;
 
     private final NodePool pool = NodePoolCreatorUtils.getPoolWithoutSchedule();
 
@@ -90,6 +101,86 @@ public class NodePoolApiServiceTest extends AbstractAclTest {
     public void shouldDenyAnOrdinaryUserAReservationBackedPool() {
         assertThrows(AccessDeniedException.class,
             () -> nodePoolApiService.create(reservationPoolVO(CapacityReservationType.FUTURE_DATED)));
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
+    public void shouldMaskALoadedPoolWithTheGrantOfTheCaller() {
+        final NodePool granted = poolOwnedBy(ID, ANOTHER_SIMPLE_USER);
+        initAclEntity(granted, AclPermission.READ);
+        mockAuthUser(SIMPLE_USER);
+        doReturn(granted).when(mockNodePoolManager).load(ID);
+
+        assertThat(nodePoolApiService.load(ID).getMask()).isEqualTo(READ_MASK);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
+    public void shouldMaskEveryListedPoolWithTheGrantOfTheCaller() {
+        final NodePool granted = poolOwnedBy(ID, ANOTHER_SIMPLE_USER);
+        final NodePool denied = poolOwnedBy(ID_2, ANOTHER_SIMPLE_USER);
+        initAclEntity(granted, AclPermission.READ);
+        initAclEntity(denied);
+        mockAuthUser(SIMPLE_USER);
+        doReturn(mutableListOf(granted, denied)).when(mockNodePoolManager).loadAll(false);
+
+        final List<NodePool> pools = nodePoolApiService.loadAll(false);
+
+        assertThat(pools).containsExactly(granted);
+        assertThat(pools.get(0).getMask()).isEqualTo(READ_MASK);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
+    public void shouldMaskEveryFilteredPoolWithTheGrantOfTheCaller() {
+        final NodePool granted = poolOwnedBy(ID, ANOTHER_SIMPLE_USER);
+        initAclEntity(granted, AclPermission.READ);
+        mockAuthUser(SIMPLE_USER);
+        doReturn(mutableListOf(granted)).when(mockNodePoolManager).filter(any(NodePoolFilterVO.class));
+
+        final List<NodePool> pools = nodePoolApiService.filter(new NodePoolFilterVO());
+
+        assertThat(pools).containsExactly(granted);
+        assertThat(pools.get(0).getMask()).isEqualTo(READ_MASK);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
+    public void shouldMaskAnUpdatedPoolWithTheGrantOfTheCaller() {
+        final NodePool granted = poolOwnedBy(ID, ANOTHER_SIMPLE_USER);
+        initAclEntity(granted, AclPermission.WRITE);
+        mockAuthUser(SIMPLE_USER);
+        doReturn(granted).when(mockNodePoolManager).update(anyLong(), any(NodePoolVO.class));
+
+        assertThat(nodePoolApiService.update(ID, new NodePoolVO()).getMask()).isEqualTo(WRITE_MASK);
+    }
+
+    @Test
+    @WithMockUser(roles = RUN_ADMIN_ROLE)
+    public void shouldMaskAPoolWithEveryPermissionForARunAdministrator() {
+        final NodePool unshared = poolOwnedBy(ID, ANOTHER_SIMPLE_USER);
+        initAclEntity(unshared);
+        doReturn(unshared).when(mockNodePoolManager).load(ID);
+
+        assertThat(nodePoolApiService.load(ID).getMask())
+                .isEqualTo(AbstractSecuredEntity.ALL_PERMISSIONS_MASK);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER, roles = CLUSTER_READER_ROLE)
+    public void shouldMaskAPoolWithReadAloneForAClusterReader() {
+        final NodePool unshared = poolOwnedBy(ID, ANOTHER_SIMPLE_USER);
+        initAclEntity(unshared);
+        mockAuthUser(SIMPLE_USER);
+        doReturn(unshared).when(mockNodePoolManager).load(ID);
+
+        assertThat(nodePoolApiService.load(ID).getMask()).isEqualTo(READ_MASK);
+    }
+
+    private static NodePool poolOwnedBy(final Long id, final String owner) {
+        final NodePool pool = NodePoolCreatorUtils.getPoolWithoutSchedule(id);
+        pool.setOwner(owner);
+        return pool;
     }
 
     private static NodePoolVO reservationPoolVO(final CapacityReservationType type) {

@@ -1048,7 +1048,6 @@ function api_register_search {
     api_set_preference "search.elastic.host" "${CP_SEARCH_ELK_INTERNAL_HOST:-cp-search-elk.default.svc.cluster.local}" "true"
     api_set_preference "search.elastic.port" "${CP_SEARCH_ELK_ELASTIC_INTERNAL_PORT:-30091}" "false"
     api_set_preference "search.elastic.search.fields" "[]" "false"
-    api_set_preference "search.elastic.index.common.prefix" "cp-*" "false"
     api_set_preference "search.elastic.allowed.groups.field" "allowed_groups" "false"
 
 local search_elastic_index_type_prefix="{}"
@@ -1056,7 +1055,7 @@ read -r -d '' search_elastic_index_type_prefix <<-EOF
 {
     "PIPELINE_RUN": "cp-pipeline-run",
     "S3_FILE": "cp-s3-file*",
-    "AZ_BLOB_FILE": "cp-az-file*",
+    "AZ_BLOB_FILE": "cp-az-blob*",
     "NFS_FILE": "cp-nfs-file*",
     "S3_STORAGE": "cp-s3-storage",
     "AZ_BLOB_STORAGE": "cp-az-storage",

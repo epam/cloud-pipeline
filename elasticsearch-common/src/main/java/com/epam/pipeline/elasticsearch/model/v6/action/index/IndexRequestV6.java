@@ -67,4 +67,9 @@ public class IndexRequestV6 implements IndexRequestInner {
     public Map<String, ?> sourceAsMap() {
         return inner.sourceAsMap();
     }
+
+    @Override
+    public long sourceSize() {
+        return inner.source() == null ? 0 : inner.source().length();
+    }
 }

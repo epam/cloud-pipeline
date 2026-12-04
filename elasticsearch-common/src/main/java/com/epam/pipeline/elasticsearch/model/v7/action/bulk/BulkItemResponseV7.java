@@ -44,4 +44,9 @@ public class BulkItemResponseV7 implements BulkItemResponse {
     public String getIndex() {
         return response.index();
     }
+
+    @Override
+    public Integer getFailureStatus() {
+        return response.error() != null ? response.status() : null;
+    }
 }

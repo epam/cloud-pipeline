@@ -35,6 +35,7 @@ import com.epam.pipeline.manager.security.AuthManager;
 import com.epam.pipeline.manager.security.SecuredEntityManager;
 import com.epam.pipeline.manager.security.acl.AclSync;
 import com.epam.pipeline.mapper.cluster.pool.NodePoolMapper;
+import com.epam.pipeline.vo.CapacitySpecification;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.collections4.ListUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -184,8 +185,10 @@ public class NodePoolManager implements SecuredEntityManager {
                 .name(pool.getName())
                 .regionId(pool.getRegionId())
                 .owner(pool.getOwner())
-                .instanceType(pool.getInstanceType())
-                .instanceCount(vo.getCount())
+                .candidate(CapacitySpecification.builder()
+                        .instanceType(pool.getInstanceType())
+                        .instanceCount(vo.getCount())
+                        .build())
                 .build();
     }
 
@@ -285,9 +288,14 @@ public class NodePoolManager implements SecuredEntityManager {
         throw new UnsupportedOperationException();
     }
 
+    /**
+     * A pool is a root-level secured entity - its parent is always {@code null} - so there is no
+     * hierarchy to load and this is {@link #load(Long)}. It is how {@code GET /permissions} reaches
+     * a pool, which is why the pool's own grant list is readable at all.
+     */
     @Override
     public AbstractSecuredEntity loadWithParents(final Long id) {
-        throw new UnsupportedOperationException();
+        return load(id);
     }
 
     private Optional<NodePool> findByNameOrId(final String identifier) {

@@ -18,6 +18,7 @@ package com.epam.pipeline.manager.security;
 
 import com.epam.pipeline.entity.AbstractSecuredEntity;
 import com.epam.pipeline.entity.cluster.NodeInstance;
+import com.epam.pipeline.entity.cluster.pool.NodePool;
 import com.epam.pipeline.entity.configuration.RunConfiguration;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorage;
 import com.epam.pipeline.entity.pipeline.*;
@@ -168,7 +169,8 @@ public class CheckPermissionHelper {
 
         if (entity instanceof AbstractDataStorage) {
             return hasAnyRole(sids, DefaultRoles.ROLE_STORAGE_ADMIN);
-        } else if (entity instanceof PipelineRun || entity instanceof NodeInstance) {
+        } else if (entity instanceof PipelineRun || entity instanceof NodeInstance
+                || entity instanceof NodePool) {
             return hasAnyRole(sids, DefaultRoles.ROLE_RUN_ADMIN);
         } else if (entity instanceof Pipeline || entity instanceof RunConfiguration) {
             return hasAnyRole(sids, DefaultRoles.ROLE_PIPELINE_ADMIN);
@@ -191,6 +193,8 @@ public class CheckPermissionHelper {
 
         if (aclClass == AclClass.DATA_STORAGE) {
             return hasAnyRole(sids, DefaultRoles.ROLE_STORAGE_ADMIN);
+        } else if (aclClass == AclClass.NODE_POOL) {
+            return hasAnyRole(sids, DefaultRoles.ROLE_RUN_ADMIN);
         } else if (aclClass == AclClass.PIPELINE || aclClass == AclClass.CONFIGURATION) {
             return hasAnyRole(sids, DefaultRoles.ROLE_PIPELINE_ADMIN);
         } else if (aclClass == AclClass.TOOL || aclClass == AclClass.TOOL_GROUP ||
@@ -220,6 +224,8 @@ public class CheckPermissionHelper {
             return hasAnyRole(sids, DefaultRoles.ROLE_STORAGE_READER);
         } else if (entity instanceof Pipeline) {
             return hasAnyRole(sids, DefaultRoles.ROLE_PIPELINE_READER);
+        } else if (entity instanceof NodePool) {
+            return hasAnyRole(sids, DefaultRoles.ROLE_CLUSTER_READER);
         }
         return false;
     }
@@ -237,6 +243,8 @@ public class CheckPermissionHelper {
             return hasAnyRole(sids, DefaultRoles.ROLE_STORAGE_READER);
         } else if (aclClass == AclClass.PIPELINE) {
             return hasAnyRole(sids, DefaultRoles.ROLE_PIPELINE_READER);
+        } else if (aclClass == AclClass.NODE_POOL) {
+            return hasAnyRole(sids, DefaultRoles.ROLE_CLUSTER_READER);
         }
         return false;
     }

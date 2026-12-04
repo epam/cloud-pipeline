@@ -17,6 +17,7 @@ package com.epam.pipeline.manager.cluster.pool;
 
 import com.epam.pipeline.common.MessageConstants;
 import com.epam.pipeline.common.MessageHelper;
+import com.epam.pipeline.controller.vo.cluster.capacityreservation.CapacityBlockOfferingRequest;
 import com.epam.pipeline.controller.vo.cluster.pool.CapacityReservationRequest;
 import com.epam.pipeline.controller.vo.cluster.pool.NodePoolVO;
 import com.epam.pipeline.entity.cluster.AMIConfiguration;
@@ -25,6 +26,7 @@ import com.epam.pipeline.entity.cluster.InstanceOffer;
 import com.epam.pipeline.entity.cluster.PriceType;
 import com.epam.pipeline.entity.docker.ToolVersion;
 import com.epam.pipeline.entity.docker.ToolVersionAttributes;
+import com.epam.pipeline.entity.cluster.capacityreservation.CapacityBlockOffering;
 import com.epam.pipeline.entity.cluster.capacityreservation.CapacityReservation;
 import com.epam.pipeline.entity.cluster.capacityreservation.CapacityReservationType;
 import com.epam.pipeline.entity.cluster.pool.NodePool;
@@ -42,7 +44,9 @@ import com.epam.pipeline.manager.pipeline.ToolUtils;
 import com.epam.pipeline.manager.region.CloudRegionManager;
 import com.epam.pipeline.utils.DoubleUtils;
 import com.epam.pipeline.utils.InstanceTypePatternMatcher;
+import com.epam.pipeline.vo.CapacitySpecification;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
 import org.springframework.util.Assert;
@@ -50,6 +54,7 @@ import org.springframework.util.Assert;
 import java.util.Comparator;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Objects;
 import java.util.Arrays;
 import java.util.Collections;
@@ -74,6 +79,7 @@ public class NodePoolValidator {
     private static final int MAX_RESERVATION_LEAD_DAYS = 120;
     private static final long MIN_RESERVATION_COMMITMENT_SECONDS = 14 * 24 * 3600L;
     private static final int MIN_RESERVATION_VCPUS = 32;
+    private static final long SECONDS_PER_HOUR = 3600L;
 
     private static final Set<String> SUPPORTED_INSTANCE_PLATFORMS = Collections.unmodifiableSet(
             new HashSet<>(Arrays.asList("Linux/UNIX", "Red Hat Enterprise Linux", "SUSE Linux")));
@@ -87,6 +93,12 @@ public class NodePoolValidator {
     private final PreferenceManager preferenceManager;
     private final CapacityReservationCloudFacade reservationCloudFacade;
 
+    /**
+     * Validates a pool, including the reservation it asks for if any. For a {@code CAPACITY_BLOCK} reservation
+     * this also corrects it: {@link #applyCapacityBlockOffering} overwrites the {@code CapacityReservationRequest}
+     * object {@code vo} carries with what the named offering actually reports, so a caller must expect the
+     * request it passed in to come back changed, not just accepted or rejected.
+     */
     public void validate(final NodePoolVO vo) {
         Assert.notNull(vo.getRegionId(),
                 messageHelper.getMessage(MessageConstants.ERROR_NODE_POOL_MISSING_REGION));
@@ -173,35 +185,102 @@ public class NodePoolValidator {
                 messageHelper.getMessage(MessageConstants.ERROR_CAPACITY_RESERVATION_INSTANCE_COUNT_INVALID));
 
         if (CapacityReservationType.CAPACITY_BLOCK == type) {
-            validateCapacityBlockPurchase(request);
+            Assert.isTrue(CollectionUtils.isEmpty(request.getFallbackCandidates()),
+                    messageHelper.getMessage(MessageConstants.ERROR_CAPACITY_RESERVATION_FALLBACK_NOT_SUPPORTED,
+                            type));
+            // cheap, local checks first: validateCapacityBlockPurchase's offering re-search is a live AWS call
             validateReservationInstance(vo, request);
+            validateCapacityBlockPurchase(vo, request);
         } else {
             Assert.isTrue(CapacityReservationType.FUTURE_DATED == type,
                     messageHelper.getMessage(MessageConstants.ERROR_CAPACITY_RESERVATION_TYPE_NOT_SUPPORTED, type));
             validateReservationSize(vo);
             validateReservationWindow(request);
             validateReservationInstance(vo, request);
+            validateFallbackCandidates(vo, request);
         }
     }
 
     /**
-     * A capacity block names an exact offering, not a window to search. So there is no size or lead-time policy
-     * to check here. The AWS limits - 1 to 64 instances, and a start no more than 8 weeks away - are already
-     * checked when the offering is searched for.
+     * A capacity block names an exact offering, not a window to search - but nothing stops a caller from naming a
+     * real offering alongside fabricated dates, since the purchase itself ({@link AwsCapacityReservationService
+     * #purchaseCapacityBlock}) takes only the offering id and never checks them. So there is no size or lead-time
+     * policy to apply here - those are {@link CapacityReservationType#FUTURE_DATED}'s own - only enough null-safety
+     * to search for the offering at all. The named offering is then loaded fresh from the provider in
+     * {@link #applyCapacityBlockOffering}, which fails the request if it cannot be found, and otherwise
+     * overwrites the claimed window and duration with what that offering actually reports.
      */
-    private void validateCapacityBlockPurchase(final CapacityReservationRequest request) {
+    private void validateCapacityBlockPurchase(final NodePoolVO vo, final CapacityReservationRequest request) {
         Assert.isTrue(StringUtils.isNotBlank(request.getCapacityBlockOfferingId()),
                 messageHelper.getMessage(MessageConstants.ERROR_CAPACITY_RESERVATION_OFFERING_ID_REQUIRED));
+        Assert.isTrue(Objects.nonNull(request.getRequestedStartDate())
+                        && Objects.nonNull(request.getRequestedEndDate()),
+                messageHelper.getMessage(MessageConstants.ERROR_CAPACITY_RESERVATION_DATES_REQUIRED,
+                        request.getReservationType()));
+        Assert.isTrue(Objects.nonNull(request.getCommitmentDuration()),
+                messageHelper.getMessage(MessageConstants.ERROR_CAPACITY_RESERVATION_DURATION_INVALID));
+        applyCapacityBlockOffering(vo, request);
+    }
+
+    private void applyCapacityBlockOffering(final NodePoolVO vo, final CapacityReservationRequest request) {
+        final Optional<CapacityBlockOffering> found = findOffering(vo, request);
+        Assert.isTrue(found.isPresent(),
+                messageHelper.getMessage(MessageConstants.ERROR_CAPACITY_RESERVATION_OFFERING_MISMATCH,
+                        request.getCapacityBlockOfferingId(), vo.getCount(), vo.getInstanceType(),
+                        request.getRequestedStartDate(), request.getRequestedEndDate()));
+        final CapacityBlockOffering offering = found.get();
+        Assert.isTrue(request.getCapacityBlockOfferingId().equals(offering.getOfferingId()),
+                messageHelper.getMessage(MessageConstants.ERROR_CAPACITY_RESERVATION_OFFERING_MISMATCH,
+                        request.getCapacityBlockOfferingId(), vo.getCount(), vo.getInstanceType(),
+                        request.getRequestedStartDate(), request.getRequestedEndDate()));
+        request.setRequestedStartDate(offering.getStartDate());
+        request.setRequestedEndDate(offering.getEndDate());
+        request.setCommitmentDuration(offering.getCapacityDurationHours() * SECONDS_PER_HOUR);
+    }
+
+    private Optional<CapacityBlockOffering> findOffering(final NodePoolVO vo,
+                                                         final CapacityReservationRequest request) {
+        final int durationHours = Math.toIntExact(
+                Duration.ofSeconds(request.getCommitmentDuration()).toHours());
+        final AbstractCloudRegion region = regionManager.load(vo.getRegionId());
+        final CapacitySpecification candidate = CapacitySpecification.builder()
+                .instanceType(vo.getInstanceType())
+                .instanceCount(vo.getCount())
+                .build();
+        final CapacityBlockOfferingRequest search = CapacityBlockOfferingRequest.builder()
+                .regionId(vo.getRegionId())
+                .candidates(Collections.singletonList(candidate))
+                .startDateRange(request.getRequestedStartDate())
+                .endDateRange(request.getRequestedEndDate())
+                .capacityDurationHours(durationHours)
+                .build();
+        return reservationCloudFacade.listCapacityBlockOfferings(region, search, candidate).stream()
+                .filter(offering -> request.getCapacityBlockOfferingId().equals(offering.getOfferingId()))
+                .findAny();
     }
 
     private void validateReservationSize(final NodePoolVO vo) {
-        final int instances = vo.getCount();
-        instanceOfferManager.findOffer(vo.getInstanceType(), vo.getRegionId())
-                .map(InstanceOffer::getVCPU)
+        validateReservationSize(instanceOfferManager.findOffer(vo.getInstanceType(), vo.getRegionId()),
+                vo.getInstanceType(), vo.getCount(), vo.getRegionId(), false);
+    }
+
+    /**
+     * The main instance type tolerates a missing catalogue entry - {@code findOffer} filters to Linux,
+     * on-demand, shared tenancy, so a RHEL or SUSE reservation's own entry would never match it even
+     * though the instance type is genuinely offered - and simply skips the vCPU floor in that case. A
+     * fallback candidate has no such excuse: {@code requireOffer} fails it outright instead, since
+     * nothing can size or compare a candidate the catalogue cannot describe at all.
+     */
+    private void validateReservationSize(final Optional<InstanceOffer> offer, final String instanceType,
+                                         final int count, final Long regionId, final boolean requireOffer) {
+        Assert.isTrue(!requireOffer || offer.isPresent(),
+                messageHelper.getMessage(MessageConstants.ERROR_CAPACITY_RESERVATION_INSTANCE_TYPE_NOT_FOUND,
+                        instanceType, regionId));
+        offer.map(InstanceOffer::getVCPU)
                 .filter(vcpus -> vcpus > 0)
-                .ifPresent(vcpus -> Assert.isTrue((long) vcpus * instances >= MIN_RESERVATION_VCPUS,
+                .ifPresent(vcpus -> Assert.isTrue((long) vcpus * count >= MIN_RESERVATION_VCPUS,
                         messageHelper.getMessage(MessageConstants.ERROR_CAPACITY_RESERVATION_TOO_FEW_VCPUS,
-                                instances, vo.getInstanceType(), vcpus, MIN_RESERVATION_VCPUS)));
+                                count, instanceType, vcpus, MIN_RESERVATION_VCPUS)));
     }
 
     private void validateReservationInstance(final NodePoolVO vo, final CapacityReservationRequest request) {
@@ -210,16 +289,54 @@ public class NodePoolValidator {
         Assert.isTrue(SUPPORTED_INSTANCE_PLATFORMS.contains(platform),
                 messageHelper.getMessage(MessageConstants.ERROR_CAPACITY_RESERVATION_PLATFORM_NOT_SUPPORTED,
                         platform));
+        validateInstanceFamily(vo.getInstanceType(), request.getReservationType());
+    }
 
-        final String pattern = supportedInstanceTypePattern(request.getReservationType());
-        Assert.isTrue(InstanceTypePatternMatcher.matches(vo.getInstanceType(), pattern),
+    private void validateInstanceFamily(final String instanceType, final CapacityReservationType type) {
+        final String pattern = supportedInstanceTypePattern(type);
+        Assert.isTrue(InstanceTypePatternMatcher.matches(instanceType, pattern),
                 messageHelper.getMessage(MessageConstants.ERROR_CAPACITY_RESERVATION_FAMILY_NOT_SUPPORTED,
-                        vo.getInstanceType(), request.getReservationType(), pattern));
+                        instanceType, type, pattern));
     }
 
     private String supportedInstanceTypePattern(final CapacityReservationType type) {
         return preferenceManager.getPreference(SystemPreferences.CLUSTER_CAPACITY_RESERVATION_INSTANCE_FAMILIES)
                 .get(type);
+    }
+
+    /**
+     * Validates each fallback candidate the same way the main one is - family pattern, vCPU floor - and
+     * caps the list length. Duplicates are not rejected here; {@code CapacityReservationService#build}
+     * merges them silently instead.
+     *
+     * <p>Unlike the main instance type, a fallback candidate must already have a price catalogue entry:
+     * {@link #validateReservationSize} silently skips the vCPU floor when none exists, and
+     * {@code CapacityReservationService#buildFallbackCandidates} sorts an uncatalogued candidate last
+     * rather than failing - both too lenient for a candidate nobody can size or compare.
+     */
+    private void validateFallbackCandidates(final NodePoolVO vo, final CapacityReservationRequest request) {
+        final List<CapacitySpecification> fallbacks = request.getFallbackCandidates();
+        if (CollectionUtils.isEmpty(fallbacks)) {
+            return;
+        }
+        final int maxFallbacks = preferenceManager.getPreference(
+                SystemPreferences.CLUSTER_CAPACITY_RESERVATION_FALLBACK_CANDIDATES_MAX_COUNT);
+        Assert.isTrue(maxFallbacks == -1 || fallbacks.size() <= maxFallbacks,
+                messageHelper.getMessage(MessageConstants.ERROR_CAPACITY_RESERVATION_FALLBACK_CANDIDATES_EXCEEDS_LIMIT,
+                        fallbacks.size(), maxFallbacks));
+        fallbacks.forEach(candidate -> {
+            Assert.isTrue(StringUtils.isNotBlank(candidate.getInstanceType()),
+                    messageHelper.getMessage(
+                            MessageConstants.ERROR_CAPACITY_RESERVATION_FALLBACK_INSTANCE_TYPE_REQUIRED));
+            Assert.isTrue(candidate.getInstanceCount() != null && candidate.getInstanceCount() >= 1,
+                    messageHelper.getMessage(
+                            MessageConstants.ERROR_CAPACITY_RESERVATION_FALLBACK_INSTANCE_COUNT_REQUIRED));
+            final Optional<InstanceOffer> offer =
+                    instanceOfferManager.findOffer(candidate.getInstanceType(), vo.getRegionId());
+            validateReservationSize(offer, candidate.getInstanceType(), candidate.getInstanceCount(),
+                    vo.getRegionId(), true);
+            validateInstanceFamily(candidate.getInstanceType(), request.getReservationType());
+        });
     }
 
     private void validateReservationWindow(final CapacityReservationRequest request) {
