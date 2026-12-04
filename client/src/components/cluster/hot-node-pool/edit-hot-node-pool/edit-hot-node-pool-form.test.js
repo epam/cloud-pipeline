@@ -674,12 +674,12 @@ test('ML Block mode shows the "Select one of the offerings" error once touched',
 });
 
 test('ML Block mode shows the development guard alert when creation is disabled', () => {
-  renderForm({values: baseValues({mode: 'ML_BLOCK'}), mlBlockCreationDisabled: true});
+  renderForm({values: baseValues({mode: 'ML_BLOCK'}), mlBlockCreationDisabledInDevelopment: true});
   expect(screen.getByText(ML_BLOCK_DEVELOPMENT_MODE_ERROR)).toBeInTheDocument();
 });
 
 test('ML Block mode has no development guard alert once creation is enabled', () => {
-  renderForm({values: baseValues({mode: 'ML_BLOCK'}), mlBlockCreationDisabled: false});
+  renderForm({values: baseValues({mode: 'ML_BLOCK'}), mlBlockCreationDisabledInDevelopment: false});
   expect(screen.queryByText(ML_BLOCK_DEVELOPMENT_MODE_ERROR)).not.toBeInTheDocument();
 });
 
@@ -687,14 +687,14 @@ test.each([
   ['Default', MODE_DEFAULT],
   ['Future dated', MODE_FUTURE_DATED]
 ])('%s mode has no development guard alert, even with creation disabled', (name, mode) => {
-  renderForm({values: baseValues({mode}), mlBlockCreationDisabled: true});
+  renderForm({values: baseValues({mode}), mlBlockCreationDisabledInDevelopment: true});
   expect(screen.queryByText(ML_BLOCK_DEVELOPMENT_MODE_ERROR)).not.toBeInTheDocument();
 });
 
 test('an existing ML Block reservation pool has no development guard alert', () => {
   renderForm({
     values: baseValues({mode: 'ML_BLOCK'}),
-    mlBlockCreationDisabled: true,
+    mlBlockCreationDisabledInDevelopment: true,
     isExistingReservation: true,
     reservationStartDate: '2026-03-01 10:00:00.000',
     reservationEndDate: '2026-04-01 10:00:00.000'

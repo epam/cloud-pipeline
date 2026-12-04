@@ -42,7 +42,7 @@ import AllowedInstanceTypes from '../../../../models/utils/AllowedInstanceTypes'
 import Roles from '../../../../models/user/Roles';
 import CapacityBlockInstanceTypes from '../../../../models/cluster/CapacityBlockInstanceTypes';
 import CapacityBlockOfferings from '../../../../models/cluster/CapacityBlockOfferings';
-import {mlBlockCreationDisabled} from '../../../../utils/ml-block-development-guard';
+import {mlBlockCreationDisabledInDevelopment} from '../../../../utils/ml-block-development-guard';
 import {
   MODE_DEFAULT,
   MODE_FUTURE_DATED,
@@ -1331,7 +1331,7 @@ class EditHotNodePool extends React.Component {
         mlBlockOfferingsFullRefetchPending={mlBlockOfferingsFullRefetchPending}
         mlBlockOfferingId={mlBlockOfferingId}
         // A prop, not a read inside the form, so a form test can render both states.
-        mlBlockCreationDisabled={mlBlockCreationDisabled()}
+        mlBlockCreationDisabledInDevelopment={mlBlockCreationDisabledInDevelopment()}
         onChange={this.onChangeField}
       />
     );

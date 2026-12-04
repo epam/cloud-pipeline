@@ -19,13 +19,16 @@ export const ML_BLOCK_DEVELOPMENT_MODE_ERROR = 'ML Block creation is disabled in
 
 // `NODE_ENV` is 'production' only for a production webpack build (config/env.js);
 // `npm start` and the unit suite (test/setup/env.js) both leave it short of that.
-export function mlBlockCreationDisabled () {
+export function mlBlockCreationDisabledInDevelopment () {
   return process.env.NODE_ENV !== 'production';
 }
 
 // True for the one request an ML Block purchase sends: `buildPoolPayload` attaches
 // `capacityReservationRequest` with this reservation type on create only.
+// An offering id counts on its own - it is the field only a capacity block carries, and the
+// purchase must not go through because the type was left out.
 export function isMlBlockCreationPayload (body) {
   const request = (body || {}).capacityReservationRequest || {};
-  return request.reservationType === 'CAPACITY_BLOCK';
+  return request.reservationType === 'CAPACITY_BLOCK' ||
+    Boolean(request.capacityBlockOfferingId);
 }

@@ -205,7 +205,7 @@ function EditHotNodePoolForm ({
   mlBlockOfferingsByCandidate,
   mlBlockOfferingsFullRefetchPending,
   mlBlockOfferingId,
-  mlBlockCreationDisabled,
+  mlBlockCreationDisabledInDevelopment,
   onChange
 }) {
   const providedModes = allowedModes && allowedModes.length > 0
@@ -278,15 +278,15 @@ function EditHotNodePoolForm ({
         <h2>{mlBlock ? 'ML Block' : 'Schedule'}</h2>
       </div>
       {
-        mlBlock && mlBlockCreationDisabled && !isExistingReservation ? (
+        mlBlock && mlBlockCreationDisabledInDevelopment && !isExistingReservation ? (
           <Alert
+            className={styles.developmentNotice}
             type="info"
             message={ML_BLOCK_DEVELOPMENT_MODE_ERROR}
             description={
               'A capacity block is bought whole and its up-front fee is non-refundable, ' +
               'so a development or test build never sends the purchase.'
             }
-            style={{margin: '5px 0'}}
           />
         ) : null
       }
@@ -668,7 +668,7 @@ EditHotNodePoolForm.propTypes = {
   mlBlockOfferingsByCandidate: PropTypes.object,
   mlBlockOfferingsFullRefetchPending: PropTypes.bool,
   mlBlockOfferingId: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
-  mlBlockCreationDisabled: PropTypes.bool,
+  mlBlockCreationDisabledInDevelopment: PropTypes.bool,
   onChange: PropTypes.func
 };
 

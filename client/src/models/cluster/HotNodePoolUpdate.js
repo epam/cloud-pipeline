@@ -17,7 +17,7 @@
 import RemotePost from '../basic/RemotePost';
 import {
   ML_BLOCK_DEVELOPMENT_MODE_ERROR,
-  mlBlockCreationDisabled,
+  mlBlockCreationDisabledInDevelopment,
   isMlBlockCreationPayload
 } from '../../utils/ml-block-development-guard';
 
@@ -30,7 +30,7 @@ class HotNodePoolUpdate extends RemotePost {
   // A capacity block is bought whole for a non-refundable fee, so a development or test
   // build must not be able to buy one by accident.
   async send (body, abortSignal) {
-    if (mlBlockCreationDisabled() && isMlBlockCreationPayload(body)) {
+    if (mlBlockCreationDisabledInDevelopment() && isMlBlockCreationPayload(body)) {
       throw new Error(ML_BLOCK_DEVELOPMENT_MODE_ERROR);
     }
     return super.send(body, abortSignal);

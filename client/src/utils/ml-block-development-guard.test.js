@@ -28,6 +28,12 @@ test('isMlBlockCreationPayload is false for a FUTURE_DATED reservation request',
   expect(isMlBlockCreationPayload(body)).toBe(false);
 });
 
+test('isMlBlockCreationPayload is true for an offering id with no reservation type', () => {
+  const body = {capacityReservationRequest: {capacityBlockOfferingId: 'cbr-0123456789abcdef0'}};
+
+  expect(isMlBlockCreationPayload(body)).toBe(true);
+});
+
 test('isMlBlockCreationPayload is false with no reservation request at all', () => {
   const body = {id: 1, name: 'pool'};
 
