@@ -305,6 +305,8 @@
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#installation">Installation</a>
     </li>
+    <li class="toctree-l3"><a class="reference internal" href="#updates">Updates</a>
+    </li>
     <li class="toctree-l3"><a class="reference internal" href="#authentication">Authentication</a>
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#operations">Operations</a>
@@ -462,6 +464,13 @@ This extension allows to use the following Cloud Pipeline functionality within y
 <li>Cloud Pipeline Remote extension will appear in the VSCode toolbar:<br />
 <img alt="CP_VSCodeInteractions" src="../attachments/VSCode_04.png" /></li>
 </ol>
+<h2 id="updates">Updates</h2>
+<p>The extension downloaded from the platform checks every 10 minutes whether the platform has another build of it. If so, it offers to install it - click <strong>Update</strong>, and then <strong>Reload</strong> to reload the window. If you click <strong>Later</strong>, it does not offer the update again in that window.</p>
+<p>To check at once, run <strong>Cloud Pipeline: Check for Updates</strong> from the Command Palette (<code>Ctrl+Shift+P</code>, or <code>Cmd+Shift+P</code> on macOS). It says what it found: an update to install, that the extension is up to date, or why it cannot check - e.g. you are not signed in. It offers an update even after you clicked <strong>Later</strong>.</p>
+<p>To see the version of the installed extension - the platform version and the commit it was built from - run <strong>Cloud Pipeline: Show Version</strong>.</p>
+<blockquote>
+<p>If the extension is branded for your deployment, the commands carry its name in place of "Cloud Pipeline".</p>
+</blockquote>
 <h2 id="authentication">Authentication</h2>
 <p>Authentication flow uses the same approach as the Cloud Pipeline <code>pipe</code> CLI:</p>
 <ul>
@@ -553,8 +562,9 @@ They keep search, file watching and chat assistants (e.g. GitHub Copilot Chat) o
 <img alt="CP_VSCodeInteractions" src="../attachments/VSCode_20.png" /></li>
 </ul>
 <blockquote>
-<p>Cloud Pipeline Remote VSCode extension does not allow to define the tool startup configuration.<br />
-A default configuration, defined for that tool/version, will be used to start a new instance.</p>
+<p>Cloud Pipeline Remote VSCode extension does not allow to edit the tool startup configuration.<br />
+A default configuration, defined for that tool/version, is used to start a new instance - unless you have launch profiles (<strong>Settings</strong> → <strong>My Profile</strong> → <strong>LAUNCH PROFILES</strong>).<br />
+Then, after the version, the extension offers to pick one of them, or <strong>Tool configuration</strong>. A picked profile overrides the tool settings with every value it sets, except the docker image.</p>
 </blockquote>
 <ul>
 <li>Select a version to start a new run of the tool/version. A new instance will appear in the list of runs:<br />
