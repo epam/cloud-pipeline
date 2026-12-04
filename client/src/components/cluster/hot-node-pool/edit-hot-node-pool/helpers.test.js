@@ -28,6 +28,8 @@ import {
   getReservationDisplayInstanceCount,
   humanizeReservationStatus,
   needsForceToDeletePool,
+  formatJson,
+  parseJsonObject,
   getCompleteMlBlockCandidates,
   buildCapacityBlockOfferingRequest,
   canSearchCapacityBlockOfferings,
@@ -1076,6 +1078,8 @@ describe('getValidationErrors', () => {
 describe('isModified', () => {
   function unmodified (overrides = {}) {
     return {
+      poolType: 'STANDARD',
+      initialPoolType: 'STANDARD',
       disk: 50,
       initialDisk: 50,
       instanceType: 'm5.xlarge',
@@ -1088,8 +1092,10 @@ describe('isModified', () => {
       initialCount: 1,
       spot: 'SPOT',
       initialSpot: 'SPOT',
-      instanceImage: undefined,
-      initialInstanceImage: undefined,
+      amiConfiguration: undefined,
+      initialAmiConfiguration: undefined,
+      launchConfig: undefined,
+      initialLaunchConfig: undefined,
       name: 'pool',
       initialName: 'pool',
       region: 1,
@@ -1121,9 +1127,11 @@ describe('isModified', () => {
     ['count', 2],
     ['instanceType', 'm5.2xlarge'],
     ['spot', 'ON_DEMAND'],
-    ['instanceImage', 'ami-1'],
+    ['amiConfiguration', '{"ami": "ami-1"}'],
+    ['launchConfig', '{"cpuRequestsEnabled": true}'],
     ['name', 'renamed'],
-    ['region', 2]
+    ['region', 2],
+    ['poolType', 'SHAREABLE_NODE']
   ])('is true when %s changes', (field, value) => {
     expect(isModified(unmodified({[field]: value}))).toBe(true);
   });
@@ -1285,7 +1293,6 @@ describe('buildPoolPayload', () => {
       name: 'pool',
       spot: 'SPOT',
       region: 1,
-      instanceImage: 'ami-1',
       filters: {operator: 'AND', filters: []},
       autoscaled: false,
       minSize: 2,
@@ -1387,6 +1394,69 @@ describe('buildPoolPayload', () => {
         expect(Object.keys(payload)).not.toContain('commitmentEnd');
         expect(Object.keys(payload)).not.toContain('commitmentDurationDays');
       });
+  });
+
+  // `validateReservationPoolUpdate` refuses an `amiConfiguration` that differs from the
+  // pool's own, so a field the form only displays must not reach the payload. Omitting it
+  // keeps the stored value either way - `resolveAmiConfiguration` does that for an absent
+  // key.
+  describe('the JSON fields are sent only when they changed', () => {
+    it('omits both when the text equals what was loaded', () => {
+      const payload = buildPoolPayload(values({
+        amiConfiguration: '{"ami": "ami-1"}',
+        initialAmiConfiguration: '{"ami": "ami-1"}',
+        launchConfig: '{"cpuRequestsEnabled": true}',
+        initialLaunchConfig: '{"cpuRequestsEnabled": true}'
+      }));
+      expect(Object.keys(payload)).not.toContain('amiConfiguration');
+      expect(Object.keys(payload)).not.toContain('launchConfig');
+    });
+
+    it('sends each one once its text differs', () => {
+      const payload = buildPoolPayload(values({
+        poolType: 'SHAREABLE_NODE',
+        amiConfiguration: '{"ami": "ami-2"}',
+        initialAmiConfiguration: '{"ami": "ami-1"}',
+        launchConfig: '{"cpuRequestsEnabled": false}',
+        initialLaunchConfig: '{"cpuRequestsEnabled": true}'
+      }));
+      expect(payload.amiConfiguration).toEqual({ami: 'ami-2'});
+      expect(payload.launchConfig).toEqual({cpuRequestsEnabled: false});
+    });
+
+    // `resolveLaunchConfig` answers every other type with null, so a changed text that the
+    // form no longer shows must not be sent either.
+    it('omits a changed launchConfig when the pool type is not shareable', () => {
+      const payload = buildPoolPayload(values({
+        poolType: 'STANDARD',
+        launchConfig: '{"cpuRequestsEnabled": false}',
+        initialLaunchConfig: '{"cpuRequestsEnabled": true}'
+      }));
+      expect(Object.keys(payload)).not.toContain('launchConfig');
+    });
+
+    it('sends what a create typed, there being nothing loaded to match', () => {
+      const payload = buildPoolPayload(values({amiConfiguration: '{"ami": "ami-3"}'}));
+      expect(payload.amiConfiguration).toEqual({ami: 'ami-3'});
+    });
+
+    // A legacy pool prefills the field from `instanceImage` and reports it as the loaded
+    // text, so nothing is sent and `validateReservationPoolUpdate` has nothing to refuse.
+    it('omits the prefilled image of a pool that stores none', () => {
+      const payload = buildPoolPayload(values({
+        amiConfiguration: '{\n  "ami": "ami-legacy"\n}',
+        initialAmiConfiguration: '{\n  "ami": "ami-legacy"\n}'
+      }));
+      expect(Object.keys(payload)).not.toContain('amiConfiguration');
+    });
+
+    it('omits an emptied field rather than sending null', () => {
+      const payload = buildPoolPayload(values({
+        amiConfiguration: '',
+        initialAmiConfiguration: '{"ami": "ami-1"}'
+      }));
+      expect(Object.keys(payload)).not.toContain('amiConfiguration');
+    });
   });
 
   describe('ML Block mode', () => {
@@ -1688,5 +1758,139 @@ describe('needsForceToDeletePool', () => {
     'FINALIZING'
   ])('is true while the reservation still holds, or may hold, capacity (%s)', (status) => {
     expect(needsForceToDeletePool(futureDatedPool, {status})).toBe(true);
+  });
+});
+
+describe('formatJson', () => {
+  it('pretty-prints an object for the textarea', () => {
+    expect(formatJson({ami: 'ami-1'})).toBe('{\n  "ami": "ami-1"\n}');
+  });
+
+  // An empty textarea rather than the text "null" or "undefined".
+  it('leaves a missing configuration undefined', () => {
+    expect(formatJson(undefined)).toBeUndefined();
+    expect(formatJson(null)).toBeUndefined();
+  });
+});
+
+describe('parseJsonObject', () => {
+  it('parses an object', () => {
+    expect(parseJsonObject('{"ami": "ami-1"}')).toEqual({value: {ami: 'ami-1'}});
+  });
+
+  it('treats blank text and whitespace as nothing to send', () => {
+    expect(parseJsonObject(undefined)).toEqual({value: undefined});
+    expect(parseJsonObject('')).toEqual({value: undefined});
+    expect(parseJsonObject('   \n ')).toEqual({value: undefined});
+  });
+
+  it('reports malformed JSON', () => {
+    expect(parseJsonObject('{"ami":').error).toBe('Invalid JSON');
+    expect(parseJsonObject('not json').error).toBe('Invalid JSON');
+  });
+
+  // The API's field is an object, so these would be refused there.
+  it('rejects valid JSON that is not an object', () => {
+    expect(parseJsonObject('[1, 2]').error).toBe('A JSON object is expected');
+    expect(parseJsonObject('"text"').error).toBe('A JSON object is expected');
+    expect(parseJsonObject('42').error).toBe('A JSON object is expected');
+    expect(parseJsonObject('null').error).toBe('A JSON object is expected');
+  });
+});
+
+describe('getValidationErrors: the two JSON fields', () => {
+  function base (overrides = {}) {
+    return {
+      disk: 50,
+      instanceType: 'm5.xlarge',
+      dockerImages: [],
+      schedule: [],
+      count: 1,
+      name: 'pool',
+      region: 1,
+      labels: [],
+      mode: 'DEFAULT',
+      ...overrides
+    };
+  }
+
+  it('accepts both blank', () => {
+    const {valid, errors} = getValidationErrors(base());
+    expect(errors.amiConfiguration).toBeUndefined();
+    expect(errors.launchConfig).toBeUndefined();
+    expect(valid).toBe(true);
+  });
+
+  it('blocks SAVE on malformed amiConfiguration', () => {
+    const {valid, errors} = getValidationErrors(base({amiConfiguration: '{'}));
+    expect(errors.amiConfiguration).toBe('Invalid JSON');
+    expect(valid).toBe(false);
+  });
+
+  it('blocks SAVE on malformed launchConfig', () => {
+    const {valid, errors} = getValidationErrors(base({
+      poolType: 'SHAREABLE_NODE',
+      launchConfig: '{'
+    }));
+    expect(errors.launchConfig).toBe('Invalid JSON');
+    expect(valid).toBe(false);
+  });
+
+  // The field is hidden for any other type, so an error on it would refuse SAVE with
+  // nothing on screen to explain why.
+  it('ignores launchConfig entirely when the pool type is not shareable', () => {
+    const {valid, errors} = getValidationErrors(base({
+      poolType: 'STANDARD',
+      launchConfig: '{',
+      initialLaunchConfig: '{"cpuRequestsEnabled": true}'
+    }));
+    expect(errors.launchConfig).toBeUndefined();
+    expect(valid).toBe(true);
+  });
+
+  // The API keeps the stored configuration when the field is absent, so the form must not
+  // let a user believe emptying the textarea removed it.
+  it('refuses a field emptied on a pool that carries a configuration', () => {
+    const {valid, errors} = getValidationErrors(base({
+      amiConfiguration: '',
+      initialAmiConfiguration: '{"ami": "ami-1"}'
+    }));
+    expect(errors.amiConfiguration)
+      .toBe('Cannot be emptied - the stored configuration would be kept. Replace it instead');
+    expect(valid).toBe(false);
+  });
+
+  it('refuses an emptied launchConfig the same way', () => {
+    const {errors} = getValidationErrors(base({
+      poolType: 'SHAREABLE_NODE',
+      launchConfig: '   ',
+      initialLaunchConfig: '{"cpuRequestsEnabled": true}'
+    }));
+    expect(errors.launchConfig)
+      .toBe('Cannot be emptied - the stored configuration would be kept. Replace it instead');
+  });
+
+  it('accepts a blank field on a pool that carries no configuration', () => {
+    const {valid, errors} = getValidationErrors(base({amiConfiguration: ''}));
+    expect(errors.amiConfiguration).toBeUndefined();
+    expect(valid).toBe(true);
+  });
+
+  it('accepts a replacement for a configuration the pool already carries', () => {
+    const {valid} = getValidationErrors(base({
+      amiConfiguration: '{"ami": "ami-2"}',
+      initialAmiConfiguration: '{"ami": "ami-1"}'
+    }));
+    expect(valid).toBe(true);
+  });
+
+  it('accepts any object, whatever keys it holds', () => {
+    const {valid, errors} = getValidationErrors(base({
+      amiConfiguration: '{"anything": {"nested": true}}',
+      launchConfig: '{"whatever": 1}'
+    }));
+    expect(errors.amiConfiguration).toBeUndefined();
+    expect(errors.launchConfig).toBeUndefined();
+    expect(valid).toBe(true);
   });
 });

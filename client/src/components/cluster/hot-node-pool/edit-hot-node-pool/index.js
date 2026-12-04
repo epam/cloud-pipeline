@@ -18,14 +18,16 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import {inject, observer} from 'mobx-react';
 import {computed} from 'mobx';
-import {Button, Modal} from 'antd';
+import {Button, Modal, Tabs} from 'antd';
 import EditHotNodePoolForm from './edit-hot-node-pool-form';
+import PermissionsForm from '../../../roleModel/PermissionsForm';
 import {
   getValidationErrors as computeValidationErrors,
   isModified as checkModified,
   buildPoolPayload,
   buildSchedulePayload,
   buildRunOwnerFilter,
+  formatJson,
   getReservationDisplayInstanceCount,
   getCapacityReservationStatus,
   canSearchCapacityBlockOfferings,
@@ -53,12 +55,17 @@ import {
 } from './constants';
 import styles from '../edit-hot-node-pool.css';
 
+const TAB_INFO = 'info';
+const TAB_PERMISSIONS = 'permissions';
+
 @inject('awsRegions')
 @observer
 class EditHotNodePool extends React.Component {
   state = {
+    activeTab: TAB_INFO,
     mode: MODE_DEFAULT,
     poolType: POOL_TYPE_STANDARD,
+    initialPoolType: POOL_TYPE_STANDARD,
     commitmentStart: undefined,
     commitmentEnd: undefined,
     commitmentDurationDays: undefined,
@@ -85,6 +92,7 @@ class EditHotNodePool extends React.Component {
     mlBlockOfferingId: undefined,
     modified: false,
     valid: true,
+    saveError: undefined,
     disk: undefined,
     initialDisk: undefined,
     instanceType: undefined,
@@ -99,8 +107,10 @@ class EditHotNodePool extends React.Component {
     spot: undefined,
     initialSpot: undefined,
     prevSpot: undefined,
-    instanceImage: undefined,
-    initialInstanceImage: undefined,
+    amiConfiguration: undefined,
+    initialAmiConfiguration: undefined,
+    launchConfig: undefined,
+    initialLaunchConfig: undefined,
     name: undefined,
     initialName: undefined,
     region: undefined,
@@ -124,6 +134,8 @@ class EditHotNodePool extends React.Component {
     scaleStep: undefined,
     initialScaleStep: undefined,
     validation: {
+      amiConfiguration: undefined,
+      launchConfig: undefined,
       disk: undefined,
       instanceType: undefined,
       dockerImages: undefined,
@@ -144,6 +156,8 @@ class EditHotNodePool extends React.Component {
       mlBlockOffering: undefined
     },
     touched: {
+      amiConfiguration: false,
+      launchConfig: false,
       disk: false,
       instanceType: false,
       dockerImages: false,
@@ -198,6 +212,8 @@ class EditHotNodePool extends React.Component {
     this.clearAllMlBlockOfferingsTimers();
   }
 
+  onTabChange = (activeTab) => this.setState({activeTab});
+
   get instanceTypes () {
     const {allowedInstanceTypes} = this.state;
     const families = [...(new Set(allowedInstanceTypes.map(i => i.instanceFamily)))];
@@ -251,6 +267,8 @@ class EditHotNodePool extends React.Component {
         schedule: scheduleObj = {},
         count,
         priceType,
+        amiConfiguration,
+        launchConfig,
         instanceImage,
         name,
         regionId,
@@ -277,6 +295,11 @@ class EditHotNodePool extends React.Component {
         : POOL_TYPE_STANDARD;
       // Used as loaded: rebuilding it from `currentUserName` would rewrite another user's pool.
       const mappedFilters = mapFilters(filters);
+      // A legacy pool's image arrives in the deprecated `instanceImage`, shown as the `ami`
+      // key. `instance_image` survives every update, so this is the stored value too.
+      const amiConfigurationText = amiConfiguration || !instanceImage
+        ? formatJson(amiConfiguration)
+        : formatJson({ami: instanceImage});
       const {reservations} = this.props;
       const matchedReservation = isCapacityReservation && reservations
         ? reservations.find(r => r.nodePoolId === pool.id)
@@ -289,8 +312,12 @@ class EditHotNodePool extends React.Component {
         ? (isCapacityBlockReservation ? MODE_ML_BLOCK : MODE_FUTURE_DATED)
         : MODE_DEFAULT;
       this.setState({
+        // Reopening the modal returns to the form, whichever tab was left showing.
+        activeTab: TAB_INFO,
+        saveError: undefined,
         mode,
         poolType,
+        initialPoolType: poolType,
         commitmentStart: undefined,
         commitmentEnd: undefined,
         commitmentDurationDays: undefined,
@@ -334,8 +361,10 @@ class EditHotNodePool extends React.Component {
         initialCount: count,
         spot: priceType,
         initialSpot: priceType,
-        instanceImage,
-        initialInstanceImage: instanceImage,
+        amiConfiguration: amiConfigurationText,
+        initialAmiConfiguration: amiConfigurationText,
+        launchConfig: formatJson(launchConfig),
+        initialLaunchConfig: formatJson(launchConfig),
         name,
         initialName: name,
         region: regionId,
@@ -366,6 +395,8 @@ class EditHotNodePool extends React.Component {
           count: false,
           name: false,
           region: false,
+          amiConfiguration: false,
+          launchConfig: false,
           autoscaled: false,
           minSize: false,
           maxSize: false,
@@ -380,18 +411,21 @@ class EditHotNodePool extends React.Component {
         }
       }, this.onChange);
     } else {
-      // A forced mode (`allowedModes`'s first entry) is applied before any `onChange`, so a
-      // non-admin's dialog opens pre-seeded.
+      // The Create path takes `allowedModes`'s first entry: Default where it is offered,
+      // Future dated otherwise.
       const mode = pool ? MODE_DEFAULT : this.defaultMode;
-      // A forced mode's caller never fires the `onChange` that would seed this filter, so it
-      // is seeded here - and only where the login is known.
+      // Setting the initial mode fires no `onChange`, so a preselected reservation mode seeds
+      // this filter here - and only where the login is known.
       const seededFilters = (mode === MODE_FUTURE_DATED || mode === MODE_ML_BLOCK) &&
         currentUserName
         ? buildRunOwnerFilter(currentUserName)
         : undefined;
       this.setState({
+        activeTab: TAB_INFO,
+        saveError: undefined,
         mode,
         poolType: POOL_TYPE_STANDARD,
+        initialPoolType: POOL_TYPE_STANDARD,
         commitmentStart: undefined,
         commitmentEnd: undefined,
         commitmentDurationDays: undefined,
@@ -426,8 +460,10 @@ class EditHotNodePool extends React.Component {
         initialCount: undefined,
         spot: undefined,
         initialSpot: undefined,
-        instanceImage: undefined,
-        initialInstanceImage: undefined,
+        amiConfiguration: undefined,
+        initialAmiConfiguration: undefined,
+        launchConfig: undefined,
+        initialLaunchConfig: undefined,
         name: undefined,
         initialName: undefined,
         region: undefined,
@@ -459,6 +495,8 @@ class EditHotNodePool extends React.Component {
           name: false,
           region: false,
           filters: false,
+          amiConfiguration: false,
+          launchConfig: false,
           autoscaled: false,
           minSize: false,
           maxSize: false,
@@ -828,7 +866,9 @@ class EditHotNodePool extends React.Component {
     });
   };
 
-  onSave = () => {
+  // Awaits the caller's answer: the modal stays open on a refusal, so the form the user
+  // filled in survives it, and closing is the caller's own job on success.
+  onSave = async () => {
     const {onSave} = this.props;
     const {valid} = this.state;
     if (!valid) {
@@ -842,6 +882,8 @@ class EditHotNodePool extends React.Component {
           name: true,
           region: true,
           filters: true,
+          amiConfiguration: true,
+          launchConfig: true,
           minSize: true,
           maxSize: true,
           scaleDownThreshold: true,
@@ -856,10 +898,14 @@ class EditHotNodePool extends React.Component {
         }
       });
     } else if (onSave) {
-      onSave(
+      this.setState({saveError: undefined});
+      const saveError = await onSave(
         buildPoolPayload(this.state),
         buildSchedulePayload(this.state)
       );
+      if (saveError) {
+        this.setState({saveError});
+      }
     }
   };
 
@@ -912,7 +958,7 @@ class EditHotNodePool extends React.Component {
 
   onPoolKindChange = (key, value) => {
     const {currentUserName} = this.props;
-    const {mode, spot, touched, initialFilters} = this.state;
+    const {mode, spot, touched, initialFilters, initialLaunchConfig} = this.state;
     const nextMode = key === 'mode' ? value : mode;
     const newState = {
       [key]: value,
@@ -926,6 +972,12 @@ class EditHotNodePool extends React.Component {
       if (spot && /^spot$/i.test(spot)) {
         newState.spot = 'ON_DEMAND';
       }
+    }
+    // Back to what the pool loaded with, not to empty: a blank field on a pool that has a
+    // stored configuration is refused, the API answering an absent key by keeping it.
+    if (key === 'poolType') {
+      newState.launchConfig = initialLaunchConfig;
+      newState.touched = {...newState.touched, launchConfig: false};
     }
     if (key === 'mode' && value !== mode) {
       // Only a real mode switch touches filters: entering a reservation mode seeds the
@@ -1168,12 +1220,11 @@ class EditHotNodePool extends React.Component {
     this.setState({labels: result}, this.onChange);
   };
 
-  render () {
+  renderForm () {
     const {
-      onCancel,
       pool,
-      visible,
-      disabled
+      disabled,
+      viewOnly
     } = this.props;
     const isNew = !pool;
     const {
@@ -1190,12 +1241,13 @@ class EditHotNodePool extends React.Component {
       region,
       spot,
       instanceType,
-      instanceImage,
       disk,
       dockerImages,
       labels,
       schedule,
       filters,
+      amiConfiguration,
+      launchConfig,
       commitmentStart,
       commitmentEnd,
       commitmentDurationDays,
@@ -1216,9 +1268,89 @@ class EditHotNodePool extends React.Component {
       mlBlockOfferingId,
       validation,
       touched,
+      saveError,
       allowedInstanceTypes,
       allowedInstanceTypesPending
     } = this.state;
+    return (
+      <EditHotNodePoolForm
+        values={{
+          mode,
+          poolType,
+          name,
+          autoscaled,
+          count,
+          minSize,
+          maxSize,
+          scaleUpThreshold,
+          scaleDownThreshold,
+          scaleStep,
+          region,
+          spot,
+          instanceType,
+          disk,
+          dockerImages,
+          labels,
+          schedule,
+          filters,
+          amiConfiguration,
+          launchConfig,
+          commitmentStart,
+          commitmentEnd,
+          commitmentDurationDays,
+          mlBlockCandidates
+        }}
+        validation={validation}
+        touched={touched}
+        // A viewer without WRITE goes through `disabled`, which reaches every control;
+        // `readOnly` below locks only the fields a created pool fixes.
+        disabled={disabled || viewOnly}
+        readOnly={!isNew}
+        isExistingReservation={isExistingReservation}
+        reservationStartDate={reservationStartDate}
+        reservationEndDate={reservationEndDate}
+        reservationRequestedStartDate={reservationRequestedStartDate}
+        reservationRequestedEndDate={reservationRequestedEndDate}
+        reservationCommitmentDurationDays={reservationCommitmentDurationDays}
+        reservationInstanceCount={reservationInstanceCount}
+        reservationStatus={reservationStatus}
+        regions={this.regions}
+        instanceTypes={this.instanceTypes}
+        allowedInstanceTypes={allowedInstanceTypes}
+        allowedInstanceTypesPending={allowedInstanceTypesPending}
+        priceTypes={this.priceTypes}
+        currentProvider={this.currentProvider}
+        roles={this.roles}
+        allowedModes={this.props.allowedModes}
+        saveError={saveError}
+        mlBlockInstanceTypes={mlBlockInstanceTypes}
+        mlBlockInstanceTypesPending={mlBlockInstanceTypesPending}
+        mlBlockInstanceTypesError={mlBlockInstanceTypesError}
+        mlBlockOfferingsByCandidate={mlBlockOfferingsByCandidate}
+        mlBlockOfferingsFullRefetchPending={mlBlockOfferingsFullRefetchPending}
+        mlBlockOfferingId={mlBlockOfferingId}
+        onChange={this.onChangeField}
+      />
+    );
+  }
+
+  render () {
+    const {
+      onCancel,
+      pool,
+      visible,
+      disabled,
+      viewOnly,
+      canEditPermissions
+    } = this.props;
+    const {activeTab, mode, mlBlockOfferingId} = this.state;
+    const isNew = !pool;
+    // Create has no pool id to grant on. The pool's mode is no condition: its grants live on
+    // the platform's generic ACL endpoints, which know nothing of it.
+    const permissionsAvailable = !isNew && !!canEditPermissions;
+    const onPermissionsTab = permissionsAvailable && activeTab === TAB_PERMISSIONS;
+    // PermissionsForm applies its own changes, and a viewer without WRITE has nothing to save.
+    const saveAvailable = !onPermissionsTab && !viewOnly;
     // ML Block mode has no instance type or count until an offering is picked, so CREATE is
     // blocked up front rather than letting `onSave` reject the click afterwards.
     const createBlockedByOffering = isNew && mode === MODE_ML_BLOCK && !mlBlockOfferingId;
@@ -1237,73 +1369,42 @@ class EditHotNodePool extends React.Component {
               disabled={disabled}
               onClick={onCancel}
             >
-              CANCEL
+              {saveAvailable ? 'CANCEL' : 'CLOSE'}
             </Button>
-            <Button
-              disabled={disabled || createBlockedByOffering}
-              loading={disabled}
-              onClick={this.onSave}
-              type="primary"
-            >
-              {isNew ? 'CREATE' : 'SAVE'}
-            </Button>
+            {
+              saveAvailable && (
+                <Button
+                  disabled={disabled || createBlockedByOffering}
+                  loading={disabled}
+                  onClick={this.onSave}
+                  type="primary"
+                >
+                  {isNew ? 'CREATE' : 'SAVE'}
+                </Button>
+              )
+            }
           </div>
         )}
       >
-        <EditHotNodePoolForm
-          values={{
-            mode,
-            poolType,
-            name,
-            autoscaled,
-            count,
-            minSize,
-            maxSize,
-            scaleUpThreshold,
-            scaleDownThreshold,
-            scaleStep,
-            region,
-            spot,
-            instanceType,
-            instanceImage,
-            disk,
-            dockerImages,
-            labels,
-            schedule,
-            filters,
-            commitmentStart,
-            commitmentEnd,
-            commitmentDurationDays,
-            mlBlockCandidates
-          }}
-          validation={validation}
-          touched={touched}
-          disabled={disabled}
-          readOnly={!isNew}
-          isExistingReservation={isExistingReservation}
-          reservationStartDate={reservationStartDate}
-          reservationEndDate={reservationEndDate}
-          reservationRequestedStartDate={reservationRequestedStartDate}
-          reservationRequestedEndDate={reservationRequestedEndDate}
-          reservationCommitmentDurationDays={reservationCommitmentDurationDays}
-          reservationInstanceCount={reservationInstanceCount}
-          reservationStatus={reservationStatus}
-          regions={this.regions}
-          instanceTypes={this.instanceTypes}
-          allowedInstanceTypes={allowedInstanceTypes}
-          allowedInstanceTypesPending={allowedInstanceTypesPending}
-          priceTypes={this.priceTypes}
-          currentProvider={this.currentProvider}
-          roles={this.roles}
-          allowedModes={this.props.allowedModes}
-          mlBlockInstanceTypes={mlBlockInstanceTypes}
-          mlBlockInstanceTypesPending={mlBlockInstanceTypesPending}
-          mlBlockInstanceTypesError={mlBlockInstanceTypesError}
-          mlBlockOfferingsByCandidate={mlBlockOfferingsByCandidate}
-          mlBlockOfferingsFullRefetchPending={mlBlockOfferingsFullRefetchPending}
-          mlBlockOfferingId={mlBlockOfferingId}
-          onChange={this.onChangeField}
-        />
+        {
+          permissionsAvailable ? (
+            <Tabs
+              size="small"
+              activeKey={activeTab}
+              onChange={this.onTabChange}
+            >
+              <Tabs.TabPane key={TAB_INFO} tab="Info">
+                {this.renderForm()}
+              </Tabs.TabPane>
+              <Tabs.TabPane key={TAB_PERMISSIONS} tab="Permissions">
+                <PermissionsForm
+                  objectIdentifier={pool.id}
+                  objectType="NODE_POOL"
+                />
+              </Tabs.TabPane>
+            </Tabs>
+          ) : this.renderForm()
+        }
       </Modal>
     );
   }
@@ -1315,13 +1416,17 @@ EditHotNodePool.propTypes = {
   onCancel: PropTypes.func,
   pool: PropTypes.object,
   visible: PropTypes.bool,
+  // The viewer has no WRITE on this pool, as opposed to the form's own `readOnly`, which
+  // locks the fields any created pool fixes.
+  viewOnly: PropTypes.bool,
+  canEditPermissions: PropTypes.bool,
   currentUserName: PropTypes.string,
   allowedModes: PropTypes.arrayOf(PropTypes.string),
   reservations: PropTypes.array
 };
 
 EditHotNodePool.defaultProps = {
-  allowedModes: [MODE_DEFAULT, MODE_FUTURE_DATED]
+  allowedModes: [MODE_DEFAULT, MODE_FUTURE_DATED, MODE_ML_BLOCK]
 };
 
 export default EditHotNodePool;

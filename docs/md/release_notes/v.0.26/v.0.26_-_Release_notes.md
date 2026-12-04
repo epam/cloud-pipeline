@@ -4,6 +4,7 @@
 
 - [ML Block mode for a hot node pool](#ml-block-mode-for-a-hot-node-pool)
 - [VS Code extension: updates and version](#vs-code-extension-updates-and-version)
+- [Node pools are shared by permission, and configured by JSON](#node-pools-are-shared-by-permission-and-configured-by-json)
 - [Notable Bug fixes](#notable-bug-fixes)
     - [#5025 A node pool's permission mask was always "all permissions"](#5025-a-node-pools-permission-mask-was-always-all-permissions)
     - [SSH to a run accepts a key from a group-writable home folder](#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder)
@@ -33,6 +34,16 @@ The update is downloaded with no sign-in, so its file must be in the **`api.secu
 The new command **Cloud Pipeline: Check for Updates** checks the platform at once and says what it found: an update to install, that the extension is up to date, or why it cannot check. It offers an update even after the user picked **Later**. **Cloud Pipeline: Show Version** shows the version of the extension: the platform version and the commit.  
 For a branded extension, both commands carry the brand in place of "Cloud Pipeline", e.g. `<brand>: Check for Updates`.  
 For more details see [here](../../manual/15_Interactive_services/15.5._VSCode_interactions.md#updates).
+
+***
+
+## Node pools are shared by permission, and configured by JSON
+
+The **HOT NODE POOLS** tab is now open to every user, holding the pools that user has been granted a permission on. A **READ** permission lists the pool and opens its settings read-only; a **WRITE** permission lists it as well and allows the same editing an administrator, a **ROLE_RUN_ADMIN** or the pool's own user has. Removing a pool is still for those three alone. An administrator, or the user a pool belongs to, grants the permissions on a new **Permissions** tab of any existing pool's form, whatever that pool's mode and type; nobody else sees the tab, since nobody else may change a pool's grants. Who may *run* on a pool is unchanged - that stays the pool's own **Filters**. See [Pool permissions](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pool-permissions).
+
+The pool form's plain **AMI** text field is replaced by **AMI Configuration**, and a **Launch configuration** field is added beside it. Both take a JSON object, so the whole of a pool's `amiConfiguration` and `launchConfig` can be set from the GUI instead of only the image name. The form checks that the text is a valid JSON object, and offers each field only where the API would keep what it holds - **Launch configuration** for a **Shareable node** pool, and **AMI Configuration** for any pool that is not backed by a capacity reservation. The two also differ in what the API does with an unknown key: `launchConfig` fails the request, `amiConfiguration` drops the key silently. Either field is five lines high while it is empty, and opens as tall as the configuration it holds, so an existing pool's JSON is read without scrolling inside the field. See [Pool creation](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pool-creation).
+
+A pool's **Pool type** is editable once the pool exists, and **Launch configuration** is shown for a **Shareable node** pool rather than shown disabled for the rest. Switching the type away from **Shareable node** drops the launch configuration the pool stored; switching back puts the one the pool was opened with into the field again, and saving a shareable pool with that field empty gives it the platform's default configuration rather than none. A **CREATE** or **SAVE** the platform refuses no longer closes the form either: the reason is reported at the foot of its **Schedule** section as well as in the usual notification, and everything entered stays there to be corrected. See [Edit existing pool](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#edit-existing-pool).
 
 ***
 

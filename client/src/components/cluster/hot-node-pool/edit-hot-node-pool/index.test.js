@@ -67,6 +67,8 @@ const instanceAllowedPayload = {
 
 function stores () {
   return {
+    // PermissionsForm, on the modal's Permissions tab, reads this store directly.
+    authenticatedUserInfo: loaded({admin: true, userName: 'USER1'}),
     awsRegions: awsRegionsStore(),
     allInstanceTypes: loaded([]),
     dockerRegistries: observable({
@@ -96,7 +98,7 @@ function fullPool (overrides = {}) {
     },
     count: 2,
     priceType: 'SPOT',
-    instanceImage: 'ami-1',
+    amiConfiguration: {ami: 'ami-1'},
     name: 'my-pool',
     regionId: 1,
     filter: undefined,
@@ -113,8 +115,8 @@ function fullPool (overrides = {}) {
   };
 }
 
-// `isCapacityReservation` is the backend's only reliable signal that a loaded pool is a
-// reservation pool; a future-dated pool has no `schedule`.
+// `isCapacityReservation` is the backend's own flag for a reservation pool. `startDate`/
+// `endDate` are the realized window, null while unscheduled, and `schedule` is always empty.
 function reservationPool (overrides = {}) {
   return fullPool({
     isCapacityReservation: true,
@@ -127,6 +129,8 @@ function reservationPool (overrides = {}) {
   });
 }
 
+// Waits for the mount's AllowedInstanceTypes request: a `.then()` resolving after `stubApi()`
+// is torn down leaks a network-access rejection into the next test.
 async function renderPool (props = {}, instanceTypesForCall = () => instanceAllowedPayload) {
   const api = stubApi();
   // `stubApi` matches only the first-registered handler for a pattern, so a second `reply()`
@@ -234,6 +238,61 @@ test(
   }
 );
 
+// `resolveLaunchConfig` keeps one for SHAREABLE_NODE alone, so the field belongs to that
+// type, and text left behind by a type switch would be sent and silently discarded.
+test('on Create, a Pool type switch shows the Launch configuration and empties it again',
+  async () => {
+    await renderPool();
+
+    expect(screen.queryByText('Launch configuration:')).not.toBeInTheDocument();
+
+    await click(within(row('Pool type:')).getByRole('combobox'));
+    await click(screen.getByText('Shareable node'));
+
+    const field = within(row('Launch configuration:')).getByRole('textbox');
+    expect(field).not.toBeDisabled();
+    await change(field, '{"cpu": 2}');
+    expect(within(row('Launch configuration:')).getByRole('textbox'))
+      .toHaveValue('{"cpu": 2}');
+
+    await click(within(row('Pool type:')).getByRole('combobox'));
+    await click(screen.getByText('Standard'));
+
+    expect(screen.queryByText('Launch configuration:')).not.toBeInTheDocument();
+
+    await click(within(row('Pool type:')).getByRole('combobox'));
+    await click(screen.getByText('Shareable node'));
+
+    expect(within(row('Launch configuration:')).getByRole('textbox')).toHaveValue('');
+  }
+);
+
+// The form refuses a blank field whose configuration the API would answer by keeping, so
+// the reset restores the loaded text rather than emptying it.
+test('on Edit, a Pool type switch restores the Launch configuration the pool loaded with',
+  async () => {
+    await renderPool({
+      pool: fullPool({poolType: 'SHAREABLE_NODE', launchConfig: {cpuRequestsEnabled: true}})
+    });
+
+    const field = within(row('Launch configuration:')).getByRole('textbox');
+    expect(field).not.toBeDisabled();
+    await change(field, '{"cpu": 9}');
+
+    await click(within(row('Pool type:')).getByRole('combobox'));
+    await click(screen.getByText('Standard'));
+
+    expect(screen.queryByText('Launch configuration:')).not.toBeInTheDocument();
+
+    await click(within(row('Pool type:')).getByRole('combobox'));
+    await click(screen.getByText('Shareable node'));
+
+    expect(within(row('Launch configuration:')).getByRole('textbox'))
+      .toHaveValue('{\n  "cpuRequestsEnabled": true\n}');
+    expect(screen.getByText('SAVE')).toBeInTheDocument();
+  }
+);
+
 test('currentUserName omitted: entering future-dated mode seeds no filter, panel stays enabled',
   async () => {
     await renderPool({currentUserName: undefined});
@@ -329,8 +388,8 @@ test('Default-mode regression: Price type stays Spot and stays enabled', async (
   expect(within(row('Price type:')).getByText('Spot')).toBeInTheDocument();
 });
 
-// The Mode row is hidden here, so no `onPoolKindChange` fires: `updateInstanceTypes`'s
-// auto-pick is the only thing that can skip SPOT.
+// A forced-mode create never fires `onPoolKindChange` for mode, so `updateInstanceTypes`'s
+// auto-pick is the only thing setting `spot` - and it must skip SPOT.
 test('a forced-future-dated create never auto-selects the Spot price type', async () => {
   await renderPool({allowedModes: ['FUTURE_DATED']});
 
@@ -340,12 +399,14 @@ test('a forced-future-dated create never auto-selects the Spot price type', asyn
 });
 
 test(
-  'allowedModes=["FUTURE_DATED"]: opens forced into future-dated mode, with no Mode row, ' +
- 'the Run owner criterion already seeded and the Filters panel enabled',
+  'allowedModes=["FUTURE_DATED"]: opens forced into future-dated mode, with the Mode row ' +
+ 'disabled, the Run owner criterion already seeded and the Filters panel enabled',
   async () => {
     await renderPool({allowedModes: ['FUTURE_DATED']});
 
-    expect(screen.queryByText('Mode:')).not.toBeInTheDocument();
+    // Shown, so the user can see which kind of pool they are creating, with nothing to pick.
+    expect(within(row('Mode:')).getByText('Future dated')).toBeInTheDocument();
+    expect(selectIsDisabled('Mode:')).toBe(true);
     expect(within(row('Pool type:')).getByText('Standard')).toBeInTheDocument();
     // A single-mode caller does not lock Pool type; it is chosen like anyone else's.
     expect(selectIsDisabled('Pool type:')).toBe(false);
@@ -461,8 +522,8 @@ test('Default-mode edit: payload carries poolType but never mode/commitment*/' +
   ]);
 });
 
-// Only the weaker UI-level check: antd 2.13.14's commitment DatePickers cannot be driven
-// through the UI at all.
+// antd 2.13.14's DatePickers cannot be driven through the UI, so this checks only that no
+// `/cluster/nodeSchedule` call is made in future-dated mode, however far CREATE got.
 test('no schedule request is made while the form is in future-dated mode', async () => {
   const onSave = fn();
   const {api} = await renderPool({onSave});
@@ -486,20 +547,64 @@ test('no schedule request is made while the form is in future-dated mode', async
   expect(api.calls.every(c => !/nodeSchedule/.test(c.path))).toBe(true);
 });
 
-test('readOnly (!isNew): Region/AMI/Disk are disabled with a pool', async () => {
-  await renderPool({pool: fullPool()});
-  const regionSelect = within(row('Region:')).getByRole('combobox').closest('.ant-select');
-  expect(regionSelect).toHaveClass('ant-select-disabled');
-  expect(within(row('AMI:')).getByRole('textbox')).toBeDisabled();
-  expect(within(row('Disk:')).getByRole('textbox')).toBeDisabled();
+test('readOnly (!isNew): Region and Disk are disabled with a pool, AMI Configuration is not',
+  async () => {
+    await renderPool({pool: fullPool()});
+    const regionSelect = within(row('Region:')).getByRole('combobox').closest('.ant-select');
+    expect(regionSelect).toHaveClass('ant-select-disabled');
+    expect(within(row('Disk:')).getByRole('textbox')).toBeDisabled();
+    // A Default pool's own configuration can be updated, so this stays editable on an edit.
+    expect(within(row('AMI Configuration:')).getByRole('textbox')).not.toBeDisabled();
+  });
+
+// `resolveAmiConfiguration` back-fills a blank `ami` from the deprecated `instanceImage`,
+// which this form no longer sends, so a legacy pool's image has to arrive in the textarea.
+test('a pool carrying only the deprecated instanceImage shows it as an ami key', async () => {
+  const pool = fullPool({amiConfiguration: undefined, instanceImage: 'ami-legacy'});
+  await renderPool({pool});
+
+  expect(within(row('AMI Configuration:')).getByRole('textbox'))
+    .toHaveValue('{\n  "ami": "ami-legacy"\n}');
 });
 
-test('without a pool, Region/AMI/Disk are enabled (create mode)', async () => {
+// `instance_image` is not in `updateNodePoolQuery`'s SET list, so the image outlives any
+// save - clearing the field would report success and keep it.
+test('clearing the AMI Configuration a legacy pool prefilled blocks SAVE', async () => {
+  const onSave = fn();
+  const pool = fullPool({amiConfiguration: undefined, instanceImage: 'ami-legacy'});
+  await renderPool({pool, onSave});
+
+  await change(within(row('AMI Configuration:')).getByRole('textbox'), '');
+  await click(screen.getByText('SAVE'));
+
+  expect(onSave).not.toHaveBeenCalled();
+  expect(screen.getByText(
+    'Cannot be emptied - the stored configuration would be kept. Replace it instead'
+  )).toBeInTheDocument();
+});
+
+test('a stored amiConfiguration wins over the deprecated instanceImage', async () => {
+  const pool = fullPool({instanceImage: 'ami-legacy'});
+  await renderPool({pool});
+
+  expect(within(row('AMI Configuration:')).getByRole('textbox'))
+    .toHaveValue('{\n  "ami": "ami-1"\n}');
+});
+
+test('an existing shareable pool may have its Launch configuration edited', async () => {
+  await renderPool({pool: fullPool({poolType: 'SHAREABLE_NODE'})});
+  expect(within(row('Launch configuration:')).getByRole('textbox')).not.toBeDisabled();
+});
+
+test('without a pool, Region/Disk/AMI Configuration are enabled (create mode)', async () => {
   await renderPool();
   const regionSelect = within(row('Region:')).getByRole('combobox').closest('.ant-select');
   expect(regionSelect).not.toHaveClass('ant-select-disabled');
-  expect(within(row('AMI:')).getByRole('textbox')).not.toBeDisabled();
   expect(within(row('Disk:')).getByRole('textbox')).not.toBeDisabled();
+  expect(within(row('AMI Configuration:')).getByRole('textbox')).not.toBeDisabled();
+  // A new pool is Standard until its Pool type says otherwise, and only a shareable pool
+  // keeps a launch configuration.
+  expect(screen.queryByText('Launch configuration:')).not.toBeInTheDocument();
 });
 
 test('updateFromProps maps every field from the pool payload', async () => {
@@ -508,29 +613,41 @@ test('updateFromProps maps every field from the pool payload', async () => {
   expect(within(row('Pool name:')).getByRole('textbox')).toHaveValue('my-pool');
   expect(within(row('Disk:')).getByRole('textbox')).toHaveValue('50');
   expect(within(row('Nodes count:')).getByRole('textbox')).toHaveValue('2');
-  expect(within(row('AMI:')).getByRole('textbox')).toHaveValue('ami-1');
+  expect(within(row('AMI Configuration:')).getByRole('textbox'))
+    .toHaveValue('{\n  "ami": "ami-1"\n}');
   expect(screen.getByText('env:')).toBeInTheDocument();
   expect(screen.getByText('prod')).toBeInTheDocument();
   expect(screen.getByText('Starts on:')).toBeInTheDocument();
 });
 
+// A NODE_POOL_MANAGER is offered future-dated alone, yet edits the Default pools it owns:
+// without an option of its own the Select would show the raw `DEFAULT` instead.
+test('a Default pool edited by a future-dated-only caller still reads "Default"', async () => {
+  await renderPool({pool: fullPool(), allowedModes: ['FUTURE_DATED']});
+
+  expect(within(row('Mode:')).getByText('Default')).toBeInTheDocument();
+  expect(selectIsDisabled('Mode:')).toBe(true);
+});
+
 test(
-  'editing a reservation pool opens in future-dated mode, disabled, with the right Pool type',
+  'editing a reservation pool opens in future-dated mode, its Mode alone disabled',
   async () => {
     await renderPool({pool: reservationPool()});
 
     expect(within(row('Mode:')).getByText('Future dated')).toBeInTheDocument();
     expect(selectIsDisabled('Mode:')).toBe(true);
     expect(within(row('Pool type:')).getByText('Standard')).toBeInTheDocument();
-    expect(selectIsDisabled('Pool type:')).toBe(true);
+    // `validateReservationPoolUpdate` does not freeze `poolType`, unlike the count and the
+    // price type of the same pool.
+    expect(selectIsDisabled('Pool type:')).toBe(false);
   }
 );
 
-test('a SHAREABLE_NODE reservation pool opens showing Shareable node, disabled', async () => {
+test('a SHAREABLE_NODE reservation pool opens showing Shareable node, editable', async () => {
   await renderPool({pool: reservationPool({poolType: 'SHAREABLE_NODE'})});
 
   expect(within(row('Pool type:')).getByText('Shareable node')).toBeInTheDocument();
-  expect(selectIsDisabled('Pool type:')).toBe(true);
+  expect(selectIsDisabled('Pool type:')).toBe(false);
 });
 
 test(
@@ -601,13 +718,13 @@ test('editing a Default pool still opens in Default mode (regression)', async ()
   expect(screen.getByText('Autoscaled:')).toBeInTheDocument();
 });
 
-test('editing a Default pool loaded with poolType SHAREABLE_NODE shows Shareable node, disabled',
+test('editing a Default pool loaded with poolType SHAREABLE_NODE shows Shareable node, editable',
   async () => {
     await renderPool({pool: fullPool({poolType: 'SHAREABLE_NODE'})});
 
     expect(within(row('Mode:')).getByText('Default')).toBeInTheDocument();
     expect(within(row('Pool type:')).getByText('Shareable node')).toBeInTheDocument();
-    expect(selectIsDisabled('Pool type:')).toBe(true);
+    expect(selectIsDisabled('Pool type:')).toBe(false);
   });
 
 test('a reservation pool shows its window read-only', async () => {
@@ -826,6 +943,28 @@ test(
     expect(payload.priceType).toBe('ON_DEMAND');
     expect(schedulePayload).toBeUndefined();
     expect(api.calls.every(c => !/nodeSchedule/.test(c.path))).toBe(true);
+  }
+);
+
+// `validateReservationPoolUpdate` refuses an `amiConfiguration` differing from the pool's
+// own, and a legacy pool stores none - so sending the prefilled image would make every
+// SAVE on such a pool fail.
+test(
+  'SAVE on a reservation pool holding only the deprecated instanceImage sends no ' +
+ 'amiConfiguration',
+  async () => {
+    const onSave = fn();
+    const pool = reservationPool({amiConfiguration: undefined, instanceImage: 'ami-legacy'});
+    await renderPool({pool, onSave});
+
+    expect(within(row('AMI Configuration:')).getByRole('textbox'))
+      .toHaveValue('{\n  "ami": "ami-legacy"\n}');
+
+    await click(screen.getByText('SAVE'));
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    const [payload] = onSave.mock.calls[0];
+    expect(Object.keys(payload)).not.toContain('amiConfiguration');
   }
 );
 
@@ -1074,6 +1213,69 @@ test('while creating, the CREATE button is disabled and shows its loading state'
   expect(createButton).toHaveClass('ant-btn-loading');
 });
 
+// The caller answers with the API's refusal rather than closing the modal, so what the
+// user typed is still there to correct.
+describe('a refused save', () => {
+  test('a refused CREATE reports the error and keeps the form as the user left it',
+    async () => {
+      const onSave = fn(() => Promise.resolve('Error creating pool: name is taken'));
+      const {api} = await renderPool({onSave});
+
+      await change(within(row('Pool name:')).getByRole('textbox'), 'my-pool');
+      const callsBeforeRegion = api.calls
+        .filter(c => /cluster\/instance\/allowed/.test(c.path)).length;
+      await click(within(row('Region:')).getByRole('combobox'));
+      await click(screen.getByText('eu-central-1'));
+      await waitFor(() => {
+        const callsAfterRegion = api.calls
+          .filter(c => /cluster\/instance\/allowed/.test(c.path)).length;
+        expect(callsAfterRegion).toBeGreaterThan(callsBeforeRegion);
+      });
+      await flushPromises();
+      await click(within(row('Instance Type:')).getByRole('combobox'));
+      await click(screen.getByText('m5.xlarge'));
+      await change(within(row('Disk:')).getByRole('textbox'), '50');
+      await change(within(row('Nodes count:')).getByRole('textbox'), '1');
+
+      await click(screen.getByText('CREATE'));
+
+      expect(onSave).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('Error creating pool: name is taken')).toBeInTheDocument();
+      expect(screen.getByText('CREATE')).toBeInTheDocument();
+      expect(within(row('Pool name:')).getByRole('textbox')).toHaveValue('my-pool');
+      expect(within(row('Disk:')).getByRole('textbox')).toHaveValue('50');
+    });
+
+  test('puts the error at the foot of the Schedule section', async () => {
+    const onSave = fn(() => Promise.resolve('No capacity for that window'));
+    await renderPool({pool: fullPool(), onSave});
+
+    await click(screen.getByText('SAVE'));
+
+    // Scoped to the modal holding the alert: an earlier case's antd portal is still in
+    // the body, so `document.body.textContent` would mix the two forms together.
+    const text = screen.getByText('No capacity for that window')
+      .closest('.ant-modal-body').textContent;
+    expect(text.indexOf('Add schedule'))
+      .toBeLessThan(text.indexOf('No capacity for that window'));
+    expect(text.indexOf('No capacity for that window'))
+      .toBeLessThan(text.indexOf('Configuration'));
+  });
+
+  test('an accepted retry clears the error the previous attempt left', async () => {
+    const onSave = fn();
+    onSave.mockReturnValueOnce(Promise.resolve('Refused once'));
+    onSave.mockReturnValueOnce(Promise.resolve(undefined));
+    await renderPool({pool: fullPool(), onSave});
+
+    await click(screen.getByText('SAVE'));
+    expect(screen.getByText('Refused once')).toBeInTheDocument();
+
+    await click(screen.getByText('SAVE'));
+    expect(screen.queryByText('Refused once')).not.toBeInTheDocument();
+  });
+});
+
 test('the submit button carries no loading state when no operation is running', async () => {
   await renderPool({pool: fullPool()});
 
@@ -1104,6 +1306,134 @@ test('the Schedule section of a Default pool is editable when nothing is saving'
   within(row('Starts on:')).getAllByRole('textbox').forEach(input => {
     expect(input).not.toBeDisabled();
   });
+});
+
+// A pool's permissions live on the backend's generic ACL endpoints, so the tab is only
+// meaningful once the pool has an id to grant on.
+describe('the Permissions tab', () => {
+  async function renderWithPermissions (props = {}) {
+    const result = await renderPool({
+      pool: fullPool({id: 42}),
+      canEditPermissions: true,
+      ...props
+    });
+    result.api.reply(/^\/grant\?/, {entity: {id: 42, owner: 'USER1'}, permissions: []});
+    await click(screen.getByText('Permissions'));
+    await flushPromises();
+    return result;
+  }
+
+  // Each case renders its own modal: antd's Dialog keeps its body-level portal around
+  // until a transition jsdom never fires, so two renders in one test see each other.
+  test('is absent on Create', async () => {
+    await renderPool({canEditPermissions: true});
+    expect(screen.queryByText('Permissions')).not.toBeInTheDocument();
+  });
+
+  test('is present on a Default pool, beside Info', async () => {
+    await renderPool({pool: fullPool({id: 42}), canEditPermissions: true});
+    expect(screen.getByText('Permissions')).toBeInTheDocument();
+    expect(screen.getByText('Info')).toBeInTheDocument();
+  });
+
+  test('is present on a future-dated pool, beside Info', async () => {
+    await renderPool({pool: reservationPool({id: 42}), canEditPermissions: true});
+    expect(screen.getByText('Permissions')).toBeInTheDocument();
+    expect(screen.getByText('Info')).toBeInTheDocument();
+  });
+
+  // Grants live on the platform's generic ACL endpoints, which know nothing of a pool's
+  // mode, so an ML Block pool earns the tab exactly as the other two modes do.
+  test('is present on an ML Block pool, beside Info', async () => {
+    await renderPool({
+      pool: reservationPool({id: 42}),
+      canEditPermissions: true,
+      allowedModes: ['DEFAULT', 'FUTURE_DATED', 'ML_BLOCK'],
+      reservations: [
+        {nodePoolId: 42, reservationType: 'CAPACITY_BLOCK', instanceCount: 2, status: 'SCHEDULED'}
+      ]
+    });
+    expect(within(row('Mode:')).getByText('ML Block')).toBeInTheDocument();
+    expect(screen.getByText('Permissions')).toBeInTheDocument();
+    expect(screen.getByText('Info')).toBeInTheDocument();
+  });
+
+  test('is absent for a viewer who may not grant on the pool', async () => {
+    await renderPool({pool: fullPool({id: 42}), canEditPermissions: false});
+    expect(screen.queryByText('Permissions')).not.toBeInTheDocument();
+  });
+
+  test('replaces SAVE with CLOSE, since PermissionsForm applies its own changes',
+    async () => {
+      await renderWithPermissions();
+
+      expect(screen.queryByText('SAVE')).not.toBeInTheDocument();
+      expect(screen.getByText('CLOSE')).toBeInTheDocument();
+    });
+
+  test('offers APPLY to a user who may grant', async () => {
+    await renderWithPermissions();
+    expect(screen.getByText('APPLY')).toBeInTheDocument();
+  });
+
+  test('asks the backend for the pool\'s own grants', async () => {
+    const {api} = await renderWithPermissions();
+
+    const grantCall = api.calls.find(call => /^\/grant\?/.test(call.path));
+    expect(grantCall.url).toContain('id=42');
+    expect(grantCall.url).toContain('aclClass=NODE_POOL');
+  });
+});
+
+test('a read-only viewer gets no SAVE and a disabled form', async () => {
+  await renderPool({pool: fullPool({poolType: 'SHAREABLE_NODE'}), viewOnly: true});
+
+  expect(screen.queryByText('SAVE')).not.toBeInTheDocument();
+  expect(screen.getByText('CLOSE')).toBeInTheDocument();
+  expect(within(row('Pool name:')).getByRole('textbox')).toBeDisabled();
+  expect(screen.getByRole('button', {name: 'Add schedule'})).toBeDisabled();
+  // The two JSON fields ignore `readOnly`, so `disabled` is the only thing locking them
+  // for a viewer.
+  expect(within(row('AMI Configuration:')).getByRole('textbox')).toBeDisabled();
+  expect(within(row('Launch configuration:')).getByRole('textbox')).toBeDisabled();
+});
+
+const mlBlockReservation = (nodePoolId) => ([
+  {nodePoolId, reservationType: 'CAPACITY_BLOCK', instanceCount: 2, status: 'SCHEDULED'}
+]);
+
+test('a read-only viewer of an ML Block pool gets no SAVE and a disabled form', async () => {
+  await renderPool({
+    pool: reservationPool({id: 56}),
+    viewOnly: true,
+    allowedModes: ['DEFAULT', 'FUTURE_DATED', 'ML_BLOCK'],
+    reservations: mlBlockReservation(56)
+  });
+
+  expect(within(row('Mode:')).getByText('ML Block')).toBeInTheDocument();
+  expect(screen.queryByText('SAVE')).not.toBeInTheDocument();
+  expect(screen.getByText('CLOSE')).toBeInTheDocument();
+  expect(within(row('Pool name:')).getByRole('textbox')).toBeDisabled();
+  expect(within(row('AMI Configuration:')).getByRole('textbox')).toBeDisabled();
+});
+
+// The same save path as the other two modes, and the mode a refusal is likeliest in: a
+// capacity block the provider can no longer honour.
+test('a refused save on an ML Block pool keeps the dialog and reports the error', async () => {
+  const onSave = fn(() => Promise.resolve('That capacity block is no longer available'));
+  await renderPool({
+    pool: reservationPool({id: 57}),
+    onSave,
+    allowedModes: ['DEFAULT', 'FUTURE_DATED', 'ML_BLOCK'],
+    reservations: mlBlockReservation(57)
+  });
+
+  await click(screen.getByText('SAVE'));
+
+  expect(onSave).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('That capacity block is no longer available')).toBeInTheDocument();
+  expect(screen.getByText('SAVE')).toBeInTheDocument();
+  expect(within(row('Mode:')).getByText('ML Block')).toBeInTheDocument();
 });
 
 // ML Block comes from a real caller's `allowedModes`; `EditHotNodePool`'s default omits it.

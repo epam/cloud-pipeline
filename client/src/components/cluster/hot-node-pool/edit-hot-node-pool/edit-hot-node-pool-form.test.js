@@ -18,7 +18,7 @@ import React from 'react';
 import {observable} from 'mobx';
 import {renderWithStores, screen, within, click, change, hover, fn} from '@test';
 import EditHotNodePoolForm from './edit-hot-node-pool-form';
-import {MODE_DEFAULT} from './constants';
+import {MODE_DEFAULT, MODE_FUTURE_DATED} from './constants';
 
 const loaded = (value) => observable({loaded: true, pending: false, value});
 
@@ -70,7 +70,6 @@ function baseValues (overrides = {}) {
     region: 1,
     spot: 'SPOT',
     instanceType: 'm5.xlarge',
-    instanceImage: undefined,
     disk: 50,
     dockerImages: [],
     labels: [],
@@ -148,16 +147,18 @@ test('readOnly=false leaves the Mode select enabled', () => {
 });
 
 test(
-  'allowedModes={["FUTURE_DATED"]} hides the Mode row, future-dated-only rows still render, ' +
-  'and Pool type is not disabled by a single mode (regression)',
+  'allowedModes={["FUTURE_DATED"]} disables the Mode row, future-dated-only rows still ' +
+  'render, and Pool type is not disabled by a single mode (regression)',
   () => {
     renderForm({
       allowedModes: ['FUTURE_DATED'],
       values: baseValues({mode: 'FUTURE_DATED'})
     });
-    expect(screen.queryByText('Mode:')).not.toBeInTheDocument();
+    // Named rather than hidden, so the kind of pool is visible, with nothing to choose.
+    expect(within(row('Mode:')).getByText('Future dated')).toBeInTheDocument();
+    expect(selectIsDisabled('Mode:')).toBe(true);
     expect(screen.getByText('Pool type:')).toBeInTheDocument();
-    // A single-mode caller (a ROLE_NODE_POOL_MANAGER's Create) still chooses its own Pool type.
+    // A single-mode caller still chooses its own Pool type.
     expect(selectIsDisabled('Pool type:')).toBe(false);
     expect(screen.getByText('Duration (days):')).toBeInTheDocument();
   }
@@ -197,9 +198,9 @@ test('Pool type is enabled with readOnly=false in Default mode', () => {
   expect(selectIsDisabled('Pool type:')).toBe(false);
 });
 
-test('Pool type is disabled with readOnly=true in Default mode', () => {
+test('Pool type stays enabled with readOnly=true in Default mode', () => {
   renderForm({values: baseValues({mode: 'DEFAULT'}), readOnly: true});
-  expect(selectIsDisabled('Pool type:')).toBe(true);
+  expect(selectIsDisabled('Pool type:')).toBe(false);
 });
 
 test('Pool type is enabled with readOnly=false in future-dated mode', () => {
@@ -207,8 +208,13 @@ test('Pool type is enabled with readOnly=false in future-dated mode', () => {
   expect(selectIsDisabled('Pool type:')).toBe(false);
 });
 
-test('Pool type is disabled with readOnly=true in future-dated mode', () => {
+test('Pool type stays enabled with readOnly=true in future-dated mode', () => {
   renderForm({values: baseValues({mode: 'FUTURE_DATED'}), readOnly: true});
+  expect(selectIsDisabled('Pool type:')).toBe(false);
+});
+
+test('Pool type is disabled for a viewer who may not write', () => {
+  renderForm({values: baseValues({mode: 'DEFAULT'}), disabled: true});
   expect(selectIsDisabled('Pool type:')).toBe(true);
 });
 
@@ -408,17 +414,20 @@ test('DEFAULT mode regression: autoscaled=true still shows the checkbox and all 
   expect(screen.queryByText('Nodes count:')).not.toBeInTheDocument();
 });
 
-test('readOnly disables Region/Price/Instance Type/AMI/Disk, not Pool name/Nodes count', () => {
-  renderForm({readOnly: true});
-  expect(selectIsDisabled('Region:')).toBe(true);
-  expect(selectIsDisabled('Price type:')).toBe(true);
-  expect(selectIsDisabled('Instance Type:')).toBe(true);
-  expect(within(row('AMI:')).getByRole('textbox')).toBeDisabled();
-  expect(within(row('Disk:')).getByRole('textbox')).toBeDisabled();
-  expect(within(row('Pool name:')).getByRole('textbox')).not.toBeDisabled();
-  expect(within(row('Nodes count:')).getByRole('textbox')).not.toBeDisabled();
-  expect(screen.queryByText('Add docker image')).not.toBeInTheDocument();
-});
+test('readOnly disables Region/Price/Instance Type/Disk, not Pool name/Nodes count/AMI',
+  () => {
+    renderForm({readOnly: true});
+    expect(selectIsDisabled('Region:')).toBe(true);
+    expect(selectIsDisabled('Price type:')).toBe(true);
+    expect(selectIsDisabled('Instance Type:')).toBe(true);
+    expect(within(row('Disk:')).getByRole('textbox')).toBeDisabled();
+    // Not AMI Configuration: a Default pool's own configuration can be updated, so
+    // `readOnly` does not lock it. Launch configuration is governed by the pool type
+    // instead - its own tests below.
+    expect(within(row('Pool name:')).getByRole('textbox')).not.toBeDisabled();
+    expect(within(row('Nodes count:')).getByRole('textbox')).not.toBeDisabled();
+    expect(screen.queryByText('Add docker image')).not.toBeInTheDocument();
+  });
 
 // `disabled` is the parent's "a save is in flight" flag, so it blocks the whole form.
 test('disabled disables every field and the docker, labels and schedule Add buttons', () => {
@@ -778,4 +787,91 @@ test('toggling a label\'s Monitored checkbox calls onChange with an update actio
     'labels',
     {action: 'update', key: 'a', field: 'monitored', value: false}
   );
+});
+
+// Both JSON fields apply to every pool, so neither mode hides them, and they sit at the
+// end of the Configuration section rather than beside the instance fields.
+describe('the JSON configuration fields', () => {
+  test('are shown in Default mode, after the labels and before Filters', () => {
+    renderForm({values: baseValues({poolType: 'SHAREABLE_NODE'})});
+
+    expect(screen.getByText('AMI Configuration:')).toBeInTheDocument();
+    expect(screen.getByText('Launch configuration:')).toBeInTheDocument();
+    const text = document.body.textContent;
+    expect(text.indexOf('AMI Configuration:')).toBeLessThan(text.indexOf('Launch configuration:'));
+    expect(text.indexOf('Launch configuration:')).toBeLessThan(text.lastIndexOf('Filters'));
+  });
+
+  test('are shown in future-dated mode too', () => {
+    renderForm({
+      values: baseValues({mode: MODE_FUTURE_DATED, poolType: 'SHAREABLE_NODE'})
+    });
+
+    expect(screen.getByText('AMI Configuration:')).toBeInTheDocument();
+    expect(screen.getByText('Launch configuration:')).toBeInTheDocument();
+  });
+
+  test('the old plain AMI field is gone', () => {
+    renderForm();
+    expect(screen.queryByText('AMI:')).not.toBeInTheDocument();
+  });
+
+  test('carry their value and report edits under their own key', async () => {
+    const onChange = fn();
+    renderForm({
+      values: baseValues({
+        amiConfiguration: '{"ami": "ami-1"}',
+        poolType: 'SHAREABLE_NODE'
+      }),
+      onChange
+    });
+
+    expect(within(row('AMI Configuration:')).getByRole('textbox'))
+      .toHaveValue('{"ami": "ami-1"}');
+
+    await change(within(row('Launch configuration:')).getByRole('textbox'), '{"a": 1}');
+
+    expect(onChange).toHaveBeenLastCalledWith('launchConfig', '{"a": 1}');
+  });
+
+  // `validateReservationPoolUpdate` rejects a changed `amiConfiguration` on a reservation
+  // pool, and says nothing about `launchConfig`.
+  test('an existing reservation pool locks AMI Configuration and leaves launchConfig open', () => {
+    renderForm({
+      values: baseValues({mode: MODE_FUTURE_DATED, poolType: 'SHAREABLE_NODE'}),
+      readOnly: true,
+      isExistingReservation: true
+    });
+
+    expect(within(row('AMI Configuration:')).getByRole('textbox')).toBeDisabled();
+    expect(within(row('Launch configuration:')).getByRole('textbox')).not.toBeDisabled();
+  });
+
+  // `resolveLaunchConfig` keeps a launch configuration for a SHAREABLE_NODE pool only, and
+  // discards what any other type sends.
+  test('Launch configuration is not shown for a Standard pool', () => {
+    renderForm();
+    expect(screen.queryByText('Launch configuration:')).not.toBeInTheDocument();
+    expect(screen.getByText('AMI Configuration:')).toBeInTheDocument();
+  });
+
+  test('Launch configuration is editable for a Shareable node pool', () => {
+    renderForm({values: baseValues({poolType: 'SHAREABLE_NODE'})});
+    expect(within(row('Launch configuration:')).getByRole('textbox')).not.toBeDisabled();
+  });
+
+  test('Launch configuration is editable on an existing Shareable node pool', () => {
+    renderForm({values: baseValues({poolType: 'SHAREABLE_NODE'}), readOnly: true});
+    expect(within(row('Launch configuration:')).getByRole('textbox')).not.toBeDisabled();
+  });
+
+  test('show their validation error once touched', () => {
+    renderForm({
+      values: baseValues({amiConfiguration: '{'}),
+      validation: {amiConfiguration: 'Invalid JSON'},
+      touched: {amiConfiguration: true}
+    });
+
+    expect(screen.getByText('Invalid JSON')).toBeInTheDocument();
+  });
 });

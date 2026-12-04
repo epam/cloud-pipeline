@@ -17,9 +17,10 @@
 import React from 'react';
 import PropTypes from 'prop-types';
 import {observer} from 'mobx-react';
-import {Select} from 'antd';
+import {Alert, Select} from 'antd';
 import classNames from 'classnames';
 import StringInput from './controls/StringInput';
+import JsonInput from './controls/JsonInput';
 import SelectInput from './controls/SelectInput';
 import CheckboxControl from './controls/CheckboxControl';
 import ModeControl from './controls/ModeControl';
@@ -43,7 +44,8 @@ import {
   MODE_DEFAULT,
   MODE_FUTURE_DATED,
   MODE_ML_BLOCK,
-  POOL_TYPE_STANDARD
+  POOL_TYPE_STANDARD,
+  POOL_TYPE_SHAREABLE
 } from './constants';
 import styles from '../edit-hot-node-pool.css';
 
@@ -172,7 +174,7 @@ function PriceTypeSelect ({priceTypes, currentProvider, value, onChange, disable
 }
 
 // `index.js` passes a fresh inline `values` literal every render; that is what keeps
-// mobx-react's shallow-prop `shouldComponentUpdate` from skipping a re-render.
+// mobx-react's shallow-prop check from skipping a re-render after an in-place mutation.
 function EditHotNodePoolForm ({
   values,
   validation,
@@ -195,6 +197,7 @@ function EditHotNodePoolForm ({
   currentProvider,
   roles,
   allowedModes,
+  saveError,
   mlBlockInstanceTypes,
   mlBlockInstanceTypesPending,
   mlBlockInstanceTypesError,
@@ -205,7 +208,7 @@ function EditHotNodePoolForm ({
 }) {
   const providedModes = allowedModes && allowedModes.length > 0
     ? allowedModes
-    : [MODE_DEFAULT, MODE_FUTURE_DATED];
+    : [MODE_DEFAULT, MODE_FUTURE_DATED, MODE_ML_BLOCK];
   const {
     mode,
     poolType,
@@ -220,12 +223,13 @@ function EditHotNodePoolForm ({
     region,
     spot,
     instanceType,
-    instanceImage,
     disk,
     dockerImages,
     labels,
     schedule,
     filters,
+    amiConfiguration,
+    launchConfig,
     commitmentStart,
     commitmentEnd,
     commitmentDurationDays,
@@ -236,11 +240,12 @@ function EditHotNodePoolForm ({
   const mlBlock = normalizedMode === MODE_ML_BLOCK;
   // Both reservation modes reserve an absolute window rather than Default's weekly schedule.
   const reservation = futureDated || mlBlock;
-  // A loaded pool's mode may not be one `allowedModes` offers; without it the Select would
-  // show the raw value instead of its label.
+  // A loaded pool's mode may not be one `allowedModes` offers - a NODE_POOL_MANAGER edits the
+  // Default pools it owns; without an option of its own the Select would show the wire value.
   const modes = providedModes.includes(normalizedMode)
     ? providedModes
     : [...providedModes, normalizedMode];
+  const shareable = (poolType || POOL_TYPE_STANDARD) === POOL_TYPE_SHAREABLE;
   return (
     <div>
       <StringInput
@@ -251,23 +256,22 @@ function EditHotNodePoolForm ({
         error={validation.name}
         touched={touched.name}
       />
+      {/* `updateNodePoolQuery` sets `pool_type`, and `validateReservationPoolUpdate` does
+          not freeze it, so an existing pool's type is editable. */}
       <PoolTypeControl
         value={poolType || POOL_TYPE_STANDARD}
-        disabled={disabled || readOnly}
+        disabled={disabled}
         hint={hints.poolTypeHint}
         onChange={value => onChange('poolType', value)}
       />
-      {
-        modes.length > 1 ? (
-          <ModeControl
-            modes={modes}
-            value={normalizedMode}
-            disabled={disabled || readOnly}
-            hint={hints.modeHint}
-            onChange={value => onChange('mode', value)}
-          />
-        ) : null
-      }
+      {/* Shown even where there is nothing to choose: the pool's kind is invisible without it. */}
+      <ModeControl
+        modes={modes}
+        value={normalizedMode}
+        disabled={disabled || readOnly || modes.length === 1}
+        hint={hints.modeHint}
+        onChange={value => onChange('mode', value)}
+      />
       <div className={classNames(styles.sectionHeader, 'cp-divider', 'bottom')}>
         <h2>{mlBlock ? 'ML Block' : 'Schedule'}</h2>
       </div>
@@ -369,6 +373,17 @@ function EditHotNodePoolForm ({
           />
         )
       }
+      {
+        // The refusal the API answered the last CREATE/SAVE with, kept on screen while
+        // the user corrects the form and tries again.
+        saveError ? (
+          <Alert
+            className={styles.saveError}
+            type="error"
+            message={saveError}
+          />
+        ) : null
+      }
       <div className={classNames(styles.sectionHeader, 'cp-divider', 'bottom')}>
         <h2>Configuration</h2>
       </div>
@@ -399,7 +414,8 @@ function EditHotNodePoolForm ({
               value={count}
               onChange={value => onChange('count', value)}
               // `validateReservationPoolUpdate` rejects a `count` change on a reservation pool -
-              // narrower than `readOnly={!isNew}`, so do not fold it in.
+              // narrower than `readOnly={!isNew}`, so do not fold it in. An ML Block pool's
+              // count comes from the offering it bought.
               disabled={disabled || isExistingReservation || mlBlock}
               min={COUNT_MIN_SIZE}
               error={validation.count}
@@ -507,9 +523,8 @@ function EditHotNodePoolForm ({
         currentProvider={currentProvider}
         value={spot}
         onChange={value => onChange('spot', value)}
-        // `validateReservationPoolUpdate` rejects a `priceType` change on a reservation pool -
-        // narrower than `readOnly={!isNew}`, so do not fold it in.
-        // `reservation` is here too: SPOT being rejected outright leaves On-demand the only value.
+        // `validateReservationPoolUpdate` rejects a `priceType` change on a reservation pool,
+        // and SPOT being rejected outright leaves On-demand the only value in either mode.
         disabled={
           disabled || allowedInstanceTypesPending || readOnly ||
           isExistingReservation || reservation
@@ -525,14 +540,6 @@ function EditHotNodePoolForm ({
         disabled={disabled || allowedInstanceTypesPending || readOnly || mlBlock}
         error={validation.instanceType}
         touched={touched.instanceType}
-      />
-      <StringInput
-        label="AMI:"
-        value={instanceImage}
-        onChange={value => onChange('instanceImage', value)}
-        disabled={disabled || readOnly}
-        error={validation.instanceImage}
-        touched={touched.instanceImage}
       />
       <StringInput
         type="number"
@@ -572,6 +579,34 @@ function EditHotNodePoolForm ({
           action: 'update', key, field: 'monitored', value: event.target.checked
         })}
       />
+      <JsonInput
+        label="AMI Configuration:"
+        value={amiConfiguration}
+        onChange={value => onChange('amiConfiguration', value)}
+        // `validateReservationPoolUpdate` rejects a changed `amiConfiguration` on a
+        // reservation pool, but an update of a Default pool's is accepted - so this is
+        // `isExistingReservation` rather than `readOnly`, as `count` and `priceType` are.
+        disabled={disabled || isExistingReservation}
+        hint={hints.amiConfigurationHint}
+        error={validation.amiConfiguration}
+        touched={touched.amiConfiguration}
+      />
+      {
+        // `resolveLaunchConfig` returns null for any pool type but SHAREABLE_NODE, so what
+        // another type sent would be accepted and then discarded. Offered in every mode, and
+        // on an existing pool - the backend accepts an update of it.
+        shareable ? (
+          <JsonInput
+            label="Launch configuration:"
+            value={launchConfig}
+            onChange={value => onChange('launchConfig', value)}
+            disabled={disabled}
+            hint={hints.launchConfigHint}
+            error={validation.launchConfig}
+            touched={touched.launchConfig}
+          />
+        ) : null
+      }
       <div className={classNames(styles.sectionHeader, 'cp-divider', 'bottom')}>
         <h2>Filters</h2>
       </div>
@@ -610,6 +645,7 @@ EditHotNodePoolForm.propTypes = {
   currentProvider: PropTypes.string,
   roles: PropTypes.object,
   allowedModes: PropTypes.arrayOf(PropTypes.string),
+  saveError: PropTypes.string,
   // MobX wraps a `Remote`'s value in an ObservableArray, which fails `PropTypes.array`.
   mlBlockInstanceTypes: PropTypes.oneOfType([PropTypes.array, PropTypes.object]),
   mlBlockInstanceTypesPending: PropTypes.bool,

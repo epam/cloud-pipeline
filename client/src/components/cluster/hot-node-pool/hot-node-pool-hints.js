@@ -75,7 +75,8 @@ const poolTypeHint = (
     <b>Standard</b> - a pool node runs one job at a time, as every pool does today.<br />
     <b>Shareable node</b> - several jobs may share one pool node, which the platform<br />
     divides between them.<br />
-    The pool type is chosen when the pool is created and cannot be changed afterwards.
+    Changing the type of an existing pool away from <b>Shareable node</b> drops its<br />
+    launch configuration.
   </div>
 );
 
@@ -134,8 +135,27 @@ const mlBlockCommitmentDurationHint = (
   </div>
 );
 
+const amiConfigurationHint = (
+  <div>
+    The image the pool's nodes launch from, and what is applied on top of it, as a<br />
+    JSON object. A key the API does not know is dropped without an error, so check<br />
+    the names against the documentation.
+  </div>
+);
+
+const launchConfigHint = (
+  <div>
+    How the pool's nodes launch runs - container placement and the resources a run may<br />
+    ask of a node - as a JSON object. The API refuses a key it does not know.<br />
+    Only a <b>Shareable node</b> pool keeps one, so the field is available for that
+    <b>Pool type</b> alone.
+  </div>
+);
+
 export {
   autoScaledHint,
+  amiConfigurationHint,
+  launchConfigHint,
   minSizeHint,
   maxSizeHint,
   scaleDownThresholdHint,

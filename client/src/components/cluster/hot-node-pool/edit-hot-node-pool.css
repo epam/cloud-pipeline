@@ -64,6 +64,10 @@
   padding: 5px 0;
 }
 
+.save-error {
+  margin: 5px 0;
+}
+
 .capacity-block-offering-card {
   margin: 0 8px 0 0;
 }

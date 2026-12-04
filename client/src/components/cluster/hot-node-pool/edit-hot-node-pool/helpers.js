@@ -23,6 +23,7 @@ import {
   COUNT_MIN_SIZE,
   MODE_FUTURE_DATED,
   MODE_ML_BLOCK,
+  POOL_TYPE_SHAREABLE,
   COMMITMENT_DATE_TIME_FORMAT,
   COMMITMENT_DATE_ONLY_FORMAT,
   RESERVATION_COUNT_MIN_SIZE,
@@ -42,7 +43,8 @@ import {
   RESERVATION_TERMINAL_STATUSES
 } from './constants';
 
-// An editable default for a new reservation pool; the backend already supports RUN_OWNER/EQUAL.
+// The backend's own RUN_OWNER/EQUAL criterion, sent like a hand-made filter - a default
+// the user may edit or remove, not an enforced value.
 export function buildRunOwnerFilter (userName) {
   return {
     operator: 'AND',
@@ -68,6 +70,42 @@ export function arraysAreEqual (a, b) {
     }
   }
   return true;
+}
+
+// Re-serialized for the textarea so an object from the API arrives readable, and a pool
+// with no configuration gets an empty field rather than the text "null".
+export function formatJson (value) {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  return JSON.stringify(value, null, 2);
+}
+
+// `{value}` for a blank or well-formed object, `{error}` otherwise. The API's field is a
+// JSON object, so an array or a scalar is refused here rather than sent.
+export function parseJsonObject (text) {
+  if (!text || !`${text}`.trim()) {
+    return {value: undefined};
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (e) {
+    return {error: 'Invalid JSON'};
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return {error: 'A JSON object is expected'};
+  }
+  return {value: parsed};
+}
+
+// `NodePoolManager.resolveAmiConfiguration`/`resolveLaunchConfig` keep the current value when the
+// field is absent, so emptying the textarea cannot remove a configuration - refuse it here.
+function removedConfigurationError (value, stored) {
+  const blank = !value || !`${value}`.trim();
+  return blank && stored
+    ? 'Cannot be emptied - the stored configuration would be kept. Replace it instead'
+    : undefined;
 }
 
 // The one place a picked day becomes the UTC instant the backend receives. Plain `moment()`,
@@ -286,6 +324,10 @@ export function getValidationErrors (values) {
     name,
     region,
     filters,
+    amiConfiguration,
+    initialAmiConfiguration,
+    launchConfig,
+    initialLaunchConfig,
     autoscaled,
     minSize,
     maxSize,
@@ -294,6 +336,7 @@ export function getValidationErrors (values) {
     scaleStep,
     labels = [],
     mode,
+    poolType,
     mlBlockCandidates,
     isExistingReservation
   } = values;
@@ -316,6 +359,14 @@ export function getValidationErrors (values) {
     commitmentDurationError,
     mlBlockCandidatesError,
     mlBlockOfferingError;
+  const amiConfigurationError = parseJsonObject(amiConfiguration).error ||
+    removedConfigurationError(amiConfiguration, initialAmiConfiguration);
+  // The field is shown for a shareable pool alone, so any other type must carry no error on
+  // it: nothing on screen would explain why SAVE is refused.
+  const launchConfigError = poolType === POOL_TYPE_SHAREABLE
+    ? parseJsonObject(launchConfig).error ||
+      removedConfigurationError(launchConfig, initialLaunchConfig)
+    : undefined;
   if (
     Number.isNaN(Number(disk)) ||
     Number(disk) < DISK_MIN_SIZE ||
@@ -460,6 +511,8 @@ export function getValidationErrors (values) {
     labelsError = 'There are duplicate node labels';
   }
   const valid = !diskError &&
+    !amiConfigurationError &&
+    !launchConfigError &&
     !instanceTypeError &&
     !dockerImagesError &&
     !scheduleError &&
@@ -482,6 +535,8 @@ export function getValidationErrors (values) {
     valid,
     errors: {
       disk: diskError,
+      amiConfiguration: amiConfigurationError,
+      launchConfig: launchConfigError,
       instanceType: instanceTypeError,
       dockerImages: dockerImagesError,
       schedule: scheduleError,
@@ -506,6 +561,8 @@ export function getValidationErrors (values) {
 
 export function isModified (values) {
   const {
+    poolType,
+    initialPoolType,
     disk,
     initialDisk,
     instanceType,
@@ -518,8 +575,10 @@ export function isModified (values) {
     initialCount,
     spot,
     initialSpot,
-    instanceImage,
-    initialInstanceImage,
+    amiConfiguration,
+    initialAmiConfiguration,
+    launchConfig,
+    initialLaunchConfig,
     name,
     initialName,
     region,
@@ -539,7 +598,8 @@ export function isModified (values) {
     scaleStep,
     initialScaleStep
   } = values;
-  return Number(disk) !== Number(initialDisk) ||
+  return poolType !== initialPoolType ||
+    Number(disk) !== Number(initialDisk) ||
     Number(count) !== Number(initialCount) ||
     instanceType !== initialInstanceType ||
     !arraysAreEqual(
@@ -548,7 +608,8 @@ export function isModified (values) {
     ) ||
     !compareSchedulesArray(schedule, initialSchedule) ||
     spot !== initialSpot ||
-    instanceImage !== initialInstanceImage ||
+    amiConfiguration !== initialAmiConfiguration ||
+    launchConfig !== initialLaunchConfig ||
     name !== initialName ||
     region !== initialRegion ||
     !filtersAreEqual(filters, initialFilters) ||
@@ -560,8 +621,8 @@ export function isModified (values) {
     (autoscaled && Number(scaleStep) !== Number(initialScaleStep));
 }
 
-// `instancePlatform`/`originId` are deliberately omitted - the backend defaults
-// `instancePlatform` to `Linux/UNIX`.
+// The form's duration is whole days and the backend's `commitmentDuration` is seconds, so this
+// is the single conversion point. `instancePlatform` is omitted: it defaults to `Linux/UNIX`.
 export function buildCapacityReservationRequest (values) {
   const {mode} = values;
   if (mode === MODE_ML_BLOCK) {
@@ -601,7 +662,10 @@ export function buildPoolPayload (values) {
     name,
     spot: priceType,
     region: regionId,
-    instanceImage,
+    amiConfiguration,
+    initialAmiConfiguration,
+    launchConfig,
+    initialLaunchConfig,
     filters,
     autoscaled,
     minSize,
@@ -621,7 +685,6 @@ export function buildPoolPayload (values) {
     name,
     priceType,
     regionId,
-    instanceImage,
     filter: filters,
     autoscaled,
     minSize: autoscaled ? minSize : undefined,
@@ -637,12 +700,26 @@ export function buildPoolPayload (values) {
       }
     }), {})
   };
-  // The backend reads `poolType` on create only (its UPDATE omits the column), so sending it
-  // unconditionally cannot overwrite an existing pool's type.
+  // Only a changed field is sent: sending an untouched one would make
+  // `validateReservationPoolUpdate` refuse a reservation pool the form merely displays.
+  const ami = amiConfiguration !== initialAmiConfiguration
+    ? parseJsonObject(amiConfiguration).value
+    : undefined;
+  if (ami) {
+    payload.amiConfiguration = ami;
+  }
+  const launch = poolType === POOL_TYPE_SHAREABLE && launchConfig !== initialLaunchConfig
+    ? parseJsonObject(launchConfig).value
+    : undefined;
+  if (launch) {
+    payload.launchConfig = launch;
+  }
+  // The backend's UPDATE sets `pool_type`, so an edit that left this out would reset the
+  // pool's type to the VO's default.
   payload.poolType = poolType;
   if (mode === MODE_FUTURE_DATED || mode === MODE_ML_BLOCK) {
-    // `NodePoolManager.update()` never reads `capacityReservationRequest`, so it goes on
-    // create only.
+    // `NodePoolManager.update()` never reads `capacityReservationRequest`: the window is
+    // changed through a separate "extend" flow, so this is only ever sent on create.
     if (!isExistingReservation) {
       payload.capacityReservationRequest = buildCapacityReservationRequest(values);
     }
@@ -674,7 +751,8 @@ export function getCapacityReservationStatus (pool, reservation) {
     : RESERVATION_STATUS_PENDING;
 }
 
-// An unknown status must still read as something: `SOME_NEW_STATUS` -> "Some new status".
+// An older client against a newer backend meets statuses its presentation maps lack, so an
+// unknown one reads as its humanised enum value: `SOME_NEW_STATUS` -> "Some new status".
 export function humanizeReservationStatus (status) {
   const words = `${status}`.toLowerCase().split('_').filter(Boolean);
   if (!words.length) {
@@ -694,6 +772,7 @@ export function getReservationDisplayInstanceCount (reservation) {
 }
 
 // Backend `CapacityReservationService#onPoolDeletion`: deleting a pool gives up its reservation.
+// A terminal status has nothing left to give up, `REQUIRED_APPROVE` nothing committed yet.
 const RESERVATION_SAFE_TO_DELETE_STATUSES = [
   ...RESERVATION_TERMINAL_STATUSES,
   RESERVATION_STATUS_REQUIRED_APPROVE
