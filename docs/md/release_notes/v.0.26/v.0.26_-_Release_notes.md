@@ -31,7 +31,7 @@ The up-front fee is non-refundable, and a purchased block cannot be cancelled - 
 
 Previously, a capacity reservation request an administrator made was always auto-approved, never put to the **`cluster.capacity.reservation.policies`** system preference the way any other requester's is.
 
-Now the new **`cluster.capacity.reservation.policies.admin.enabled`** system preference, on by default, puts an administrator's own request through the same policies too - a defense against an administrator approving a reservation by mistake. Set it to `false` to go back to always auto-approving an administrator's request without consulting the policies.
+Now the new **`cluster.capacity.reservation.policies.admin.autoapprove`** system preference, off by default, puts an administrator's own request through the same policies too - a defense against an administrator approving a reservation by mistake. Set it to `true` to go back to always auto-approving an administrator's request without consulting the policies.
 See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pools-backed-by-a-capacity-reservation).
 
 ## VS Code extension: updates and version

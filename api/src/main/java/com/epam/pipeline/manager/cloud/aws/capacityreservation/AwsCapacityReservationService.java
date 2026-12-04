@@ -159,7 +159,7 @@ public class AwsCapacityReservationService implements CapacityReservationCloudSe
             "^The instance type '[^']+' is not supported for Capacity Blocks in '[^']+'\\.");
     private static final String UNSUPPORTED_ACTION_ERROR_CODE = "InvalidAction";
     private static final Pattern UNSUPPORTED_CR_OFFERING_ACTION_MESSAGE_PATTERN = Pattern.compile(
-            "^The action DescribeCapacityBlockOfferings is not valid for this web service\\.");
+            "^The action DescribeCapacityBlockOfferings is not valid for this web service.*");
 
     private static final String SUPPORTED_USAGE_CLASS_FILTER = "supported-usage-class";
     private static final String CAPACITY_BLOCK_USAGE_CLASS = "capacity-block";
@@ -702,11 +702,7 @@ public class AwsCapacityReservationService implements CapacityReservationCloudSe
     }
 
     private static boolean isUnsupportedCapacityBlockInstanceType(final AwsServiceException e) {
-        return Optional.ofNullable(e.awsErrorDetails())
-                .filter(details -> UNSUPPORTED_INSTANCE_TYPE_ERROR_CODE.equals(details.errorCode()))
-                .map(AwsErrorDetails::errorMessage)
-                .filter(message -> UNSUPPORTED_INSTANCE_TYPE_MESSAGE_PATTERN.matcher(message).find())
-                .isPresent();
+        return isErrorMatches(e, UNSUPPORTED_INSTANCE_TYPE_ERROR_CODE, UNSUPPORTED_INSTANCE_TYPE_MESSAGE_PATTERN);
     }
 
     /**
@@ -714,10 +710,19 @@ public class AwsCapacityReservationService implements CapacityReservationCloudSe
      * that has not rolled out capacity blocks for ML yet answers every request with, this one included.
      */
     private static boolean isUnsupportedCapacityBlockAction(final AwsServiceException e) {
+        return isErrorMatches(e, UNSUPPORTED_ACTION_ERROR_CODE, UNSUPPORTED_CR_OFFERING_ACTION_MESSAGE_PATTERN);
+    }
+
+    /**
+     * Both {@code errorCode} alone identifies a family of otherwise unrelated AWS failures, so a match also needs
+     * {@code messagePattern} against the one AWS sends for this particular failure - not the whole family.
+     */
+    private static boolean isErrorMatches(final AwsServiceException e, final String errorCode,
+                                          final Pattern messagePattern) {
         return Optional.ofNullable(e.awsErrorDetails())
-                .filter(details -> UNSUPPORTED_ACTION_ERROR_CODE.equals(details.errorCode()))
+                .filter(details -> errorCode.equals(details.errorCode()))
                 .map(AwsErrorDetails::errorMessage)
-                .filter(message -> UNSUPPORTED_CR_OFFERING_ACTION_MESSAGE_PATTERN.matcher(message).find())
+                .filter(message -> messagePattern.matcher(message).find())
                 .isPresent();
     }
 

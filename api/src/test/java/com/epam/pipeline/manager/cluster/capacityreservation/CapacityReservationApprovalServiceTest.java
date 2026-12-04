@@ -181,10 +181,11 @@ public class CapacityReservationApprovalServiceTest {
     }
 
     @Test
-    public void shouldApproveAsAdminEvenWhenAFallbackWouldBeDeniedAndTheAdminPolicyPreferenceIsDisabled() {
+    public void shouldApproveAsAdminEvenWhenAFallbackWouldBeDeniedWhenAdminAutoApproveIsEnabled() {
         when(authManager.isAdmin()).thenReturn(true);
-        when(preferenceManager.getPreference(SystemPreferences.CLUSTER_CAPACITY_RESERVATION_POLICIES_ADMIN_ENABLED))
-                .thenReturn(false);
+        when(preferenceManager.getPreference(
+                SystemPreferences.CLUSTER_CAPACITY_RESERVATION_POLICIES_ADMIN_AUTO_APPROVE))
+                .thenReturn(true);
         when(preferenceManager.getPreference(SystemPreferences.CLUSTER_CAPACITY_RESERVATION_POLICIES))
                 .thenReturn(policies("DENY", "instance.type", FALLBACK_INSTANCE_TYPE));
         final CapacityReservation request = futureDatedRequestWithFallback();
@@ -193,10 +194,11 @@ public class CapacityReservationApprovalServiceTest {
     }
 
     @Test
-    public void shouldDenyAnAdminRequestWhenTheAdminPolicyPreferenceIsEnabledAndAFallbackMatchesADenyPolicy() {
+    public void shouldDenyAnAdminRequestWhenAdminAutoApproveIsDisabledAndAFallbackMatchesADenyPolicy() {
         when(authManager.isAdmin()).thenReturn(true);
-        when(preferenceManager.getPreference(SystemPreferences.CLUSTER_CAPACITY_RESERVATION_POLICIES_ADMIN_ENABLED))
-                .thenReturn(true);
+        when(preferenceManager.getPreference(
+                SystemPreferences.CLUSTER_CAPACITY_RESERVATION_POLICIES_ADMIN_AUTO_APPROVE))
+                .thenReturn(false);
         when(preferenceManager.getPreference(SystemPreferences.CLUSTER_CAPACITY_RESERVATION_POLICIES))
                 .thenReturn(policies("DENY", "instance.type", FALLBACK_INSTANCE_TYPE));
         final CapacityReservation request = futureDatedRequestWithFallback();
@@ -205,10 +207,11 @@ public class CapacityReservationApprovalServiceTest {
     }
 
     @Test
-    public void shouldAutoApproveAnAdminRequestWhenTheAdminPolicyPreferenceIsEnabledAndItMatchesAnAutoApprovePolicy() {
+    public void shouldAutoApproveAnAdminRequestWhenAdminAutoApproveIsDisabledAndItMatchesAnAutoApprovePolicy() {
         when(authManager.isAdmin()).thenReturn(true);
-        when(preferenceManager.getPreference(SystemPreferences.CLUSTER_CAPACITY_RESERVATION_POLICIES_ADMIN_ENABLED))
-                .thenReturn(true);
+        when(preferenceManager.getPreference(
+                SystemPreferences.CLUSTER_CAPACITY_RESERVATION_POLICIES_ADMIN_AUTO_APPROVE))
+                .thenReturn(false);
         when(preferenceManager.getPreference(SystemPreferences.CLUSTER_CAPACITY_RESERVATION_POLICIES))
                 .thenReturn(policies("AUTO_APPROVE"));
         final CapacityReservation request = CapacityReservationCreatorUtils.getCapacityBlockReservation(1L);
@@ -217,13 +220,24 @@ public class CapacityReservationApprovalServiceTest {
     }
 
     @Test
-    public void shouldRequireApprovalForAnAdminRequestWhenTheAdminPolicyPreferenceIsEnabledAndNothingMatches() {
+    public void shouldRequireApprovalForAnAdminRequestWhenAdminAutoApproveIsDisabledAndNothingMatches() {
         when(authManager.isAdmin()).thenReturn(true);
-        when(preferenceManager.getPreference(SystemPreferences.CLUSTER_CAPACITY_RESERVATION_POLICIES_ADMIN_ENABLED))
-                .thenReturn(true);
+        when(preferenceManager.getPreference(
+                SystemPreferences.CLUSTER_CAPACITY_RESERVATION_POLICIES_ADMIN_AUTO_APPROVE))
+                .thenReturn(false);
         final CapacityReservation request = CapacityReservationCreatorUtils.getCapacityBlockReservation(1L);
 
         assertThat(service.evaluate(request)).isEqualTo(CapacityReservationStatus.REQUIRED_APPROVE);
+    }
+
+    @Test
+    public void shouldApplyPoliciesToAnAdminRequestWhenTheAutoApprovePreferenceIsUnset() {
+        when(authManager.isAdmin()).thenReturn(true);
+        when(preferenceManager.getPreference(SystemPreferences.CLUSTER_CAPACITY_RESERVATION_POLICIES))
+                .thenReturn(policies("DENY", "instance.type", FALLBACK_INSTANCE_TYPE));
+        final CapacityReservation request = futureDatedRequestWithFallback();
+
+        assertThatThrownBy(() -> service.evaluate(request)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

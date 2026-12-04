@@ -667,12 +667,13 @@ public class SystemPreferences {
             "cluster.capacity.reservation.monitor.cron", "0 * * * * ?", CLUSTER_GROUP, isNotBlank);
 
     /**
-     * Whether {@code cluster.capacity.reservation.policies} is also evaluated for a request an administrator
-     * makes. Off, an administrator's request is always auto-approved; on, it goes through the policies exactly
-     * like any other requester's, as a defense against an administrator approving a reservation by mistake.
+     * Whether an administrator's own capacity reservation request is auto-approved without consulting
+     * {@code cluster.capacity.reservation.policies} at all. On, an administrator's request is always
+     * auto-approved; off (the default), it goes through those same policies, exactly like any other
+     * requester's - a defense against an administrator approving a reservation by mistake.
      */
-    public static final BooleanPreference CLUSTER_CAPACITY_RESERVATION_POLICIES_ADMIN_ENABLED =
-            new BooleanPreference("cluster.capacity.reservation.policies.admin.enabled", true,
+    public static final BooleanPreference CLUSTER_CAPACITY_RESERVATION_POLICIES_ADMIN_AUTO_APPROVE =
+            new BooleanPreference("cluster.capacity.reservation.policies.admin.autoapprove", false,
                     CLUSTER_GROUP, pass, true);
 
     public static final ObjectPreference<List<CapacityReservationPolicy>> CLUSTER_CAPACITY_RESERVATION_POLICIES =

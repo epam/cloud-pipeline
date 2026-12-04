@@ -998,7 +998,8 @@ public class AwsCapacityReservationServiceTest {
     @Test
     public void shouldReturnNoOfferingsWhenAwsReportsTheActionUnsupportedInTheRegion() {
         client.capacityBlockOfferingsFailure = ec2Error(HTTP_BAD_REQUEST, INVALID_ACTION_ERROR_CODE,
-                "The action DescribeCapacityBlockOfferings is not valid for this web service.");
+                "The action DescribeCapacityBlockOfferings is not valid for this web service. " +
+                        "(Service: Ec2, Status Code: 400, Request ID: x-x-x-x-x) (SDK Attempt Count: 1)");
 
         final List<CapacityBlockOffering> offerings =
                 service.listCapacityBlockOfferings(region(), offeringRequest(), candidate());
