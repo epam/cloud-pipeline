@@ -1639,6 +1639,10 @@ Note: a run gets the <strong><code>git.token</code></strong> value when it start
 <td>CLI configure templates for different operating systems</td>
 </tr>
 <tr>
+<td><strong><code>ui.vscode.extension.install.template</code></strong></td>
+<td>Markdown install instructions for the VS Code extension, shown in <strong>Settings</strong> → <strong>CLI</strong> → <strong>VSCode extension</strong>. A JSON object: each value is the Markdown for its key; with two or more keys, a dropdown list picks one. <code>{vscode.extension.url.full}</code> is replaced with the address of the extension of this platform version (<code>&lt;name&gt;-remote.&lt;version&gt;.vsix</code>), and <code>{vscode.extension.url.short}</code> with the address without the version (<code>&lt;name&gt;-remote.vsix</code>), the one the extension updates itself from</td>
+</tr>
+<tr>
 <td><strong><code>ui.support.template</code></strong></td>
 <td>Markdown-formatted text that will be displayed in tooltip of the "support" info in the main menu. If nothing is specified (empty), support icon in the main menu will not be displayed</td>
 </tr>
