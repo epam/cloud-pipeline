@@ -15,6 +15,7 @@
     - [Searching capacity block offerings in a region that does not support them failed the whole search](#searching-capacity-block-offerings-in-a-region-that-does-not-support-them-failed-the-whole-search)
     - [#5039 Search: a run that cannot be indexed stops the indexing of all the new runs](#5039-search-a-run-that-cannot-be-indexed-stops-the-indexing-of-all-the-new-runs)
     - [#5049 Search: the index preferences have no defaults, and the Azure blob files are not found](#5049-search-the-index-preferences-have-no-defaults-and-the-azure-blob-files-are-not-found)
+    - [Packer GPU node images for Amazon Linux 2023: the 610 and later Nvidia drivers fail to install](#packer-gpu-node-images-for-amazon-linux-2023-the-610-and-later-nvidia-drivers-fail-to-install)
 
 ***
 
@@ -146,3 +147,10 @@ Please note: a default does not replace a value that is already set, and a value
 ```
 
 **`search.elastic.index.common.prefix`** can be deleted.
+
+### Packer GPU node images for Amazon Linux 2023: the 610 and later Nvidia drivers fail to install
+
+Previously, the `gpu` image of the `deploy/infra/aws/packer` scripts always downloaded the `libnvidia-cfg` package of the Nvidia driver version, which `nvidia-persistenced` requires. Nvidia ships no such package for the 610 and later drivers, so the download failed, and with such a `nvidia_driver_version` (`--nvidia-driver-version`) no image was created.  
+Now, for the 610 and later drivers, the `nvidia-driver-common` package is downloaded instead, which holds `libnvidia-cfg` since then. The drivers before 610, including the default `595.58.03`, get `libnvidia-cfg` as before.  
+`deploy/infra/aws/packer/README.md` now also shows how to create the archive for `nvidia_driver_url_prefix` (`--nvidia-driver-url-prefix`), e.g. an internal mirror. The 610 and later `nvidia-driver-common` packages enable `nvidia-powerd`, which is for notebook GPUs only, so the build disables it.  
+Please note: the image needs Fabric Manager, and the scripts install only the `nvidia-fabricmanager` package of the driver version. For the 620 drivers, Nvidia ships Fabric Manager as other packages (`nvidia-fabricmanager-direct` and `libnvidia-fmdrv`), so the 620 drivers are not supported.
