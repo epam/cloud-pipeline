@@ -34,6 +34,7 @@ import EditHotNodePool from './index';
 import {buildCapacityBlockOfferingRequest, formatCapacityBlockInstanceType} from './helpers';
 import {ML_BLOCK_OFFERINGS_FETCH_DELAY_MS} from './constants';
 import CapacityBlockInstanceTypes from '../../../../models/cluster/CapacityBlockInstanceTypes';
+import styles from '../edit-hot-node-pool.css';
 
 // The catalogue cache is a module-level singleton, so one test's fetch would otherwise be
 // served from another's cache.
@@ -1354,6 +1355,14 @@ describe('the modal\'s tabs', () => {
       expect(text.indexOf('AMI Configuration')).toBeLessThan(text.indexOf('Launch configuration'));
       expect(text.indexOf('Launch configuration')).toBeLessThan(text.indexOf('Permissions'));
     });
+
+  // The class is the hook the stylesheet scrolls each pane by, leaving the tab bar in place.
+  // jsdom computes no layout, so the geometry itself is untested.
+  test('carry the class the pane-scrolling rule is written against', async () => {
+    await renderPool();
+
+    expect(screen.getByText('Pool name:').closest(`.${styles.tabs}`)).not.toBeNull();
+  });
 
   test('Launch configuration appears for a Shareable pool and disappears for a Standard one',
     async () => {

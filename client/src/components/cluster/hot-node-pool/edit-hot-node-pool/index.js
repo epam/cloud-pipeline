@@ -871,8 +871,8 @@ class EditHotNodePool extends React.Component {
     });
   };
 
-  // Info wins when errors sit on more than one tab: it holds the required fields a refused
-  // save is usually about.
+  // Any error outside the two JSON tabs opens Info, which holds the required fields a refused
+  // save is usually about; otherwise the first JSON tab that failed, in tab order.
   tabHoldingValidationError = () => {
     const {validation, activeTab} = this.state;
     const failed = Object.keys(validation).filter((key) => validation[key]);
