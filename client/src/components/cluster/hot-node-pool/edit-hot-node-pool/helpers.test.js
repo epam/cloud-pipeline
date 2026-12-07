@@ -1751,6 +1751,17 @@ describe('buildPoolPayload', () => {
       const payload = buildPoolPayload(mlBlockPayloadValues({isExistingReservation: true}));
       expect(Object.keys(payload)).not.toContain('capacityReservationRequest');
     });
+
+    // The form hides these four fields for a new ML Block pool, but they still ship: the
+    // payload reads straight off `values`, not off what is on screen.
+    it('still carries count, instanceType, regionId and priceType', () => {
+      const offering = sampleOffering();
+      const payload = buildPoolPayload(mlBlockPayloadValues());
+      expect(payload.count).toBe(offering.instanceCount);
+      expect(payload.instanceType).toBe(offering.instanceType);
+      expect(payload.regionId).toBe(1);
+      expect(payload.priceType).toBe('SPOT');
+    });
   });
 
   it('Default mode sends poolType too (STANDARD by default, SHAREABLE_NODE when chosen), ' +

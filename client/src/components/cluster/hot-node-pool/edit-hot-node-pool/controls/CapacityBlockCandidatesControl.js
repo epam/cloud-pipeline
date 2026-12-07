@@ -138,6 +138,9 @@ function CapacityBlockCandidatesControl ({
               ))
             }
           </Select>
+          <span className={styles.capacityBlockCandidateCountLabel}>
+            Node count:
+          </span>
           <InputNumber
             disabled={disabled || readOnly}
             min={1}

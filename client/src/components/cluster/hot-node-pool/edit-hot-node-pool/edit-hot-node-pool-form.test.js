@@ -607,17 +607,26 @@ test('Future dated mode keeps its own Search from hint', async () => {
   expect(await screen.findByText(/Must be between 6 and 121 days/)).toBeInTheDocument();
 });
 
-test('ML Block mode hides the Autoscaled checkbox but keeps Nodes count', () => {
+test('ML Block mode hides the Autoscaled checkbox', () => {
   renderForm({values: baseValues({mode: 'ML_BLOCK'})});
   expect(screen.queryByText('Autoscaled:')).not.toBeInTheDocument();
-  expect(screen.getByText('Nodes count:')).toBeInTheDocument();
 });
 
-test('ML Block mode disables Instance Type and Nodes count, filled from the offering', () => {
-  renderForm({values: baseValues({mode: 'ML_BLOCK'})});
-  expect(selectIsDisabled('Instance Type:')).toBe(true);
-  expect(within(row('Nodes count:')).getByRole('textbox')).toBeDisabled();
-});
+test(
+  'an existing ML Block reservation keeps Instance Type and Nodes count, disabled and ' +
+  'filled from the offering',
+  () => {
+    renderForm({
+      values: baseValues({mode: 'ML_BLOCK'}),
+      readOnly: true,
+      isExistingReservation: true,
+      reservationStartDate: '2026-03-01 10:00:00.000',
+      reservationEndDate: '2026-04-01 10:00:00.000'
+    });
+    expect(selectIsDisabled('Instance Type:')).toBe(true);
+    expect(within(row('Nodes count:')).getByRole('textbox')).toBeDisabled();
+  }
+);
 
 test('ML Block mode renders the candidates control under Duration (days)', () => {
   renderForm({values: baseValues({mode: 'ML_BLOCK'})});
@@ -637,10 +646,10 @@ test(
 );
 
 test(
-  'ML Block mode disables Configuration\'s Region, editable only through Search in region',
+  'a new ML Block pool hides Configuration\'s Region, editable only through Search in region',
   () => {
     renderForm({values: baseValues({mode: 'ML_BLOCK'})});
-    expect(selectIsDisabled('Region:')).toBe(true);
+    expect(screen.queryByText('Region:')).not.toBeInTheDocument();
     expect(selectIsDisabled('Search in region:')).toBe(false);
   }
 );
@@ -714,12 +723,59 @@ test('an existing ML Block reservation pool has no Search in region and no regio
     expect(screen.queryByText('Region is required')).not.toBeInTheDocument();
   });
 
-test('ML Block mode locks Price type to On-demand and hides Spot', () => {
-  renderForm({values: baseValues({mode: 'ML_BLOCK', spot: 'ON_DEMAND'})});
+test('an existing ML Block reservation locks Price type to On-demand and hides Spot', () => {
+  renderForm({
+    values: baseValues({mode: 'ML_BLOCK', spot: 'ON_DEMAND'}),
+    readOnly: true,
+    isExistingReservation: true,
+    reservationStartDate: '2026-03-01 10:00:00.000',
+    reservationEndDate: '2026-04-01 10:00:00.000'
+  });
   expect(selectIsDisabled('Price type:')).toBe(true);
   expect(screen.getByText('On-demand')).toBeInTheDocument();
   expect(screen.queryByText('Spot')).not.toBeInTheDocument();
 });
+
+function configurationFieldLabels () {
+  return ['Nodes count:', 'Region:', 'Price type:', 'Instance Type:'];
+}
+
+// A new ML Block pool buys an offering that sets all four; an existing one has no offering
+// card on screen, so these are its only place to see them.
+test('a new ML Block pool hides Nodes count, Region, Price type and Instance Type', () => {
+  renderForm({values: baseValues({mode: 'ML_BLOCK'})});
+  configurationFieldLabels().forEach((label) => {
+    expect(screen.queryByText(label)).not.toBeInTheDocument();
+  });
+});
+
+test('Default mode keeps Nodes count, Region, Price type and Instance Type', () => {
+  renderForm({values: baseValues({mode: MODE_DEFAULT})});
+  configurationFieldLabels().forEach((label) => {
+    expect(screen.getByText(label)).toBeInTheDocument();
+  });
+});
+
+test('Future dated mode keeps Nodes count, Region, Price type and Instance Type', () => {
+  renderForm({values: baseValues({mode: 'FUTURE_DATED'})});
+  configurationFieldLabels().forEach((label) => {
+    expect(screen.getByText(label)).toBeInTheDocument();
+  });
+});
+
+test('an existing ML Block pool keeps Nodes count, Region, Price type and Instance Type',
+  () => {
+    renderForm({
+      values: baseValues({mode: 'ML_BLOCK'}),
+      readOnly: true,
+      isExistingReservation: true,
+      reservationStartDate: '2026-03-01 10:00:00.000',
+      reservationEndDate: '2026-04-01 10:00:00.000'
+    });
+    configurationFieldLabels().forEach((label) => {
+      expect(screen.getByText(label)).toBeInTheDocument();
+    });
+  });
 
 test('Add instance type calls onChange with an add action for mlBlockCandidates', async () => {
   const onChange = fn();

@@ -173,6 +173,12 @@
   min-width: 0;
 }
 
+/* Not `.label`: that class's fixed 150px width is built for a form row, not this flex line. */
+.capacity-block-candidate-count-label {
+  font-weight: bold;
+  white-space: nowrap;
+}
+
 .capacity-block-candidate-count {
   flex: 0 0 90px;
 }

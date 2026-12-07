@@ -250,6 +250,9 @@ function EditHotNodePoolForm ({
   const reservationMinNodeCount = futureDated && !isExistingReservation
     ? getReservationMinNodeCount(instanceType, allowedInstanceTypes)
     : COUNT_MIN_SIZE;
+  // A new ML Block pool's count/region/price type/instance type all come from the offering
+  // it buys; an existing one has no offering card, so these are its only place to see them.
+  const hideMlBlockConfigurationFields = mlBlock && !isExistingReservation;
   // The Alert is ML Block's only place for a duration error - the inline `durationError` stays
   // future-dated's.
   const mlBlockDurationError = mlBlock ? validation.commitmentDurationDays : undefined;
@@ -471,7 +474,7 @@ function EditHotNodePoolForm ({
         )
       }
       {
-        autoscaled ? null : (
+        autoscaled || hideMlBlockConfigurationFields ? null : (
           isExistingReservation && !count && reservationInstanceCount != null ? (
             // `count` stays 0 until the reservation is activated, so the reserved amount comes
             // from the matched record, as the pool card does.
@@ -583,40 +586,52 @@ function EditHotNodePoolForm ({
           />
         ) : null
       }
-      <RegionSelect
-        regions={regions}
-        value={region}
-        onChange={value => onChange('region', value)}
-        // In ML Block mode the "Search in region" control above sets this value instead - but
-        // only for a new pool, which is where that control renders and why the next two lines
-        // test `!isExistingReservation`.
-        disabled={disabled || readOnly || mlBlock}
-        error={mlBlock && !isExistingReservation ? undefined : validation.region}
-        touched={mlBlock && !isExistingReservation ? undefined : touched.region}
-      />
-      <PriceTypeSelect
-        priceTypes={priceTypes}
-        currentProvider={currentProvider}
-        value={spot}
-        onChange={value => onChange('spot', value)}
-        // `validateReservationPoolUpdate` rejects a `priceType` change on a reservation pool,
-        // and SPOT being rejected outright leaves On-demand the only value in either mode.
-        disabled={
-          disabled || allowedInstanceTypesPending || readOnly ||
-          isExistingReservation || reservation
-        }
-        reservation={reservation}
-      />
-      <InstanceTypeSelect
-        instanceTypes={instanceTypes}
-        allowedInstanceTypes={allowedInstanceTypes}
-        value={instanceType}
-        onChange={value => onChange('instanceType', value)}
-        // ML Block mode fills this from the selected offering, never from the user.
-        disabled={disabled || allowedInstanceTypesPending || readOnly || mlBlock}
-        error={validation.instanceType}
-        touched={touched.instanceType}
-      />
+      {
+        hideMlBlockConfigurationFields ? null : (
+          <RegionSelect
+            regions={regions}
+            value={region}
+            onChange={value => onChange('region', value)}
+            // In ML Block mode the "Search in region" control above sets this value instead - but
+            // only for a new pool, which is where that control renders and why the next two lines
+            // test `!isExistingReservation`.
+            disabled={disabled || readOnly || mlBlock}
+            error={mlBlock && !isExistingReservation ? undefined : validation.region}
+            touched={mlBlock && !isExistingReservation ? undefined : touched.region}
+          />
+        )
+      }
+      {
+        hideMlBlockConfigurationFields ? null : (
+          <PriceTypeSelect
+            priceTypes={priceTypes}
+            currentProvider={currentProvider}
+            value={spot}
+            onChange={value => onChange('spot', value)}
+            // `validateReservationPoolUpdate` rejects a `priceType` change on a reservation pool,
+            // and SPOT being rejected outright leaves On-demand the only value in either mode.
+            disabled={
+              disabled || allowedInstanceTypesPending || readOnly ||
+              isExistingReservation || reservation
+            }
+            reservation={reservation}
+          />
+        )
+      }
+      {
+        hideMlBlockConfigurationFields ? null : (
+          <InstanceTypeSelect
+            instanceTypes={instanceTypes}
+            allowedInstanceTypes={allowedInstanceTypes}
+            value={instanceType}
+            onChange={value => onChange('instanceType', value)}
+            // ML Block mode fills this from the selected offering, never from the user.
+            disabled={disabled || allowedInstanceTypesPending || readOnly || mlBlock}
+            error={validation.instanceType}
+            touched={touched.instanceType}
+          />
+        )
+      }
       <StringInput
         type="number"
         label="Disk:"

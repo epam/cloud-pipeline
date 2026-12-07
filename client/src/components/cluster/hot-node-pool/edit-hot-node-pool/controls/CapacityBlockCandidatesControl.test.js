@@ -71,6 +71,16 @@ test('a row renders its type and count', () => {
   expect(screen.getByRole('textbox')).toHaveValue('4');
 });
 
+test('the nodes-count input carries its own "Node count:" label', () => {
+  render(
+    <CapacityBlockCandidatesControl
+      candidates={[{id: 1, instanceType: 'p5.48xlarge', instanceCount: 4}]}
+      instanceTypes={instanceTypes}
+    />
+  );
+  expect(screen.getByText('Node count:')).toBeInTheDocument();
+});
+
 test('remove calls onRemove with the row id', async () => {
   const onRemove = fn();
   render(

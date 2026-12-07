@@ -1657,8 +1657,6 @@ function mlBlockOffering (overrides = {}) {
 // `commitmentStart`/`commitmentEnd` - no test drives the antd DatePicker.
 async function renderMlBlockPool (props = {}, instanceTypesForCall) {
   const api = stubApi();
-  // `p5.48xlarge` is listed here too: the read-only Instance Type select renders from this
-  // list, not the capacity-block catalogue.
   const defaultInstanceTypesForCall = () => ({
     status: 'OK',
     payload: {
@@ -1957,7 +1955,7 @@ async function renderMlBlockPoolWithOffering (props = {}) {
   };
 }
 
-test('selecting an offering fills the read-only Instance type and Nodes count, enables CREATE',
+test('selecting an offering fills instanceType and count, enables CREATE',
   async () => {
     const offering = mlBlockOffering();
     const {api, instance} = await renderMlBlockPool();
@@ -1983,12 +1981,14 @@ test('selecting an offering fills the read-only Instance type and Nodes count, e
     });
     await click(screen.getByText(new RegExp(offering.availabilityZone)));
 
-    expect(within(row('Instance Type:')).getByText('p5.48xlarge')).toBeInTheDocument();
-    expect(within(row('Nodes count:')).getByRole('textbox')).toHaveValue('2');
+    // The Configuration section's own Instance Type/Nodes count are hidden for a new ML Block
+    // pool, so the offering's fill-in is read from state - `buildPoolPayload` reads it too.
+    expect(instance().state.instanceType).toBe('p5.48xlarge');
+    expect(instance().state.count).toBe(2);
     expect(screen.getByRole('button', {name: 'CREATE'})).not.toBeDisabled();
   });
 
-test('a region change clears the candidates, the offerings and the two read-only fields',
+test('a region change clears the candidates, the offerings and the selected instanceType/count',
   async () => {
     const {api, instance} = await renderMlBlockPoolWithOffering();
     const catalogueCallsBefore = api.calls
@@ -2004,8 +2004,8 @@ test('a region change clears the candidates, the offerings and the two read-only
     await flushPromises();
 
     expect(instance().state.mlBlockCandidates).toEqual([]);
-    expect(within(row('Instance Type:')).queryByText('p5.48xlarge')).not.toBeInTheDocument();
-    expect(within(row('Nodes count:')).getByRole('textbox')).toHaveValue('');
+    expect(instance().state.instanceType).toBeUndefined();
+    expect(instance().state.count).toBeUndefined();
     expect(screen.getByRole('button', {name: 'CREATE'})).toBeDisabled();
     expect(instance().state.mlBlockOfferingId).toBeUndefined();
   });
@@ -2030,7 +2030,7 @@ test(
   'a search that no longer contains the selected offering drops the selection and ' +
  'disables CREATE again',
   async () => {
-    const {api, setOfferingsResponse} = await renderMlBlockPoolWithOffering();
+    const {api, instance, setOfferingsResponse} = await renderMlBlockPoolWithOffering();
     expect(screen.getByRole('button', {name: 'CREATE'})).not.toBeDisabled();
 
     // The next search (the count edit below) finds nothing matching the offering
@@ -2043,8 +2043,8 @@ test(
       timeout: ML_BLOCK_SEARCH_TIMEOUT
     });
 
-    expect(within(row('Instance Type:')).queryByText('p5.48xlarge')).not.toBeInTheDocument();
-    expect(within(row('Nodes count:')).getByRole('textbox')).toHaveValue('');
+    expect(instance().state.instanceType).toBeUndefined();
+    expect(instance().state.count).toBeUndefined();
     expect(screen.getByRole('button', {name: 'CREATE'})).toBeDisabled();
   }
 );
