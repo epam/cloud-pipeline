@@ -85,15 +85,22 @@ Expected: `N of N nodes scraped` (every Ready node) and `0 rejected`. A pod in `
 kubectl exec deploy/cp-metrics-collector -- python3 -m metrics_collector.compare --right cp-metrics-collector --minutes 30 --threshold 10
 ```
 
-Expected: no `node` row. `pod` rows only for pods that use a few millicores (rounding), and for a pod's memory, which is lower by the pause container that heapster counted (about 0.3 MB):
+Expected, for the nodes that ran the whole 30 minutes:
+
+- no `node` row, and no `counter rate` row: each side's counter change over the window agrees;
+- `pod cpu` rows only for pods that use a few millicores, by about 1 millicore: both sides write whole millicores, and heapster summed the whole-millicore rates of a pod's containers;
+- `pod memory` rows, if any, of under 2 MB: heapster counted the pause container (a few hundred KB), and the two read a pod's memory at different moments;
+- `pod network` `rx_rate` and `tx_rate` rows of pods with little or bursty traffic, by up to about 20%. heapster's rates came from stats read 10 to 20 s apart, and its averages of them can be off the pod's counters. The collector's rates cover even 30 s steps.
 
 ```
-view          entity                                    metric             heapster cp-metrics-colle   diff %
-pod cpu       <node>/kube-scheduler-<node>              cpu/usage_rate         0.05          0.03333    -33.3
-pod memory    <node>/<pod>                              memory/working_set  1223543           904602    -26.1
+view          entity                                    metric                   heapster cp-metrics-colle   diff %
+pod cpu       <node>/kube-scheduler-<node>              cpu/usage_rate             0.3167           0.5167    +63.2
+pod network   <node>/cp-api-srv-<id>                    network/tx_rate            273080           318914    +16.8
 ```
 
-Any other row, a `node` row above all: stop here and keep heapster.
+A node or a pod that started during the window can differ in any row, by more: compare again 30 minutes later.
+
+Any other row of a node that ran the whole window, a `node` row or a `counter rate` row above all: stop here and keep heapster.
 
 ## 5. Switch
 
