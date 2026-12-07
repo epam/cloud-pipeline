@@ -2862,7 +2862,9 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
     if (this.state.isDts && this.props.detached) {
       return undefined;
     }
-    if (this.fallbackInstanceTypesDisabled) {
+    // A run on a pool takes the pool's own instance type. rc-form drops a field's value when its
+    // control unmounts, so hiding the control also drops the selected types.
+    if (this.fallbackInstanceTypesDisabled || this.selectedCapacityBlockPool) {
       return undefined;
     }
     const disabled = (this.props.readOnly && !this.props.canExecute) ||

@@ -1,14 +1,19 @@
 # Cloud Pipeline v.0.26 - Release notes
 
+- [Fallback node types are not offered for a node pool](#fallback-node-types-are-not-offered-for-a-node-pool)
+
 ***
 
 - [ML Block mode for a hot node pool](#ml-block-mode-for-a-hot-node-pool)
+- [Capacity reservation policies may also apply to an administrator's own request](#capacity-reservation-policies-may-also-apply-to-an-administrators-own-request)
 - [VS Code extension: updates and version](#vs-code-extension-updates-and-version)
+- [Remove a file from the upload pop-up](#remove-a-file-from-the-upload-pop-up)
 - [Node pools are shared by permission, and configured by JSON](#node-pools-are-shared-by-permission-and-configured-by-json)
 - [Notable Bug fixes](#notable-bug-fixes)
     - [#5025 A node pool's permission mask was always "all permissions"](#5025-a-node-pools-permission-mask-was-always-all-permissions)
     - [SSH to a run accepts a key from a group-writable home folder](#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder)
     - [A committed image keeps the VS Code extension key of the run owner](#a-committed-image-keeps-the-vs-code-extension-key-of-the-run-owner)
+    - [Searching capacity block offerings in a region that does not support them failed the whole search](#searching-capacity-block-offerings-in-a-region-that-does-not-support-them-failed-the-whole-search)
     - [#5039 Search: a run that cannot be indexed stops the indexing of all the new runs](#5039-search-a-run-that-cannot-be-indexed-stops-the-indexing-of-all-the-new-runs)
     - [#5049 Search: the index preferences have no defaults, and the Azure blob files are not found](#5049-search-the-index-preferences-have-no-defaults-and-the-azure-blob-files-are-not-found)
 
@@ -26,14 +31,36 @@ Picking a day for **Search from** / **Search until** - in either a **Future date
 
 The up-front fee is non-refundable, and a purchased block cannot be cancelled - it simply ends at its fixed time. See [ML Block node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#ml-block-node-pools).
 
+## Capacity reservation policies may also apply to an administrator's own request
+
+Previously, a capacity reservation request an administrator made was always auto-approved, never put to the **`cluster.capacity.reservation.policies`** system preference the way any other requester's is.
+
+Now the new **`cluster.capacity.reservation.policies.admin.autoapprove`** system preference, off by default, puts an administrator's own request through the same policies too - a defense against an administrator approving a reservation by mistake. Set it to `true` to go back to always auto-approving an administrator's request without consulting the policies.
+See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pools-backed-by-a-capacity-reservation).
+
 ## VS Code extension: updates and version
 
 The Cloud Pipeline Remote extension checks every 10 minutes whether the platform has another build of it. If so, it offers to download and install it from the platform, and then to reload the window. It offers an update once per window.  
 In the current version, this works for the extension downloaded from the platform: the platform reports the commit each build of the extension is made of in the `components` of `GET /app/info`, and the extension gets the address to download its update from.  
-The update is downloaded with no sign-in, so its file must be in the **`api.security.public.urls`** of the API. `/cloud-pipeline-remote.vsix` is there by default. A deployment with a branded extension (`VSC_EXTENSION_NAME` is set) serves it as `/<brand>-remote.vsix` - the brand in lower case, with `-` in place of spaces and other symbols, e.g. `/my-brand-remote.vsix` for `My Brand` - and has to add that path to the list itself, via `CP_API_SECURITY_PUBLIC_URLS`. Otherwise the update offer fails to download.  
+The platform serves the extension under two names: with the platform version, e.g. `/pipeline/cloud-pipeline-remote.0.26.0.1111.<commit>.vsix`, and as `/pipeline/cloud-pipeline-remote.vsix`, a link to the same file. The versioned name tells which build a download is; the extension updates itself from the name without the version.  
+`GET /app/info` reports both addresses, as `vscodeExtensionUrlFull` and `vscodeExtensionUrlShort`. The install instructions of the **`ui.vscode.extension.install.template`** preference, shown in **Settings** → **CLI** → **VSCode extension**, can link to them with the `{vscode.extension.url.full}` and `{vscode.extension.url.short}` placeholders, e.g. `[Download this build]({vscode.extension.url.full})`. Without an extension in the API, they are replaced with nothing.  
+The update is downloaded with no sign-in, so its file must be in the **`api.security.public.urls`** of the API. `/cloud-pipeline-remote*.vsix`, covering both names, is there by default. A deployment with a branded extension (`VSC_EXTENSION_NAME` is set) serves it as `/<brand>-remote.<version>.vsix` and `/<brand>-remote.vsix` - the brand in lower case, with `-` in place of spaces and other symbols, e.g. `/my-brand-remote.vsix` for `My Brand` - and has to add `/<brand>-remote*.vsix` to the list itself, via `CP_API_SECURITY_PUBLIC_URLS`. Otherwise the update offer fails to download.  
 The new command **Cloud Pipeline: Check for Updates** checks the platform at once and says what it found: an update to install, that the extension is up to date, or why it cannot check. It offers an update even after the user picked **Later**. **Cloud Pipeline: Show Version** shows the version of the extension: the platform version and the commit.  
 For a branded extension, both commands carry the brand in place of "Cloud Pipeline", e.g. `<brand>: Check for Updates`.  
 For more details see [here](../../manual/15_Interactive_services/15.5._VSCode_interactions.md#updates).
+
+## Remove a file from the upload pop-up
+
+The pop-up that opens when you upload an archive now has a cross on each file row, to drop that file from the upload. So a batch with more archives than your archive-task allowance can be cut down without picking the files again.  
+For more details see [here](../../manual/08_Manage_Data_Storage/8.2._Upload_Download_data.md#upload-data).
+
+***
+
+## Fallback node types are not offered for a node pool
+
+[#5024](https://github.com/epam/cloud-pipeline/issues/5024)
+
+Picking a node pool on the **Launch** page now hides the **Fallback node types** control, since a run on a pool takes the pool's own instance type. The resume-run dialog of a run on a pool hides it too. See [Manage Pipeline](../../manual/06_Manage_Pipeline/6._Manage_Pipeline.md#configuration).
 
 ***
 
@@ -69,6 +96,12 @@ Now, the command serves only the file in `/var/run/cp_auth_keys`. `sshd` reads `
 
 Previously, a run committed to an image kept `/var/run/cp_auth_keys`, with the key the Cloud Pipeline Remote extension authorized for the run owner. That user could then log in, with that key, to the runs of other users started from the image.
 Now, the commit removes `/var/run/cp_auth_keys`, as it does `/root/.ssh`. When a run starts from an image committed before this change, it removes the keys of all users except the run owner from that folder.
+
+### Searching capacity block offerings in a region that does not support them failed the whole search
+
+Previously, `POST /cluster/capacity-reservation/offerings` failed outright when searched against a region AWS has not rolled Capacity Blocks for ML out to yet - the same way it still fails on any other unexpected AWS error - rather than answering that the candidate has no offerings, the way a candidate instance type AWS does not sell as a capacity block at all already does.
+Now, that region-level refusal is treated the same as the instance-type one: the candidate contributes no offerings instead of failing the whole search.
+See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#browsing-capacity-block-offerings).
 
 ### #5039 Search: a run that cannot be indexed stops the indexing of all the new runs
 
