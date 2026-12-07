@@ -154,7 +154,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Data_storages</b> (165 tests, 86 automated)</summary>
+<summary><b>Data_storages</b> (169 tests, 86 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
@@ -244,6 +244,10 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**4570_17**](Data_storages/4570/4570_17.md) | Restore is not offered for a selected folder the user may only read | |
 | [**4865_1**](Data_storages/4865/4865_1.md) | Controls row and column header stay visible while scrolling the storage content |  |
 | [**4865_2**](Data_storages/4865/4865_2.md) | [MANUAL] An item focused by keyboard is not hidden under the sticky rows |  |
+| [**3919_1**](Data_storages/3919/3919_1.md) | "Fine-grained permissions" checkbox is offered only for an AWS object storage, and becomes read-only after creation |  |
+| [**3919_2**](Data_storages/3919/3919_2.md) | Admin/owner manages per-path permissions and a granted user gets write access only where granted |  |
+| [**3919_3**](Data_storages/3919/3919_3.md) | [Negative] A non-owner, non-admin user never sees the "Manage permissions" controls, even with storage-level Read & Write |  |
+| [**3919_4**](Data_storages/3919/3919_4.md) | Manage permissions modal: multi-item selection, add/remove user and group entries, Save/Revert/Cancel |  |
 | [**EPMCMBIBPC-2274**](Data_storages/NFS_mount/EPMCMBIBPC-2274.md) | Validation of NFS storage creation | :white_check_mark: |
 | [**EPMCMBIBPC-2275**](Data_storages/NFS_mount/EPMCMBIBPC-2275.md) | Create existing NFS mount (negative), validation | :white_check_mark: |
 | [**EPMCMBIBPC-2276**](Data_storages/NFS_mount/EPMCMBIBPC-2276.md) | Create folder/file in NFS mount, validation | :white_check_mark: |
