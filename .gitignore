@@ -21,5 +21,4 @@ vscode-cloud-pipeline/.env
 /monitoring-service/build/
 /vm-monitor/build/
 /docker-comp-scan/build/
-/data-sharing-service/api/build/
 /storage-async-task-service/build/

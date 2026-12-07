@@ -271,13 +271,6 @@ docker build    $DOCKERS_SOURCES_PATH/cp-vm-monitor \
                 --build-arg CP_API_DIST_URL="$CP_API_DIST_URL"
 docker push "$CP_VM_MONITOR_DIST_NAME"
 
-# Share Service
-CP_SHARE_SRV_DIST_NAME=${CP_SHARE_SRV_DIST_NAME:-"$CP_DIST_REPO_NAME:share-srv-${DOCKERS_VERSION}"}
-docker build    $DOCKERS_SOURCES_PATH/cp-share-srv \
-                -t "$CP_SHARE_SRV_DIST_NAME" \
-                --build-arg CP_API_DIST_URL="$CP_API_DIST_URL"
-docker push "$CP_SHARE_SRV_DIST_NAME"
-
 # Billing Service
 CP_BILLING_SRV_DIST_NAME=${CP_BILLING_SRV_DIST_NAME:-"$CP_DIST_REPO_NAME:billing-srv-${DOCKERS_VERSION}"}
 docker build    $DOCKERS_SOURCES_PATH/cp-billing-srv \
@@ -363,9 +356,6 @@ build_and_push_tool $BASE_TOOLS_DOCKERS_SOURCES_PATH/rockylinux/vanilla "$CP_DIS
 
 # # Snakemake
 # build_and_push_tool $BASE_TOOLS_DOCKERS_SOURCES_PATH/snakemake "$CP_DIST_REPO_NAME:tools-base-snakemake-${DOCKERS_VERSION}" "library/snakemake:latest"
-
-# # CWL Toil
-# build_and_push_tool $BASE_TOOLS_DOCKERS_SOURCES_PATH/toil "$CP_DIST_REPO_NAME:tools-base-cwl-runner-${DOCKERS_VERSION}" "library/cwl-runner:latest"
 
 
 

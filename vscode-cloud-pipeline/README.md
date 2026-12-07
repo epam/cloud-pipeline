@@ -127,4 +127,4 @@ The extension downloaded from the platform checks every 10 minutes whether the p
 
 ## Development
 
-Node 20 and `npm ci` in this directory. `npm run compile` builds the extension into `out/`, `npm test` builds it and runs the unit tests under `src/test/` with the Node test runner. The `vscode` module is only available inside the editor: a test of a module that imports it loads `src/test/support/registerVscodeStub` first, and the stub in `src/test/support/vscode.ts` holds the part of the API the tested code calls.
+Node 22 or later (`build-linux.sh` builds with Node 26) and `npm ci` in this directory. `@types/node` stays at the Node of the oldest VS Code that `engines.vscode` allows, because the extension runs in the editor's own Node, not the build's. `npm run compile` builds the extension into `out/`, `npm test` builds it and runs the unit tests under `src/test/` with the Node test runner. The `vscode` module is only available inside the editor: a test of a module that imports it loads `src/test/support/registerVscodeStub` first, and the stub in `src/test/support/vscode.ts` holds the part of the API the tested code calls.

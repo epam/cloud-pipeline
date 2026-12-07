@@ -48,12 +48,6 @@ spec:
             - mountPath: /opt/edge/pki
               name: edge-pki
               readOnly: true
-            - mountPath: /opt/share-srv/pki
-              name: share-pki
-              readOnly: true
-            - mountPath: /opt/share-srv/sso
-              name: share-sso
-              readOnly: true
             - mountPath: /opt/common/pki
               name: common-pki
               readOnly: true
@@ -91,12 +85,6 @@ spec:
         - name: edge-pki
           hostPath:
             path: /opt/edge/pki
-        - name: share-pki
-          hostPath:
-            path: /opt/share-srv/pki
-        - name: share-sso
-          hostPath:
-            path: /opt/share-srv/sso
         - name: common-pki
           hostPath:
             path: /opt/common/pki

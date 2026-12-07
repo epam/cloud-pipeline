@@ -13,7 +13,7 @@
 # limitations under the License.
 
 # Building 'maintenance' page
-FROM node:20-alpine AS maintenance
+FROM node:26-alpine AS maintenance
 
 ENV CP_MAINTENANCE_PUBLIC_URL="/maintenance"
 
@@ -29,7 +29,7 @@ RUN npm run build
 
 FROM rockylinux/rockylinux:9.8
 
-ENV PATH $PATH:/usr/local/openresty/bin:/usr/local/openresty/nginx/sbin:/etc/ssh-proxy/node-v20.17.0-linux-x64/bin/
+ENV PATH $PATH:/usr/local/openresty/bin:/usr/local/openresty/nginx/sbin:/etc/ssh-proxy/node/bin/
 
 # This shall be set during deployment
 ENV JWT_PUB_KEY /etc/nginx/jwt-public-key.pem
@@ -37,7 +37,7 @@ ENV JWT_PUB_KEY /etc/nginx/jwt-public-key.pem
 # Install common
 # nmap-ncat provides "nc" on Rocky Linux 9, gettext the "envsubst" that init calls,
 # openssh-clients the "ssh" that wetty runs through sshpass, libxcrypt-compat the libcrypt.so.1
-# that the "crypt" module of the Python 3.12 below links
+# that the "crypt" module of the Python 3.12 below links, libatomic the libatomic.so.1 that the node.js 26 binary links
 RUN dnf install -y unzip \
                    git \
                    wget \
@@ -58,7 +58,8 @@ RUN dnf install -y unzip \
                    patch \
                    gettext \
                    openssh-clients \
-                   libxcrypt-compat && \
+                   libxcrypt-compat \
+                   libatomic && \
     dnf group install -y "Development Tools" && \
     dnf clean all
 
@@ -145,12 +146,18 @@ COPY maintenance*.lua /etc/nginx/
 ADD dav-auth /etc/nginx/dav/webdav/auth-sso
 
 # Install SSH proxy
-## Install node.js
-RUN mkdir -p /etc/ssh-proxy/  && \
+## Install node.js: the official linux-x64 build, unpacked to /etc/ssh-proxy/node (on the PATH above).
+## CP_NODEJS_DIST_SHA256 is the checksum of that file in https://nodejs.org/dist/v26.14.0/SHASUMS256.txt,
+## so a mirror (or a CP_NODEJS_DIST_URL pointing to nodejs.org) serves the same file
+ARG CP_NODEJS_DIST_URL="https://cloud-pipeline-oss-builds.s3.amazonaws.com/tools/nodejs/node-v26.14.0-linux-x64.tar.xz"
+ARG CP_NODEJS_DIST_SHA256="9d71dc178e15eb59247e7acfc863b1ad501d0c8feffbec81ff775d43cfb0e8f1"
+RUN mkdir -p /etc/ssh-proxy/node && \
     cd /etc/ssh-proxy/ && \
-    wget -q https://cloud-pipeline-oss-builds.s3.amazonaws.com/tools/nodejs/node-v20.17.0-linux-x64.tar.xz && \
-    tar xfJ node-v20.17.0-linux-x64.tar.xz && \
-    rm -f node-v20.17.0-linux-x64.tar.xz
+    wget -q "$CP_NODEJS_DIST_URL" -O node.tar.xz && \
+    echo "$CP_NODEJS_DIST_SHA256  node.tar.xz" | sha256sum -c - && \
+    tar xfJ node.tar.xz -C /etc/ssh-proxy/node --strip-components=1 && \
+    rm -f node.tar.xz && \
+    node --version
 
 ## Install wetty
 ADD wetty /etc/ssh-proxy/wetty
