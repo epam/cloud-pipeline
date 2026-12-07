@@ -72,6 +72,10 @@
   margin: 5px 0;
 }
 
+.reservation-node-count-error {
+  margin: 5px 0;
+}
+
 /* The pane scrolls, not the modal body, so the tab bar stays in view. The cap is the body's
    border-box one (80vh - 130px, set in index.js), less its 8px + 16px padding and the small
    tab bar's 33px + 16px margin. */

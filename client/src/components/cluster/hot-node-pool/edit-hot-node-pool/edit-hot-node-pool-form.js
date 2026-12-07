@@ -39,7 +39,8 @@ import {
   isReservationScheduled,
   sortByCoreCount,
   isCommitmentStartDayAllowed,
-  isCommitmentEndDayAllowed
+  isCommitmentEndDayAllowed,
+  getReservationMinNodeCount
 } from './helpers';
 import {ML_BLOCK_DEVELOPMENT_MODE_ERROR} from '../../../../utils/ml-block-development-guard';
 import {
@@ -243,6 +244,11 @@ function EditHotNodePoolForm ({
   const mlBlock = normalizedMode === MODE_ML_BLOCK;
   // Both reservation modes reserve an absolute window rather than Default's weekly schedule.
   const reservation = futureDated || mlBlock;
+  // The vCPU floor is a future-dated rule only (`NodePoolValidator`); a capacity block names
+  // an exact offering instead.
+  const reservationMinNodeCount = futureDated && !isExistingReservation
+    ? getReservationMinNodeCount(instanceType, allowedInstanceTypes)
+    : COUNT_MIN_SIZE;
   // A loaded pool's mode may not be one `allowedModes` offers - a NODE_POOL_MANAGER edits the
   // Default pools it owns; without an option of its own the Select would show the wire value.
   const modes = providedModes.includes(normalizedMode)
@@ -393,6 +399,18 @@ function EditHotNodePoolForm ({
         )
       }
       {
+        // No `touched` gate: this error only exists once a type is chosen, and it is then
+        // the explanation for a refused CREATE.
+        validation.reservationNodeCount ? (
+          <Alert
+            className={styles.reservationNodeCountError}
+            type="error"
+            showIcon
+            message={validation.reservationNodeCount}
+          />
+        ) : null
+      }
+      {
         // The refusal the API answered the last CREATE/SAVE with, kept on screen while
         // the user corrects the form and tries again.
         saveError ? (
@@ -435,8 +453,12 @@ function EditHotNodePoolForm ({
               // `validateReservationPoolUpdate` rejects a `count` change on a reservation pool -
               // narrower than `readOnly={!isNew}`, so do not fold it in. An ML Block pool's
               // count comes from the offering it bought.
-              disabled={disabled || isExistingReservation || mlBlock}
-              min={COUNT_MIN_SIZE}
+              // A new future-dated pool has no vCPU floor to honour until a type is chosen.
+              disabled={
+                disabled || isExistingReservation || mlBlock ||
+                (futureDated && !instanceType)
+              }
+              min={reservationMinNodeCount}
               error={validation.count}
               touched={touched.count}
             />

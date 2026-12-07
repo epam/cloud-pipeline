@@ -316,6 +316,43 @@ test('an existing reservation pool disables Nodes count and Price type', () => {
   expect(selectIsDisabled('Price type:')).toBe(true);
 });
 
+describe('disabledStartDate/disabledEndDate wiring (own helpers, not a second copy)', () => {
+  test('a new future-dated pool\'s Search from calendar disables a day the validator refuses',
+    async () => {
+      renderForm({
+        values: baseValues({mode: 'FUTURE_DATED'}),
+        isExistingReservation: false
+      });
+      await click(within(row('Search from:')).getByRole('textbox'));
+      expect(document.querySelectorAll('.ant-calendar-disabled-cell').length).toBeGreaterThan(0);
+    });
+
+  test('a new future-dated pool\'s Search until calendar disables a day the validator refuses',
+    async () => {
+      renderForm({
+        values: baseValues({mode: 'FUTURE_DATED'}),
+        isExistingReservation: false
+      });
+      await click(within(row('Search until:')).getByRole('textbox'));
+      expect(document.querySelectorAll('.ant-calendar-disabled-cell').length).toBeGreaterThan(0);
+    });
+
+  // The read-only control is hardcoded `disabled`, which stops rc-calendar's own trigger from
+  // opening a panel at all - there is nothing left for disabledStartDate/disabledEndDate to
+  // apply to, which is why the form passes neither.
+  test('an existing reservation\'s read-only window opens no calendar to disable', async () => {
+    renderForm({
+      values: baseValues({mode: 'FUTURE_DATED'}),
+      readOnly: true,
+      isExistingReservation: true,
+      reservationRequestedStartDate: '2026-03-01 10:00:00.000',
+      reservationRequestedEndDate: '2026-04-01 10:00:00.000'
+    });
+    await click(within(row('Search from:')).getByRole('textbox'));
+    expect(document.querySelector('.ant-calendar')).not.toBeInTheDocument();
+  });
+});
+
 test('a Default-mode edit leaves Nodes count editable (regression)', () => {
   renderForm({
     values: baseValues({mode: 'DEFAULT'}),
@@ -343,6 +380,45 @@ test('a new future-dated pool still renders the editable window', () => {
   expect(screen.getByText('Search until:')).toBeInTheDocument();
   expect(screen.getByText('Duration (days):')).toBeInTheDocument();
   expect(screen.queryByText('Reservation window:')).not.toBeInTheDocument();
+});
+
+test('a new future-dated pool disables Nodes count until an instance type is chosen', () => {
+  renderForm({
+    values: baseValues({mode: 'FUTURE_DATED', instanceType: undefined}),
+    isExistingReservation: false
+  });
+  expect(within(row('Nodes count:')).getByRole('textbox')).toBeDisabled();
+});
+
+test('a new future-dated pool enables Nodes count once an instance type is chosen', () => {
+  renderForm({
+    values: baseValues({mode: 'FUTURE_DATED', instanceType: 'm5.xlarge'}),
+    isExistingReservation: false
+  });
+  expect(within(row('Nodes count:')).getByRole('textbox')).not.toBeDisabled();
+});
+
+test('a new future-dated pool sets Nodes count\'s min to the chosen type\'s vCPU floor', () => {
+  // instanceTypesList gives m5.xlarge 4 vCPU: ceil(32 / 4) = 8.
+  renderForm({
+    values: baseValues({mode: 'FUTURE_DATED', instanceType: 'm5.xlarge'}),
+    isExistingReservation: false
+  });
+  expect(within(row('Nodes count:')).getByRole('textbox')).toHaveAttribute('min', '8');
+});
+
+test('the reservationNodeCount error renders as an Alert, with no touched gate', () => {
+  renderForm({
+    values: baseValues({mode: 'FUTURE_DATED', instanceType: 'm5.large', count: 2}),
+    validation: {reservationNodeCount: '2 nodes of m5.large (2 vCPU) reserve 4 vCPU'},
+    touched: {}
+  });
+  expect(screen.getByText('2 nodes of m5.large (2 vCPU) reserve 4 vCPU')).toBeInTheDocument();
+});
+
+test('no reservationNodeCount error renders no Alert', () => {
+  renderForm({values: baseValues({mode: 'FUTURE_DATED'})});
+  expect(screen.queryByText(/reserve.*vCPU/)).not.toBeInTheDocument();
 });
 
 test('renders all three section headers', () => {

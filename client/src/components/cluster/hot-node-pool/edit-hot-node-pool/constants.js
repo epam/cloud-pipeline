@@ -40,6 +40,7 @@ export const MAX_RESERVATION_LEAD_DAYS = 120; // NodePoolValidator.MAX_RESERVATI
 export const MAX_ML_BLOCK_START_LEAD_WEEKS = 8;
 export const DAYS_PER_WEEK = 7;
 export const RESERVATION_TYPE_FUTURE_DATED = 'FUTURE_DATED'; // the only type the backend accepts
+export const MIN_RESERVATION_VCPUS = 32; // NodePoolValidator.MIN_RESERVATION_VCPUS
 
 // Client-only label, with no backend enum behind it: inferred from whether
 // `startDate`/`endDate` have been granted yet.

@@ -158,7 +158,8 @@ class EditHotNodePool extends React.Component {
       commitmentEnd: undefined,
       commitmentDurationDays: undefined,
       mlBlockCandidates: undefined,
-      mlBlockOffering: undefined
+      mlBlockOffering: undefined,
+      reservationNodeCount: undefined
     },
     touched: {
       amiConfiguration: false,

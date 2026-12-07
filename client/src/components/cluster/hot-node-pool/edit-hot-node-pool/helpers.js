@@ -34,6 +34,7 @@ import {
   MAX_ML_BLOCK_START_LEAD_WEEKS,
   DAYS_PER_WEEK,
   RESERVATION_TYPE_FUTURE_DATED,
+  MIN_RESERVATION_VCPUS,
   RESERVATION_TYPE_CAPACITY_BLOCK,
   CAPACITY_BLOCK_RESOURCE_TYPE_INSTANCE,
   MIN_ML_BLOCK_DURATION_DAYS,
@@ -304,6 +305,22 @@ export function isCommitmentEndDayAllowed (day, startDay, durationDays) {
   return true;
 }
 
+// Matched on `name`, the same catalogue key `instance-details.js` uses.
+function findAllowedInstanceType (instanceType, allowedInstanceTypes) {
+  return (allowedInstanceTypes || []).find(i => i.name === instanceType);
+}
+
+// `NodePoolValidator.MIN_RESERVATION_VCPUS`: a future-dated pool must reserve at least this
+// many vCPU in total, so a low-vCPU type needs more nodes to clear it.
+export function getReservationMinNodeCount (instanceType, allowedInstanceTypes) {
+  const entry = findAllowedInstanceType(instanceType, allowedInstanceTypes);
+  const vcpu = entry ? Number(entry.vcpu) : NaN;
+  if (!entry || !Number.isFinite(vcpu) || vcpu <= 0) {
+    return RESERVATION_COUNT_MIN_SIZE;
+  }
+  return Math.max(RESERVATION_COUNT_MIN_SIZE, Math.ceil(MIN_RESERVATION_VCPUS / vcpu));
+}
+
 // Shared by the future-dated and ML Block rules, which differ only in these options.
 function getCommitmentWindowErrors (values, {minDurationDays, leadTime, endUsed = true} = {}) {
   const {mode, commitmentStart, commitmentEnd, commitmentDurationDays} = values;
@@ -387,7 +404,8 @@ export function getValidationErrors (values) {
     mode,
     poolType,
     mlBlockCandidates,
-    isExistingReservation
+    isExistingReservation,
+    allowedInstanceTypes
   } = values;
   let diskError,
     instanceTypeError,
@@ -407,7 +425,8 @@ export function getValidationErrors (values) {
     commitmentEndError,
     commitmentDurationError,
     mlBlockCandidatesError,
-    mlBlockOfferingError;
+    mlBlockOfferingError,
+    reservationNodeCountError;
   const amiConfigurationError = parseJsonObject(amiConfiguration).error ||
     removedConfigurationError(amiConfiguration, initialAmiConfiguration);
   // The field is shown for a shareable pool alone, so any other type must carry no error on
@@ -512,8 +531,8 @@ export function getValidationErrors (values) {
       countError = `Count should be a positive value or zero (pool is disabled)`;
     }
   }
-  // Pre-validates `NodePoolValidator`'s window rules. Its min-vCPU and allowed-family rules
-  // are left to the backend - they need lookups this form does not have.
+  // Pre-validates `NodePoolValidator`'s window and vCPU-floor rules. Its allowed-family rule
+  // is left to the backend - it needs a lookup this form does not have.
   if (mode === MODE_FUTURE_DATED) {
     // This endpoint cannot change an existing reservation's window, so SAVE must not be
     // blocked by fields the form leaves empty (the duration GET never echoes).
@@ -532,6 +551,21 @@ export function getValidationErrors (values) {
     if (!isExistingReservation && (Number.isNaN(Number(count)) ||
         Number(count) < RESERVATION_COUNT_MIN_SIZE)) {
       countError = 'Count should be at least 1 for a Future dated pool';
+    }
+    // Only once a type is picked: with none chosen there is no vCPU to floor against, and the
+    // plain `instanceType` error above already explains the refusal.
+    if (!isExistingReservation && instanceType) {
+      const entry = findAllowedInstanceType(instanceType, allowedInstanceTypes);
+      const vcpu = entry ? Number(entry.vcpu) : NaN;
+      if (entry && Number.isFinite(vcpu) && vcpu > 0) {
+        const minNodeCount = getReservationMinNodeCount(instanceType, allowedInstanceTypes);
+        const countValue = Number(count);
+        if (Number.isFinite(countValue) && countValue < minNodeCount) {
+          reservationNodeCountError = `${countValue} node${countValue === 1 ? '' : 's'} of ` +
+            `${instanceType} (${vcpu} vCPU) reserve ${countValue * vcpu} vCPU; at least ` +
+            `${MIN_RESERVATION_VCPUS} are required. Minimum node count is ${minNodeCount}.`;
+        }
+      }
     }
   }
   // Nothing about a purchased block is editable.
@@ -585,7 +619,8 @@ export function getValidationErrors (values) {
     !commitmentEndError &&
     !commitmentDurationError &&
     !mlBlockCandidatesError &&
-    !mlBlockOfferingError;
+    !mlBlockOfferingError &&
+    !reservationNodeCountError;
   return {
     valid,
     errors: {
@@ -609,7 +644,8 @@ export function getValidationErrors (values) {
       commitmentEnd: commitmentEndError,
       commitmentDurationDays: commitmentDurationError,
       mlBlockCandidates: mlBlockCandidatesError,
-      mlBlockOffering: mlBlockOfferingError
+      mlBlockOffering: mlBlockOfferingError,
+      reservationNodeCount: reservationNodeCountError
     }
   };
 }

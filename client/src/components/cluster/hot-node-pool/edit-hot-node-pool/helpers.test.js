@@ -41,7 +41,8 @@ import {
   formatCloudCommitmentDate,
   sortByCoreCount,
   isCommitmentStartDayAllowed,
-  isCommitmentEndDayAllowed
+  isCommitmentEndDayAllowed,
+  getReservationMinNodeCount
 } from './helpers';
 import {
   COMMITMENT_DATE_TIME_FORMAT,
@@ -493,6 +494,30 @@ describe('formatCapacityBlockInstanceType', () => {
   });
 });
 
+describe('getReservationMinNodeCount', () => {
+  it.each([
+    [2, 16],
+    [16, 2],
+    [32, 1],
+    [64, 1]
+  ])('rounds up to the 32-vCPU floor for %i vCPU (%i nodes)', (vcpu, expected) => {
+    const allowedInstanceTypes = [{name: 'm5.large', vcpu}];
+    expect(getReservationMinNodeCount('m5.large', allowedInstanceTypes)).toBe(expected);
+  });
+
+  it('is 1 with no catalogue entry for the type', () => {
+    expect(getReservationMinNodeCount('m5.large', [])).toBe(1);
+  });
+
+  it('is 1 with no instance type chosen', () => {
+    expect(getReservationMinNodeCount(undefined, [{name: 'm5.large', vcpu: 2}])).toBe(1);
+  });
+
+  it('is 1 when the catalogue entry has no positive vcpu', () => {
+    expect(getReservationMinNodeCount('m5.large', [{name: 'm5.large', vcpu: 0}])).toBe(1);
+  });
+});
+
 describe('getValidationErrors', () => {
   it('reports no errors for a fully valid, non-autoscaled pool', () => {
     const {valid, errors} = getValidationErrors(baseValues());
@@ -844,6 +869,77 @@ describe('getValidationErrors', () => {
       expect(errors.commitmentEnd).toBeUndefined();
       expect(errors.commitmentDurationDays).toBeUndefined();
       expect(valid).toBe(true);
+    });
+  });
+
+  describe('reservationNodeCount, the vCPU floor', () => {
+    it('reports the error, in its agreed shape, when count is below the floor', () => {
+      const {valid, errors} = getValidationErrors(futureDatedValues({
+        instanceType: 'm5.large',
+        count: 2,
+        allowedInstanceTypes: [{name: 'm5.large', vcpu: 2}]
+      }));
+      expect(valid).toBe(false);
+      expect(errors.reservationNodeCount).toBe(
+        '2 nodes of m5.large (2 vCPU) reserve 4 vCPU; at least 32 are required. ' +
+        'Minimum node count is 16.'
+      );
+    });
+
+    it('is absent once count meets the minimum', () => {
+      const {valid, errors} = getValidationErrors(futureDatedValues({
+        instanceType: 'm5.large',
+        count: 16,
+        allowedInstanceTypes: [{name: 'm5.large', vcpu: 2}]
+      }));
+      expect(errors.reservationNodeCount).toBeUndefined();
+      expect(valid).toBe(true);
+    });
+
+    it('is absent above the minimum', () => {
+      const {errors} = getValidationErrors(futureDatedValues({
+        instanceType: 'm5.large',
+        count: 20,
+        allowedInstanceTypes: [{name: 'm5.large', vcpu: 2}]
+      }));
+      expect(errors.reservationNodeCount).toBeUndefined();
+    });
+
+    it('is absent with no instance type chosen', () => {
+      const {errors} = getValidationErrors(futureDatedValues({
+        instanceType: undefined,
+        count: 1,
+        allowedInstanceTypes: [{name: 'm5.large', vcpu: 2}]
+      }));
+      expect(errors.reservationNodeCount).toBeUndefined();
+    });
+
+    it('is absent for an existing reservation, even below the floor', () => {
+      const {errors} = getValidationErrors(futureDatedValues({
+        instanceType: 'm5.large',
+        count: 1,
+        isExistingReservation: true,
+        allowedInstanceTypes: [{name: 'm5.large', vcpu: 2}]
+      }));
+      expect(errors.reservationNodeCount).toBeUndefined();
+    });
+
+    it('is absent with no catalogue entry for the chosen type', () => {
+      const {errors} = getValidationErrors(futureDatedValues({
+        instanceType: 'unknown.type',
+        count: 1,
+        allowedInstanceTypes: []
+      }));
+      expect(errors.reservationNodeCount).toBeUndefined();
+    });
+
+    it('does not touch the existing count error', () => {
+      const {errors} = getValidationErrors(futureDatedValues({
+        instanceType: 'm5.large',
+        count: 0,
+        allowedInstanceTypes: [{name: 'm5.large', vcpu: 2}]
+      }));
+      expect(errors.count).toBe('Count should be at least 1 for a Future dated pool');
     });
   });
 
