@@ -36,6 +36,9 @@ export const SECONDS_PER_DAY = 24 * 60 * 60;
 export const MIN_COMMITMENT_DURATION_DAYS = 14;
 export const MIN_RESERVATION_LEAD_DAYS = 5; // NodePoolValidator.MINIMUM_LEAD_DAYS
 export const MAX_RESERVATION_LEAD_DAYS = 120; // NodePoolValidator.MAX_RESERVATION_LEAD_DAYS
+// AwsCapacityReservationService.MAX_CAPACITY_BLOCK_START_DATE_LEAD_WEEKS
+export const MAX_ML_BLOCK_START_LEAD_WEEKS = 8;
+export const DAYS_PER_WEEK = 7;
 export const RESERVATION_TYPE_FUTURE_DATED = 'FUTURE_DATED'; // the only type the backend accepts
 
 // Client-only label, with no backend enum behind it: inferred from whether

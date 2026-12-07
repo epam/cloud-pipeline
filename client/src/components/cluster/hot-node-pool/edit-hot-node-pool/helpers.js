@@ -31,6 +31,8 @@ import {
   MIN_COMMITMENT_DURATION_DAYS,
   MIN_RESERVATION_LEAD_DAYS,
   MAX_RESERVATION_LEAD_DAYS,
+  MAX_ML_BLOCK_START_LEAD_WEEKS,
+  DAYS_PER_WEEK,
   RESERVATION_TYPE_FUTURE_DATED,
   RESERVATION_TYPE_CAPACITY_BLOCK,
   CAPACITY_BLOCK_RESOURCE_TYPE_INSTANCE,
@@ -262,9 +264,49 @@ export function formatCapacityBlockInstanceType (info) {
   return parts.filter(Boolean).join(', ');
 }
 
+// The calendar and `getCommitmentWindowErrors` share this one predicate for `mode`'s own
+// start-date rule, so a day one allows can never be the day the other refuses.
+export function isCommitmentStartDayAllowed (day, mode) {
+  const start = getCommitmentDayStart(day);
+  if (!day || !start.isValid()) {
+    return false;
+  }
+  const now = moment.utc();
+  if (!start.isAfter(now)) {
+    return false;
+  }
+  if (mode === MODE_ML_BLOCK) {
+    const maxStart = moment.utc(now).add(MAX_ML_BLOCK_START_LEAD_WEEKS * DAYS_PER_WEEK, 'days');
+    return !start.isAfter(maxStart);
+  }
+  // Matches the backend's `ChronoUnit.DAYS.between`: floor of the fractional diff, not
+  // `diff(now, 'days')`, which truncates toward zero.
+  const leadDays = Math.floor(start.diff(now, 'days', true));
+  return leadDays >= MIN_RESERVATION_LEAD_DAYS && leadDays <= MAX_RESERVATION_LEAD_DAYS;
+}
+
+// Future-dated only. With no start day picked yet, only "after now" applies - the calendar
+// still needs to grey out the past before a start exists to measure against.
+export function isCommitmentEndDayAllowed (day, startDay, durationDays) {
+  const end = getCommitmentDayEnd(day);
+  if (!day || !end.isValid()) {
+    return false;
+  }
+  const start = getCommitmentDayStart(startDay);
+  const reference = start.isValid() ? start : moment.utc();
+  if (!end.isAfter(reference)) {
+    return false;
+  }
+  const duration = Number(durationDays);
+  if (start.isValid() && Number.isInteger(duration) && duration > 0) {
+    return end.diff(start, 'seconds') >= duration * SECONDS_PER_DAY;
+  }
+  return true;
+}
+
 // Shared by the future-dated and ML Block rules, which differ only in these options.
 function getCommitmentWindowErrors (values, {minDurationDays, leadTime, endUsed = true} = {}) {
-  const {commitmentStart, commitmentEnd, commitmentDurationDays} = values;
+  const {mode, commitmentStart, commitmentEnd, commitmentDurationDays} = values;
   // Checked on the true instants the payload carries, as the backend re-checks them
   // against `DateUtils.nowUTC()`.
   const start = getCommitmentDayStart(commitmentStart);
@@ -276,23 +318,23 @@ function getCommitmentWindowErrors (values, {minDurationDays, leadTime, endUsed 
     commitmentStartError = 'Search from date is required';
   } else if (!start.isAfter(now)) {
     commitmentStartError = 'Search from date should be in the future';
-  } else if (leadTime) {
-    // Matches the backend's `ChronoUnit.DAYS.between`: floor of the fractional diff, not
-    // `diff(now, 'days')`, which truncates toward zero.
-    const leadDays = Math.floor(start.diff(now, 'days', true));
-    if (leadDays < leadTime.min || leadDays > leadTime.max) {
-      // `leadDays` floors against a start pinned to 00:00, so the calendar boundary a user
-      // hits is one day later than `leadTime`'s own min/max.
-      commitmentStartError = 'Search from date should be between ' +
-        `${leadTime.min + 1} and ${leadTime.max + 1} days from now`;
+  } else if (mode === MODE_ML_BLOCK) {
+    if (!isCommitmentStartDayAllowed(commitmentStart, mode)) {
+      commitmentStartError = 'Search from date should be within ' +
+        `${MAX_ML_BLOCK_START_LEAD_WEEKS} weeks from now`;
     }
+  } else if (leadTime && !isCommitmentStartDayAllowed(commitmentStart, mode)) {
+    // The calendar boundary a user hits is one day later than `leadTime`'s own min/max:
+    // `isCommitmentStartDayAllowed` floors the lead time against a start pinned to 00:00.
+    commitmentStartError = 'Search from date should be between ' +
+      `${leadTime.min + 1} and ${leadTime.max + 1} days from now`;
   }
   if (endUsed) {
     if (!commitmentEnd) {
       commitmentEndError = 'Search until date is required';
     } else if (!end.isValid()) {
       commitmentEndError = 'Search until date is required';
-    } else if (start.isValid() && !end.isAfter(start)) {
+    } else if (start.isValid() && !isCommitmentEndDayAllowed(commitmentEnd, commitmentStart)) {
       commitmentEndError = 'Search until date should be after the search from date';
     }
   }

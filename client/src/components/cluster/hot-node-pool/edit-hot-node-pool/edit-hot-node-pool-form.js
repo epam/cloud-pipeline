@@ -35,7 +35,12 @@ import InstanceDetails from '../instance-details';
 import * as hints from '../hot-node-pool-hints';
 import AWSRegionTag from '../../../special/AWSRegionTag';
 import {getSpotTypeName} from '../../../special/spot-instance-names';
-import {isReservationScheduled, sortByCoreCount} from './helpers';
+import {
+  isReservationScheduled,
+  sortByCoreCount,
+  isCommitmentStartDayAllowed,
+  isCommitmentEndDayAllowed
+} from './helpers';
 import {ML_BLOCK_DEVELOPMENT_MODE_ERROR} from '../../../../utils/ml-block-development-guard';
 import {
   DISK_MIN_SIZE,
@@ -326,6 +331,10 @@ function EditHotNodePoolForm ({
               endHint={mlBlock ? undefined : hints.searchUntilHint}
               durationHint={
                 mlBlock ? hints.mlBlockCommitmentDurationHint : hints.commitmentDurationHint
+              }
+              disabledStartDate={day => !isCommitmentStartDayAllowed(day, mode)}
+              disabledEndDate={
+                day => !isCommitmentEndDayAllowed(day, commitmentStart, commitmentDurationDays)
               }
               onChangeStart={value => onChange('commitmentStart', value)}
               onChangeEnd={value => onChange('commitmentEnd', value)}

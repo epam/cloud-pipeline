@@ -16,7 +16,7 @@
 
 import React from 'react';
 import moment from 'moment-timezone';
-import {render, screen, within, change, hover, fn} from '@test';
+import {render, screen, within, change, click, hover, fn} from '@test';
 import ReservationScheduleControl from './ReservationScheduleControl';
 import {MODE_FUTURE_DATED, MODE_ML_BLOCK} from '../constants';
 
@@ -287,6 +287,57 @@ test('the duration minimum is 14 in future-dated mode and 1 in ML Block mode', (
   expect(
     within(row('Duration (days):')).getByRole('textbox')
   ).toHaveAttribute('min', '1');
+});
+
+describe('disabledStartDate and disabledEndDate', () => {
+  test('with no predicate given, the Search from calendar disables nothing', async () => {
+    render(
+      <ReservationScheduleControl
+        start={undefined}
+        end={undefined}
+        durationDays={undefined}
+        onChangeStart={fn()}
+        onChangeEnd={fn()}
+        onChangeDuration={fn()}
+      />
+    );
+    await click(within(row('Search from:')).getByRole('textbox'));
+    expect(document.querySelectorAll('.ant-calendar-disabled-cell').length).toBe(0);
+  });
+
+  test('disabledStartDate\'s own day cells carry antd\'s disabled-cell class', async () => {
+    render(
+      <ReservationScheduleControl
+        start={undefined}
+        end={undefined}
+        durationDays={undefined}
+        disabledStartDate={() => true}
+        onChangeStart={fn()}
+        onChangeEnd={fn()}
+        onChangeDuration={fn()}
+      />
+    );
+    await click(within(row('Search from:')).getByRole('textbox'));
+    expect(document.querySelectorAll('.ant-calendar-disabled-cell').length).toBeGreaterThan(0);
+  });
+
+  test('disabledEndDate\'s own day cells carry antd\'s disabled-cell class, future dated',
+    async () => {
+      render(
+        <ReservationScheduleControl
+          mode={MODE_FUTURE_DATED}
+          start={undefined}
+          end={undefined}
+          durationDays={undefined}
+          disabledEndDate={() => true}
+          onChangeStart={fn()}
+          onChangeEnd={fn()}
+          onChangeDuration={fn()}
+        />
+      );
+      await click(within(row('Search until:')).getByRole('textbox'));
+      expect(document.querySelectorAll('.ant-calendar-disabled-cell').length).toBeGreaterThan(0);
+    });
 });
 
 test('children render between the Duration (days) row and the status notice', () => {

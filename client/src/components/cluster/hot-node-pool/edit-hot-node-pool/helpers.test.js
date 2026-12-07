@@ -39,13 +39,17 @@ import {
   getSelectedOffering,
   formatCapacityBlockInstanceType,
   formatCloudCommitmentDate,
-  sortByCoreCount
+  sortByCoreCount,
+  isCommitmentStartDayAllowed,
+  isCommitmentEndDayAllowed
 } from './helpers';
 import {
   COMMITMENT_DATE_TIME_FORMAT,
   COMMITMENT_DATE_ONLY_FORMAT,
   RESERVATION_STATUS_PENDING,
-  RESERVATION_STATUS_APPROVED
+  RESERVATION_STATUS_APPROVED,
+  MODE_FUTURE_DATED,
+  MODE_ML_BLOCK
 } from './constants';
 
 const validSchedule = {from: 'MONDAY', fromTime: '09:00:00', to: 'FRIDAY', toTime: '18:00:00'};
@@ -1086,6 +1090,77 @@ describe('getValidationErrors', () => {
       }));
       expect(valid).toBe(false);
     });
+  });
+});
+
+describe('isCommitmentStartDayAllowed', () => {
+  afterEach(() => {
+    useRealTimers();
+  });
+
+  it('refuses the day exactly 5 calendar days out and allows the day 6 days out, future dated',
+    () => {
+      useFakeTimers();
+      setSystemTime(new Date(FIXED_NOW));
+      expect(isCommitmentStartDayAllowed(dayAt(5), MODE_FUTURE_DATED)).toBe(false);
+      expect(isCommitmentStartDayAllowed(dayAt(6), MODE_FUTURE_DATED)).toBe(true);
+    });
+
+  it('allows the day 121 calendar days out and refuses the day 122 days out, future dated',
+    () => {
+      useFakeTimers();
+      setSystemTime(new Date(FIXED_NOW));
+      expect(isCommitmentStartDayAllowed(dayAt(121), MODE_FUTURE_DATED)).toBe(true);
+      expect(isCommitmentStartDayAllowed(dayAt(122), MODE_FUTURE_DATED)).toBe(false);
+    });
+
+  it('refuses today and allows tomorrow, ML Block', () => {
+    useFakeTimers();
+    setSystemTime(new Date(FIXED_NOW));
+    expect(isCommitmentStartDayAllowed(dayAt(0), MODE_ML_BLOCK)).toBe(false);
+    expect(isCommitmentStartDayAllowed(dayAt(1), MODE_ML_BLOCK)).toBe(true);
+  });
+
+  it('allows the last day inside 8 weeks and refuses the first day past it, ML Block', () => {
+    useFakeTimers();
+    setSystemTime(new Date(FIXED_NOW));
+    expect(isCommitmentStartDayAllowed(dayAt(56), MODE_ML_BLOCK)).toBe(true);
+    expect(isCommitmentStartDayAllowed(dayAt(57), MODE_ML_BLOCK)).toBe(false);
+  });
+
+  it('raises the 8-week cap as a real commitmentStartError on the ML Block branch', () => {
+    useFakeTimers();
+    setSystemTime(new Date(FIXED_NOW));
+    const {errors} = getValidationErrors(mlBlockValues({commitmentStart: dayAt(57)}));
+    expect(errors.commitmentStart).toBe('Search from date should be within 8 weeks from now');
+  });
+});
+
+describe('isCommitmentEndDayAllowed', () => {
+  afterEach(() => {
+    useRealTimers();
+  });
+
+  it('refuses a day before the start, and allows the start day itself, with no duration given',
+    () => {
+      useFakeTimers();
+      setSystemTime(new Date(FIXED_NOW));
+      expect(isCommitmentEndDayAllowed(dayAt(29), dayAt(30))).toBe(false);
+      expect(isCommitmentEndDayAllowed(dayAt(30), dayAt(30))).toBe(true);
+    });
+
+  it('with no start day picked, only "after now" applies', () => {
+    useFakeTimers();
+    setSystemTime(new Date(FIXED_NOW));
+    expect(isCommitmentEndDayAllowed(dayAt(-1), undefined)).toBe(false);
+    expect(isCommitmentEndDayAllowed(dayAt(1), undefined)).toBe(true);
+  });
+
+  it('refuses a duration that exactly spans the window, and allows one day more', () => {
+    useFakeTimers();
+    setSystemTime(new Date(FIXED_NOW));
+    expect(isCommitmentEndDayAllowed(dayAt(43), dayAt(30), 14)).toBe(false);
+    expect(isCommitmentEndDayAllowed(dayAt(44), dayAt(30), 14)).toBe(true);
   });
 });
 
