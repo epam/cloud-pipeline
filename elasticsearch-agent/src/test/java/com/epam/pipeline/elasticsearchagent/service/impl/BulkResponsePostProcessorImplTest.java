@@ -26,7 +26,12 @@ import org.elasticsearch.index.shard.ShardId;
 import org.elasticsearch.rest.RestStatus;
 import org.junit.jupiter.api.Test;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -46,13 +51,15 @@ class BulkResponsePostProcessorImplTest {
     private static final String TYPE = "_doc";
     private static final long ID = 1L;
     private static final int MAX_FAILED_ATTEMPTS = 3;
+    private static final long LOAD_FAILED_MINUTES = 60;
     private static final List<PipelineEvent.ObjectType> RUN =
             Collections.singletonList(PipelineEvent.ObjectType.RUN);
     private static final LocalDateTime SYNC_START = LocalDateTime.now();
 
     private final PipelineEventDao eventDao = mock(PipelineEventDao.class);
+    private final MutableClock clock = new MutableClock();
     private final BulkResponsePostProcessorImpl postProcessor =
-            new BulkResponsePostProcessorImpl(eventDao, MAX_FAILED_ATTEMPTS);
+            new BulkResponsePostProcessorImpl(eventDao, MAX_FAILED_ATTEMPTS, LOAD_FAILED_MINUTES, clock);
 
     @Test
     void shouldDeleteEventsOfIndexedEntity() {
@@ -114,7 +121,8 @@ class BulkResponsePostProcessorImplTest {
 
     @Test
     void shouldNeverDeleteEventsOfFailedEntityIfMaxFailedAttemptsIsNotPositive() {
-        final BulkResponsePostProcessorImpl retryingPostProcessor = new BulkResponsePostProcessorImpl(eventDao, 0);
+        final BulkResponsePostProcessorImpl retryingPostProcessor = new BulkResponsePostProcessorImpl(eventDao, 0,
+                LOAD_FAILED_MINUTES, clock);
 
         for (int attempt = 0; attempt < MAX_FAILED_ATTEMPTS * 2; attempt++) {
             retryingPostProcessor.postProcessFailure(RUN, ID, SYNC_START, "Broken pipe");
@@ -137,6 +145,75 @@ class BulkResponsePostProcessorImplTest {
         verify(eventDao, never()).deleteEventByObjectId(anyLong(), any(), any());
     }
 
+    @Test
+    void shouldKeepEventsOfEntityThatCannotBeLoadedUntilItFailedForThePeriod() {
+        // a failure every 5 minutes, i.e. in a row, until just before the period
+        for (long minutes = 0; minutes < LOAD_FAILED_MINUTES; minutes += 5) {
+            postProcessor.postProcessLoadFailure(RUN, ID, SYNC_START, "Access is denied", false);
+            clock.forward(Duration.ofMinutes(5));
+        }
+        verify(eventDao, never()).deleteEventByObjectId(anyLong(), any(), any());
+
+        postProcessor.postProcessLoadFailure(RUN, ID, SYNC_START, "Access is denied", false);
+
+        verify(eventDao).deleteEventByObjectId(ID, PipelineEvent.ObjectType.RUN, SYNC_START);
+    }
+
+    @Test
+    void shouldKeepEventsOfEntityThatCannotBeLoadedUntilMaxFailedAttempts() {
+        postProcessor.postProcessLoadFailure(RUN, ID, SYNC_START, "Access is denied", false);
+        clock.forward(Duration.ofMinutes(LOAD_FAILED_MINUTES));
+        postProcessor.postProcessLoadFailure(RUN, ID, SYNC_START, "Access is denied", false);
+        verify(eventDao, never()).deleteEventByObjectId(anyLong(), any(), any());
+
+        postProcessor.postProcessLoadFailure(RUN, ID, SYNC_START, "Access is denied", false);
+
+        verify(eventDao).deleteEventByObjectId(ID, PipelineEvent.ObjectType.RUN, SYNC_START);
+    }
+
+    @Test
+    void shouldStartPeriodAgainWhenEntityIsIndexed() {
+        postProcessor.postProcessLoadFailure(RUN, ID, SYNC_START, "Access is denied", false);
+        clock.forward(Duration.ofMinutes(LOAD_FAILED_MINUTES * 2));
+        postProcessor.postProcessResponse(Collections.singletonList(successItem()), RUN, ID, SYNC_START);
+        for (int attempt = 0; attempt < MAX_FAILED_ATTEMPTS; attempt++) {
+            postProcessor.postProcessLoadFailure(RUN, ID, SYNC_START, "Access is denied", false);
+        }
+
+        verify(eventDao, times(1)).deleteEventByObjectId(ID, PipelineEvent.ObjectType.RUN, SYNC_START);
+    }
+
+    @Test
+    void shouldNotWaitForThePeriodForDocumentFailures() {
+        failTimes(MAX_FAILED_ATTEMPTS);
+
+        verify(eventDao).deleteEventByObjectId(ID, PipelineEvent.ObjectType.RUN, SYNC_START);
+    }
+
+    @Test
+    void shouldNotWaitForThePeriodForEntityThatBlocksItsType() {
+        for (int attempt = 0; attempt < MAX_FAILED_ATTEMPTS; attempt++) {
+            postProcessor.postProcessLoadFailure(RUN, ID, SYNC_START, "Access is denied", true);
+        }
+
+        verify(eventDao).deleteEventByObjectId(ID, PipelineEvent.ObjectType.RUN, SYNC_START);
+    }
+
+    @Test
+    void shouldEndFailuresOfCodeAloneWhenPipelineIsIndexed() {
+        final List<PipelineEvent.ObjectType> code = Collections.singletonList(PipelineEvent.ObjectType.PIPELINE_CODE);
+        final List<PipelineEvent.ObjectType> pipeline =
+                Arrays.asList(PipelineEvent.ObjectType.PIPELINE, PipelineEvent.ObjectType.PIPELINE_CODE);
+        for (int attempt = 1; attempt < MAX_FAILED_ATTEMPTS; attempt++) {
+            postProcessor.postProcessFailure(code, ID, SYNC_START, "Broken pipe");
+        }
+        postProcessor.postProcessResponse(Collections.singletonList(successItem()), pipeline, ID, SYNC_START);
+
+        postProcessor.postProcessFailure(code, ID, SYNC_START, "Broken pipe");
+
+        verify(eventDao, times(1)).deleteEventByObjectId(ID, PipelineEvent.ObjectType.PIPELINE_CODE, SYNC_START);
+    }
+
     private void failTimes(final int times) {
         for (int attempt = 0; attempt < times; attempt++) {
             postProcessor.postProcessFailure(RUN, ID, SYNC_START, "Broken pipe");
@@ -157,5 +234,29 @@ class BulkResponsePostProcessorImplTest {
     private static BulkItemResponse failedItem(final Exception cause) {
         return new BulkItemResponse(2, DocWriteRequest.OpType.INDEX,
                 new BulkItemResponse.Failure(INDEX, TYPE, String.valueOf(ID), cause));
+    }
+
+    private static final class MutableClock extends Clock {
+
+        private Instant now = Instant.parse("2026-12-07T20:00:00Z");
+
+        void forward(final Duration duration) {
+            now = now.plus(duration);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(final ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
     }
 }

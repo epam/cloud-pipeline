@@ -15,6 +15,7 @@
  */
 package com.epam.pipeline.elasticsearchagent.service.impl.converter.configuration;
 
+import com.epam.pipeline.elasticsearchagent.exception.EntityLoadException;
 import com.epam.pipeline.elasticsearchagent.exception.EntityNotFoundException;
 import com.epam.pipeline.elasticsearchagent.model.EventType;
 import com.epam.pipeline.elasticsearchagent.model.PipelineEvent;
@@ -32,6 +33,7 @@ import org.elasticsearch.action.DocWriteRequest;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
 
 /**
@@ -54,21 +56,36 @@ public class RunConfigurationEventConverter implements EventToRequestConverter {
 
     @Override
     public List<DocWriteRequest> convertEventsToRequest(final List<PipelineEvent> events, final String indexName) {
+        return convertEventsToRequest(events, indexName, (id, error) -> { });
+    }
+
+    @Override
+    public List<DocWriteRequest> convertEventsToRequest(final List<PipelineEvent> events,
+                                                        final String indexName,
+                                                        final BiConsumer<Long, String> loadFailureHandler) {
         return ListUtils.emptyIfNull(events)
                 .stream()
-                .map(event -> getDocWriteRequest(indexName, event))
+                .map(event -> getDocWriteRequest(indexName, event, loadFailureHandler))
                 .filter(CollectionUtils::isNotEmpty)
                 .flatMap(Collection::stream)
                 .collect(Collectors.toList());
     }
 
-    private List<DocWriteRequest> getDocWriteRequest(final String indexName, final PipelineEvent event) {
+    private List<DocWriteRequest> getDocWriteRequest(final String indexName, final PipelineEvent event,
+                                                     final BiConsumer<Long, String> loadFailureHandler) {
         final List<DocWriteRequest> deleteEntriesRequests = indexService.getDeleteRequests(
                 String.valueOf(event.getObjectId()), indexName);
         if (event.getEventType() == EventType.DELETE) {
             return deleteEntriesRequests;
         }
-        final List<DocWriteRequest> insertEntryRequests = getInsertEntryRequests(indexName, event);
+        final List<DocWriteRequest> insertEntryRequests;
+        try {
+            insertEntryRequests = getInsertEntryRequests(indexName, event);
+        } catch (EntityLoadException e) {
+            // the entries indexed before stay, until the configuration can be loaded
+            loadFailureHandler.accept(event.getObjectId(), e.getMessage());
+            return Collections.emptyList();
+        }
         return ListUtils.union(deleteEntriesRequests, insertEntryRequests);
     }
 

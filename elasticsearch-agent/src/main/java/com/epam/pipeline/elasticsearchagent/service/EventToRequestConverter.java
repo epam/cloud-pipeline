@@ -27,6 +27,7 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiConsumer;
 
 public interface EventToRequestConverter {
 
@@ -44,6 +45,17 @@ public interface EventToRequestConverter {
 
     List<DocWriteRequest> convertEventsToRequest(List<PipelineEvent> events,
                                                  String indexName);
+
+    /**
+     * Converts the events as {@link #convertEventsToRequest(List, String)} does, and passes each entity that cannot
+     * be loaded ({@link com.epam.pipeline.elasticsearchagent.exception.EntityLoadException}) to
+     * {@code loadFailureHandler}, with its ID and the error, rather than leaving it out without a trace.
+     */
+    default List<DocWriteRequest> convertEventsToRequest(List<PipelineEvent> events,
+                                                         String indexName,
+                                                         BiConsumer<Long, String> loadFailureHandler) {
+        return convertEventsToRequest(events, indexName);
+    }
 
     default DeleteRequest createDeleteRequest(PipelineEvent event, String indexName) {
         return new DeleteRequest(indexName, INDEX_TYPE, String.valueOf(event.getObjectId()));

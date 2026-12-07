@@ -253,6 +253,15 @@ class BulkRequestSenderTest {
                 eq(SYNC_START));
     }
 
+    @Test
+    void shouldPassFailureOfEntityWithoutDocumentToPostProcessor() {
+        sender.reportLoadFailure(OBJECT_TYPES, 7L, SYNC_START, "ToolLoader cannot load the entity 7", true);
+
+        verify(postProcessor).postProcessLoadFailure(OBJECT_TYPES, 7L, SYNC_START,
+                "ToolLoader cannot load the entity 7", true);
+        verify(client, never()).sendRequests(anyString(), anyList());
+    }
+
     private List<List<String>> sentDocumentIds(final int requests) {
         final ArgumentCaptor<List<DocWriteRequest>> captor = ArgumentCaptor.forClass(List.class);
         verify(client, times(requests)).sendRequests(eq(INDEX), captor.capture());

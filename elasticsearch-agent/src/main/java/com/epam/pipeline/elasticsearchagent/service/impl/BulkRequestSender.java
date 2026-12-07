@@ -133,6 +133,18 @@ public class BulkRequestSender {
         return failed;
     }
 
+    /**
+     * Counts a failed attempt for an entity that cannot be loaded, so that no document could be built for it: see
+     * {@link BulkResponsePostProcessor#postProcessLoadFailure}.
+     */
+    public void reportLoadFailure(final List<PipelineEvent.ObjectType> objectTypes,
+                                  final Long entityId,
+                                  final LocalDateTime syncStart,
+                                  final String message,
+                                  final boolean blocksType) {
+        responsePostProcessor.postProcessLoadFailure(objectTypes, entityId, syncStart, message, blocksType);
+    }
+
     List<List<DocWriteRequest>> partition(final List<DocWriteRequest> documentRequests, final int partitionSize) {
         final List<List<DocWriteRequest>> chunks = new ArrayList<>();
         List<DocWriteRequest> chunk = new ArrayList<>();
