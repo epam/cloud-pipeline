@@ -143,7 +143,32 @@ If `nvidia_driver_url_prefix` is not set, the driver runfile and the rpm package
 
 * `https://us.download.nvidia.com/tesla/$version/NVIDIA-Linux-$(arch)-$version.run`
 * `https://developer.download.nvidia.com/compute/cuda/repos/amzn2023/x86_64/<package>-$version-1.amzn2023.x86_64.rpm`
-  for `nvidia-fabricmanager`, `libnvidia-cfg` and `nvidia-persistenced`
+  for `nvidia-fabricmanager`, `nvidia-persistenced` and the package with `libnvidia-cfg`, which `nvidia-persistenced`
+  requires: `libnvidia-cfg` for the drivers before 610, and `nvidia-driver-common` for 610 and later, as Nvidia
+  no longer ships a separate `libnvidia-cfg` package since then
+
+The 610 and later `nvidia-driver-common` packages enable `nvidia-powerd` (Dynamic Boost, for notebook GPUs) via
+a systemd preset. `gpu/install-deps.sh` disables it.
+
+The `gpu` image requires Fabric Manager, so only a driver version with a `nvidia-fabricmanager-$version` package in
+that repository is supported. The 620 drivers are not: Nvidia ships Fabric Manager for them as the
+`nvidia-fabricmanager-direct` package, which does not follow the driver version, with a `libnvidia-fmdrv-$version`
+package, and these scripts do not install those. To list the driver versions, which have the package:
+
+```
+curl -s https://developer.download.nvidia.com/compute/cuda/repos/amzn2023/x86_64/ \
+    | grep -oE 'nvidia-fabricmanager-[0-9.]+-1\.amzn2023\.x86_64\.rpm' \
+    | sed -E 's/^nvidia-fabricmanager-//; s/-1\.amzn2023.*//' | sort -u -V | tail
+```
+
+A version from this list also needs its runfile at `https://us.download.nvidia.com/tesla/$version/`, which some
+versions do not have, e.g. `610.43.02`. To check a version:
+
+```
+VERSION=615.71.10
+curl -s -o /dev/null -I -L -w '%{http_code}\n' \
+    "https://us.download.nvidia.com/tesla/$VERSION/NVIDIA-Linux-x86_64-$VERSION.run"   # 200, if it exists
+```
 
 ### Custom location (e.g. an internal mirror)
 
@@ -155,6 +180,28 @@ taken from a single archive at `$nvidia_driver_url_prefix/$version.tgz`, e.g.
 * all `*.rpm` files found are installed in a single `yum install` call, so that dependencies between
   them are resolved (at least one is expected, as `nvidia-fabricmanager` and `nvidia-persistenced`
   are enabled afterwards)
+
+To create such an archive from the public Nvidia locations, with the same files as the default download:
+
+```
+VERSION=615.71.10
+RPM_URL=https://developer.download.nvidia.com/compute/cuda/repos/amzn2023/x86_64
+
+# libnvidia-cfg for the drivers before 610, nvidia-driver-common for 610 and later
+if [ "${VERSION%%.*}" -ge 610 ]; then CFG_PACKAGE=nvidia-driver-common; else CFG_PACKAGE=libnvidia-cfg; fi
+
+mkdir "nvidia-$VERSION"
+curl -f -L -o "nvidia-$VERSION/NVIDIA-Linux-x86_64-$VERSION.run" \
+    "https://us.download.nvidia.com/tesla/$VERSION/NVIDIA-Linux-x86_64-$VERSION.run"
+for PACKAGE in nvidia-fabricmanager "$CFG_PACKAGE" nvidia-persistenced; do
+    curl -f -L -o "nvidia-$VERSION/$PACKAGE-$VERSION-1.amzn2023.x86_64.rpm" \
+        "$RPM_URL/$PACKAGE-$VERSION-1.amzn2023.x86_64.rpm"
+done
+# COPYFILE_DISABLE=1 stops the macOS tar from adding "._*" files, i.e. a second "*.run" file, to the archive
+COPYFILE_DISABLE=1 tar -czf "$VERSION.tgz" -C "nvidia-$VERSION" .
+```
+
+Then upload `$VERSION.tgz` to the location, so that it is served as `$nvidia_driver_url_prefix/$VERSION.tgz`.
 
 ## Build using wrapper
 
