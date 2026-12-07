@@ -5,6 +5,7 @@
 ***
 
 - [ML Block mode for a hot node pool](#ml-block-mode-for-a-hot-node-pool)
+- [Hot node pool form: calendar limits, a minimum node count and the ML Block duration rule](#hot-node-pool-form-calendar-limits-a-minimum-node-count-and-the-ml-block-duration-rule)
 - [Capacity reservation policies may also apply to an administrator's own request](#capacity-reservation-policies-may-also-apply-to-an-administrators-own-request)
 - [VS Code extension: updates and version](#vs-code-extension-updates-and-version)
 - [Remove a file from the upload pop-up](#remove-a-file-from-the-upload-pop-up)
@@ -23,13 +24,25 @@
 
 Creating a hot node pool now offers a third **Mode**, **ML Block**, beside **Default** and **Future dated**: a pool backed by an AWS Capacity Block for ML, bought whole for a fixed window AWS currently has for sale, rather than searched for over a date range the way a **Future dated** reservation is.
 
-In this mode, the **Search from** / **Search until** / **Duration (days)** fields (the last with a 1-day minimum, rather than 14, and **Search until** optional, unlike a **Future dated** reservation's) are joined by a **Search in region** field and one or more candidate instance types, each with a nodes count - the region moves into this section because it is itself a search criterion, and the pool's own **Region** field becomes read-only. As the candidates, the window, the duration or the region change, the platform searches AWS for offerings matching each candidate and shows them as cards, each listing the offering's availability zone, instance type, window and up-front price, in that order - or **No offerings** once a search has settled and found none. Each offering is its own card to pick, whether a row shows one or several. Picking one fills the pool's **Instance type** and **Nodes count** read-only from that exact offering, and **CREATE** is refused until one is picked. Changing **Search in region** clears the candidates, the search results and the pick.
+In this mode, the **Search from** field (with a 1-day minimum **Duration (days)**, rather than 14 - a capacity-block search needs no **Search until**, since an end to the window finds nothing extra) is joined by a **Search in region** field and one or more candidate instance types, each with a nodes count - the region moves into this section because it is itself a search criterion. As the candidates, the window, the duration or the region change, the platform searches AWS for offerings matching each candidate and shows them as cards, each listing the offering's availability zone, instance type, window and up-front price, in that order - or **No offerings** once a search has settled and found none. Each offering is its own card to pick, whether a row shows one or several. Picking one is what fills the pool's **Region**, **Price type**, **Instance type** and **Nodes count** - none of the four has anything of its own to show before then - and **CREATE** is refused until one is picked. Changing **Search in region** clears the candidates, the search results and the pick.
 
 An offering's window, and a purchased block's own granted window, are now shown converted to the viewer's own local time - an earlier release rendered the backend's UTC wall-clock values as if they were already local, understating a window's start and end by the viewer's own offset from UTC.
 
-Picking a day for **Search from** / **Search until** - in either a **Future dated** or an **ML Block** reservation - now sends that day's true start and end instant, computed in the viewer's own zone, rather than the day's wall-clock boundary sent as if the viewer were already in UTC; a viewer elsewhere could otherwise search, or request, a window off by their own offset from the day they actually picked.
+Picking a day for **Search from** - in either a **Future dated** or an **ML Block** reservation - or for **Search until**, in a **Future dated** one, now sends that day's true start and end instant, computed in the viewer's own zone, rather than the day's wall-clock boundary sent as if the viewer were already in UTC; a viewer elsewhere could otherwise search, or request, a window off by their own offset from the day they actually picked.
 
 The up-front fee is non-refundable, and a purchased block cannot be cancelled - it simply ends at its fixed time. See [ML Block node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#ml-block-node-pools).
+
+## Hot node pool form: calendar limits, a minimum node count and the ML Block duration rule
+
+For a **Future dated** or an **ML Block** pool, the **Search from** calendar (and, for **Future dated**, **Search until** too) now disables any day the platform would reject anyway, rather than only rejecting it after it is picked: outside the 6-to-121-day lead time for **Future dated**, or more than 8 weeks ahead for **ML Block**; before **Search from**, or less than **Duration (days)** after it, for **Future dated**'s **Search until**. A day typed in rather than picked is checked the same way - an **ML Block Search from** more than 8 weeks ahead is now refused with its own error, `Search from date should be within 8 weeks from now`, rather than only failing once offerings are searched for it.
+
+A **Future dated** pool's **Nodes count** must also reserve at least 32 vCPU in total once an instance type is chosen - the field is disabled until then, and then shows that type's own minimum nodes count (e.g. 16 for a 2-vCPU type) as its own minimum; a lower count is refused on **CREATE** with an error naming the shortfall.
+
+An **ML Block** pool's **Duration (days)** must now be 1 to 14 days, or a 7-day step up to 182 - the steps AWS itself sells a Capacity Block in. An invalid value is refused with an error offering up to two one-click fixes, the nearest valid value below and above what was typed.
+
+A **new** **ML Block** pool's **Configuration** section no longer shows **Region**, **Price type**, **Instance type** or **Nodes count** at all: the chosen offering is already their only source, so showing the four again invited them to disagree with it. Reopening an **existing** **ML Block** pool, which has no offering card of its own, still shows all four there, read-only.
+
+See [Future dated node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#future-dated-node-pools) and [ML Block node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#ml-block-node-pools).
 
 ## Capacity reservation policies may also apply to an administrator's own request
 
