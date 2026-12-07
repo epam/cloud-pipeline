@@ -466,6 +466,35 @@ function EditHotNodePoolForm ({
         )
       }
       {
+        hideMlBlockConfigurationFields ? null : (
+          <RegionSelect
+            regions={regions}
+            value={region}
+            onChange={value => onChange('region', value)}
+            // In ML Block mode the "Search in region" control above sets this value instead - but
+            // only for a new pool, which is where that control renders and why the next two lines
+            // test `!isExistingReservation`.
+            disabled={disabled || readOnly || mlBlock}
+            error={mlBlock && !isExistingReservation ? undefined : validation.region}
+            touched={mlBlock && !isExistingReservation ? undefined : touched.region}
+          />
+        )
+      }
+      {
+        hideMlBlockConfigurationFields ? null : (
+          <InstanceTypeSelect
+            instanceTypes={instanceTypes}
+            allowedInstanceTypes={allowedInstanceTypes}
+            value={instanceType}
+            onChange={value => onChange('instanceType', value)}
+            // ML Block mode fills this from the selected offering, never from the user.
+            disabled={disabled || allowedInstanceTypesPending || readOnly || mlBlock}
+            error={validation.instanceType}
+            touched={touched.instanceType}
+          />
+        )
+      }
+      {
         autoscaled || hideMlBlockConfigurationFields ? null : (
           isExistingReservation && !count && reservationInstanceCount != null ? (
             // `count` stays 0 until the reservation is activated, so the reserved amount comes
@@ -580,21 +609,6 @@ function EditHotNodePoolForm ({
       }
       {
         hideMlBlockConfigurationFields ? null : (
-          <RegionSelect
-            regions={regions}
-            value={region}
-            onChange={value => onChange('region', value)}
-            // In ML Block mode the "Search in region" control above sets this value instead - but
-            // only for a new pool, which is where that control renders and why the next two lines
-            // test `!isExistingReservation`.
-            disabled={disabled || readOnly || mlBlock}
-            error={mlBlock && !isExistingReservation ? undefined : validation.region}
-            touched={mlBlock && !isExistingReservation ? undefined : touched.region}
-          />
-        )
-      }
-      {
-        hideMlBlockConfigurationFields ? null : (
           <PriceTypeSelect
             priceTypes={priceTypes}
             currentProvider={currentProvider}
@@ -607,20 +621,6 @@ function EditHotNodePoolForm ({
               isExistingReservation || reservation
             }
             reservation={reservation}
-          />
-        )
-      }
-      {
-        hideMlBlockConfigurationFields ? null : (
-          <InstanceTypeSelect
-            instanceTypes={instanceTypes}
-            allowedInstanceTypes={allowedInstanceTypes}
-            value={instanceType}
-            onChange={value => onChange('instanceType', value)}
-            // ML Block mode fills this from the selected offering, never from the user.
-            disabled={disabled || allowedInstanceTypesPending || readOnly || mlBlock}
-            error={validation.instanceType}
-            touched={touched.instanceType}
           />
         )
       }
