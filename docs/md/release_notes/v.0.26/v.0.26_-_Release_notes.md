@@ -8,6 +8,7 @@
 - [Capacity reservation policies may also apply to an administrator's own request](#capacity-reservation-policies-may-also-apply-to-an-administrators-own-request)
 - [VS Code extension: updates and version](#vs-code-extension-updates-and-version)
 - [Remove a file from the upload pop-up](#remove-a-file-from-the-upload-pop-up)
+- [Packer node images: the instance type of the build](#packer-node-images-the-instance-type-of-the-build)
 - [Notable Bug fixes](#notable-bug-fixes)
     - [#5025 A node pool's permission mask was always "all permissions"](#5025-a-node-pools-permission-mask-was-always-all-permissions)
     - [SSH to a run accepts a key from a group-writable home folder](#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder)
@@ -53,6 +54,11 @@ For more details see [here](../../manual/15_Interactive_services/15.5._VSCode_in
 
 The pop-up that opens when you upload an archive now has a cross on each file row, to drop that file from the upload. So a batch with more archives than your archive-task allowance can be cut down without picking the files again.  
 For more details see [here](../../manual/08_Manage_Data_Storage/8.2._Upload_Download_data.md#upload-data).
+
+## Packer node images: the instance type of the build
+
+The `deploy/infra/aws/packer/build.sh` wrapper now takes `--instance-type`, the type of the temporary instance that builds the node image, in place of the `instance_type` of `$TYPE/ami.pkrvars.hcl` (`m6i.large` for `cpu`, `g5.xlarge` for `gpu`). Use it where the zone of the subnet does not offer the default type, e.g. `--type gpu --instance-type g4dn.xlarge` in `us-west-1`, which has no `g5`: there the build failed with an `Unsupported` error. The option needs a single `--type`, `cpu` or `gpu`.  
+For more details see `deploy/infra/aws/packer/README.md`.
 
 ***
 
