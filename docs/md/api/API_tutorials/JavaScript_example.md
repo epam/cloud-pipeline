@@ -4,8 +4,10 @@ The JavaScript example implementation of the [Usage scenario](API_tutorials.md) 
 
 # Prerequisites
 
-* NodeJS 10.15.3+
-* npm 6.4.1+
+* NodeJS 22+ (checked with NodeJS 26)
+* npm 10+
+
+The sample application is built with webpack 4, which hashes with MD4. NodeJS 17 and later ship OpenSSL 3, which disables MD4 by default, so the `start` and `build` scripts run `node` with `--openssl-legacy-provider`.
 
 # Setup the configuration
 

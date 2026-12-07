@@ -20,7 +20,7 @@ if [ -z "${VSC_EXTENSION_ROOT}" ]; then
   echo "[ERROR] VSC_EXTENSION_ROOT is not set" >&2
   exit 1
 fi
-VSC_EXTENSION_BUILD_DOCKER_IMAGE="${VSC_EXTENSION_BUILD_DOCKER_IMAGE:-node:20-bookworm}"
+VSC_EXTENSION_BUILD_DOCKER_IMAGE="${VSC_EXTENSION_BUILD_DOCKER_IMAGE:-node:26-bookworm}"
 
 if [[ ! -f "$VSC_EXTENSION_ROOT/package.json" ]]; then
   echo "error: no package.json under VSC_EXTENSION_ROOT=$VSC_EXTENSION_ROOT" >&2
