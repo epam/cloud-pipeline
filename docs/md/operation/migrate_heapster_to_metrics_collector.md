@@ -29,14 +29,15 @@ cp-heapster-elk.default.svc.cluster.local:30094 30s
 
 ## 2. Get the specs and fill them in
 
-The image comes from the registry `cp-heapster-elk` was pulled from.
+The image comes from the registry `cp-heapster-elk` was pulled from. Its image may name a tag (`<registry>/lifescience/cloud-pipeline:heapster-elk-<version>`) or a digest (`lifescience/cloud-pipeline@sha256:...`); `REPO` is the part before either.
 
 ```bash
 mkdir -p ~/cp-metrics-collector && cd ~/cp-metrics-collector
 curl -sfLO https://raw.githubusercontent.com/epam/cloud-pipeline/$REF/deploy/contents/k8s/cp-metrics-collector/cp-metrics-collector-sa.yaml
 curl -sfLO https://raw.githubusercontent.com/epam/cloud-pipeline/$REF/deploy/contents/k8s/cp-metrics-collector/cp-metrics-collector-dpl.yaml
 IMAGE=$(kubectl get deploy cp-heapster-elk -o jsonpath='{.spec.template.spec.containers[0].image}')
-REPO=${IMAGE%:*}
+REPO=${IMAGE%@*}; [[ ${REPO##*/} == *:* ]] && REPO=${REPO%:*}
+echo "$REPO"
 sed -e "s#\${CP_DOCKER_DIST_SRV}lifescience/cloud-pipeline#$REPO#" -e "s#\${CP_VERSION}#$VERSION#" \
     -e 's#\${CP_METRICS_COLLECTOR_INDEX}#cp-metrics-collector#' cp-metrics-collector-dpl.yaml > dpl-beside.yaml
 sed -e "s#\${CP_DOCKER_DIST_SRV}lifescience/cloud-pipeline#$REPO#" -e "s#\${CP_VERSION}#$VERSION#" \
@@ -44,9 +45,10 @@ sed -e "s#\${CP_DOCKER_DIST_SRV}lifescience/cloud-pipeline#$REPO#" -e "s#\${CP_V
 grep -H -E 'image:|value:' dpl-beside.yaml dpl-switch.yaml
 ```
 
-Expected:
+Expected: the repository without a tag or digest, and the specs filled in:
 
 ```
+<registry>/lifescience/cloud-pipeline
 dpl-beside.yaml:          image: <registry>/lifescience/cloud-pipeline:metrics-collector-<VERSION>
 dpl-beside.yaml:            value: "cp-metrics-collector"
 dpl-switch.yaml:          image: <registry>/lifescience/cloud-pipeline:metrics-collector-<VERSION>
