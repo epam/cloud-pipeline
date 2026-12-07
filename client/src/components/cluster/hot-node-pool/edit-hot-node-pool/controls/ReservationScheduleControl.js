@@ -124,6 +124,7 @@ function ReservationScheduleControl ({
   startHint,
   endHint,
   durationHint,
+  durationAlert,
   reservationStatus,
   disabledStartDate,
   disabledEndDate,
@@ -210,6 +211,7 @@ function ReservationScheduleControl ({
         touched={touched}
         onChange={onChangeDuration}
       />
+      {durationAlert}
       {children}
       {
         notice && (
@@ -235,6 +237,7 @@ ReservationScheduleControl.propTypes = {
   startHint: PropTypes.node,
   endHint: PropTypes.node,
   durationHint: PropTypes.node,
+  durationAlert: PropTypes.node,
   reservationStatus: PropTypes.string,
   disabledStartDate: PropTypes.func,
   disabledEndDate: PropTypes.func,

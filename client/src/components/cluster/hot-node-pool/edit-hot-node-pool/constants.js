@@ -77,6 +77,12 @@ export const CAPACITY_BLOCK_RESOURCE_TYPE_INSTANCE = 'INSTANCE';
 export const MIN_ML_BLOCK_DURATION_DAYS = 1;
 export const HOURS_PER_DAY = 24;
 export const SECONDS_PER_HOUR = 60 * 60;
+// AwsCapacityReservationService.ONE_DAY_STEP_MAX_DAYS
+export const ML_BLOCK_ONE_DAY_STEP_MAX_DAYS = 14;
+// AwsCapacityReservationService.SEVEN_DAY_STEP_DAYS
+export const ML_BLOCK_SEVEN_DAY_STEP_DAYS = 7;
+// AwsCapacityReservationService.SEVEN_DAY_STEP_MAX_DAYS
+export const ML_BLOCK_MAX_DURATION_DAYS = 182;
 // A nodes count is typed digit by digit, so the search waits for the typing to settle.
 export const ML_BLOCK_OFFERINGS_FETCH_DELAY_MS = 500;
 // Shared by `index.js` and the candidates control so both report the same failure text.

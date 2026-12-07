@@ -340,6 +340,45 @@ describe('disabledStartDate and disabledEndDate', () => {
     });
 });
 
+test('durationAlert renders below the Duration (days) row, before children', () => {
+  render(
+    <ReservationScheduleControl
+      start={undefined}
+      end={undefined}
+      durationDays={undefined}
+      durationAlert={<div>Duration alert placeholder</div>}
+      onChangeStart={fn()}
+      onChangeEnd={fn()}
+      onChangeDuration={fn()}
+    >
+      <div>Candidates placeholder</div>
+    </ReservationScheduleControl>
+  );
+  const durationLabel = screen.getByText('Duration (days):');
+  const alert = screen.getByText('Duration alert placeholder');
+  const child = screen.getByText('Candidates placeholder');
+  expect(
+    durationLabel.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
+  expect(
+    alert.compareDocumentPosition(child) & Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
+});
+
+test('with no durationAlert given, nothing renders in its place', () => {
+  render(
+    <ReservationScheduleControl
+      start={undefined}
+      end={undefined}
+      durationDays={undefined}
+      onChangeStart={fn()}
+      onChangeEnd={fn()}
+      onChangeDuration={fn()}
+    />
+  );
+  expect(screen.queryByText('Duration alert placeholder')).not.toBeInTheDocument();
+});
+
 test('children render between the Duration (days) row and the status notice', () => {
   render(
     <ReservationScheduleControl

@@ -17,7 +17,7 @@
 import React from 'react';
 import PropTypes from 'prop-types';
 import {observer} from 'mobx-react';
-import {Alert, Select} from 'antd';
+import {Alert, Button, Select} from 'antd';
 import classNames from 'classnames';
 import StringInput from './controls/StringInput';
 import SelectInput from './controls/SelectInput';
@@ -40,7 +40,8 @@ import {
   sortByCoreCount,
   isCommitmentStartDayAllowed,
   isCommitmentEndDayAllowed,
-  getReservationMinNodeCount
+  getReservationMinNodeCount,
+  getMlBlockDurationSuggestions
 } from './helpers';
 import {ML_BLOCK_DEVELOPMENT_MODE_ERROR} from '../../../../utils/ml-block-development-guard';
 import {
@@ -249,6 +250,40 @@ function EditHotNodePoolForm ({
   const reservationMinNodeCount = futureDated && !isExistingReservation
     ? getReservationMinNodeCount(instanceType, allowedInstanceTypes)
     : COUNT_MIN_SIZE;
+  // The Alert is ML Block's only place for a duration error - the inline `durationError` stays
+  // future-dated's.
+  const mlBlockDurationError = mlBlock ? validation.commitmentDurationDays : undefined;
+  const mlBlockDurationSuggestions = mlBlockDurationError
+    ? getMlBlockDurationSuggestions(commitmentDurationDays)
+    : {};
+  const mlBlockDurationLinks = [
+    mlBlockDurationSuggestions.previous,
+    mlBlockDurationSuggestions.next
+  ].filter(value => value !== undefined);
+  const mlBlockDurationAlert = mlBlockDurationError ? (
+    <Alert
+      className={styles.mlBlockDurationError}
+      type="error"
+      showIcon
+      message={
+        <span>
+          {mlBlockDurationError}
+          {
+            mlBlockDurationLinks.map(value => (
+              <Button
+                key={value}
+                size="small"
+                className={styles.mlBlockDurationSuggestion}
+                onClick={() => onChange('commitmentDurationDays', value)}
+              >
+                {value}
+              </Button>
+            ))
+          }
+        </span>
+      }
+    />
+  ) : undefined;
   // A loaded pool's mode may not be one `allowedModes` offers - a NODE_POOL_MANAGER edits the
   // Default pools it owns; without an option of its own the Select would show the wire value.
   const modes = providedModes.includes(normalizedMode)
@@ -328,7 +363,8 @@ function EditHotNodePoolForm ({
               disabled={disabled}
               startError={validation.commitmentStart}
               endError={validation.commitmentEnd}
-              durationError={validation.commitmentDurationDays}
+              durationError={mlBlock ? undefined : validation.commitmentDurationDays}
+              durationAlert={mlBlock ? mlBlockDurationAlert : undefined}
               touched={
                 touched.commitmentStart || touched.commitmentEnd ||
                 touched.commitmentDurationDays

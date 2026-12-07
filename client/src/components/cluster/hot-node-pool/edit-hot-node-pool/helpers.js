@@ -38,6 +38,9 @@ import {
   RESERVATION_TYPE_CAPACITY_BLOCK,
   CAPACITY_BLOCK_RESOURCE_TYPE_INSTANCE,
   MIN_ML_BLOCK_DURATION_DAYS,
+  ML_BLOCK_ONE_DAY_STEP_MAX_DAYS,
+  ML_BLOCK_SEVEN_DAY_STEP_DAYS,
+  ML_BLOCK_MAX_DURATION_DAYS,
   HOURS_PER_DAY,
   SECONDS_PER_HOUR,
   RESERVATION_STATUS_PENDING,
@@ -321,6 +324,58 @@ export function getReservationMinNodeCount (instanceType, allowedInstanceTypes) 
   return Math.max(RESERVATION_COUNT_MIN_SIZE, Math.ceil(MIN_RESERVATION_VCPUS / vcpu));
 }
 
+// `AwsCapacityReservationService.isValidCapacityBlockDurationDays`: AWS sells a capacity block
+// in 1-day steps up to 14 days, and in 7-day steps above that, up to 182.
+export function isValidMlBlockDurationDays (days) {
+  const value = Number(days);
+  if (!Number.isInteger(value) || value < 1) {
+    return false;
+  }
+  if (value <= ML_BLOCK_ONE_DAY_STEP_MAX_DAYS) {
+    return true;
+  }
+  return value <= ML_BLOCK_MAX_DURATION_DAYS && value % ML_BLOCK_SEVEN_DAY_STEP_DAYS === 0;
+}
+
+// The nearest valid duration below and above `days`, either `undefined` where none exists -
+// the two values a rejected duration's Alert offers as one-click fixes.
+export function getMlBlockDurationSuggestions (days) {
+  const value = Number(days);
+  if (!Number.isFinite(value)) {
+    return {previous: undefined, next: undefined};
+  }
+  let previous;
+  for (
+    let candidate = Math.min(Math.floor(value) - 1, ML_BLOCK_MAX_DURATION_DAYS);
+    candidate >= 1;
+    candidate -= 1
+  ) {
+    if (isValidMlBlockDurationDays(candidate)) {
+      previous = candidate;
+      break;
+    }
+  }
+  let next;
+  for (
+    let candidate = Math.max(Math.ceil(value) + 1, 1);
+    candidate <= ML_BLOCK_MAX_DURATION_DAYS;
+    candidate += 1
+  ) {
+    if (isValidMlBlockDurationDays(candidate)) {
+      next = candidate;
+      break;
+    }
+  }
+  return {previous, next};
+}
+
+// The one message for every non-conforming positive integer; a blank or fractional value
+// keeps the shared "positive"/"whole number" message instead.
+export function getMlBlockDurationError (days) {
+  return `Duration must be 1 to ${ML_BLOCK_ONE_DAY_STEP_MAX_DAYS} days, or a ` +
+    `${ML_BLOCK_SEVEN_DAY_STEP_DAYS}-day step up to ${ML_BLOCK_MAX_DURATION_DAYS} days.`;
+}
+
 // Shared by the future-dated and ML Block rules, which differ only in these options.
 function getCommitmentWindowErrors (values, {minDurationDays, leadTime, endUsed = true} = {}) {
   const {mode, commitmentStart, commitmentEnd, commitmentDurationDays} = values;
@@ -365,6 +420,10 @@ function getCommitmentWindowErrors (values, {minDurationDays, leadTime, endUsed 
     commitmentDurationError = 'Duration should be a positive number of days';
   } else if (!Number.isInteger(Number(commitmentDurationDays))) {
     commitmentDurationError = 'Duration should be a whole number of days';
+  } else if (mode === MODE_ML_BLOCK) {
+    if (!isValidMlBlockDurationDays(commitmentDurationDays)) {
+      commitmentDurationError = getMlBlockDurationError(commitmentDurationDays);
+    }
   } else if (Number(commitmentDurationDays) < minDurationDays) {
     commitmentDurationError = 'Duration should be at least ' +
       `${minDurationDays} day${minDurationDays === 1 ? '' : 's'}`;

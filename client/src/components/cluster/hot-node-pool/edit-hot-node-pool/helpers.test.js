@@ -42,7 +42,10 @@ import {
   sortByCoreCount,
   isCommitmentStartDayAllowed,
   isCommitmentEndDayAllowed,
-  getReservationMinNodeCount
+  getReservationMinNodeCount,
+  isValidMlBlockDurationDays,
+  getMlBlockDurationSuggestions,
+  getMlBlockDurationError
 } from './helpers';
 import {
   COMMITMENT_DATE_TIME_FORMAT,
@@ -515,6 +518,45 @@ describe('getReservationMinNodeCount', () => {
 
   it('is 1 when the catalogue entry has no positive vcpu', () => {
     expect(getReservationMinNodeCount('m5.large', [{name: 'm5.large', vcpu: 0}])).toBe(1);
+  });
+});
+
+describe('isValidMlBlockDurationDays', () => {
+  it.each([
+    [1, true],
+    [14, true],
+    [15, false],
+    [16, false],
+    [21, true],
+    [100, false],
+    [182, true],
+    [183, false],
+    [0, false],
+    [-1, false],
+    [1.5, false]
+  ])('%i is valid: %s', (days, expected) => {
+    expect(isValidMlBlockDurationDays(days)).toBe(expected);
+  });
+});
+
+describe('getMlBlockDurationSuggestions', () => {
+  it('offers the step below and above a value that fits neither', () => {
+    expect(getMlBlockDurationSuggestions(16)).toEqual({previous: 14, next: 21});
+  });
+
+  it('offers no next past the 182-day cap', () => {
+    expect(getMlBlockDurationSuggestions(183)).toEqual({previous: 182, next: undefined});
+  });
+
+  it('offers no previous below the 1-day floor', () => {
+    expect(getMlBlockDurationSuggestions(0)).toEqual({previous: undefined, next: 1});
+  });
+});
+
+describe('getMlBlockDurationError', () => {
+  it('names both steps and the 182-day cap', () => {
+    expect(getMlBlockDurationError())
+      .toBe('Duration must be 1 to 14 days, or a 7-day step up to 182 days.');
   });
 });
 
@@ -1060,6 +1102,21 @@ describe('getValidationErrors', () => {
     it('rejects a fractional duration', () => {
       expect(getValidationErrors(mlBlockValues({commitmentDurationDays: 0.5}))
         .errors.commitmentDurationDays).toBe('Duration should be a whole number of days');
+    });
+
+    it('rejects a positive integer that fits neither step, with the rule message', () => {
+      expect(getValidationErrors(mlBlockValues({commitmentDurationDays: 16}))
+        .errors.commitmentDurationDays).toBe(getMlBlockDurationError());
+    });
+
+    it('accepts a 7-day step above 14', () => {
+      expect(getValidationErrors(mlBlockValues({commitmentDurationDays: 21}))
+        .errors.commitmentDurationDays).toBeUndefined();
+    });
+
+    it('rejects a duration above the 182-day cap, even on a 7-day step', () => {
+      expect(getValidationErrors(mlBlockValues({commitmentDurationDays: 189}))
+        .errors.commitmentDurationDays).toBe(getMlBlockDurationError());
     });
 
     // The window-fit rule belongs to future-dated's own end date; ML Block has none to fit.

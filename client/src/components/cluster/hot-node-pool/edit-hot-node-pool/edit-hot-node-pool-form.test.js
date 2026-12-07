@@ -769,6 +769,52 @@ test('ML Block mode shows the "Select one of the offerings" error once touched',
   expect(screen.getByText('Select one of the offerings')).toBeInTheDocument();
 });
 
+const mlBlockDurationErrorMessage =
+  'Duration must be 1 to 14 days, or a 7-day step up to 182 days.';
+
+test('an invalid ML Block duration renders the Alert with both suggestion links', () => {
+  renderForm({
+    values: baseValues({mode: 'ML_BLOCK', commitmentDurationDays: 16}),
+    validation: {commitmentDurationDays: mlBlockDurationErrorMessage}
+  });
+  expect(screen.getByText(mlBlockDurationErrorMessage)).toBeInTheDocument();
+  expect(screen.getByRole('button', {name: '14'})).toBeInTheDocument();
+  expect(screen.getByRole('button', {name: '21'})).toBeInTheDocument();
+});
+
+test('clicking the second suggestion link calls onChange with that value', async () => {
+  const onChange = fn();
+  renderForm({
+    onChange,
+    values: baseValues({mode: 'ML_BLOCK', commitmentDurationDays: 16}),
+    validation: {commitmentDurationDays: mlBlockDurationErrorMessage}
+  });
+
+  await click(screen.getByRole('button', {name: '21'}));
+
+  expect(onChange).toHaveBeenLastCalledWith('commitmentDurationDays', 21);
+});
+
+test('a valid ML Block duration renders no duration Alert', () => {
+  renderForm({
+    values: baseValues({mode: 'ML_BLOCK', commitmentDurationDays: 14}),
+    validation: {}
+  });
+  expect(screen.queryByText(mlBlockDurationErrorMessage)).not.toBeInTheDocument();
+});
+
+test('future-dated mode never renders the ML Block duration Alert, even with its message',
+  () => {
+    renderForm({
+      values: baseValues({mode: 'FUTURE_DATED', commitmentDurationDays: 16}),
+      validation: {commitmentDurationDays: mlBlockDurationErrorMessage},
+      touched: {commitmentDurationDays: true}
+    });
+    expect(screen.queryByRole('button', {name: '21'})).not.toBeInTheDocument();
+    // Future dated's own inline error row still shows the same text with no Alert around it.
+    expect(screen.getByText(mlBlockDurationErrorMessage)).toBeInTheDocument();
+  });
+
 test('ML Block mode shows the development guard alert when creation is disabled', () => {
   renderForm({values: baseValues({mode: 'ML_BLOCK'}), mlBlockCreationDisabledInDevelopment: true});
   expect(screen.getByText(ML_BLOCK_DEVELOPMENT_MODE_ERROR)).toBeInTheDocument();
