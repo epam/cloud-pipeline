@@ -17,7 +17,7 @@
 import React from 'react';
 import PropTypes from 'prop-types';
 import {observer} from 'mobx-react';
-import {Alert, Button, Select} from 'antd';
+import {Alert, Select} from 'antd';
 import classNames from 'classnames';
 import StringInput from './controls/StringInput';
 import SelectInput from './controls/SelectInput';
@@ -270,14 +270,13 @@ function EditHotNodePoolForm ({
           {mlBlockDurationError}
           {
             mlBlockDurationLinks.map(value => (
-              <Button
+              <a
                 key={value}
-                size="small"
                 className={styles.mlBlockDurationSuggestion}
                 onClick={() => onChange('commitmentDurationDays', value)}
               >
-                {value}
-              </Button>
+                {`Set it to ${value}`}
+              </a>
             ))
           }
         </span>

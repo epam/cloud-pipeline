@@ -778,8 +778,8 @@ test('an invalid ML Block duration renders the Alert with both suggestion links'
     validation: {commitmentDurationDays: mlBlockDurationErrorMessage}
   });
   expect(screen.getByText(mlBlockDurationErrorMessage)).toBeInTheDocument();
-  expect(screen.getByRole('button', {name: '14'})).toBeInTheDocument();
-  expect(screen.getByRole('button', {name: '21'})).toBeInTheDocument();
+  expect(screen.getByText('Set it to 14')).toBeInTheDocument();
+  expect(screen.getByText('Set it to 21')).toBeInTheDocument();
 });
 
 test('clicking the second suggestion link calls onChange with that value', async () => {
@@ -790,7 +790,7 @@ test('clicking the second suggestion link calls onChange with that value', async
     validation: {commitmentDurationDays: mlBlockDurationErrorMessage}
   });
 
-  await click(screen.getByRole('button', {name: '21'}));
+  await click(screen.getByText('Set it to 21'));
 
   expect(onChange).toHaveBeenLastCalledWith('commitmentDurationDays', 21);
 });
@@ -810,7 +810,7 @@ test('future-dated mode never renders the ML Block duration Alert, even with its
       validation: {commitmentDurationDays: mlBlockDurationErrorMessage},
       touched: {commitmentDurationDays: true}
     });
-    expect(screen.queryByRole('button', {name: '21'})).not.toBeInTheDocument();
+    expect(screen.queryByText('Set it to 21')).not.toBeInTheDocument();
     // Future dated's own inline error row still shows the same text with no Alert around it.
     expect(screen.getByText(mlBlockDurationErrorMessage)).toBeInTheDocument();
   });
