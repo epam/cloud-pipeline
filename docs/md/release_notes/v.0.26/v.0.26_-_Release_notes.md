@@ -40,6 +40,8 @@ A **Future dated** pool's **Nodes count** must also reserve at least 32 vCPU in 
 
 An **ML Block** pool's **Duration (days)** must now be 1 to 14 days, or a 7-day step up to 182 - the steps AWS itself sells a Capacity Block in. An invalid value is refused with an error offering up to two one-click fixes, the nearest valid value below and above what was typed.
 
+An **ML Block** candidate row's **Node count** now stops at 64, the most AWS sells in one Capacity Block. "**+ Add instance type**" now stops at the `cluster.capacity.block.offering.candidates.max.count` limit (`5` for users who are not administrators, who cannot read that preference). The instance type list now offers only the types you are allowed to launch. Before this change, each of these cases was refused only after the search, or only on **CREATE**.
+
 A **new** **ML Block** pool's **Configuration** section no longer shows **Region**, **Price type**, **Instance type** or **Nodes count** at all: the chosen offering is already their only source, so showing the four again invited them to disagree with it. Reopening an **existing** **ML Block** pool, which has no offering card of its own, still shows all four there, read-only.
 
 See [Future dated node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#future-dated-node-pools) and [ML Block node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#ml-block-node-pools).
