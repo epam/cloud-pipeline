@@ -5,8 +5,8 @@ For a deployment on Kubernetes 1.15 that runs `cp-heapster` and `cp-heapster-elk
 The collector writes into the same `heapster-YYYY.MM.dd` indices. It first runs beside heapster under another index name, for a comparison. Then heapster is stopped, and the collector writes in its place.
 
 ```bash
-export VERSION=0.25.0.1234    # the platform build to take the collector image from
-export REF=develop            # the git ref of that build, to take the specs from
+export VERSION=0.16           # the collector image tag: 0.16 (the latest build) or 0.16.<commit, 8 chars>
+export REF=release/0.16       # the git ref of that build, to take the specs from
 ```
 
 ## 1. Check the deployment
@@ -37,9 +37,9 @@ curl -sfLO https://raw.githubusercontent.com/epam/cloud-pipeline/$REF/deploy/con
 curl -sfLO https://raw.githubusercontent.com/epam/cloud-pipeline/$REF/deploy/contents/k8s/cp-metrics-collector/cp-metrics-collector-dpl.yaml
 IMAGE=$(kubectl get deploy cp-heapster-elk -o jsonpath='{.spec.template.spec.containers[0].image}')
 REPO=${IMAGE%:*}
-sed -e "s#\${CP_DOCKER_DIST_SRV}lifescience/cloud-pipeline#$REPO#" -e "s#\${CP_HEAPSTER_VERSION}#$VERSION#" \
+sed -e "s#\${CP_DOCKER_DIST_SRV}lifescience/cloud-pipeline#$REPO#" -e "s#\${CP_VERSION}#$VERSION#" \
     -e 's#\${CP_METRICS_COLLECTOR_INDEX}#cp-metrics-collector#' cp-metrics-collector-dpl.yaml > dpl-beside.yaml
-sed -e "s#\${CP_DOCKER_DIST_SRV}lifescience/cloud-pipeline#$REPO#" -e "s#\${CP_HEAPSTER_VERSION}#$VERSION#" \
+sed -e "s#\${CP_DOCKER_DIST_SRV}lifescience/cloud-pipeline#$REPO#" -e "s#\${CP_VERSION}#$VERSION#" \
     -e 's#\${CP_METRICS_COLLECTOR_INDEX}##' cp-metrics-collector-dpl.yaml > dpl-switch.yaml
 grep -H -E 'image:|value:' dpl-beside.yaml dpl-switch.yaml
 ```
