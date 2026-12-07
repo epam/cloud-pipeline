@@ -95,7 +95,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Cluster_nodes</b> (27 tests, 15 automated)</summary>
+<summary><b>Cluster_nodes</b> (32 tests, 15 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
@@ -125,6 +125,11 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**841_4_pool_filters**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_4_pool_filters.md) | Checking filters for hot node pool | |
 | [**841_5_pool_usage_non_admin**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_5_pool_usage_non_admin.md) | Checking hot node pool usage by non-admin user | |
 | [**841_6_pool_autoscaled**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_6_pool_autoscaled.md) | Checking the autoscaling of the hot node pool | |
+| [**4591_7**](Cluster_nodes/Hot_node_pools/4591/4591_7.md) | [MANUAL] Instance Type options sorted by vCPU count | |
+| [**4591_8**](Cluster_nodes/Hot_node_pools/4591/4591_8.md) | [MANUAL] Reservation window calendars enforce the provider's date limits | |
+| [**4591_9**](Cluster_nodes/Hot_node_pools/4591/4591_9.md) | [MANUAL] A future-dated pool's minimum node count | |
+| [**4591_10**](Cluster_nodes/Hot_node_pools/4591/4591_10.md) | [MANUAL] [Negative] The ML Block capacity-block duration rule, with suggestion links | |
+| [**4591_11**](Cluster_nodes/Hot_node_pools/4591/4591_11.md) | [MANUAL] A new ML Block pool hides its own-config fields; an existing one shows them read-only | |
 | [**1489**](Cluster_nodes/Lustre_mount/1489.md) | Check the Lustre FS mount options | :white_check_mark: |
 
 </details>
