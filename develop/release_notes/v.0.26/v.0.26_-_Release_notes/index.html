@@ -68,6 +68,8 @@
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#remove-a-file-from-the-upload-pop-up">Remove a file from the upload pop-up</a>
     </li>
+    <li class="toctree-l2"><a class="reference internal" href="#packer-node-images-the-instance-type-of-the-build">Packer node images: the instance type of the build</a>
+    </li>
     <li class="toctree-l2"><a class="reference internal" href="#fallback-node-types-are-not-offered-for-a-node-pool">Fallback node types are not offered for a node pool</a>
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#notable-bug-fixes">Notable Bug fixes</a>
@@ -456,6 +458,7 @@
 <li><a href="#capacity-reservation-policies-may-also-apply-to-an-administrators-own-request">Capacity reservation policies may also apply to an administrator's own request</a></li>
 <li><a href="#vs-code-extension-updates-and-version">VS Code extension: updates and version</a></li>
 <li><a href="#remove-a-file-from-the-upload-pop-up">Remove a file from the upload pop-up</a></li>
+<li><a href="#packer-node-images-the-instance-type-of-the-build">Packer node images: the instance type of the build</a></li>
 <li><a href="#notable-bug-fixes">Notable Bug fixes</a><ul>
 <li><a href="#5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</a></li>
 <li><a href="#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder">SSH to a run accepts a key from a group-writable home folder</a></li>
@@ -490,6 +493,9 @@ For more details see <a href="../../../manual/15_Interactive_services/15.5._VSCo
 <h2 id="remove-a-file-from-the-upload-pop-up">Remove a file from the upload pop-up</h2>
 <p>The pop-up that opens when you upload an archive now has a cross on each file row, to drop that file from the upload. So a batch with more archives than your archive-task allowance can be cut down without picking the files again.<br />
 For more details see <a href="../../../manual/08_Manage_Data_Storage/8.2._Upload_Download_data/#upload-data">here</a>.</p>
+<h2 id="packer-node-images-the-instance-type-of-the-build">Packer node images: the instance type of the build</h2>
+<p>The <code>deploy/infra/aws/packer/build.sh</code> wrapper now takes <code>--instance-type</code>, the type of the temporary instance that builds the node image, in place of the <code>instance_type</code> of <code>$TYPE/ami.pkrvars.hcl</code> (<code>m6i.large</code> for <code>cpu</code>, <code>g5.xlarge</code> for <code>gpu</code>). Use it where the zone of the subnet does not offer the default type, e.g. <code>--type gpu --instance-type g4dn.xlarge</code> in <code>us-west-1</code>, which has no <code>g5</code>: there the build failed with an <code>Unsupported</code> error. The option needs a single <code>--type</code>, <code>cpu</code> or <code>gpu</code>.<br />
+For more details see <code>deploy/infra/aws/packer/README.md</code>.</p>
 <hr />
 <h2 id="fallback-node-types-are-not-offered-for-a-node-pool">Fallback node types are not offered for a node pool</h2>
 <p><a href="https://github.com/epam/cloud-pipeline/issues/5024">#5024</a></p>
