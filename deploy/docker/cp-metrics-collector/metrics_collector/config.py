@@ -41,6 +41,7 @@ def parse_duration(text):
 class Config:
     resolution: float
     scrape_offset: float
+    rate_delay: float
     kube_url: str
     kube_ca_file: str
     token_file: str
@@ -111,6 +112,7 @@ def from_env(env):
     return Config(
         resolution=resolution,
         scrape_offset=parse_duration(_first(env, 'CP_METRICS_COLLECTOR_SCRAPE_OFFSET', default='5s')),
+        rate_delay=parse_duration(_first(env, 'CP_METRICS_COLLECTOR_RATE_DELAY', default='20s')),
         kube_url=kube_url,
         kube_ca_file=_first(env, 'CP_METRICS_COLLECTOR_KUBE_CA_FILE', default=SERVICE_ACCOUNT_DIR + '/ca.crt'),
         token_file=_first(env, 'CP_METRICS_COLLECTOR_TOKEN_FILE', default=SERVICE_ACCOUNT_DIR + '/token'),

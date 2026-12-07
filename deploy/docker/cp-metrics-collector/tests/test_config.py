@@ -21,7 +21,7 @@ POD = {'KUBERNETES_SERVICE_HOST': '10.96.0.1', 'KUBERNETES_SERVICE_PORT': '443'}
 
 def test_defaults_in_a_pod():
     c = config.from_env(POD)
-    assert c.resolution == 30 and c.scrape_offset == 5 and c.timeout == 10
+    assert c.resolution == 30 and c.scrape_offset == 5 and c.timeout == 10 and c.rate_delay == 20
     assert c.kube_url == 'https://10.96.0.1:443'
     assert c.token_file == '/var/run/secrets/kubernetes.io/serviceaccount/token'
     assert c.kube_ca_file == '/var/run/secrets/kubernetes.io/serviceaccount/ca.crt'
@@ -83,3 +83,8 @@ def test_bad_settings(env):
 @pytest.mark.parametrize('text, seconds', [('30', 30), ('30s', 30), ('2m', 120), ('1h', 3600), ('500ms', 0.5)])
 def test_durations(text, seconds):
     assert config.parse_duration(text) == seconds
+
+
+@pytest.mark.parametrize('text, seconds', [('0', 0), ('15s', 15), ('1m', 60)])
+def test_rate_delay(text, seconds):
+    assert config.from_env(dict(POD, CP_METRICS_COLLECTOR_RATE_DELAY=text)).rate_delay == seconds

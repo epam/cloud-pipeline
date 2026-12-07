@@ -17,8 +17,8 @@ import requests
 
 from metrics_collector.collector import Collector
 
-from conftest import (CONTROL_PLANE_1_37, FakeResponse, WORKER_1_37, find_docs, load_json, root_filesystems,
-                      summary_name)
+from conftest import (AFTER_RECORDINGS, CONTROL_PLANE_1_37, FakeResponse, WORKER_1_37, find_docs, load_json,
+                      root_filesystems, summary_name)
 
 
 class FakeKube:
@@ -81,13 +81,13 @@ def _collector(cluster, clock=None):
 
 def test_two_batches(cluster):
     collector, kubelets, writer = _collector(cluster)
-    first = collector.collect(1795177230)
+    first = collector.collect(AFTER_RECORDINGS)
     kubelets.scrape = 2
-    second = collector.collect(1795177260)
+    second = collector.collect(AFTER_RECORDINGS + 30)
     collector.close()
     assert first.nodes == second.nodes == len(cluster.nodes)
     assert second.scraped == len(cluster.nodes) and second.rejected == 0
-    assert [epoch for epoch, _ in writer.batches] == [1795177230, 1795177260]
+    assert [epoch for epoch, _ in writer.batches] == [AFTER_RECORDINGS, AFTER_RECORDINGS + 30]
     _, docs = writer.batches[1]
     assert second.documents == len(docs)
     for node in cluster.nodes:

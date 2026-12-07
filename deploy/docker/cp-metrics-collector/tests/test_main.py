@@ -147,3 +147,19 @@ def test_healthz_endpoint():
 def test_main_reports_a_configuration_error(capsys):
     assert main.main({}) == 2
     assert 'Configuration error' in capsys.readouterr().err
+
+
+def test_main_gives_the_collector_its_rate_delay(monkeypatch):
+    class Built(Exception):
+        pass
+
+    seen = {}
+
+    def collector(**kwargs):
+        seen.update(kwargs)
+        raise Built()
+
+    monkeypatch.setattr(main, 'Collector', collector)
+    with pytest.raises(Built):
+        main.main({'KUBERNETES_SERVICE_HOST': 'h', 'CP_METRICS_COLLECTOR_RATE_DELAY': '15s'})
+    assert seen['rate_delay'] == 15

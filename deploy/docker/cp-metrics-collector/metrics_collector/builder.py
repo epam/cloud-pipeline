@@ -321,44 +321,91 @@ def _build_pod(sets, pod_stats, common, pods, namespaces, image_device):
         sets[container_key(namespace, name, container_name)] = container_set
 
 
+@dataclass
+class _Counters:
+    start_time: object
+    # {metric: [(nanoseconds, value)]}: where the last rate ended, then the stats read after it.
+    points: dict
+
+
+def _interpolate(points, time):
+    for (time_0, value_0), (time_1, value_1) in zip(points, points[1:]):
+        if time_0 < time <= time_1:
+            return value_0 + (value_1 - value_0) * (time - time_0) // (time_1 - time_0)
+    raise ValueError('No points around %s' % time)
+
+
+def _advance(points, sample, target):
+    """(the points to keep, the (elapsed ns, delta) of the rate to write or None).
+
+    `points` starts where the last rate ended. The rate ends at `target`, interpolated between the
+    stats read before and after it. Where the stats are all older than `target`, or all newer (a node
+    whose clock is ahead of the collector's), the rate is between the stats, as heapster's was.
+    """
+    if not points:
+        return [sample], None
+    if sample[0] > points[-1][0]:
+        if sample[1] < points[-1][1]:
+            return [sample], None
+        points = points + [sample]
+    start, latest = points[0], points[-1]
+    if start[0] < target <= latest[0]:
+        end = (target, _interpolate(points, target))
+        return [end] + [point for point in points if point[0] > target], (end[0] - start[0], end[1] - start[1])
+    if start[0] < latest[0]:
+        return [latest], (latest[0] - start[0], latest[1] - start[1])
+    return points, None
+
+
 class RateCalculator:
-    """heapster's rate calculator: rates of the cumulative metrics between two consecutive batches.
+    """Rates of the cumulative metrics, one per batch, on the batches' regular grid.
+
+    heapster divided a counter's change between two batches by the time between the two stats it
+    had read. The kubelet's cAdvisor refreshes a container's stats every 10 to 20 s (10 s with up to
+    100% jitter), so at a 30 s resolution those intervals ran from about 12 to 48 s, while the
+    readers take plain averages of the rates (Elasticsearch `avg`), a short interval weighing as
+    much as a long one: a bursty pod's 30-minute network average was 10% or more off what its
+    counters had counted, in heapster as here. So a counter is interpolated linearly at `delay`
+    seconds before the batch's time, between the stats read before and after that moment, and the
+    rate is its change since the previous batch's point: every rate covers one resolution, and an
+    average of rates is the counter's change over that time. Where the latest stats are older than
+    that moment, the rate ends at them, and the next one starts there: no change is counted twice
+    or lost. The moment is on the collector's clock and the stats' times on the node's: where the
+    node's clock is ahead by more than the scrape offset, its stats are newer than the moment, and
+    its rates are heapster's, between the two stats.
 
     `cpu/usage_rate` is in whole millicores (`1000 * nanoseconds / nanoseconds`, an integer
-    division), the others in units per second. No rate on a set's first scrape, nor when its start
-    time changed, nor when a counter went down.
+    division), the others in units per second. No rate on a set's first batch, nor when its start
+    time changed, nor when a counter went down, nor after a batch that did not have the set.
     """
 
-    def __init__(self):
+    def __init__(self, delay=20):
+        self._delay = int(delay * 10 ** 9)
         self._previous = {}
 
-    def process(self, sets):
+    def process(self, sets, epoch_seconds):
+        target = int(epoch_seconds * 10 ** 9) - self._delay
+        state = {}
         for key, current in sets.items():
             previous = self._previous.get(key)
-            if previous is None or previous.start_time != current.start_time:
-                continue
+            if previous is not None and previous.start_time != current.start_time:
+                previous = None
+            counters = _Counters(start_time=current.start_time, points={})
             for name, rate_name in CUMULATIVE_RATES.items():
-                if name not in current.values or name not in previous.values:
+                value, time = current.values.get(name), current.stat_times.get(name)
+                if value is None or time is None:
                     continue
-                current_time = current.stat_times.get(name)
-                previous_time = previous.stat_times.get(name)
-                if current_time is None or previous_time is None or current_time <= previous_time:
+                points, rate = _advance(previous.points.get(name) if previous else None, (time, value), target)
+                counters.points[name] = points
+                if rate is None:
                     continue
-                delta = current.values[name] - previous.values[name]
-                if delta < 0:
-                    continue
-                elapsed = current_time - previous_time
+                elapsed, delta = rate
                 if name == 'cpu/usage':
                     current.values[rate_name] = 1000 * delta // elapsed
                 else:
                     current.values[rate_name] = 1e9 * delta / elapsed
-        self._previous = {
-            key: MetricSet(labels={}, start_time=metric_set.start_time,
-                           values={name: metric_set.values[name]
-                                   for name in CUMULATIVE_RATES if name in metric_set.values},
-                           stat_times=dict(metric_set.stat_times))
-            for key, metric_set in sets.items()
-        }
+            state[key] = counters
+        self._previous = state
 
 
 def aggregate(sets):
