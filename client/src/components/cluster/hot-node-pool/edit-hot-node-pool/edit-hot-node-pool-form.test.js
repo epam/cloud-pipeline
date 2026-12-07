@@ -432,6 +432,33 @@ test('renders all three section headers', () => {
   expect(screen.getByText('Filters')).toBeInTheDocument();
 });
 
+// The order is the whole point of the row group: a later edit to this JSX must not reshuffle it.
+function labelPositions (labels) {
+  const spans = Array.from(document.querySelectorAll('span'));
+  return labels.map(l => spans.findIndex(span => span.textContent === l));
+}
+
+test('Configuration runs Autoscaled, Region, Instance Type, Nodes count, Price type', () => {
+  renderForm();
+  const positions = labelPositions([
+    'Autoscaled:', 'Region:', 'Instance Type:', 'Nodes count:', 'Price type:', 'Disk:'
+  ]);
+  expect(positions).not.toContain(-1);
+  expect(positions).toEqual([...positions].sort((a, b) => a - b));
+});
+
+test('a future-dated pool keeps that order with Autoscaled gone', () => {
+  renderForm({
+    allowedModes: ['FUTURE_DATED'],
+    values: baseValues({mode: MODE_FUTURE_DATED, spot: 'ON_DEMAND'})
+  });
+  const positions = labelPositions([
+    'Region:', 'Instance Type:', 'Nodes count:', 'Price type:', 'Disk:'
+  ]);
+  expect(positions).not.toContain(-1);
+  expect(positions).toEqual([...positions].sort((a, b) => a - b));
+});
+
 test('when not autoscaled, Nodes count shows and the autoscale-only rows are absent', () => {
   renderForm({values: baseValues({autoscaled: false})});
   expect(screen.getByText('Nodes count:')).toBeInTheDocument();

@@ -66,6 +66,7 @@ export function sortByInstanceTypeName (items, nameOf) {
 }
 
 // Ascending by core count, the name as tie-break; an item with no positive core count sorts last.
+// The tie-break collates as `sortByInstanceTypeName` does, locale pinned for the same reason.
 export function sortByCoreCount (items, coresOf, nameOf) {
   const hasCores = (item) => {
     const cores = Number(coresOf(item));
@@ -344,9 +345,9 @@ export function isValidMlBlockDurationDays (days) {
   return value <= ML_BLOCK_MAX_DURATION_DAYS && value % ML_BLOCK_SEVEN_DAY_STEP_DAYS === 0;
 }
 
-// The nearest valid duration below and above `days`, either `undefined` where none exists -
-// the two values a rejected duration offers as one-click fixes. `ceil - 1` and `floor + 1` so a
-// fractional value keeps the whole days either side of it: 2.5 gives 2 and 3, not 1 and 4.
+// The nearest valid duration below and above `days`, either `undefined` where none exists.
+// `ceil - 1` and `floor + 1` so a fraction keeps the whole days either side of it: 2.5 gives 2
+// and 3.
 export function getMlBlockDurationSuggestions (days) {
   const value = Number(days);
   if (!Number.isFinite(value)) {

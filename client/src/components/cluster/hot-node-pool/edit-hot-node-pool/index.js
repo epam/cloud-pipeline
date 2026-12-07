@@ -30,6 +30,7 @@ import {
   buildRunOwnerFilter,
   formatJson,
   getReservationDisplayInstanceCount,
+  getReservationMinNodeCount,
   getCapacityReservationStatus,
   canSearchCapacityBlockOfferings,
   buildCapacityBlockOfferingRequest,
@@ -956,6 +957,9 @@ class EditHotNodePool extends React.Component {
       case 'region':
         this.onRegionChange(value);
         return;
+      case 'instanceType':
+        this.onInstanceTypeChange(value);
+        return;
       case 'mlBlockCandidates':
         this.onMlBlockCandidatesChange(value);
         return;
@@ -1149,6 +1153,21 @@ class EditHotNodePool extends React.Component {
         instanceType: undefined,
         count: undefined
       });
+    }
+    this.setState(newState, this.onChange);
+  };
+
+  // A future-dated pool's count has to clear the vCPU floor, so every type change resets it to
+  // the floor for the type just picked: a count worked out for another type is not a size to keep.
+  onInstanceTypeChange = (value) => {
+    const {touched, mode, allowedInstanceTypes, isExistingReservation} = this.state;
+    const newState = {
+      instanceType: value,
+      touched: {...touched, instanceType: true}
+    };
+    if (mode === MODE_FUTURE_DATED && !isExistingReservation && value) {
+      newState.count = getReservationMinNodeCount(value, allowedInstanceTypes);
+      newState.touched = {...newState.touched, count: true};
     }
     this.setState(newState, this.onChange);
   };

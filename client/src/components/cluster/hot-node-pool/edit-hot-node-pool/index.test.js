@@ -412,6 +412,135 @@ test('Default-mode regression: Price type stays Spot and stays enabled', async (
   expect(within(row('Price type:')).getByText('Spot')).toBeInTheDocument();
 });
 
+describe('picking an instance type sets the future-dated count to its floor', () => {
+  // c5.large's 2 vCPU puts the floor at ceil(32 / 2) = 16; c5.9xlarge clears 32 on one node.
+  // westeurope sells neither, so moving to it clears the type the count was set for.
+  const withVcpu = (call) => (/regionId=2/.test(call.path)
+    ? {
+      'cluster.allowed.instance.types': [
+        {sku: 's3', name: 'm5.xlarge', instanceFamily: 'General purpose', vcpu: 4}
+      ],
+      'cluster.allowed.price.types': ['ON_DEMAND']
+    }
+    : {
+      'cluster.allowed.instance.types': [
+        {sku: 's1', name: 'c5.large', instanceFamily: 'Compute optimized', vcpu: 2},
+        {sku: 's2', name: 'c5.9xlarge', instanceFamily: 'Compute optimized', vcpu: 36}
+      ],
+      'cluster.allowed.price.types': ['ON_DEMAND']
+    });
+
+  const nodesCount = () => within(row('Nodes count:')).getByRole('textbox');
+
+  async function selectRegion (api, name) {
+    const callsBefore = api.calls
+      .filter(c => /cluster\/instance\/allowed/.test(c.path)).length;
+    await click(within(row('Region:')).getByRole('combobox'));
+    await click(screen.getByText(name));
+    await waitFor(() => {
+      const callsAfter = api.calls
+        .filter(c => /cluster\/instance\/allowed/.test(c.path)).length;
+      expect(callsAfter).toBeGreaterThan(callsBefore);
+    });
+    await flushPromises();
+    await waitFor(() => {
+      const select = within(row('Instance Type:')).getByRole('combobox').closest('.ant-select');
+      expect(select).not.toHaveClass('ant-select-disabled');
+    });
+  }
+
+  async function selectInstanceType (name) {
+    await click(within(row('Instance Type:')).getByRole('combobox'));
+    await click(screen.getByText(name));
+  }
+
+  it('sets it to the chosen type\'s floor', async () => {
+    const {api} = await renderPool({allowedModes: ['FUTURE_DATED']}, withVcpu);
+    await selectRegion(api, 'eu-central-1');
+
+    await selectInstanceType('c5.large');
+
+    expect(nodesCount()).toHaveValue('16');
+  });
+
+  it('sets 1 where one node of the type already clears the floor', async () => {
+    const {api} = await renderPool({allowedModes: ['FUTURE_DATED']}, withVcpu);
+    await selectRegion(api, 'eu-central-1');
+
+    await selectInstanceType('c5.9xlarge');
+
+    expect(nodesCount()).toHaveValue('1');
+  });
+
+  it('resets it on a later type change, rather than carrying the first floor over', async () => {
+    const {api} = await renderPool({allowedModes: ['FUTURE_DATED']}, withVcpu);
+    await selectRegion(api, 'eu-central-1');
+
+    await selectInstanceType('c5.9xlarge');
+    await selectInstanceType('c5.large');
+
+    expect(nodesCount()).toHaveValue('16');
+  });
+
+  it('lowers it again where the new type needs fewer nodes', async () => {
+    const {api} = await renderPool({allowedModes: ['FUTURE_DATED']}, withVcpu);
+    await selectRegion(api, 'eu-central-1');
+
+    await selectInstanceType('c5.large');
+    await selectInstanceType('c5.9xlarge');
+
+    // 16 nodes of a 36-vCPU type clears the floor, so nothing would have reported it.
+    expect(nodesCount()).toHaveValue('1');
+  });
+
+  it('replaces a count the user typed, since it was worked out for the previous type',
+    async () => {
+      const {api} = await renderPool({allowedModes: ['FUTURE_DATED']}, withVcpu);
+      await selectRegion(api, 'eu-central-1');
+      await selectInstanceType('c5.9xlarge');
+
+      await change(nodesCount(), '4');
+      await selectInstanceType('c5.large');
+
+      expect(nodesCount()).toHaveValue('16');
+    });
+
+  it('keeps a short count the user typed until the type changes, and reports it', async () => {
+    const {api} = await renderPool({allowedModes: ['FUTURE_DATED']}, withVcpu);
+    await selectRegion(api, 'eu-central-1');
+    await selectInstanceType('c5.large');
+
+    await change(nodesCount(), '4');
+
+    expect(nodesCount()).toHaveValue('4');
+    expect(screen.getByText(
+      '4 nodes of c5.large (2 vCPU) reserve 8 vCPU; at least 32 are required. ' +
+      'Minimum node count is 16.'
+    )).toBeInTheDocument();
+  });
+
+  it('sets it again after a region change drops the type it was set for', async () => {
+    const {api} = await renderPool({allowedModes: ['FUTURE_DATED']}, withVcpu);
+    await selectRegion(api, 'eu-central-1');
+    await selectInstanceType('c5.large');
+
+    await selectRegion(api, 'westeurope');
+    // m5.xlarge's 4 vCPU puts the floor at 8, where the dropped c5.large left 16.
+    await selectInstanceType('m5.xlarge');
+
+    expect(nodesCount()).toHaveValue('8');
+  });
+
+  it('leaves the count alone in Default mode, which has no floor', async () => {
+    const {api} = await renderPool({allowedModes: ['DEFAULT']}, withVcpu);
+    await selectRegion(api, 'eu-central-1');
+
+    await selectInstanceType('c5.large');
+
+    expect(nodesCount()).toHaveValue('');
+  });
+});
+
 // A forced-mode create never fires `onPoolKindChange` for mode, so `updateInstanceTypes`'s
 // auto-pick is the only thing setting `spot` - and it must skip SPOT.
 test('a forced-future-dated create never auto-selects the Spot price type', async () => {

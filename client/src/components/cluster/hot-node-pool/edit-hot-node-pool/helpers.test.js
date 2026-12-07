@@ -482,6 +482,18 @@ describe('sortByCoreCount', () => {
     expect(sortByCoreCount(items, coresOf, nameOf).map(nameOf)).toEqual(['a', 'b']);
   });
 
+  it('compares a tie-break name\'s size as a number, not character by character', () => {
+    const items = [{name: 'm5.12xlarge', cores: 4}, {name: 'm5.2xlarge', cores: 4}];
+    expect(sortByCoreCount(items, coresOf, nameOf).map(nameOf))
+      .toEqual(['m5.2xlarge', 'm5.12xlarge']);
+  });
+
+  it('tie-breaks an item with no name, rather than throwing on it', () => {
+    const items = [{name: 'a', cores: 4}, {cores: 4}];
+    expect(sortByCoreCount(items, coresOf, nameOf).map(nameOf))
+      .toEqual([undefined, 'a']);
+  });
+
   it('puts an item with no positive core count last, ahead of nothing', () => {
     const items = [
       {name: 'b', cores: 4}, {name: 'zero', cores: 0}, {name: 'a', cores: 2},
