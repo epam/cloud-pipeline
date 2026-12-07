@@ -27,8 +27,8 @@ spec:
         - name: cp-storage-async-task-service
           image: ${CP_DOCKER_DIST_SRV}lifescience/cloud-pipeline:storage-async-task-service-$CP_VERSION
           imagePullPolicy: "Always"
-          # The service mounts NFS shares itself, and `mount` needs CAP_SYS_ADMIN. cp-dav and
-          # cp-share-srv are privileged for the same reason.
+          # The service mounts NFS shares itself, and `mount` needs CAP_SYS_ADMIN. cp-dav is
+          # privileged for the same reason.
           securityContext:
             privileged: true
           command: ["/start.sh"]

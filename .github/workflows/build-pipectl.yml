@@ -188,11 +188,6 @@ jobs:
             needs_dist_url: true
             tag: vm-monitor-$DOCKERS_VERSION
 
-          - service: cp-share-srv
-            context: cp-share-srv
-            needs_dist_url: true
-            tag: share-srv-$DOCKERS_VERSION
-
           - service: cp-billing-srv
             context: cp-billing-srv
             needs_dist_url: true

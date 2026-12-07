@@ -59,7 +59,7 @@ There are two scans:
 
 | Property | Deployment variable | Default in the deployment | |
 |---|---|---|---|
-| `monitor.cert.scan.folders` | `CP_VM_MONITOR_PKI_PATH`, `CP_SHARE_SRV_CERT_DIR`, `CP_EDGE_CERT_DIR`, `CP_DOCKER_CERT_DIR`, `CP_IDP_CERT_DIR`, `CP_GITLAB_CERT_DIR`, `CP_API_SRV_CERT_DIR`, `CP_COMMON_CERT_DIR`, `CP_VM_KUBE_PKI_PATH` | the platform's PKI folders, e.g. `/opt/common/pki`, and `/etc/kubernetes/pki` | the folders to scan |
+| `monitor.cert.scan.folders` | `CP_VM_MONITOR_PKI_PATH`, `CP_EDGE_CERT_DIR`, `CP_DOCKER_CERT_DIR`, `CP_IDP_CERT_DIR`, `CP_GITLAB_CERT_DIR`, `CP_API_SRV_CERT_DIR`, `CP_COMMON_CERT_DIR`, `CP_VM_KUBE_PKI_PATH` | the platform's PKI folders, e.g. `/opt/common/pki`, and `/etc/kubernetes/pki` | the folders to scan |
 | `monitor.cert.file.masks` | `CP_VM_MONITOR_PKI_MASKS` | `pem,crt,cer` | the endings of the certificate file names |
 | `monitor.cert.expiration.notification.days` | `CP_VM_MONITOR_PKI_EXPIRATION_DAYS` | `7` (set by the installer) | how many days before its expiration a certificate is reported |
 | `monitor.cert.schedule.cron` | `CP_VM_MONITOR_PKI_MONITORING_CRON` | `0 0 0 ? * *`: every day at 00:00, in the time zone of the service | the schedule of the full scan |

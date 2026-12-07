@@ -244,17 +244,12 @@ CP_DRIVE_MAPPING_KUBE_NODE_NAME=${CP_DRIVE_MAPPING_KUBE_NODE_NAME:-$KUBE_MASTER_
 print_info "-> Assigning cloud-pipeline/cp-dav to $CP_DRIVE_MAPPING_KUBE_NODE_NAME"
 kubectl label nodes "$CP_DRIVE_MAPPING_KUBE_NODE_NAME" cloud-pipeline/cp-dav="true" --overwrite
 
-# Allow to schedule Share service to the master
-CP_SHARE_SRV_KUBE_NODE_NAME=${CP_SHARE_SRV_KUBE_NODE_NAME:-$KUBE_MASTER_NODE_NAME}
-print_info "-> Assigning cloud-pipeline/cp-share-srv to $CP_SHARE_SRV_KUBE_NODE_NAME"
-kubectl label nodes "$CP_SHARE_SRV_KUBE_NODE_NAME" cloud-pipeline/cp-share-srv="true" --overwrite
-
 # Allow to schedule Billing service to the master
 CP_BILLING_SRV_KUBE_NODE_NAME=${CP_BILLING_SRV_KUBE_NODE_NAME:-$KUBE_MASTER_NODE_NAME}
-print_info "-> Assigning cloud-pipeline/cp-billing-srv to $CP_SHARE_SRV_KUBE_NODE_NAME"
+print_info "-> Assigning cloud-pipeline/cp-billing-srv to $CP_BILLING_SRV_KUBE_NODE_NAME"
 kubectl label nodes "$CP_BILLING_SRV_KUBE_NODE_NAME" cloud-pipeline/cp-billing-srv="true" --overwrite
 
-# Allow to schedule Share service to the master
+# Allow to schedule Tinyproxy to the master
 CP_TP_KUBE_NODE_NAME=${CP_TP_KUBE_NODE_NAME:-$KUBE_MASTER_NODE_NAME}
 print_info "-> Assigning cloud-pipeline/cp-tinyproxy to $CP_TP_KUBE_NODE_NAME"
 kubectl label nodes "$CP_TP_KUBE_NODE_NAME" cloud-pipeline/cp-tinyproxy="true" --overwrite
@@ -1228,64 +1223,6 @@ if is_service_requested cp-dav; then
         CP_INSTALL_SUMMARY="$CP_INSTALL_SUMMARY\nDrive Mapping (internal):      http://${CP_DAV_INTERNAL_HOST}:${CP_DAV_INTERNAL_PORT}/${CP_DAV_URL_PATH}"
         CP_INSTALL_SUMMARY="$CP_INSTALL_SUMMARY\nDrive Mapping (external):      ${CP_DAV_EXTERNAL_MAPPING_URL}"
         CP_INSTALL_SUMMARY="$CP_INSTALL_SUMMARY\nDrive Mapping Auth (external): ${CP_DAV_EXTERNAL_AUTH_URL}"
-    fi
-    echo
-fi
-
-# Share Service
-if is_service_requested cp-share-srv; then
-    print_ok "[Starting Share Service deployment]"
-
-    print_info "-> Deleting existing instance of Share Service"
-    delete_deployment_and_service   "cp-share-srv" \
-                                    "/opt/share-srv"
-    if is_install_requested; then
-        generate_ssl_sso_certificates   "Share" \
-                                        "${CP_SHARE_SRV_CERT_DIR}" \
-                                        "${CP_SHARE_SRV_EXTERNAL_HOST}" \
-                                        "${CP_SHARE_SRV_INTERNAL_HOST}" \
-                                        "share"
-
-        configure_idp_metadata  "Share" \
-                                "${CP_SHARE_SRV_FED_META_DIR}/cp-share-srv-fed-meta.xml" \
-                                "${CP_IDP_EXTERNAL_HOST}" \
-                                "${CP_IDP_EXTERNAL_PORT}" \
-                                "${CP_IDP_INTERNAL_HOST}" \
-                                "${CP_IDP_INTERNAL_PORT}" \
-                                "${CP_SHARE_SRV_EXTERNAL_HOST}" \
-                                "${CP_SHARE_SRV_EXTERNAL_PORT}" \
-                                "${CP_SHARE_SRV_CERT_DIR}" \
-                                "proxy"
-
-        print_info "-> Deploying Share Service service"
-
-        set_kube_service_external_ip CP_SHARE_SRV_SVC_EXTERNAL_IP_LIST \
-                                     CP_SHARE_SRV_NODE_IP \
-                                     CP_SHARE_SRV_KUBE_NODE_NAME \
-                                     "cloud-pipeline/cp-share-srv"
-        if [ $? -ne 0 ]; then
-            print_err "$CP_KUBE_SERVICES_TYPE services mode type is set, but set_kube_service_external_ip failed for cp-share-srv"
-            exit 1
-        fi
-
-        create_kube_resource $K8S_SPECS_HOME/cp-share-srv/cp-share-srv-dpl.yaml
-        create_kube_resource $K8S_SPECS_HOME/cp-share-srv/cp-share-srv-svc.yaml --svc
-        expose_cluster_port "cp-share-srv" \
-                            "${CP_SHARE_SRV_EXTERNAL_PORT}" \
-                            "8080"
-        register_svc_custom_names_in_cluster "cp-share-srv" "$CP_SHARE_SRV_EXTERNAL_HOST"
-
-        print_info "-> Waiting for Share Service to initialize"
-        wait_for_deployment "cp-share-srv"
-
-        CP_INSTALL_SUMMARY="$CP_INSTALL_SUMMARY\nShare Service: deployed"
-
-        print_info "-> Registering Share Service in API"
-        # Copy Share service metadata to API sso folder
-        cp "${CP_SHARE_SRV_FED_META_DIR}/cp-share-srv-fed-meta.xml" "${CP_API_SRV_FED_META_DIR}/cp-share-srv-fed-meta.xml"
-        api_register_share_service
-
-        CP_INSTALL_SUMMARY="$CP_INSTALL_SUMMARY\ncp-share-srv: https://$CP_SHARE_SRV_EXTERNAL_HOST:$CP_SHARE_SRV_EXTERNAL_PORT/proxy/"
     fi
     echo
 fi
