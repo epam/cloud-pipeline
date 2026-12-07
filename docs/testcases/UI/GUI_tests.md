@@ -125,7 +125,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**4591_4**](Cluster_nodes/Hot_node_pools/4591/4591_4.md) | Pool AMI and launch configuration as JSON | |
 | [**4591_5**](Cluster_nodes/Hot_node_pools/4591/4591_5.md) | [MANUAL] Node pool Mode field follows the creator's role | |
 | [**4591_6**](Cluster_nodes/Hot_node_pools/4591/4591_6.md) | [MANUAL] [Negative] A refused pool save keeps the form and reports the reason | |
-| [**4591_7**](Cluster_nodes/Hot_node_pools/4591/4591_7.md) | [MANUAL] Instance Type options sorted by vCPU count | |
+| [**4591_7**](Cluster_nodes/Hot_node_pools/4591/4591_7.md) | [MANUAL] Instance Type options: the main select by vCPU count, the ML Block candidate by name | |
 | [**4591_8**](Cluster_nodes/Hot_node_pools/4591/4591_8.md) | [MANUAL] Reservation window calendars enforce the provider's date limits | |
 | [**4591_9**](Cluster_nodes/Hot_node_pools/4591/4591_9.md) | [MANUAL] A future-dated pool's minimum node count | |
 | [**4591_10**](Cluster_nodes/Hot_node_pools/4591/4591_10.md) | [MANUAL] [Negative] The ML Block capacity-block duration rule, with suggestion links | |
