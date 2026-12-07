@@ -116,7 +116,6 @@ const mlBlockValues = (overrides = {}) => {
     instanceType: offering.instanceType,
     count: offering.instanceCount,
     commitmentStart: inDays(1),
-    commitmentEnd: inDays(10),
     commitmentDurationDays: 1,
     mlBlockCandidates: [{id: 1, instanceType: offering.instanceType, instanceCount: 4}],
     mlBlockOfferingsByCandidate: offeringsByCandidate(1, [offering]),
@@ -188,7 +187,6 @@ describe('buildCapacityBlockOfferingRequest', () => {
     return {
       region: 2,
       commitmentStart: inDays(1),
-      commitmentEnd: inDays(10),
       commitmentDurationDays: 1,
       mlBlockCandidates: [{id: 1, instanceType: 'p5.48xlarge', instanceCount: 4}],
       ...overrides
@@ -216,51 +214,38 @@ describe('buildCapacityBlockOfferingRequest', () => {
     expect(request.capacityDurationHours).toBe(72);
   });
 
-  it('sends the chosen start day at its start of day and the end day at its end of day',
-    () => {
-      const request = buildCapacityBlockOfferingRequest(values({
-        commitmentStart: '2026-11-26',
-        commitmentEnd: '2026-11-30'
-      }));
-      expect(request.startDateRange).toBe('2026-11-26 00:00:00.000');
-      expect(request.endDateRange).toBe('2026-11-30 23:59:59.999');
-    });
-
-  it('omits endDateRange when commitmentEnd is empty', () => {
-    const request = buildCapacityBlockOfferingRequest(values({commitmentEnd: undefined}));
-    expect(Object.keys(request)).not.toContain('endDateRange');
+  it('sends the chosen start day at its start of day', () => {
+    const request = buildCapacityBlockOfferingRequest(values({commitmentStart: '2026-11-26'}));
+    expect(request.startDateRange).toBe('2026-11-26 00:00:00.000');
   });
 
-  it('omits endDateRange when commitmentEnd does not parse', () => {
-    const request = buildCapacityBlockOfferingRequest(values({commitmentEnd: 'not-a-date'}));
+  // An end limit finds no extra capacity, so the request never carries one.
+  it('never sends endDateRange, even when the values carry a commitmentEnd', () => {
+    const request = buildCapacityBlockOfferingRequest(values({commitmentEnd: inDays(10)}));
     expect(Object.keys(request)).not.toContain('endDateRange');
   });
 
   // The harness pins the zone to UTC, where the viewer's day and its UTC instant coincide,
-  // so these set a real offset.
+  // so this sets a real offset.
   describe('the picked day converts to its true UTC instant, not a literal UTC reading', () => {
     afterEach(() => {
       moment.tz.setDefault('UTC');
     });
 
-    it('sends a viewer-at-UTC+3 day as that day\'s own UTC-shifted start and end', () => {
+    it('sends a viewer-at-UTC+3 day as that day\'s own UTC-shifted start', () => {
       moment.tz.setDefault('Etc/GMT-3');
       const request = buildCapacityBlockOfferingRequest(values({
-        commitmentStart: '2026-12-21',
-        commitmentEnd: '2026-12-21'
+        commitmentStart: '2026-12-21'
       }));
       expect(request.startDateRange).toBe('2026-12-20 21:00:00.000');
-      expect(request.endDateRange).toBe('2026-12-21 20:59:59.999');
     });
 
-    it('sends a viewer-at-UTC-8 day as that day\'s own UTC-shifted start and end', () => {
+    it('sends a viewer-at-UTC-8 day as that day\'s own UTC-shifted start', () => {
       moment.tz.setDefault('Etc/GMT+8');
       const request = buildCapacityBlockOfferingRequest(values({
-        commitmentStart: '2026-12-21',
-        commitmentEnd: '2026-12-21'
+        commitmentStart: '2026-12-21'
       }));
       expect(request.startDateRange).toBe('2026-12-21 08:00:00.000');
-      expect(request.endDateRange).toBe('2026-12-22 07:59:59.999');
     });
   });
 });
@@ -314,20 +299,14 @@ describe('canSearchCapacityBlockOfferings', () => {
     expect(canSearchCapacityBlockOfferings(values({mlBlockCandidates: []}))).toBe(false);
   });
 
-  it('is true with Search until after Search from', () => {
-    expect(canSearchCapacityBlockOfferings(values({commitmentEnd: inDays(5)}))).toBe(true);
-  });
-
-  it('is false with Search until before Search from', () => {
-    expect(canSearchCapacityBlockOfferings(values({
-      commitmentStart: inDays(5),
-      commitmentEnd: inDays(2)
-    }))).toBe(false);
-  });
-
-  it('is false with an invalid Search until', () => {
-    expect(canSearchCapacityBlockOfferings(values({commitmentEnd: 'not-a-date'}))).toBe(false);
-  });
+  // The form no longer carries a Search until field for ML Block; a leftover value in the
+  // state must not affect whether a search is allowed.
+  it.each([inDays(5), inDays(-5), 'not-a-date'])(
+    'ignores commitmentEnd entirely (%s)',
+    (commitmentEnd) => {
+      expect(canSearchCapacityBlockOfferings(values({commitmentEnd}))).toBe(true);
+    }
+  );
 
   // The backend owns these limits and reports them on each candidate row.
   it.each([
@@ -947,9 +926,10 @@ describe('getValidationErrors', () => {
         });
       });
 
-    // The search never needs an end of window, and the purchase carries the offering's own.
-    it('Search until is optional: the form is valid and the search omits endDateRange', () => {
-      const values = mlBlockValues({commitmentEnd: undefined});
+    // The form carries no Search until field for ML Block; the search never needs an end
+    // of window, and the purchase carries the offering's own.
+    it('never reports a commitmentEnd error, and the search omits endDateRange', () => {
+      const values = mlBlockValues({commitmentEnd: inDays(5)});
       const {valid, errors} = getValidationErrors(values);
       expect(errors.commitmentEnd).toBeUndefined();
       expect(valid).toBe(true);
@@ -957,14 +937,15 @@ describe('getValidationErrors', () => {
       expect(Object.keys(request)).not.toContain('endDateRange');
     });
 
-    it('when given, still requires the end date to be after the start date', () => {
-      const {errors} = getValidationErrors(mlBlockValues({
-        commitmentStart: inDays(10),
-        commitmentEnd: inDays(5)
-      }));
-      expect(errors.commitmentEnd)
-        .toBe('Search until date should be after the search from date');
-    });
+    // A leftover value from Future dated must not resurrect the end-after-start rule.
+    it('never reports a commitmentEnd error even where the leftover end is before the start',
+      () => {
+        const {errors} = getValidationErrors(mlBlockValues({
+          commitmentStart: inDays(10),
+          commitmentEnd: inDays(5)
+        }));
+        expect(errors.commitmentEnd).toBeUndefined();
+      });
 
     it('accepts the 1-day duration floor', () => {
       expect(getValidationErrors(mlBlockValues({commitmentDurationDays: 1}))
@@ -981,15 +962,15 @@ describe('getValidationErrors', () => {
         .errors.commitmentDurationDays).toBe('Duration should be a whole number of days');
     });
 
-    it('rejects a duration that does not fit between the search-from and search-until dates',
+    // The window-fit rule belongs to future-dated's own end date; ML Block has none to fit.
+    it('never applies the window-fit rule, even with a leftover end shorter than the duration',
       () => {
         const {errors} = getValidationErrors(mlBlockValues({
           commitmentStart: inDays(1),
           commitmentEnd: inDays(2),
           commitmentDurationDays: 5
         }));
-        expect(errors.commitmentDurationDays)
-          .toBe('Duration should fit between "Search from" and "Search until"');
+        expect(errors.commitmentDurationDays).toBeUndefined();
       });
 
     it('requires at least one complete candidate', () => {

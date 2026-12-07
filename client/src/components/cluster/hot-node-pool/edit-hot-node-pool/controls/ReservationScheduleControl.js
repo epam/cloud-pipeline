@@ -161,26 +161,30 @@ function ReservationScheduleControl ({
           </div>
         )
       }
-      <div className={styles.formRow}>
-        <span className={styles.label}>Search until:</span>
-        <DatePicker
-          format={COMMITMENT_DATE_ONLY_FORMAT}
-          placeholder="End date"
-          className={classNames(styles.formItem, styles.small)}
-          disabled={disabled}
-          value={
-            end
-              ? moment(toDisplayDay(end), COMMITMENT_DATE_ONLY_FORMAT, true)
-              : undefined
-          }
-          onChange={date => onChangeEnd(
-            date ? date.format(COMMITMENT_DATE_ONLY_FORMAT) : undefined
-          )}
-        />
-        <HintControl hint={endHint} />
-      </div>
       {
-        endError && touched && (
+        mode !== MODE_ML_BLOCK && (
+          <div className={styles.formRow}>
+            <span className={styles.label}>Search until:</span>
+            <DatePicker
+              format={COMMITMENT_DATE_ONLY_FORMAT}
+              placeholder="End date"
+              className={classNames(styles.formItem, styles.small)}
+              disabled={disabled}
+              value={
+                end
+                  ? moment(toDisplayDay(end), COMMITMENT_DATE_ONLY_FORMAT, true)
+                  : undefined
+              }
+              onChange={date => onChangeEnd(
+                date ? date.format(COMMITMENT_DATE_ONLY_FORMAT) : undefined
+              )}
+            />
+            <HintControl hint={endHint} />
+          </div>
+        )
+      }
+      {
+        mode !== MODE_ML_BLOCK && endError && touched && (
           <div className={classNames(styles.formRow, styles.error, 'cp-error')}>
             {endError}
           </div>

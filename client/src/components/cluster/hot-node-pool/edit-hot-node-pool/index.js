@@ -1038,6 +1038,12 @@ class EditHotNodePool extends React.Component {
           touched: {...newState.touched, instanceType: false, count: false}
         });
       }
+      // A value typed while Future dated must not survive into an ML Block payload: the
+      // control itself no longer offers "Search until" in this mode.
+      if (value === MODE_ML_BLOCK) {
+        newState.commitmentEnd = undefined;
+        newState.touched = {...newState.touched, commitmentEnd: false};
+      }
     }
     this.setState(newState, this.onChange);
   };

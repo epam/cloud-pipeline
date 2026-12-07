@@ -174,11 +174,10 @@ export function buildCapacityBlockOfferingRequest (values) {
   const {
     region,
     commitmentStart,
-    commitmentEnd,
     commitmentDurationDays,
     mlBlockCandidates
   } = values;
-  const request = {
+  return {
     regionId: Number(region),
     resourceType: CAPACITY_BLOCK_RESOURCE_TYPE_INSTANCE,
     candidates: getCompleteMlBlockCandidates(mlBlockCandidates)
@@ -189,11 +188,6 @@ export function buildCapacityBlockOfferingRequest (values) {
     startDateRange: getCommitmentDayStart(commitmentStart).format(COMMITMENT_DATE_TIME_FORMAT),
     capacityDurationHours: Number(commitmentDurationDays) * HOURS_PER_DAY
   };
-  const end = getCommitmentDayEnd(commitmentEnd);
-  if (commitmentEnd && end.isValid()) {
-    request.endDateRange = end.format(COMMITMENT_DATE_TIME_FORMAT);
-  }
-  return request;
 }
 
 // Only what the request needs to be built; the backend checks the rest and its message is
@@ -202,7 +196,6 @@ export function canSearchCapacityBlockOfferings (values) {
   const {
     region,
     commitmentStart,
-    commitmentEnd,
     commitmentDurationDays,
     mlBlockCandidates
   } = values;
@@ -212,12 +205,6 @@ export function canSearchCapacityBlockOfferings (values) {
   const start = getCommitmentDayStart(commitmentStart);
   if (!commitmentStart || !start.isValid()) {
     return false;
-  }
-  if (commitmentEnd) {
-    const end = getCommitmentDayEnd(commitmentEnd);
-    if (!end.isValid() || !end.isAfter(start)) {
-      return false;
-    }
   }
   const durationDays = Number(commitmentDurationDays);
   if (!Number.isInteger(durationDays) || durationDays < MIN_ML_BLOCK_DURATION_DAYS) {
@@ -275,8 +262,8 @@ export function formatCapacityBlockInstanceType (info) {
   return parts.filter(Boolean).join(', ');
 }
 
-// Shared by the future-dated and ML Block rules, which differ only in these three arguments.
-function getCommitmentWindowErrors (values, minDurationDays, leadTime, endRequired = true) {
+// Shared by the future-dated and ML Block rules, which differ only in these options.
+function getCommitmentWindowErrors (values, {minDurationDays, leadTime, endUsed = true} = {}) {
   const {commitmentStart, commitmentEnd, commitmentDurationDays} = values;
   // Checked on the true instants the payload carries, as the backend re-checks them
   // against `DateUtils.nowUTC()`.
@@ -300,14 +287,14 @@ function getCommitmentWindowErrors (values, minDurationDays, leadTime, endRequir
         `${leadTime.min + 1} and ${leadTime.max + 1} days from now`;
     }
   }
-  if (!commitmentEnd) {
-    if (endRequired) {
+  if (endUsed) {
+    if (!commitmentEnd) {
       commitmentEndError = 'Search until date is required';
+    } else if (!end.isValid()) {
+      commitmentEndError = 'Search until date is required';
+    } else if (start.isValid() && !end.isAfter(start)) {
+      commitmentEndError = 'Search until date should be after the search from date';
     }
-  } else if (!end.isValid()) {
-    commitmentEndError = 'Search until date is required';
-  } else if (start.isValid() && !end.isAfter(start)) {
-    commitmentEndError = 'Search until date should be after the search from date';
   }
   if (
     commitmentDurationDays === undefined ||
@@ -323,6 +310,7 @@ function getCommitmentWindowErrors (values, minDurationDays, leadTime, endRequir
     commitmentDurationError = 'Duration should be at least ' +
       `${minDurationDays} day${minDurationDays === 1 ? '' : 's'}`;
   } else if (
+    endUsed &&
     start.isValid() &&
     end.isValid() &&
     end.isAfter(start) &&
@@ -489,9 +477,12 @@ export function getValidationErrors (values) {
     // blocked by fields the form leaves empty (the duration GET never echoes).
     if (!isExistingReservation) {
       ({commitmentStartError, commitmentEndError, commitmentDurationError} =
-        getCommitmentWindowErrors(values, MIN_COMMITMENT_DURATION_DAYS, {
-          min: MIN_RESERVATION_LEAD_DAYS,
-          max: MAX_RESERVATION_LEAD_DAYS
+        getCommitmentWindowErrors(values, {
+          minDurationDays: MIN_COMMITMENT_DURATION_DAYS,
+          leadTime: {
+            min: MIN_RESERVATION_LEAD_DAYS,
+            max: MAX_RESERVATION_LEAD_DAYS
+          }
         }));
     }
     // The backend stores a reservation pool with count 0 until activated, so an existing
@@ -504,7 +495,10 @@ export function getValidationErrors (values) {
   // Nothing about a purchased block is editable.
   if (mode === MODE_ML_BLOCK && !isExistingReservation) {
     ({commitmentStartError, commitmentEndError, commitmentDurationError} =
-      getCommitmentWindowErrors(values, MIN_ML_BLOCK_DURATION_DAYS, undefined, false));
+      getCommitmentWindowErrors(values, {
+        minDurationDays: MIN_ML_BLOCK_DURATION_DAYS,
+        endUsed: false
+      }));
     const candidates = mlBlockCandidates || [];
     const hasIncompleteTypedRow = candidates.some(c =>
       (c.instanceType || '').trim() && !isCompleteMlBlockCandidate(c)

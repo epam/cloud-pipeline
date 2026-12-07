@@ -323,7 +323,7 @@ function EditHotNodePoolForm ({
                 touched.commitmentDurationDays
               }
               startHint={mlBlock ? hints.mlBlockSearchFromHint : hints.searchFromHint}
-              endHint={mlBlock ? hints.mlBlockSearchUntilHint : hints.searchUntilHint}
+              endHint={mlBlock ? undefined : hints.searchUntilHint}
               durationHint={
                 mlBlock ? hints.mlBlockCommitmentDurationHint : hints.commitmentDurationHint
               }

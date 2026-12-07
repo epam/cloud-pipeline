@@ -194,7 +194,7 @@ test('changing Duration calls onChangeDuration', async () => {
   expect(onChangeDuration).toHaveBeenCalledWith(30);
 });
 
-test('the pickers show a day only in ML Block mode too', () => {
+test('the Search from picker shows a day in ML Block mode too, and Search until is absent', () => {
   render(
     <ReservationScheduleControl
       mode={MODE_ML_BLOCK}
@@ -209,9 +209,52 @@ test('the pickers show a day only in ML Block mode too', () => {
   expect(
     within(row('Search from:')).getByRole('textbox').value
   ).toBe('2026-01-01');
-  expect(
-    within(row('Search until:')).getByRole('textbox').value
-  ).toBe('2026-02-01');
+  expect(screen.queryByText('Search until:')).not.toBeInTheDocument();
+});
+
+test('Search until renders for future dated, and not for ML Block', () => {
+  const {rerender} = render(
+    <ReservationScheduleControl
+      mode={MODE_FUTURE_DATED}
+      start={undefined}
+      end={undefined}
+      durationDays={undefined}
+      onChangeStart={fn()}
+      onChangeEnd={fn()}
+      onChangeDuration={fn()}
+    />
+  );
+  expect(screen.getByText('Search until:')).toBeInTheDocument();
+
+  rerender(
+    <ReservationScheduleControl
+      mode={MODE_ML_BLOCK}
+      start={undefined}
+      end={undefined}
+      durationDays={undefined}
+      onChangeStart={fn()}
+      onChangeEnd={fn()}
+      onChangeDuration={fn()}
+    />
+  );
+  expect(screen.queryByText('Search until:')).not.toBeInTheDocument();
+});
+
+test('the Search until error row is absent in ML Block mode, even when touched and set', () => {
+  render(
+    <ReservationScheduleControl
+      mode={MODE_ML_BLOCK}
+      start={undefined}
+      end={undefined}
+      durationDays={undefined}
+      endError="End date is required"
+      touched
+      onChangeStart={fn()}
+      onChangeEnd={fn()}
+      onChangeDuration={fn()}
+    />
+  );
+  expect(screen.queryByText('End date is required')).not.toBeInTheDocument();
 });
 
 test('the duration minimum is 14 in future-dated mode and 1 in ML Block mode', () => {

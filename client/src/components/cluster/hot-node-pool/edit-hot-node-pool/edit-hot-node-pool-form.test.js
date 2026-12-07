@@ -500,9 +500,14 @@ test('ML Block mode renders the ML Block section header instead of Schedule', ()
 test('ML Block mode shows the one-time commitment window, not the weekly schedule UI', () => {
   renderForm({values: baseValues({mode: 'ML_BLOCK'})});
   expect(screen.getByText('Search from:')).toBeInTheDocument();
-  expect(screen.getByText('Search until:')).toBeInTheDocument();
   expect(screen.getByText('Duration (days):')).toBeInTheDocument();
   expect(screen.queryByText('Add schedule')).not.toBeInTheDocument();
+});
+
+// A capacity block search needs only a start to look from; the end limit finds nothing extra.
+test('ML Block mode renders no Search until row', () => {
+  renderForm({values: baseValues({mode: 'ML_BLOCK'})});
+  expect(screen.queryByText('Search until:')).not.toBeInTheDocument();
 });
 
 async function hoverHint (labelText) {
@@ -511,7 +516,6 @@ async function hoverHint (labelText) {
 
 test.each([
   ['Search from:', /no more than 8 weeks/],
-  ['Search until:', /Optional\. The latest day the capacity block may end/],
   ['Duration (days):', /1 to 14 days, or 7-day steps/]
 ])('ML Block mode shows its own %s hint', async (label, text) => {
   renderForm({values: baseValues({mode: 'ML_BLOCK'})});

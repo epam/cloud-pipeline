@@ -118,20 +118,11 @@ const mlBlockSearchFromHint = (
   </div>
 );
 
-const mlBlockSearchUntilHint = (
-  <div>
-    Optional. The latest day the capacity block may end - the search is sent as that<br />
-    day's own end, 23:59:59.999. Leave it empty to search without an end limit.
-  </div>
-);
-
 const mlBlockCommitmentDurationHint = (
   <div>
     How long the capacity block lasts, in whole days.<br />
     The cloud provider (AWS) sells 1 to 14 days, or 7-day steps (21, 28, ...) up to<br />
-    182 days.<br />
-    If <b>Search until</b> is set, the window must span more than this many days - an N-day<br />
-    duration needs N+1 calendar days between <b>Search from</b> and <b>Search until</b>.
+    182 days.
   </div>
 );
 
@@ -167,6 +158,5 @@ export {
   searchUntilHint,
   commitmentDurationHint,
   mlBlockSearchFromHint,
-  mlBlockSearchUntilHint,
   mlBlockCommitmentDurationHint
 };

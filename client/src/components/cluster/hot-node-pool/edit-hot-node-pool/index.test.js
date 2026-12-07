@@ -2010,6 +2010,22 @@ test('a region change clears the candidates, the offerings and the two read-only
     expect(instance().state.mlBlockOfferingId).toBeUndefined();
   });
 
+// A value typed while Future dated must not survive into an ML Block payload: the control
+// itself no longer offers "Search until" in this mode.
+test('switching to ML Block clears a typed Search until', async () => {
+  const {instance} = await renderMlBlockPool({allowedModes: ['FUTURE_DATED', 'ML_BLOCK']});
+  expect(within(row('Mode:')).getByText('Future dated')).toBeInTheDocument();
+
+  await act(() => instance().onChangeField('commitmentEnd', '2026-12-31'));
+  expect(instance().state.commitmentEnd).toBe('2026-12-31');
+  expect(instance().state.touched.commitmentEnd).toBe(true);
+
+  await enterMlBlockMode();
+
+  expect(instance().state.commitmentEnd).toBeUndefined();
+  expect(instance().state.touched.commitmentEnd).toBe(false);
+});
+
 test(
   'a search that no longer contains the selected offering drops the selection and ' +
  'disables CREATE again',
@@ -2078,7 +2094,6 @@ test('CREATE on a complete ML Block pool sends the capacity-block payload helper
     await change(within(row('Disk:')).getByRole('textbox'), '50');
     await change(within(row('Duration (days):')).getByRole('textbox'), '1');
     await act(() => instance().onChangeField('commitmentStart', '2026-12-25'));
-    await act(() => instance().onChangeField('commitmentEnd', '2026-12-31'));
 
     await click(screen.getByRole('button', {name: 'Add instance type'}));
     await click(within(mlBlockCandidateRow()).getByRole('combobox'));
