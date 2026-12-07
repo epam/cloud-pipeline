@@ -84,6 +84,8 @@
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#5049-search-the-index-preferences-have-no-defaults-and-the-azure-blob-files-are-not-found">#5049 Search: the index preferences have no defaults, and the Azure blob files are not found</a>
     </li>
+    <li class="toctree-l3"><a class="reference internal" href="#packer-gpu-node-images-for-amazon-linux-2023-the-610-and-later-nvidia-drivers-fail-to-install">Packer GPU node images for Amazon Linux 2023: the 610 and later Nvidia drivers fail to install</a>
+    </li>
         </ul>
     </li>
     </ul>
@@ -461,6 +463,7 @@
 <li><a href="#searching-capacity-block-offerings-in-a-region-that-does-not-support-them-failed-the-whole-search">Searching capacity block offerings in a region that does not support them failed the whole search</a></li>
 <li><a href="#5039-search-a-run-that-cannot-be-indexed-stops-the-indexing-of-all-the-new-runs">#5039 Search: a run that cannot be indexed stops the indexing of all the new runs</a></li>
 <li><a href="#5049-search-the-index-preferences-have-no-defaults-and-the-azure-blob-files-are-not-found">#5049 Search: the index preferences have no defaults, and the Azure blob files are not found</a></li>
+<li><a href="#packer-gpu-node-images-for-amazon-linux-2023-the-610-and-later-nvidia-drivers-fail-to-install">Packer GPU node images for Amazon Linux 2023: the 610 and later Nvidia drivers fail to install</a></li>
 </ul>
 </li>
 </ul>
@@ -556,6 +559,11 @@ Now:</p>
 }
 </code></pre>
 <p><strong><code>search.elastic.index.common.prefix</code></strong> can be deleted.</p>
+<h3 id="packer-gpu-node-images-for-amazon-linux-2023-the-610-and-later-nvidia-drivers-fail-to-install">Packer GPU node images for Amazon Linux 2023: the 610 and later Nvidia drivers fail to install</h3>
+<p>Previously, the <code>gpu</code> image of the <code>deploy/infra/aws/packer</code> scripts always downloaded the <code>libnvidia-cfg</code> package of the Nvidia driver version, which <code>nvidia-persistenced</code> requires. Nvidia ships no such package for the 610 and later drivers, so the download failed, and with such a <code>nvidia_driver_version</code> (<code>--nvidia-driver-version</code>) no image was created.<br />
+Now, for the 610 and later drivers, the <code>nvidia-driver-common</code> package is downloaded instead, which holds <code>libnvidia-cfg</code> since then. The drivers before 610, including the default <code>595.58.03</code>, get <code>libnvidia-cfg</code> as before.<br />
+<code>deploy/infra/aws/packer/README.md</code> now also shows how to create the archive for <code>nvidia_driver_url_prefix</code> (<code>--nvidia-driver-url-prefix</code>), e.g. an internal mirror. The 610 and later <code>nvidia-driver-common</code> packages enable <code>nvidia-powerd</code>, which is for notebook GPUs only, so the build disables it.<br />
+Please note: the image needs Fabric Manager, and the scripts install only the <code>nvidia-fabricmanager</code> package of the driver version. For the 620 drivers, Nvidia ships Fabric Manager as other packages (<code>nvidia-fabricmanager-direct</code> and <code>libnvidia-fmdrv</code>), so the 620 drivers are not supported.</p>
               
             </div>
           </div><footer>
