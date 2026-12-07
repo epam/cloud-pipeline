@@ -40,7 +40,6 @@ import {
   sortByCoreCount,
   isCommitmentStartDayAllowed,
   isCommitmentEndDayAllowed,
-  getReservationMinNodeCount,
   getMlBlockDurationSuggestions
 } from './helpers';
 import {ML_BLOCK_DEVELOPMENT_MODE_ERROR} from '../../../../utils/ml-block-development-guard';
@@ -245,11 +244,6 @@ function EditHotNodePoolForm ({
   const mlBlock = normalizedMode === MODE_ML_BLOCK;
   // Both reservation modes reserve an absolute window rather than Default's weekly schedule.
   const reservation = futureDated || mlBlock;
-  // The vCPU floor is a future-dated rule only (`NodePoolValidator`); a capacity block names
-  // an exact offering instead.
-  const reservationMinNodeCount = futureDated && !isExistingReservation
-    ? getReservationMinNodeCount(instanceType, allowedInstanceTypes)
-    : COUNT_MIN_SIZE;
   // A new ML Block pool's count/region/price type/instance type all come from the offering
   // it buys; an existing one has no offering card, so these are its only place to see them.
   const hideMlBlockConfigurationFields = mlBlock && !isExistingReservation;
@@ -429,18 +423,6 @@ function EditHotNodePoolForm ({
         )
       }
       {
-        // No `touched` gate: this error only exists once a type is chosen, and it is then
-        // the explanation for a refused CREATE.
-        validation.reservationNodeCount ? (
-          <Alert
-            className={styles.reservationNodeCountError}
-            type="error"
-            showIcon
-            message={validation.reservationNodeCount}
-          />
-        ) : null
-      }
-      {
         // The refusal the API answered the last CREATE/SAVE with, kept on screen while
         // the user corrects the form and tries again.
         saveError ? (
@@ -517,7 +499,9 @@ function EditHotNodePoolForm ({
                 disabled || isExistingReservation || mlBlock ||
                 (futureDated && !instanceType)
               }
-              min={reservationMinNodeCount}
+              // Deliberately not the vCPU floor: `rc-input-number` clamps its own display to a
+              // raised `min` without firing `onChange`, so the box would disagree with `count`.
+              min={COUNT_MIN_SIZE}
               error={validation.count}
               touched={touched.count}
             />

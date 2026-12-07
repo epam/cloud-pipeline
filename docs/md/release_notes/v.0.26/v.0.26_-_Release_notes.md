@@ -36,7 +36,7 @@ The up-front fee is non-refundable, and a purchased block cannot be cancelled - 
 
 For a **Future dated** or an **ML Block** pool, the **Search from** calendar (and, for **Future dated**, **Search until** too) now disables any day the platform would reject anyway, rather than only rejecting it after it is picked: outside the 6-to-121-day lead time for **Future dated**, or more than 8 weeks ahead for **ML Block**; before **Search from**, or less than **Duration (days)** after it, for **Future dated**'s **Search until**. A day typed in rather than picked is checked the same way - an **ML Block Search from** more than 8 weeks ahead is now refused with its own error, `Search from date should be within 8 weeks from now`, rather than only failing once offerings are searched for it.
 
-A **Future dated** pool's **Nodes count** must also reserve at least 32 vCPU in total once an instance type is chosen - the field is disabled until then, and then shows that type's own minimum nodes count (e.g. 16 for a 2-vCPU type) as its own minimum; a lower count is refused on **CREATE** with an error naming the shortfall.
+A **Future dated** pool's **Nodes count** must also reserve at least 32 vCPU in total once an instance type is chosen - 16 nodes of a 2-vCPU type, 1 of anything with 32 vCPU or more. The field is disabled until a type is picked, and a count below the floor is refused on **CREATE** with the shortfall named under the field.
 
 An **ML Block** pool's **Duration (days)** must now be 1 to 14 days, or a 7-day step up to 182 - the steps AWS itself sells a Capacity Block in. An invalid value is refused with an error offering up to two one-click fixes, the nearest valid value below and above what was typed.
 

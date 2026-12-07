@@ -398,25 +398,29 @@ test('a new future-dated pool enables Nodes count once an instance type is chose
   expect(within(row('Nodes count:')).getByRole('textbox')).not.toBeDisabled();
 });
 
-test('a new future-dated pool sets Nodes count\'s min to the chosen type\'s vCPU floor', () => {
-  // instanceTypesList gives m5.xlarge 4 vCPU: ceil(32 / 4) = 8.
+test('Nodes count keeps the plain floor as its min, so the vCPU floor cannot clamp it', () => {
+  // `rc-input-number` clamps its display to a raised `min` without firing `onChange`, which
+  // would leave the box disagreeing with `count`. m5.xlarge's own floor would be 8.
   renderForm({
     values: baseValues({mode: 'FUTURE_DATED', instanceType: 'm5.xlarge'}),
     isExistingReservation: false
   });
-  expect(within(row('Nodes count:')).getByRole('textbox')).toHaveAttribute('min', '8');
+  expect(within(row('Nodes count:')).getByRole('textbox')).toHaveAttribute('min', '0');
 });
 
-test('the reservationNodeCount error renders as an Alert, with no touched gate', () => {
+test('the vCPU floor error renders in the Nodes count field\'s own error row', () => {
   renderForm({
     values: baseValues({mode: 'FUTURE_DATED', instanceType: 'm5.large', count: 2}),
-    validation: {reservationNodeCount: '2 nodes of m5.large (2 vCPU) reserve 4 vCPU'},
-    touched: {}
+    validation: {count: '2 nodes of m5.large (2 vCPU) reserve 4 vCPU'},
+    touched: {count: true}
   });
-  expect(screen.getByText('2 nodes of m5.large (2 vCPU) reserve 4 vCPU')).toBeInTheDocument();
+  expect(
+    within(row('Nodes count:').parentNode)
+      .getByText('2 nodes of m5.large (2 vCPU) reserve 4 vCPU')
+  ).toBeInTheDocument();
 });
 
-test('no reservationNodeCount error renders no Alert', () => {
+test('no count error renders no message under Nodes count', () => {
   renderForm({values: baseValues({mode: 'FUTURE_DATED'})});
   expect(screen.queryByText(/reserve.*vCPU/)).not.toBeInTheDocument();
 });

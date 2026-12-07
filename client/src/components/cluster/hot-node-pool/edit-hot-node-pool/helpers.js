@@ -80,7 +80,7 @@ export function sortByCoreCount (items, coresOf, nameOf) {
     if (aHasCores && Number(coresOf(a)) !== Number(coresOf(b))) {
       return Number(coresOf(a)) - Number(coresOf(b));
     }
-    return (nameOf(a) || '').localeCompare(nameOf(b) || '');
+    return `${nameOf(a) || ''}`.localeCompare(`${nameOf(b) || ''}`, 'en', {numeric: true});
   });
 }
 
@@ -345,7 +345,8 @@ export function isValidMlBlockDurationDays (days) {
 }
 
 // The nearest valid duration below and above `days`, either `undefined` where none exists -
-// the two values a rejected duration's Alert offers as one-click fixes.
+// the two values a rejected duration offers as one-click fixes. `ceil - 1` and `floor + 1` so a
+// fractional value keeps the whole days either side of it: 2.5 gives 2 and 3, not 1 and 4.
 export function getMlBlockDurationSuggestions (days) {
   const value = Number(days);
   if (!Number.isFinite(value)) {
@@ -353,7 +354,7 @@ export function getMlBlockDurationSuggestions (days) {
   }
   let previous;
   for (
-    let candidate = Math.min(Math.floor(value) - 1, ML_BLOCK_MAX_DURATION_DAYS);
+    let candidate = Math.min(Math.ceil(value) - 1, ML_BLOCK_MAX_DURATION_DAYS);
     candidate >= 1;
     candidate -= 1
   ) {
@@ -364,7 +365,7 @@ export function getMlBlockDurationSuggestions (days) {
   }
   let next;
   for (
-    let candidate = Math.max(Math.ceil(value) + 1, 1);
+    let candidate = Math.max(Math.floor(value) + 1, 1);
     candidate <= ML_BLOCK_MAX_DURATION_DAYS;
     candidate += 1
   ) {
@@ -491,8 +492,7 @@ export function getValidationErrors (values) {
     commitmentEndError,
     commitmentDurationError,
     mlBlockCandidatesError,
-    mlBlockOfferingError,
-    reservationNodeCountError;
+    mlBlockOfferingError;
   const amiConfigurationError = parseJsonObject(amiConfiguration).error ||
     removedConfigurationError(amiConfiguration, initialAmiConfiguration);
   // The field is shown for a shareable pool alone, so any other type must carry no error on
@@ -619,15 +619,16 @@ export function getValidationErrors (values) {
       countError = 'Count should be at least 1 for a Future dated pool';
     }
     // Only once a type is picked: with none chosen there is no vCPU to floor against, and the
-    // plain `instanceType` error above already explains the refusal.
-    if (!isExistingReservation && instanceType) {
+    // plain `instanceType` error above already explains the refusal. `countError` wins where it
+    // is already set - an empty count has no vCPU total to report.
+    if (!isExistingReservation && instanceType && !countError) {
       const entry = findAllowedInstanceType(instanceType, allowedInstanceTypes);
       const vcpu = entry ? Number(entry.vcpu) : NaN;
       if (entry && Number.isFinite(vcpu) && vcpu > 0) {
         const minNodeCount = getReservationMinNodeCount(instanceType, allowedInstanceTypes);
         const countValue = Number(count);
         if (Number.isFinite(countValue) && countValue < minNodeCount) {
-          reservationNodeCountError = `${countValue} node${countValue === 1 ? '' : 's'} of ` +
+          countError = `${countValue} node${countValue === 1 ? '' : 's'} of ` +
             `${instanceType} (${vcpu} vCPU) reserve ${countValue * vcpu} vCPU; at least ` +
             `${MIN_RESERVATION_VCPUS} are required. Minimum node count is ${minNodeCount}.`;
         }
@@ -685,8 +686,7 @@ export function getValidationErrors (values) {
     !commitmentEndError &&
     !commitmentDurationError &&
     !mlBlockCandidatesError &&
-    !mlBlockOfferingError &&
-    !reservationNodeCountError;
+    !mlBlockOfferingError;
   return {
     valid,
     errors: {
@@ -710,8 +710,7 @@ export function getValidationErrors (values) {
       commitmentEnd: commitmentEndError,
       commitmentDurationDays: commitmentDurationError,
       mlBlockCandidates: mlBlockCandidatesError,
-      mlBlockOffering: mlBlockOfferingError,
-      reservationNodeCount: reservationNodeCountError
+      mlBlockOffering: mlBlockOfferingError
     }
   };
 }

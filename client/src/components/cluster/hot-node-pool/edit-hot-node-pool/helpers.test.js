@@ -590,6 +590,14 @@ describe('getMlBlockDurationSuggestions', () => {
     expect(getMlBlockDurationSuggestions(183)).toEqual({previous: 182, next: undefined});
   });
 
+  it('keeps the whole days either side of a fractional value', () => {
+    expect(getMlBlockDurationSuggestions(2.5)).toEqual({previous: 2, next: 3});
+  });
+
+  it('offers 1 as the next value for a fraction below it', () => {
+    expect(getMlBlockDurationSuggestions(0.5)).toEqual({previous: undefined, next: 1});
+  });
+
   it('offers no previous below the 1-day floor', () => {
     expect(getMlBlockDurationSuggestions(0)).toEqual({previous: undefined, next: 1});
   });
@@ -956,7 +964,7 @@ describe('getValidationErrors', () => {
     });
   });
 
-  describe('reservationNodeCount, the vCPU floor', () => {
+  describe('the vCPU floor, reported on the count field', () => {
     it('reports the error, in its agreed shape, when count is below the floor', () => {
       const {valid, errors} = getValidationErrors(futureDatedValues({
         instanceType: 'm5.large',
@@ -964,7 +972,7 @@ describe('getValidationErrors', () => {
         allowedInstanceTypes: [{name: 'm5.large', vcpu: 2}]
       }));
       expect(valid).toBe(false);
-      expect(errors.reservationNodeCount).toBe(
+      expect(errors.count).toBe(
         '2 nodes of m5.large (2 vCPU) reserve 4 vCPU; at least 32 are required. ' +
         'Minimum node count is 16.'
       );
@@ -976,7 +984,7 @@ describe('getValidationErrors', () => {
         count: 16,
         allowedInstanceTypes: [{name: 'm5.large', vcpu: 2}]
       }));
-      expect(errors.reservationNodeCount).toBeUndefined();
+      expect(errors.count).toBeUndefined();
       expect(valid).toBe(true);
     });
 
@@ -986,7 +994,7 @@ describe('getValidationErrors', () => {
         count: 20,
         allowedInstanceTypes: [{name: 'm5.large', vcpu: 2}]
       }));
-      expect(errors.reservationNodeCount).toBeUndefined();
+      expect(errors.count).toBeUndefined();
     });
 
     it('is absent with no instance type chosen', () => {
@@ -995,7 +1003,7 @@ describe('getValidationErrors', () => {
         count: 1,
         allowedInstanceTypes: [{name: 'm5.large', vcpu: 2}]
       }));
-      expect(errors.reservationNodeCount).toBeUndefined();
+      expect(errors.count).toBeUndefined();
     });
 
     it('is absent for an existing reservation, even below the floor', () => {
@@ -1005,7 +1013,7 @@ describe('getValidationErrors', () => {
         isExistingReservation: true,
         allowedInstanceTypes: [{name: 'm5.large', vcpu: 2}]
       }));
-      expect(errors.reservationNodeCount).toBeUndefined();
+      expect(errors.count).toBeUndefined();
     });
 
     it('is absent with no catalogue entry for the chosen type', () => {
@@ -1014,10 +1022,10 @@ describe('getValidationErrors', () => {
         count: 1,
         allowedInstanceTypes: []
       }));
-      expect(errors.reservationNodeCount).toBeUndefined();
+      expect(errors.count).toBeUndefined();
     });
 
-    it('does not touch the existing count error', () => {
+    it('leaves the empty-count message in place rather than replacing it', () => {
       const {errors} = getValidationErrors(futureDatedValues({
         instanceType: 'm5.large',
         count: 0,

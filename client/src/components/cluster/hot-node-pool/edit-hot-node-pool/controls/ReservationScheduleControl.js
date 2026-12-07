@@ -124,7 +124,6 @@ function ReservationScheduleControl ({
   startHint,
   endHint,
   durationHint,
-  durationAlert,
   reservationStatus,
   disabledStartDate,
   disabledEndDate,
