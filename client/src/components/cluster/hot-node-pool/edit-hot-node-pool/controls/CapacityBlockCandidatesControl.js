@@ -22,7 +22,7 @@ import CapacityBlockOfferingCard from './CapacityBlockOfferingCard';
 import {
   getCompleteMlBlockCandidates,
   formatCapacityBlockInstanceType,
-  sortByCoreCount
+  sortByInstanceTypeName
 } from '../helpers';
 import {ML_BLOCK_OFFERINGS_ERROR_MESSAGE} from '../constants';
 import styles from '../../edit-hot-node-pool.css';
@@ -111,12 +111,13 @@ function CapacityBlockCandidatesControl ({
       .map(candidate => (candidate.instanceType || '').toLowerCase())
       .filter(Boolean);
     // Sorted because AWS returns the catalogue in no stable order, which would otherwise
-    // move an option between opens and land the same click on a different type.
-    const availableTypes = sortByCoreCount(
+    // move an option between opens and land the same click on a different type. By name, not by
+    // cores: this list is flat, and these accelerator families tie on vCPU, which would split
+    // a family apart.
+    const availableTypes = sortByInstanceTypeName(
       (instanceTypes || []).filter(
         info => !usedTypes.includes((info.instanceType || '').toLowerCase())
       ),
-      i => i.vCPU,
       i => i.instanceType
     );
     return (

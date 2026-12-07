@@ -58,6 +58,13 @@ export function buildRunOwnerFilter (userName) {
   };
 }
 
+// Ascending by name, sizes compared as numbers so `2xlarge` precedes `12xlarge`. The locale is
+// pinned: a small-ICU Node has only `en`, and the order must not differ between it and a browser.
+export function sortByInstanceTypeName (items, nameOf) {
+  return (items || []).slice().sort((a, b) => `${nameOf(a) || ''}`
+    .localeCompare(`${nameOf(b) || ''}`, 'en', {numeric: true}));
+}
+
 // Ascending by core count, the name as tie-break; an item with no positive core count sorts last.
 export function sortByCoreCount (items, coresOf, nameOf) {
   const hasCores = (item) => {

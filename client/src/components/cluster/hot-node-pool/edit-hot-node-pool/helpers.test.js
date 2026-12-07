@@ -40,6 +40,7 @@ import {
   formatCapacityBlockInstanceType,
   formatCloudCommitmentDate,
   sortByCoreCount,
+  sortByInstanceTypeName,
   isCommitmentStartDayAllowed,
   isCommitmentEndDayAllowed,
   getReservationMinNodeCount,
@@ -423,6 +424,47 @@ describe('getSelectedOffering', () => {
       },
       mlBlockOfferingId: offering.offeringId
     })).toEqual(offering);
+  });
+});
+
+describe('sortByInstanceTypeName', () => {
+  const nameOf = (i) => i.instanceType;
+  const names = (items) => sortByInstanceTypeName(items, nameOf).map(nameOf);
+
+  it('keeps a family together and in generation order', () => {
+    expect(names([
+      {instanceType: 'trn1.32xlarge'},
+      {instanceType: 'p5en.48xlarge'},
+      {instanceType: 'p4d.24xlarge'},
+      {instanceType: 'p5.48xlarge'},
+      {instanceType: 'p4de.24xlarge'},
+      {instanceType: 'p5e.48xlarge'}
+    ])).toEqual([
+      'p4d.24xlarge',
+      'p4de.24xlarge',
+      'p5.48xlarge',
+      'p5e.48xlarge',
+      'p5en.48xlarge',
+      'trn1.32xlarge'
+    ]);
+  });
+
+  it('compares a size as a number, not as text', () => {
+    expect(names([
+      {instanceType: 'p5.12xlarge'},
+      {instanceType: 'p5.2xlarge'},
+      {instanceType: 'p5.48xlarge'}
+    ])).toEqual(['p5.2xlarge', 'p5.12xlarge', 'p5.48xlarge']);
+  });
+
+  it('treats a missing name as empty rather than throwing', () => {
+    expect(names([{instanceType: 'p5.48xlarge'}, {}])).toEqual([undefined, 'p5.48xlarge']);
+  });
+
+  it('does not mutate the array it is given', () => {
+    const items = [{instanceType: 'p5.48xlarge'}, {instanceType: 'p4d.24xlarge'}];
+    sortByInstanceTypeName(items, nameOf);
+    expect(items.map(nameOf)).toEqual(['p5.48xlarge', 'p4d.24xlarge']);
   });
 });
 

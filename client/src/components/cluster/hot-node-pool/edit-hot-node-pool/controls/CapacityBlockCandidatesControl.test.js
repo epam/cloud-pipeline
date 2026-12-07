@@ -130,7 +130,7 @@ test('a type held by one row is absent from another row\'s options', async () =>
   expect(screen.getByText(formatCapacityBlockInstanceType(p4d))).toBeInTheDocument();
 });
 
-test('the type options are sorted by core count, whatever order the catalogue arrives in',
+test('the type options are sorted by name, whatever order the catalogue arrives in',
   async () => {
     render(
       <CapacityBlockCandidatesControl
@@ -148,13 +148,16 @@ test('the type options are sorted by core count, whatever order the catalogue ar
     ]);
   });
 
-test('the sort is by core count, not by name, when the two disagree', async () => {
-  const lowCoreZ = {instanceType: 'z5.xlarge', vCPU: 8, memoryInMiB: 16384};
-  const highCoreA = {instanceType: 'a5.xlarge', vCPU: 32, memoryInMiB: 65536};
+test('the sort keeps a family together rather than splitting it on vCPU', async () => {
+  // p5, p5e and p5en tie on vCPU in the real catalogue, and trn1 sits between p4de and them
+  // if cores decide the order.
+  const p4de = {instanceType: 'p4de.24xlarge', vCPU: 96};
+  const p5e = {instanceType: 'p5e.48xlarge', vCPU: 192};
+  const trn1 = {instanceType: 'trn1.32xlarge', vCPU: 128};
   render(
     <CapacityBlockCandidatesControl
       candidates={[{id: 1, instanceType: undefined, instanceCount: undefined}]}
-      instanceTypes={[highCoreA, lowCoreZ]}
+      instanceTypes={[trn1, p5e, p4de, p5]}
     />
   );
 
@@ -162,8 +165,29 @@ test('the sort is by core count, not by name, when the two disagree', async () =
 
   const options = screen.getAllByRole('menuitem').map(option => option.textContent);
   expect(options).toEqual([
-    formatCapacityBlockInstanceType(lowCoreZ),
-    formatCapacityBlockInstanceType(highCoreA)
+    formatCapacityBlockInstanceType(p4de),
+    formatCapacityBlockInstanceType(p5),
+    formatCapacityBlockInstanceType(p5e),
+    formatCapacityBlockInstanceType(trn1)
+  ]);
+});
+
+test('a size is ordered as a number, so 2xlarge precedes 12xlarge', async () => {
+  const small = {instanceType: 'p5.2xlarge', vCPU: 8};
+  const medium = {instanceType: 'p5.12xlarge', vCPU: 48};
+  render(
+    <CapacityBlockCandidatesControl
+      candidates={[{id: 1, instanceType: undefined, instanceCount: undefined}]}
+      instanceTypes={[medium, small]}
+    />
+  );
+
+  await click(screen.getByRole('combobox'));
+
+  const options = screen.getAllByRole('menuitem').map(option => option.textContent);
+  expect(options).toEqual([
+    formatCapacityBlockInstanceType(small),
+    formatCapacityBlockInstanceType(medium)
   ]);
 });
 
