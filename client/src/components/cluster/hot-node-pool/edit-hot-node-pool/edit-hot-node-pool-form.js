@@ -35,7 +35,7 @@ import InstanceDetails from '../instance-details';
 import * as hints from '../hot-node-pool-hints';
 import AWSRegionTag from '../../../special/AWSRegionTag';
 import {getSpotTypeName} from '../../../special/spot-instance-names';
-import {isReservationScheduled} from './helpers';
+import {isReservationScheduled, sortByCoreCount} from './helpers';
 import {ML_BLOCK_DEVELOPMENT_MODE_ERROR} from '../../../../utils/ml-block-development-guard';
 import {
   DISK_MIN_SIZE,
@@ -121,7 +121,7 @@ function InstanceTypeSelect ({
         instanceTypes.map(group => (
           <Select.OptGroup key={group.family} label={group.family}>
             {
-              group.instances.map(instance => (
+              sortByCoreCount(group.instances, i => i.vcpu, i => i.name).map(instance => (
                 <Select.Option
                   key={instance.sku}
                   value={instance.name}

@@ -120,11 +120,31 @@ test('a type held by one row is absent from another row\'s options', async () =>
   expect(screen.getByText(formatCapacityBlockInstanceType(p4d))).toBeInTheDocument();
 });
 
-test('the type options are sorted by name, whatever order the catalogue arrives in', async () => {
+test('the type options are sorted by core count, whatever order the catalogue arrives in',
+  async () => {
+    render(
+      <CapacityBlockCandidatesControl
+        candidates={[{id: 1, instanceType: undefined, instanceCount: undefined}]}
+        instanceTypes={instanceTypes}
+      />
+    );
+
+    await click(screen.getByRole('combobox'));
+
+    const options = screen.getAllByRole('menuitem').map(option => option.textContent);
+    expect(options).toEqual([
+      formatCapacityBlockInstanceType(p4d),
+      formatCapacityBlockInstanceType(p5)
+    ]);
+  });
+
+test('the sort is by core count, not by name, when the two disagree', async () => {
+  const lowCoreZ = {instanceType: 'z5.xlarge', vCPU: 8, memoryInMiB: 16384};
+  const highCoreA = {instanceType: 'a5.xlarge', vCPU: 32, memoryInMiB: 65536};
   render(
     <CapacityBlockCandidatesControl
       candidates={[{id: 1, instanceType: undefined, instanceCount: undefined}]}
-      instanceTypes={instanceTypes}
+      instanceTypes={[highCoreA, lowCoreZ]}
     />
   );
 
@@ -132,8 +152,8 @@ test('the type options are sorted by name, whatever order the catalogue arrives 
 
   const options = screen.getAllByRole('menuitem').map(option => option.textContent);
   expect(options).toEqual([
-    formatCapacityBlockInstanceType(p4d),
-    formatCapacityBlockInstanceType(p5)
+    formatCapacityBlockInstanceType(lowCoreZ),
+    formatCapacityBlockInstanceType(highCoreA)
   ]);
 });
 

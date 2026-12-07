@@ -52,6 +52,25 @@ export function buildRunOwnerFilter (userName) {
   };
 }
 
+// Ascending by core count, the name as tie-break; an item with no positive core count sorts last.
+export function sortByCoreCount (items, coresOf, nameOf) {
+  const hasCores = (item) => {
+    const cores = Number(coresOf(item));
+    return Number.isFinite(cores) && cores > 0;
+  };
+  return (items || []).slice().sort((a, b) => {
+    const aHasCores = hasCores(a);
+    const bHasCores = hasCores(b);
+    if (aHasCores !== bHasCores) {
+      return aHasCores ? -1 : 1;
+    }
+    if (aHasCores && Number(coresOf(a)) !== Number(coresOf(b))) {
+      return Number(coresOf(a)) - Number(coresOf(b));
+    }
+    return (nameOf(a) || '').localeCompare(nameOf(b) || '');
+  });
+}
+
 export function arraysAreEqual (a, b) {
   if (!a && !b) {
     return true;

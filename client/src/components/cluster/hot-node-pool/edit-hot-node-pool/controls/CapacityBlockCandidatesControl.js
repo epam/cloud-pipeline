@@ -19,7 +19,11 @@ import PropTypes from 'prop-types';
 import {Alert, Button, Icon, InputNumber, Select} from 'antd';
 import classNames from 'classnames';
 import CapacityBlockOfferingCard from './CapacityBlockOfferingCard';
-import {getCompleteMlBlockCandidates, formatCapacityBlockInstanceType} from '../helpers';
+import {
+  getCompleteMlBlockCandidates,
+  formatCapacityBlockInstanceType,
+  sortByCoreCount
+} from '../helpers';
 import {ML_BLOCK_OFFERINGS_ERROR_MESSAGE} from '../constants';
 import styles from '../../edit-hot-node-pool.css';
 
@@ -108,10 +112,13 @@ function CapacityBlockCandidatesControl ({
       .filter(Boolean);
     // Sorted because AWS returns the catalogue in no stable order, which would otherwise
     // move an option between opens and land the same click on a different type.
-    const availableTypes = (instanceTypes || [])
-      .filter(info => !usedTypes.includes((info.instanceType || '').toLowerCase()))
-      .slice()
-      .sort((a, b) => (a.instanceType || '').localeCompare(b.instanceType || ''));
+    const availableTypes = sortByCoreCount(
+      (instanceTypes || []).filter(
+        info => !usedTypes.includes((info.instanceType || '').toLowerCase())
+      ),
+      i => i.vCPU,
+      i => i.instanceType
+    );
     return (
       <div key={row.id} className={styles.capacityBlockCandidateRow}>
         <div className={styles.capacityBlockCandidateInputs}>

@@ -38,7 +38,8 @@ import {
   offeringBelongsToCandidate,
   getSelectedOffering,
   formatCapacityBlockInstanceType,
-  formatCloudCommitmentDate
+  formatCloudCommitmentDate,
+  sortByCoreCount
 } from './helpers';
 import {
   COMMITMENT_DATE_TIME_FORMAT,
@@ -435,6 +436,38 @@ describe('getSelectedOffering', () => {
       },
       mlBlockOfferingId: offering.offeringId
     })).toEqual(offering);
+  });
+});
+
+describe('sortByCoreCount', () => {
+  const coresOf = (i) => i.cores;
+  const nameOf = (i) => i.name;
+
+  it('sorts ascending by core count', () => {
+    const items = [{name: 'c', cores: 8}, {name: 'a', cores: 2}, {name: 'b', cores: 4}];
+    expect(sortByCoreCount(items, coresOf, nameOf).map(nameOf)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('breaks a tie in core count by name', () => {
+    const items = [{name: 'b', cores: 4}, {name: 'a', cores: 4}];
+    expect(sortByCoreCount(items, coresOf, nameOf).map(nameOf)).toEqual(['a', 'b']);
+  });
+
+  it('puts an item with no positive core count last, ahead of nothing', () => {
+    const items = [
+      {name: 'b', cores: 4}, {name: 'zero', cores: 0}, {name: 'a', cores: 2},
+      {name: 'missing', cores: undefined}
+    ];
+    expect(sortByCoreCount(items, coresOf, nameOf).map(nameOf)).toEqual([
+      'a', 'b', 'missing', 'zero'
+    ]);
+  });
+
+  it('does not mutate the array passed in', () => {
+    const items = [{name: 'b', cores: 4}, {name: 'a', cores: 2}];
+    const copy = items.slice();
+    sortByCoreCount(items, coresOf, nameOf);
+    expect(items).toEqual(copy);
   });
 });
 

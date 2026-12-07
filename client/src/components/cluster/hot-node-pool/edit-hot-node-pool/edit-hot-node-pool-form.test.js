@@ -462,6 +462,25 @@ test('builds grouped region/instance options and provider-specific price type na
   expect(screen.getAllByText('Low priority').length).toBeGreaterThan(0);
 });
 
+test('a group\'s instances are sorted by core count, not by catalogue order', async () => {
+  const unsortedList = [
+    {sku: 's1', name: 'm.large', instanceFamily: 'General purpose', vcpu: 8, memory: 32},
+    {sku: 's2', name: 'z.large', instanceFamily: 'General purpose', vcpu: 2, memory: 8},
+    {sku: 's3', name: 'a.large', instanceFamily: 'General purpose', vcpu: 4, memory: 16}
+  ];
+  renderForm({
+    instanceTypes: [{family: 'General purpose', instances: unsortedList}],
+    allowedInstanceTypes: unsortedList
+  });
+
+  await click(within(row('Instance Type:')).getByRole('combobox'));
+
+  // Ascending by vcpu (z: 2, a: 4, m: 8) - neither the catalogue order nor alphabetical.
+  const text = document.body.textContent;
+  expect(text.indexOf('z.large')).toBeLessThan(text.indexOf('a.large'));
+  expect(text.indexOf('a.large')).toBeLessThan(text.indexOf('m.large'));
+});
+
 test('future-dated mode locks Price type to On-demand and disables the control', () => {
   renderForm({values: baseValues({mode: 'FUTURE_DATED', spot: 'ON_DEMAND'})});
 
