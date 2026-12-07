@@ -500,7 +500,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Pipe_CLI</b> (5 tests, 0 automated)</summary>
+<summary><b>Pipe_CLI</b> (7 tests, 0 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
@@ -509,6 +509,8 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**1948_2_check_pipe_cli_user_run_as_user**](Pipe_CLI/1948_launch_run_as_different_user/1948_2_check_pipe_cli_user_run_as_user.md) | Check Pipe CLI User Run As User |  |
 | [**2115_1_check_pipe_cli_installation_content**](Pipe_CLI/2115_store_cli_config_in_install_dir/2115_1_check_pipe_cli_installation_content.md) | Check Pipe CLI Installation Content |  |
 | [**2115_2_check_pipe_cli_config_store**](Pipe_CLI/2115_store_cli_config_in_install_dir/2115_2_check_pipe_cli_config_store.md) | Check Pipe CLI Config Store |  |
+| [**5055_1**](Pipe_CLI/5055/5055_1.md) | VS Code extension install instructions link to the versioned and the current extension file |  |
+| [**5055_2**](Pipe_CLI/5055/5055_2.md) | [MANUAL] Both VS Code extension addresses serve the same package without sign-in |  |
 
 </details>
 
