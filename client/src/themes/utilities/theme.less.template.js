@@ -2093,6 +2093,13 @@ export default `
 @THEME .ant-alert {
   color: @application-color;
 }
+@THEME .ant-alert.ant-alert-with-description,
+@THEME .ant-alert.ant-alert-with-description .ant-alert-description {
+  color: @application-color;
+}
+@THEME .ant-alert.ant-alert-with-description .ant-alert-message {
+  color: @application-color-accent;
+}
 @THEME .ant-alert.ant-alert-success {
   background-color: @alert-success-background;
   border-color: @alert-success-border;
