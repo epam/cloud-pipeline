@@ -8,6 +8,22 @@ If a source AMI is not provided explicitly - the latest Amazon Linux 2023 AMI wi
 To pin a specific base image instead - pass `--source-ami` to the wrapper or set `source_ami`
 in `$TYPE/ami.pkrvars.hcl`. Note that the AMI lookup requires `ec2:DescribeImages` permissions.
 
+## Instance type of the temporary instance
+
+The image is built on a temporary instance of the `instance_type` from `$TYPE/ami.pkrvars.hcl`: `m6i.large` for `cpu`
+and `g5.xlarge` for `gpu`. Not every region, or availability zone, offers these types. If the zone of the subnet does
+not offer the type, `RunInstances` fails with an `Unsupported` error, e.g. `g5.xlarge` in `us-west-1`.
+To pick another type, pass `--instance-type` to the wrapper, together with a single `--type`, or set `instance_type` in
+`$TYPE/ami.pkrvars.hcl`. The type shall be `x86_64`, as the source AMI and the packages are. For `gpu`, any `x86_64`
+type with an Nvidia GPU, which the driver version supports, may be used: `gpu/install-deps.sh` does not depend on the
+GPU model, e.g. `g4dn.xlarge` builds an image for the `g5` nodes too.
+To list the zones of a region, which offer a type:
+
+```
+aws ec2 describe-instance-type-offerings --region us-west-1 --location-type availability-zone \
+    --filters Name=instance-type,Values=g5.xlarge --query 'InstanceTypeOfferings[].Location' --output text
+```
+
 ## Resulting AMI name and tags
 
 The AMI is named `CloudPipeline-$TYPE-$TIMESTAMP` and is tagged with `OS_Version`, `Base_AMI_Name`,
@@ -219,6 +235,7 @@ bash build.sh --region us-east-1 \
          --subnet-id subnet-xxxxxxx \
          --type cpu|gpu|all \
          [--source-ami ami-xxxxxxx] \
+         [--instance-type g4dn.xlarge] \
          [--ssh-interface session_manager|private_ip] \
          [--security-group-ids sg-xxxxxxx,sg-yyyyyyy] \
          [--temporary-sg-source-cidrs 10.0.0.0/8] \
