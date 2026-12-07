@@ -95,7 +95,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Cluster_nodes</b> (38 tests, 15 automated)</summary>
+<summary><b>Cluster_nodes</b> (40 tests, 15 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
@@ -130,6 +130,8 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**4591_9**](Cluster_nodes/Hot_node_pools/4591/4591_9.md) | [MANUAL] A future-dated pool's minimum node count | |
 | [**4591_10**](Cluster_nodes/Hot_node_pools/4591/4591_10.md) | [MANUAL] [Negative] The ML Block capacity-block duration rule, with suggestion links | |
 | [**4591_11**](Cluster_nodes/Hot_node_pools/4591/4591_11.md) | [MANUAL] A new ML Block pool hides its own-config fields; an existing one shows them read-only | |
+| [**4591_12**](Cluster_nodes/Hot_node_pools/4591/4591_12.md) | [MANUAL] [Negative] ML Block candidate limits: 64 nodes per row, and the row limit preference | |
+| [**4591_13**](Cluster_nodes/Hot_node_pools/4591/4591_13.md) | [MANUAL] [Negative] ML Block offers only the instance types the user is allowed to launch | |
 | [**841_1_pool_creation**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_1_pool_creation.md) | Hot node pool creation | |
 | [**841_2_pool_usage**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_2_pool_usage.md) | Checking hot node pool usage | |
 | [**841_3_pool_disk_delta**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_3_pool_disk_delta.md) | Checking disk delta for a node from the pool | |
