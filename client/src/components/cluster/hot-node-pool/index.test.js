@@ -52,6 +52,8 @@ function stores (authenticatedUserInfo) {
   return {
     authenticatedUserInfo,
     awsRegions: awsRegionsStore(),
+    // The getter's value as a non-admin sees it: the preference is not visible to them.
+    preferences: observable({capacityBlockOfferingCandidatesMaxCount: 5}),
     cloudRegionsInfo: loaded(regionsList),
     allInstanceTypes: loaded([]),
     dockerRegistries: observable({

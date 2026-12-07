@@ -41,6 +41,7 @@ import {
   ML_BLOCK_ONE_DAY_STEP_MAX_DAYS,
   ML_BLOCK_SEVEN_DAY_STEP_DAYS,
   ML_BLOCK_MAX_DURATION_DAYS,
+  ML_BLOCK_MAX_INSTANCE_COUNT,
   HOURS_PER_DAY,
   SECONDS_PER_HOUR,
   RESERVATION_STATUS_PENDING,
@@ -175,7 +176,24 @@ function isCompleteMlBlockCandidate (candidate) {
   const {instanceType, instanceCount} = candidate || {};
   return Boolean((instanceType || '').trim()) &&
     Number.isInteger(Number(instanceCount)) &&
-    Number(instanceCount) >= 1;
+    Number(instanceCount) >= 1 &&
+    Number(instanceCount) <= ML_BLOCK_MAX_INSTANCE_COUNT;
+}
+
+// `allowedToolInstanceTypes` is `cluster.allowed.instance.types.docker`, the list
+// `NodePoolValidator` checks a pool's instance type against.
+export function isMlBlockInstanceTypeAllowed (instanceType, allowedToolInstanceTypes) {
+  const type = (instanceType || '').toLowerCase();
+  return (allowedToolInstanceTypes || []).some(i => (i.name || '').toLowerCase() === type);
+}
+
+// With no list loaded, the catalogue is returned whole and CREATE's own check decides.
+export function getAllowedMlBlockInstanceTypes (catalogue, allowedToolInstanceTypes) {
+  if (!allowedToolInstanceTypes) {
+    return catalogue || [];
+  }
+  return (catalogue || [])
+    .filter(info => isMlBlockInstanceTypeAllowed(info.instanceType, allowedToolInstanceTypes));
 }
 
 export function getCompleteMlBlockCandidates (candidates) {
@@ -472,8 +490,11 @@ export function getValidationErrors (values) {
     mode,
     poolType,
     mlBlockCandidates,
+    mlBlockCandidatesMaxCount = Infinity,
     isExistingReservation,
-    allowedInstanceTypes
+    allowedInstanceTypes,
+    allowedToolInstanceTypes,
+    allowedInstanceTypesPending
   } = values;
   let diskError,
     instanceTypeError,
@@ -647,7 +668,22 @@ export function getValidationErrors (values) {
     const hasIncompleteTypedRow = candidates.some(c =>
       (c.instanceType || '').trim() && !isCompleteMlBlockCandidate(c)
     );
-    if (hasIncompleteTypedRow) {
+    // Checked only against a loaded list, so a row is not flagged while it is on its way.
+    const notAllowed = allowedInstanceTypesPending || !allowedToolInstanceTypes
+      ? undefined
+      : candidates.find(c =>
+        (c.instanceType || '').trim() &&
+        !isMlBlockInstanceTypeAllowed(c.instanceType, allowedToolInstanceTypes)
+      );
+    if (candidates.length > mlBlockCandidatesMaxCount) {
+      mlBlockCandidatesError = `Specify at most ${mlBlockCandidatesMaxCount} instance ` +
+        `type${mlBlockCandidatesMaxCount === 1 ? '' : 's'}`;
+    } else if (candidates.some(c => Number(c.instanceCount) > ML_BLOCK_MAX_INSTANCE_COUNT)) {
+      mlBlockCandidatesError = 'A capacity block holds at most ' +
+        `${ML_BLOCK_MAX_INSTANCE_COUNT} nodes`;
+    } else if (notAllowed) {
+      mlBlockCandidatesError = `Instance type ${notAllowed.instanceType} is not allowed`;
+    } else if (hasIncompleteTypedRow) {
       mlBlockCandidatesError = 'Specify the nodes count for every instance type';
     } else if (getCompleteMlBlockCandidates(candidates).length === 0) {
       mlBlockCandidatesError = 'Add at least one instance type';

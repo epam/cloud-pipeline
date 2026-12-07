@@ -71,6 +71,8 @@ function stores () {
     // PermissionsForm, on the modal's Permissions tab, reads this store directly.
     authenticatedUserInfo: loaded({admin: true, userName: 'USER1'}),
     awsRegions: awsRegionsStore(),
+    // The getter's value as a non-admin sees it: the preference is not visible to them.
+    preferences: observable({capacityBlockOfferingCandidatesMaxCount: 5}),
     allInstanceTypes: loaded([]),
     dockerRegistries: observable({
       loaded: true,
@@ -1784,7 +1786,7 @@ function mlBlockOffering (overrides = {}) {
 
 // Returns the `EditHotNodePool` instance via `wrappedInstance`, the only handle onto
 // `commitmentStart`/`commitmentEnd` - no test drives the antd DatePicker.
-async function renderMlBlockPool (props = {}, instanceTypesForCall) {
+async function renderMlBlockPool (props = {}, instanceTypesForCall, extraStores = {}) {
   const api = stubApi();
   const defaultInstanceTypesForCall = () => ({
     status: 'OK',
@@ -1792,6 +1794,11 @@ async function renderMlBlockPool (props = {}, instanceTypesForCall) {
       'cluster.allowed.instance.types': [
         {sku: 's1', name: 'm5.xlarge', instanceFamily: 'General purpose'},
         {sku: 's2', name: 'p5.48xlarge', instanceFamily: 'GPU'}
+      ],
+      'cluster.allowed.instance.types.docker': [
+        {sku: 's1', name: 'm5.xlarge', instanceFamily: 'General purpose'},
+        {sku: 's2', name: 'p5.48xlarge', instanceFamily: 'GPU'},
+        {sku: 's3', name: 'p4d.24xlarge', instanceFamily: 'GPU'}
       ],
       'cluster.allowed.price.types': ['SPOT', 'ON_DEMAND']
     }
@@ -1808,7 +1815,7 @@ async function renderMlBlockPool (props = {}, instanceTypesForCall) {
       allowedModes={['DEFAULT', 'ML_BLOCK']}
       {...props}
     />,
-    stores()
+    {...stores(), ...extraStores}
   );
   await waitFor(() => expect(api.calls.length).toBeGreaterThan(0));
   await flushPromises();
@@ -1934,6 +1941,102 @@ test('Retry fetches a failed catalogue again without leaving ML Block mode', asy
   await waitFor(() => expect(screen.getByRole('button', {name: 'Add instance type'}))
     .not.toBeDisabled());
   expect(screen.queryByText('Temporary failure')).not.toBeInTheDocument();
+});
+
+test('a capacity block type missing from the allowed docker list is not offered', async () => {
+  const {api} = await renderMlBlockPool();
+  const notAllowed = {...mlBlockInstanceTypeInfo, instanceType: 'trn1.32xlarge'};
+  api.reply(
+    /\/cluster\/capacity-reservation\/instance-types/,
+    [mlBlockInstanceTypeInfo, notAllowed]
+  );
+
+  await enterMlBlockMode();
+  await selectRegion('eu-central-1');
+  await waitFor(() => expect(
+    screen.getByRole('button', {name: 'Add instance type'})
+  ).not.toBeDisabled());
+  await click(screen.getByRole('button', {name: 'Add instance type'}));
+  await click(within(mlBlockCandidateRow()).getByRole('combobox'));
+
+  expect(screen.getByText(formatCapacityBlockInstanceType(mlBlockInstanceTypeInfo)))
+    .toBeInTheDocument();
+  expect(screen.queryByText(formatCapacityBlockInstanceType(notAllowed))).not.toBeInTheDocument();
+});
+
+test('an empty allowed docker list leaves nothing to add, and says so', async () => {
+  const {api} = await renderMlBlockPool({}, () => ({
+    status: 'OK',
+    payload: {
+      'cluster.allowed.instance.types': [],
+      'cluster.allowed.instance.types.docker': [],
+      'cluster.allowed.price.types': ['ON_DEMAND']
+    }
+  }));
+  api.reply(/\/cluster\/capacity-reservation\/instance-types/, [mlBlockInstanceTypeInfo]);
+
+  await enterMlBlockMode();
+  await selectRegion('eu-central-1');
+
+  await waitFor(() => expect(
+    screen.getByText('No capacity block instance type in this region is allowed for you')
+  ).toBeInTheDocument());
+  expect(screen.getByRole('button', {name: 'Add instance type'})).toBeDisabled();
+});
+
+test('a failed allowed-types request leaves the catalogue unfiltered for CREATE to check',
+  async () => {
+    const {api} = await renderMlBlockPool({}, () => ({status: 'ERROR', message: 'Timed out'}));
+    api.reply(/\/cluster\/capacity-reservation\/instance-types/, [mlBlockInstanceTypeInfo]);
+
+    await enterMlBlockMode();
+    await selectRegion('eu-central-1');
+    await waitFor(() => expect(
+      screen.getByRole('button', {name: 'Add instance type'})
+    ).not.toBeDisabled());
+    await click(screen.getByRole('button', {name: 'Add instance type'}));
+    await click(within(mlBlockCandidateRow()).getByRole('combobox'));
+
+    expect(screen.getByText(formatCapacityBlockInstanceType(mlBlockInstanceTypeInfo)))
+      .toBeInTheDocument();
+    expect(screen.queryByText('No capacity block instance type in this region is allowed for you'))
+      .not.toBeInTheDocument();
+  });
+
+test('a limit that drops after rows were added is reported without another edit', async () => {
+  const preferences = observable({capacityBlockOfferingCandidatesMaxCount: 5});
+  const {api} = await renderMlBlockPool({}, undefined, {preferences});
+  api.reply(/\/cluster\/capacity-reservation\/instance-types/, [mlBlockInstanceTypeInfo]);
+
+  await enterMlBlockMode();
+  await selectRegion('eu-central-1');
+  await waitFor(() => expect(
+    screen.getByRole('button', {name: 'Add instance type'})
+  ).not.toBeDisabled());
+  await click(screen.getByRole('button', {name: 'Add instance type'}));
+  await click(screen.getByRole('button', {name: 'Add instance type'}));
+
+  await act(() => { preferences.capacityBlockOfferingCandidatesMaxCount = 1; });
+
+  await waitFor(() => expect(screen.getByText('Specify at most 1 instance type'))
+    .toBeInTheDocument());
+  expect(screen.getByRole('button', {name: 'Add instance type'})).toBeDisabled();
+});
+
+test('Add instance type stops at the limit the preferences store reports', async () => {
+  const {api} = await renderMlBlockPool({}, undefined, {
+    preferences: observable({capacityBlockOfferingCandidatesMaxCount: 1})
+  });
+  api.reply(/\/cluster\/capacity-reservation\/instance-types/, [mlBlockInstanceTypeInfo]);
+
+  await enterMlBlockMode();
+  await selectRegion('eu-central-1');
+  await waitFor(() => expect(
+    screen.getByRole('button', {name: 'Add instance type'})
+  ).not.toBeDisabled());
+  await click(screen.getByRole('button', {name: 'Add instance type'}));
+
+  expect(screen.getByRole('button', {name: 'Add instance type'})).toBeDisabled();
 });
 
 test('a freshly added candidate row defaults its nodes count to 1', async () => {
@@ -2327,25 +2430,31 @@ test(
   }
 );
 
-// A slow allowed-types request can land after a selected offering already filled
+// An allowed-types response can land after a selected offering already filled
 // `instanceType`; the general allowed list must not blank that field.
 test(
   'a late allowed-types response does not blank the instance type a selected offering filled',
   async () => {
-    let resolveAllowedForRegion1;
+    let holdNext = false;
+    let resolveHeld;
+    // The general list lacks the offering's type; the docker list, which ML Block filters by,
+    // has it.
     const limitedAllowedPayload = {
       status: 'OK',
       payload: {
         'cluster.allowed.instance.types': [
           {sku: 's1', name: 'm5.xlarge', instanceFamily: 'General purpose'}
         ],
+        'cluster.allowed.instance.types.docker': [
+          {sku: 's2', name: 'p5.48xlarge', instanceFamily: 'GPU'}
+        ],
         'cluster.allowed.price.types': ['SPOT', 'ON_DEMAND']
       }
     };
-    const {api, instance} = await renderMlBlockPool({}, (call) => {
-      if (/regionId=1/.test(call.path)) {
+    const {api, instance} = await renderMlBlockPool({}, () => {
+      if (holdNext) {
         return new Promise((resolve) => {
-          resolveAllowedForRegion1 = () => resolve(limitedAllowedPayload);
+          resolveHeld = () => resolve(limitedAllowedPayload);
         });
       }
       return limitedAllowedPayload;
@@ -2356,7 +2465,6 @@ test(
 
     await enterMlBlockMode();
     await selectRegion('eu-central-1');
-    await waitFor(() => expect(resolveAllowedForRegion1).toBeDefined());
     await waitFor(() => expect(
       screen.getByRole('button', {name: 'Add instance type'})
     ).not.toBeDisabled());
@@ -2378,9 +2486,11 @@ test(
     await click(screen.getByText(new RegExp(offering.availabilityZone)));
     expect(instance().state.instanceType).toBe('p5.48xlarge');
 
-    // The held allowed-types response for this region lands only now, after the card was
-    // already clicked.
-    resolveAllowedForRegion1();
+    // No user action refetches after a card click today; this guards the handler if one does.
+    holdNext = true;
+    await act(() => instance().setState({prevSpot: -1}));
+    await waitFor(() => expect(resolveHeld).toBeDefined());
+    resolveHeld();
     await flushPromises();
 
     expect(instance().state.mlBlockOfferingId).toBe(offering.offeringId);

@@ -64,7 +64,7 @@ const TAB_LAUNCH_CONFIG = 'launchConfig';
 const TAB_AMI_CONFIGURATION = 'amiConfiguration';
 const TAB_PERMISSIONS = 'permissions';
 
-@inject('awsRegions')
+@inject('awsRegions', 'preferences')
 @observer
 class EditHotNodePool extends React.Component {
   state = {
@@ -125,6 +125,8 @@ class EditHotNodePool extends React.Component {
     filters: undefined,
     initialFilters: undefined,
     allowedInstanceTypes: [],
+    // `undefined` until a load succeeds: the ML Block catalogue is then left unfiltered.
+    allowedToolInstanceTypes: undefined,
     allowedPriceTypes: ['SPOT', 'ON_DEMAND'],
     allowedInstanceTypesPending: false,
     autoscaled: false,
@@ -212,6 +214,11 @@ class EditHotNodePool extends React.Component {
     }
     this.updateInstanceTypes();
     this.updateMlBlockInstanceTypes();
+    // The limit comes from a store that may load after the form opened.
+    if (this.validatedMlBlockCandidatesMaxCount !== this.mlBlockCandidatesMaxCount) {
+      this.validatedMlBlockCandidatesMaxCount = this.mlBlockCandidatesMaxCount;
+      this.onChange();
+    }
   }
 
   componentWillUnmount () {
@@ -380,6 +387,7 @@ class EditHotNodePool extends React.Component {
         prevRegion: -1,
         prevSpot: -1,
         allowedInstanceTypes: [],
+        allowedToolInstanceTypes: undefined,
         allowedPriceTypes: ['SPOT', 'ON_DEMAND'],
         autoscaled,
         initialAutoScaled: autoscaled,
@@ -479,6 +487,7 @@ class EditHotNodePool extends React.Component {
         prevRegion: -1,
         prevSpot: -1,
         allowedInstanceTypes: [],
+        allowedToolInstanceTypes: undefined,
         allowedPriceTypes: ['SPOT', 'ON_DEMAND'],
         autoscaled: false,
         initialAutoScaled: false,
@@ -809,6 +818,7 @@ class EditHotNodePool extends React.Component {
             if (this.state.region === region && this.state.spot === spot) {
               if (request.loaded) {
                 const typesKey = 'cluster.allowed.instance.types';
+                const toolTypesKey = 'cluster.allowed.instance.types.docker';
                 const priceTypesKey = 'cluster.allowed.price.types';
                 const payload = request.value || {};
                 const types = payload[typesKey] || [];
@@ -835,6 +845,7 @@ class EditHotNodePool extends React.Component {
                 }
                 this.setState({
                   allowedInstanceTypes: types,
+                  allowedToolInstanceTypes: payload[toolTypesKey],
                   allowedPriceTypes: priceTypes,
                   spot,
                   instanceType,
@@ -843,22 +854,33 @@ class EditHotNodePool extends React.Component {
               } else {
                 console.error(request.error || 'Error fetching allowed instance types');
                 this.setState({
+                  allowedToolInstanceTypes: undefined,
                   allowedInstanceTypesPending: false
-                });
+                }, this.onChange);
               }
             }
           })
           .catch((e) => {
             console.error(e);
-            this.setState({
-              allowedInstanceTypesPending: false
-            });
+            if (this.state.region === region && this.state.spot === spot) {
+              this.setState({
+                allowedToolInstanceTypes: undefined,
+                allowedInstanceTypesPending: false
+              }, this.onChange);
+            }
           });
       });
     }
   };
 
-  getValidationErrors = () => computeValidationErrors(this.state);
+  get mlBlockCandidatesMaxCount () {
+    return this.props.preferences.capacityBlockOfferingCandidatesMaxCount;
+  }
+
+  getValidationErrors = () => computeValidationErrors({
+    ...this.state,
+    mlBlockCandidatesMaxCount: this.mlBlockCandidatesMaxCount
+  });
 
   isModified = () => checkModified(this.state);
 
@@ -1058,6 +1080,9 @@ class EditHotNodePool extends React.Component {
     const {mlBlockCandidates, touched} = this.state;
     touched.mlBlockCandidates = true;
     if (action.action === 'add') {
+      if (mlBlockCandidates.length >= this.mlBlockCandidatesMaxCount) {
+        return;
+      }
       const id = Math.max(...mlBlockCandidates.map(o => o.id), 0) + 1;
       mlBlockCandidates.push({id, instanceType: undefined, instanceCount: 1});
       // A new row has no instance type yet, so it is one field short of searchable.
@@ -1323,6 +1348,7 @@ class EditHotNodePool extends React.Component {
       touched,
       saveError,
       allowedInstanceTypes,
+      allowedToolInstanceTypes,
       allowedInstanceTypesPending
     } = this.state;
     return (
@@ -1368,7 +1394,9 @@ class EditHotNodePool extends React.Component {
         regions={this.regions}
         instanceTypes={this.instanceTypes}
         allowedInstanceTypes={allowedInstanceTypes}
+        allowedToolInstanceTypes={allowedToolInstanceTypes}
         allowedInstanceTypesPending={allowedInstanceTypesPending}
+        mlBlockCandidatesMaxCount={this.mlBlockCandidatesMaxCount}
         priceTypes={this.priceTypes}
         currentProvider={this.currentProvider}
         roles={this.roles}

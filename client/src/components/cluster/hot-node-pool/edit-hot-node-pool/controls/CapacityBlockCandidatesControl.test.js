@@ -15,7 +15,7 @@
  */
 
 import React from 'react';
-import {render, screen, within, click, change, keyDown, fn} from '@test';
+import {render, screen, within, click, change, focus, blur, keyDown, fn} from '@test';
 import CapacityBlockCandidatesControl from './CapacityBlockCandidatesControl';
 import {formatCapacityBlockInstanceType} from '../helpers';
 
@@ -109,6 +109,68 @@ test('changing the count calls onChange', async () => {
   await change(screen.getByRole('textbox'), '5');
 
   expect(onChange).toHaveBeenLastCalledWith(3, 'instanceCount', 5);
+});
+
+test('a count above 64 is clamped to 64 when the input loses focus', async () => {
+  const onChange = fn();
+  render(
+    <CapacityBlockCandidatesControl
+      candidates={[{id: 3, instanceType: 'p5.48xlarge', instanceCount: 2}]}
+      instanceTypes={instanceTypes}
+      onChange={onChange}
+    />
+  );
+  const input = screen.getByRole('textbox');
+
+  await focus(input);
+  await change(input, '100');
+  await blur(input);
+
+  expect(onChange).toHaveBeenLastCalledWith(3, 'instanceCount', 64);
+});
+
+test('Add instance type is disabled once the rows reach maxCandidates', () => {
+  render(
+    <CapacityBlockCandidatesControl
+      candidates={[{id: 1, instanceType: 'p5.48xlarge', instanceCount: 2}]}
+      instanceTypes={instanceTypes}
+      maxCandidates={1}
+    />
+  );
+  expect(screen.getByRole('button', {name: 'Add instance type'})).toBeDisabled();
+});
+
+test('Add instance type stays enabled below maxCandidates', () => {
+  render(
+    <CapacityBlockCandidatesControl
+      candidates={[{id: 1, instanceType: 'p5.48xlarge', instanceCount: 2}]}
+      instanceTypes={instanceTypes}
+      maxCandidates={2}
+    />
+  );
+  expect(screen.getByRole('button', {name: 'Add instance type'})).not.toBeDisabled();
+});
+
+test('noAllowedInstanceTypes shows a warning and disables Add instance type', () => {
+  render(
+    <CapacityBlockCandidatesControl candidates={[]} instanceTypes={[]} noAllowedInstanceTypes />
+  );
+  expect(screen.getByText('No capacity block instance type in this region is allowed for you'))
+    .toBeInTheDocument();
+  expect(screen.getByRole('button', {name: 'Add instance type'})).toBeDisabled();
+});
+
+test('the no-allowed-types warning waits for a pending load', () => {
+  render(
+    <CapacityBlockCandidatesControl
+      candidates={[]}
+      instanceTypes={[]}
+      noAllowedInstanceTypes
+      instanceTypesPending
+    />
+  );
+  expect(screen.queryByText('No capacity block instance type in this region is allowed for you'))
+    .not.toBeInTheDocument();
 });
 
 test('a type held by one row is absent from another row\'s options', async () => {

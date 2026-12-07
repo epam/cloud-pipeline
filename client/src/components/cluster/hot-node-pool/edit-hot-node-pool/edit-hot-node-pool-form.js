@@ -37,6 +37,7 @@ import AWSRegionTag from '../../../special/AWSRegionTag';
 import {getSpotTypeName} from '../../../special/spot-instance-names';
 import {
   isReservationScheduled,
+  getAllowedMlBlockInstanceTypes,
   sortByCoreCount,
   isCommitmentStartDayAllowed,
   isCommitmentEndDayAllowed,
@@ -197,7 +198,9 @@ function EditHotNodePoolForm ({
   regions,
   instanceTypes,
   allowedInstanceTypes,
+  allowedToolInstanceTypes,
   allowedInstanceTypesPending,
+  mlBlockCandidatesMaxCount,
   priceTypes,
   currentProvider,
   roles,
@@ -247,6 +250,10 @@ function EditHotNodePoolForm ({
   // A new ML Block pool's count/region/price type/instance type all come from the offering
   // it buys; an existing one has no offering card, so these are its only place to see them.
   const hideMlBlockConfigurationFields = mlBlock && !isExistingReservation;
+  // The backend refuses a pool whose instance type is not on the user's allowed list.
+  const allowedMlBlockInstanceTypes = mlBlock
+    ? getAllowedMlBlockInstanceTypes(mlBlockInstanceTypes, allowedToolInstanceTypes)
+    : [];
   // ML Block's duration error carries the nearest valid values as links, so it is a node rather
   // than the plain string every other field's error is.
   const mlBlockDurationError = mlBlock ? validation.commitmentDurationDays : undefined;
@@ -385,8 +392,15 @@ function EditHotNodePoolForm ({
                     />
                     <CapacityBlockCandidatesControl
                       candidates={mlBlockCandidates}
-                      instanceTypes={mlBlockInstanceTypes}
-                      instanceTypesPending={mlBlockInstanceTypesPending}
+                      instanceTypes={allowedMlBlockInstanceTypes}
+                      instanceTypesPending={
+                        mlBlockInstanceTypesPending || allowedInstanceTypesPending
+                      }
+                      noAllowedInstanceTypes={
+                        (mlBlockInstanceTypes || []).length > 0 &&
+                        allowedMlBlockInstanceTypes.length === 0
+                      }
+                      maxCandidates={mlBlockCandidatesMaxCount}
                       instanceTypesError={mlBlockInstanceTypesError}
                       offeringsByCandidate={mlBlockOfferingsByCandidate}
                       fullRefetchPending={mlBlockOfferingsFullRefetchPending}
@@ -679,7 +693,9 @@ EditHotNodePoolForm.propTypes = {
   instanceTypes: PropTypes.array,
   // MobX wraps a `Remote`'s value in an ObservableArray, which fails `PropTypes.array`.
   allowedInstanceTypes: PropTypes.oneOfType([PropTypes.array, PropTypes.object]),
+  allowedToolInstanceTypes: PropTypes.oneOfType([PropTypes.array, PropTypes.object]),
   allowedInstanceTypesPending: PropTypes.bool,
+  mlBlockCandidatesMaxCount: PropTypes.number,
   priceTypes: PropTypes.array,
   currentProvider: PropTypes.string,
   roles: PropTypes.object,

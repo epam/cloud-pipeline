@@ -31,6 +31,8 @@ import {
   formatJson,
   parseJsonObject,
   getCompleteMlBlockCandidates,
+  getAllowedMlBlockInstanceTypes,
+  isMlBlockInstanceTypeAllowed,
   buildCapacityBlockOfferingRequest,
   canSearchCapacityBlockOfferings,
   getOfferingsForCandidate,
@@ -149,9 +151,15 @@ describe('getCompleteMlBlockCandidates', () => {
     ['missing type', {id: 1, instanceType: undefined, instanceCount: 4}],
     ['missing count', {id: 1, instanceType: 'p5.48xlarge', instanceCount: undefined}],
     ['zero count', {id: 1, instanceType: 'p5.48xlarge', instanceCount: 0}],
-    ['fractional count', {id: 1, instanceType: 'p5.48xlarge', instanceCount: 1.5}]
+    ['fractional count', {id: 1, instanceType: 'p5.48xlarge', instanceCount: 1.5}],
+    ['count above 64', {id: 1, instanceType: 'p5.48xlarge', instanceCount: 65}]
   ])('drops an incomplete row (%s)', (name, candidate) => {
     expect(getCompleteMlBlockCandidates([candidate])).toEqual([]);
+  });
+
+  it('keeps a count of exactly 64, the most a capacity block holds', () => {
+    const candidates = [{id: 1, instanceType: 'p5.48xlarge', instanceCount: 64}];
+    expect(getCompleteMlBlockCandidates(candidates)).toEqual(candidates);
   });
 
   it('accepts a count given as a numeric string', () => {
@@ -320,12 +328,45 @@ describe('canSearchCapacityBlockOfferings', () => {
   // The backend owns these limits and reports them on each candidate row.
   it.each([
     ['a 20-day duration', {commitmentDurationDays: 20}],
-    ['a start 10 weeks away', {commitmentStart: inDays(70)}],
-    ['a nodes count of 100', {
-      mlBlockCandidates: [{id: 1, instanceType: 'p5.48xlarge', instanceCount: 100}]
-    }]
+    ['a start 10 weeks away', {commitmentStart: inDays(70)}]
   ])('leaves %s to the backend', (_, overrides) => {
     expect(canSearchCapacityBlockOfferings(values(overrides))).toBe(true);
+  });
+
+  it('does not search a nodes count above 64, which AWS refuses', () => {
+    expect(canSearchCapacityBlockOfferings(values({
+      mlBlockCandidates: [{id: 1, instanceType: 'p5.48xlarge', instanceCount: 100}]
+    }))).toBe(false);
+  });
+});
+
+describe('isMlBlockInstanceTypeAllowed', () => {
+  const allowed = [{name: 'p5.48xlarge'}];
+
+  it('matches a type on the list, case-insensitively', () => {
+    expect(isMlBlockInstanceTypeAllowed('P5.48XLARGE', allowed)).toBe(true);
+  });
+
+  it('refuses a type missing from the list, and anything against no list', () => {
+    expect(isMlBlockInstanceTypeAllowed('p4d.24xlarge', allowed)).toBe(false);
+    expect(isMlBlockInstanceTypeAllowed('p5.48xlarge', undefined)).toBe(false);
+  });
+});
+
+describe('getAllowedMlBlockInstanceTypes', () => {
+  it('keeps only the catalogue entries on the allowed list', () => {
+    const catalogue = [{instanceType: 'p5.48xlarge'}, {instanceType: 'p4d.24xlarge'}];
+    expect(getAllowedMlBlockInstanceTypes(catalogue, [{name: 'p5.48xlarge'}]))
+      .toEqual([{instanceType: 'p5.48xlarge'}]);
+  });
+
+  it('is empty for no catalogue', () => {
+    expect(getAllowedMlBlockInstanceTypes(undefined, [{name: 'p5.48xlarge'}])).toEqual([]);
+  });
+
+  it('returns the catalogue whole while no allowed list has loaded', () => {
+    const catalogue = [{instanceType: 'p5.48xlarge'}, {instanceType: 'p4d.24xlarge'}];
+    expect(getAllowedMlBlockInstanceTypes(catalogue, undefined)).toEqual(catalogue);
   });
 });
 
@@ -1203,6 +1244,54 @@ describe('getValidationErrors', () => {
         mlBlockCandidates: [{id: 1, instanceType: 'p5.48xlarge', instanceCount: undefined}]
       }));
       expect(errors.mlBlockCandidates).toBe('Specify the nodes count for every instance type');
+    });
+
+    it('flags a nodes count above 64', () => {
+      const {errors, valid} = getValidationErrors(mlBlockValues({
+        mlBlockCandidates: [{id: 1, instanceType: 'p5.48xlarge', instanceCount: 65}]
+      }));
+      expect(errors.mlBlockCandidates).toBe('A capacity block holds at most 64 nodes');
+      expect(valid).toBe(false);
+    });
+
+    it('flags more rows than the candidates limit', () => {
+      const {errors, valid} = getValidationErrors(mlBlockValues({
+        mlBlockCandidatesMaxCount: 1,
+        mlBlockCandidates: [
+          {id: 1, instanceType: 'p5.48xlarge', instanceCount: 4},
+          {id: 2, instanceType: 'p4d.24xlarge', instanceCount: 4}
+        ]
+      }));
+      expect(errors.mlBlockCandidates).toBe('Specify at most 1 instance type');
+      expect(valid).toBe(false);
+    });
+
+    it('accepts rows up to the candidates limit', () => {
+      const {errors} = getValidationErrors(mlBlockValues({mlBlockCandidatesMaxCount: 1}));
+      expect(errors.mlBlockCandidates).toBeUndefined();
+    });
+
+    it('flags a row whose type is not on the allowed list', () => {
+      const {errors, valid} = getValidationErrors(mlBlockValues({
+        allowedToolInstanceTypes: [{name: 'p4d.24xlarge'}]
+      }));
+      expect(errors.mlBlockCandidates).toBe('Instance type p5.48xlarge is not allowed');
+      expect(valid).toBe(false);
+    });
+
+    it('accepts a row whose type is on the allowed list', () => {
+      const {errors} = getValidationErrors(mlBlockValues({
+        allowedToolInstanceTypes: [{name: 'p5.48xlarge'}]
+      }));
+      expect(errors.mlBlockCandidates).toBeUndefined();
+    });
+
+    it('does not judge a row against an allowed list still loading', () => {
+      const {errors} = getValidationErrors(mlBlockValues({
+        allowedToolInstanceTypes: [],
+        allowedInstanceTypesPending: true
+      }));
+      expect(errors.mlBlockCandidates).toBeUndefined();
     });
 
     it('is invalid with candidates but no offering selected', () => {
