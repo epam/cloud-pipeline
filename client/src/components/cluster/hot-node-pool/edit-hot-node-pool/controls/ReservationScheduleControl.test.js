@@ -340,13 +340,14 @@ describe('disabledStartDate and disabledEndDate', () => {
     });
 });
 
-test('durationAlert renders below the Duration (days) row, before children', () => {
+test('a node durationError renders in the field\'s own error row, before children', () => {
   render(
     <ReservationScheduleControl
       start={undefined}
       end={undefined}
-      durationDays={undefined}
-      durationAlert={<div>Duration alert placeholder</div>}
+      durationDays={16}
+      durationError={<span>Rule text<a>Set it to 14</a></span>}
+      touched
       onChangeStart={fn()}
       onChangeEnd={fn()}
       onChangeDuration={fn()}
@@ -355,28 +356,30 @@ test('durationAlert renders below the Duration (days) row, before children', () 
     </ReservationScheduleControl>
   );
   const durationLabel = screen.getByText('Duration (days):');
-  const alert = screen.getByText('Duration alert placeholder');
+  const link = screen.getByText('Set it to 14');
   const child = screen.getByText('Candidates placeholder');
+  expect(screen.getByText('Rule text')).toBeInTheDocument();
   expect(
-    durationLabel.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING
+    durationLabel.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING
   ).toBeTruthy();
   expect(
-    alert.compareDocumentPosition(child) & Node.DOCUMENT_POSITION_FOLLOWING
+    link.compareDocumentPosition(child) & Node.DOCUMENT_POSITION_FOLLOWING
   ).toBeTruthy();
 });
 
-test('with no durationAlert given, nothing renders in its place', () => {
+test('an untouched duration field renders no error row', () => {
   render(
     <ReservationScheduleControl
       start={undefined}
       end={undefined}
-      durationDays={undefined}
+      durationDays={16}
+      durationError={<span>Rule text</span>}
       onChangeStart={fn()}
       onChangeEnd={fn()}
       onChangeDuration={fn()}
     />
   );
-  expect(screen.queryByText('Duration alert placeholder')).not.toBeInTheDocument();
+  expect(screen.queryByText('Rule text')).not.toBeInTheDocument();
 });
 
 test('children render between the Duration (days) row and the status notice', () => {

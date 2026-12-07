@@ -211,7 +211,6 @@ function ReservationScheduleControl ({
         touched={touched}
         onChange={onChangeDuration}
       />
-      {durationAlert}
       {children}
       {
         notice && (
@@ -232,12 +231,12 @@ ReservationScheduleControl.propTypes = {
   disabled: PropTypes.bool,
   startError: PropTypes.string,
   endError: PropTypes.string,
-  durationError: PropTypes.string,
+  // A node, not a string: ML Block's duration error carries links to the nearest valid values.
+  durationError: PropTypes.node,
   touched: PropTypes.bool,
   startHint: PropTypes.node,
   endHint: PropTypes.node,
   durationHint: PropTypes.node,
-  durationAlert: PropTypes.node,
   reservationStatus: PropTypes.string,
   disabledStartDate: PropTypes.func,
   disabledEndDate: PropTypes.func,

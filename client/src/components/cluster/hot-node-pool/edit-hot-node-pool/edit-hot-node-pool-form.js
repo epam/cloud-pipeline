@@ -253,8 +253,8 @@ function EditHotNodePoolForm ({
   // A new ML Block pool's count/region/price type/instance type all come from the offering
   // it buys; an existing one has no offering card, so these are its only place to see them.
   const hideMlBlockConfigurationFields = mlBlock && !isExistingReservation;
-  // The Alert is ML Block's only place for a duration error - the inline `durationError` stays
-  // future-dated's.
+  // ML Block's duration error carries the nearest valid values as links, so it is a node rather
+  // than the plain string every other field's error is.
   const mlBlockDurationError = mlBlock ? validation.commitmentDurationDays : undefined;
   const mlBlockDurationSuggestions = mlBlockDurationError
     ? getMlBlockDurationSuggestions(commitmentDurationDays)
@@ -263,28 +263,21 @@ function EditHotNodePoolForm ({
     mlBlockDurationSuggestions.previous,
     mlBlockDurationSuggestions.next
   ].filter(value => value !== undefined);
-  const mlBlockDurationAlert = mlBlockDurationError ? (
-    <Alert
-      className={styles.mlBlockDurationError}
-      type="error"
-      showIcon
-      message={
-        <span>
-          {mlBlockDurationError}
-          {
-            mlBlockDurationLinks.map(value => (
-              <a
-                key={value}
-                className={styles.mlBlockDurationSuggestion}
-                onClick={() => onChange('commitmentDurationDays', value)}
-              >
-                {`Set it to ${value}`}
-              </a>
-            ))
-          }
-        </span>
+  const mlBlockDurationErrorNode = mlBlockDurationError ? (
+    <span>
+      {mlBlockDurationError}
+      {
+        mlBlockDurationLinks.map(value => (
+          <a
+            key={value}
+            className={styles.mlBlockDurationSuggestion}
+            onClick={() => onChange('commitmentDurationDays', value)}
+          >
+            {`Set it to ${value}`}
+          </a>
+        ))
       }
-    />
+    </span>
   ) : undefined;
   // A loaded pool's mode may not be one `allowedModes` offers - a NODE_POOL_MANAGER edits the
   // Default pools it owns; without an option of its own the Select would show the wire value.
@@ -365,8 +358,7 @@ function EditHotNodePoolForm ({
               disabled={disabled}
               startError={validation.commitmentStart}
               endError={validation.commitmentEnd}
-              durationError={mlBlock ? undefined : validation.commitmentDurationDays}
-              durationAlert={mlBlock ? mlBlockDurationAlert : undefined}
+              durationError={mlBlock ? mlBlockDurationErrorNode : validation.commitmentDurationDays}
               touched={
                 touched.commitmentStart || touched.commitmentEnd ||
                 touched.commitmentDurationDays

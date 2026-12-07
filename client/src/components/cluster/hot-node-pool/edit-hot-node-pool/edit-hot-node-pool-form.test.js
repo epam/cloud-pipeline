@@ -828,10 +828,11 @@ test('ML Block mode shows the "Select one of the offerings" error once touched',
 const mlBlockDurationErrorMessage =
   'Duration must be 1 to 14 days, or a 7-day step up to 182 days.';
 
-test('an invalid ML Block duration renders the Alert with both suggestion links', () => {
+test('an invalid ML Block duration shows both suggestion links in the field\'s error row', () => {
   renderForm({
     values: baseValues({mode: 'ML_BLOCK', commitmentDurationDays: 16}),
-    validation: {commitmentDurationDays: mlBlockDurationErrorMessage}
+    validation: {commitmentDurationDays: mlBlockDurationErrorMessage},
+    touched: {commitmentDurationDays: true}
   });
   expect(screen.getByText(mlBlockDurationErrorMessage)).toBeInTheDocument();
   expect(screen.getByText('Set it to 14')).toBeInTheDocument();
@@ -843,7 +844,8 @@ test('clicking the second suggestion link calls onChange with that value', async
   renderForm({
     onChange,
     values: baseValues({mode: 'ML_BLOCK', commitmentDurationDays: 16}),
-    validation: {commitmentDurationDays: mlBlockDurationErrorMessage}
+    validation: {commitmentDurationDays: mlBlockDurationErrorMessage},
+    touched: {commitmentDurationDays: true}
   });
 
   await click(screen.getByText('Set it to 21'));
@@ -851,25 +853,33 @@ test('clicking the second suggestion link calls onChange with that value', async
   expect(onChange).toHaveBeenLastCalledWith('commitmentDurationDays', 21);
 });
 
-test('a valid ML Block duration renders no duration Alert', () => {
+test('a valid ML Block duration shows no duration error', () => {
   renderForm({
     values: baseValues({mode: 'ML_BLOCK', commitmentDurationDays: 14}),
-    validation: {}
+    validation: {},
+    touched: {commitmentDurationDays: true}
   });
   expect(screen.queryByText(mlBlockDurationErrorMessage)).not.toBeInTheDocument();
 });
 
-test('future-dated mode never renders the ML Block duration Alert, even with its message',
-  () => {
-    renderForm({
-      values: baseValues({mode: 'FUTURE_DATED', commitmentDurationDays: 16}),
-      validation: {commitmentDurationDays: mlBlockDurationErrorMessage},
-      touched: {commitmentDurationDays: true}
-    });
-    expect(screen.queryByText('Set it to 21')).not.toBeInTheDocument();
-    // Future dated's own inline error row still shows the same text with no Alert around it.
-    expect(screen.getByText(mlBlockDurationErrorMessage)).toBeInTheDocument();
+test('an untouched invalid ML Block duration shows nothing yet', () => {
+  renderForm({
+    values: baseValues({mode: 'ML_BLOCK', commitmentDurationDays: 16}),
+    validation: {commitmentDurationDays: mlBlockDurationErrorMessage}
   });
+  expect(screen.queryByText(mlBlockDurationErrorMessage)).not.toBeInTheDocument();
+  expect(screen.queryByText('Set it to 21')).not.toBeInTheDocument();
+});
+
+test('future-dated mode shows the duration error with no suggestion links', () => {
+  renderForm({
+    values: baseValues({mode: 'FUTURE_DATED', commitmentDurationDays: 16}),
+    validation: {commitmentDurationDays: mlBlockDurationErrorMessage},
+    touched: {commitmentDurationDays: true}
+  });
+  expect(screen.getByText(mlBlockDurationErrorMessage)).toBeInTheDocument();
+  expect(screen.queryByText('Set it to 21')).not.toBeInTheDocument();
+});
 
 test('ML Block mode shows the development guard alert when creation is disabled', () => {
   renderForm({values: baseValues({mode: 'ML_BLOCK'}), mlBlockCreationDisabledInDevelopment: true});
