@@ -31,7 +31,7 @@ spec:
         effect: NoSchedule
       containers:
         - name: cp-metrics-collector
-          image: ${CP_DOCKER_DIST_SRV}lifescience/cloud-pipeline:metrics-collector-${CP_HEAPSTER_VERSION}
+          image: ${CP_DOCKER_DIST_SRV}lifescience/cloud-pipeline:metrics-collector-${CP_VERSION}
           imagePullPolicy: "IfNotPresent"
           envFrom:
           - configMapRef:

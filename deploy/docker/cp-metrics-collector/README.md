@@ -133,8 +133,8 @@ The `CP_HEAPSTER_*` and `CP_KUBE_*` ones come from `cp-config-global`.
 
 The image is `lifescience/cloud-pipeline:metrics-collector-<version>`, built by
 `deploy/docker/build-dockers.sh` and the `Build-Pipectl-And-Dockers` workflow. Its specs are in
-`deploy/contents/k8s/cp-metrics-collector/`. They take the same variables as the other specs
-(`CP_DOCKER_DIST_SRV`, and `CP_HEAPSTER_VERSION` for the tag) and run the collector where heapster
+`deploy/contents/k8s/cp-metrics-collector/`. They take the same variables as the `cp-heapster-elk`
+spec (`CP_DOCKER_DIST_SRV`, and `CP_VERSION` for the tag) and run the collector where heapster
 runs, on the node labelled `cloud-pipeline/cp-heapster=true`. `pipectl` does not install it yet.
 
 The steps, with the commands and their expected results, for a deployment that runs heapster and
@@ -161,7 +161,7 @@ python -m pip install -r requirements.txt pytest
 python -m pytest tests
 ```
 
-The CI's `python-tests` job (`.github/workflows/java_tests.yml`) runs them.
+No CI job runs them on `release/0.16`: run them by hand.
 `tests/fixtures/` holds real responses: `1.15` from a kubeadm 1.15.4 cluster on Docker (one node),
 `1.37` from a kind 1.37.0 cluster on containerd (two nodes), each recorded twice, 30 s or more
 apart, with a pod of two containers, with and without requests and limits, that burns CPU, writes
