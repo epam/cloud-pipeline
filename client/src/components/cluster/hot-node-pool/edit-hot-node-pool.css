@@ -76,10 +76,6 @@
   margin: 5px 0;
 }
 
-.ml-block-duration-error {
-  margin: 5px 0;
-}
-
 .ml-block-duration-suggestion {
   margin-left: 8px;
 }
@@ -160,7 +156,7 @@
   display: flex;
   flex-direction: row;
   align-items: center;
-  flex: 0 0 380px;
+  flex: 0 0 auto;
   margin-right: 8px;
 }
 
@@ -168,9 +164,11 @@
   margin-right: 5px;
 }
 
+/* An antd Select is as wide as the value it holds, so without a floor every row came out a
+   different width. The floor fits the longest catalogue label; a longer one still grows. */
 .capacity-block-candidate-type {
-  flex: 1 1 auto;
-  min-width: 0;
+  flex: 0 0 auto;
+  min-width: 250px;
 }
 
 /* Not `.label`: that class's fixed 150px width is built for a form row, not this flex line. */
