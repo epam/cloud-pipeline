@@ -72,6 +72,13 @@
   margin: 5px 0;
 }
 
+/* The pane scrolls, not the modal body, so the tab bar stays in view. The cap is the body's
+   own (80vh - 130px), less the tab bar above the pane and a little slack. */
+.tabs > :global(.ant-tabs-content) > :global(.ant-tabs-tabpane) {
+  max-height: calc(80vh - 195px);
+  overflow-y: auto;
+}
+
 .capacity-block-offering-card {
   margin: 0 8px 0 0;
 }

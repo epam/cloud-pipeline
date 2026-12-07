@@ -879,11 +879,11 @@ class EditHotNodePool extends React.Component {
     if (failed.some((key) => key !== 'launchConfig' && key !== 'amiConfiguration')) {
       return TAB_INFO;
     }
-    if (validation.launchConfig) {
-      return TAB_LAUNCH_CONFIG;
-    }
     if (validation.amiConfiguration) {
       return TAB_AMI_CONFIGURATION;
+    }
+    if (validation.launchConfig) {
+      return TAB_LAUNCH_CONFIG;
     }
     return activeTab;
   };
@@ -1425,7 +1425,7 @@ class EditHotNodePool extends React.Component {
         closable={!disabled}
         maskClosable={!disabled}
         width="80vw"
-        bodyStyle={{maxHeight: 'calc(80vh - 130px)', overflowY: 'auto'}}
+        bodyStyle={{maxHeight: 'calc(80vh - 130px)', paddingTop: 8}}
         footer={(
           <div className={styles.modalFooter}>
             <Button
@@ -1450,12 +1450,16 @@ class EditHotNodePool extends React.Component {
         )}
       >
         <Tabs
+          className={styles.tabs}
           size="small"
           activeKey={activeTab}
           onChange={this.onTabChange}
         >
           <Tabs.TabPane key={TAB_INFO} tab="Info">
             {this.renderForm()}
+          </Tabs.TabPane>
+          <Tabs.TabPane key={TAB_AMI_CONFIGURATION} tab="AMI Configuration">
+            {this.renderAmiConfigurationTab()}
           </Tabs.TabPane>
           {
             launchConfigAvailable ? (
@@ -1464,9 +1468,6 @@ class EditHotNodePool extends React.Component {
               </Tabs.TabPane>
             ) : null
           }
-          <Tabs.TabPane key={TAB_AMI_CONFIGURATION} tab="AMI Configuration">
-            {this.renderAmiConfigurationTab()}
-          </Tabs.TabPane>
           {
             permissionsAvailable ? (
               <Tabs.TabPane key={TAB_PERMISSIONS} tab="Permissions">

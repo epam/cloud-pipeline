@@ -1342,7 +1342,7 @@ test('the Schedule section of a Default pool is editable when nothing is saving'
 });
 
 describe('the modal\'s tabs', () => {
-  test('render in order: Info, Launch configuration, AMI Configuration, Permissions',
+  test('render in order: Info, AMI Configuration, Launch configuration, Permissions',
     async () => {
       await renderPool({
         pool: fullPool({id: 42, poolType: 'SHAREABLE_NODE'}),
@@ -1350,9 +1350,9 @@ describe('the modal\'s tabs', () => {
       });
 
       const text = document.body.textContent;
-      expect(text.indexOf('Info')).toBeLessThan(text.indexOf('Launch configuration'));
-      expect(text.indexOf('Launch configuration')).toBeLessThan(text.indexOf('AMI Configuration'));
-      expect(text.indexOf('AMI Configuration')).toBeLessThan(text.indexOf('Permissions'));
+      expect(text.indexOf('Info')).toBeLessThan(text.indexOf('AMI Configuration'));
+      expect(text.indexOf('AMI Configuration')).toBeLessThan(text.indexOf('Launch configuration'));
+      expect(text.indexOf('Launch configuration')).toBeLessThan(text.indexOf('Permissions'));
     });
 
   test('Launch configuration appears for a Shareable pool and disappears for a Standard one',
@@ -1415,7 +1415,7 @@ describe('the modal\'s tabs', () => {
       expect(tabIsActive('AMI Configuration:')).toBe(true);
     });
 
-  test('an invalid save prefers the Launch configuration tab over AMI Configuration when ' +
+  test('an invalid save prefers the AMI Configuration tab over Launch configuration when ' +
    'both hold an error', async () => {
     const onSave = fn();
     await renderPool({onSave});
@@ -1443,8 +1443,8 @@ describe('the modal\'s tabs', () => {
     await click(screen.getByText('CREATE'));
 
     expect(onSave).not.toHaveBeenCalled();
-    expect(tabIsActive('Launch configuration:')).toBe(true);
-    expect(tabIsActive('AMI Configuration:')).toBe(false);
+    expect(tabIsActive('AMI Configuration:')).toBe(true);
+    expect(tabIsActive('Launch configuration:')).toBe(false);
   });
 
   // A refused validation raises no notification of its own.
