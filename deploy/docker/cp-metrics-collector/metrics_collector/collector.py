@@ -41,14 +41,15 @@ class BatchResult:
 
 class Collector:
 
-    def __init__(self, kube, kubelets, writer, kubelet_port, cluster_name, threads, clock=time.monotonic):
+    def __init__(self, kube, kubelets, writer, kubelet_port, cluster_name, threads, clock=time.monotonic,
+                 rate_delay=20):
         self._kube = kube
         self._kubelets = kubelets
         self._writer = writer
         self._kubelet_port = kubelet_port
         self._cluster_name = cluster_name
         self._executor = ThreadPoolExecutor(max_workers=threads, thread_name_prefix='scrape')
-        self._rates = builder.RateCalculator()
+        self._rates = builder.RateCalculator(rate_delay)
         self._clock = clock
         self._last_lists = {}
         self._api_failed = None
@@ -66,7 +67,7 @@ class Collector:
         scrapes = [scrape for scrape in self._executor.map(lambda pair: self._scrape(*pair), targets)
                    if scrape is not None]
         sets = builder.build(scrapes, pods, namespaces)
-        self._rates.process(sets)
+        self._rates.process(sets, epoch_seconds)
         builder.aggregate(sets)
         builder.enrich_nodes(sets, scrapes)
         docs = builder.documents(sets, epoch_seconds, self._cluster_name)

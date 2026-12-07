@@ -108,3 +108,38 @@ def test_main_uses_the_collector_settings(capsys):
     assert len(calls) == 2 * len(compare.VIEWS)
     out = capsys.readouterr().out
     assert out.startswith('2026-11-20T11:49:00+00:00 .. 2026-11-20T11:59:00+00:00, cmp against heapster')
+
+
+POD_NETWORK = compare.VIEWS[6]
+POD_NETWORK_BODY = {'aggregations': {'nodename': {'buckets': [{'key': 'n1', 'pod_name': {'buckets': [
+    {'key': 'p1', 'avg_network/rx_rate': {'value': 110.0}, 'avg_network/tx_rate': {'value': 9.0},
+     'samples': {'value': 61}, 'first': {'value': 1795176000000.0}, 'last': {'value': 1795177800000.0},
+     'min_network/rx': {'value': 1000.0}, 'max_network/rx': {'value': 181000.0},
+     'min_network/tx': {'value': 5.0}, 'max_network/tx': {'value': 5.0}},
+    {'key': 'p2', 'samples': {'value': 1}, 'first': {'value': 1795176000000.0},
+     'last': {'value': 1795176000000.0}, 'min_network/rx': {'value': 7.0}, 'max_network/rx': {'value': 7.0}},
+]}}]}}}
+
+
+def test_network_views_give_each_counters_change_over_the_window():
+    assert POD_NETWORK[0] == 'pod network'
+    session = FakeSession({('POST', 'http://es/c-2026.11.19,c-2026.11.20/network/_search'):
+                           FakeResponse(body=POD_NETWORK_BODY)})
+    values = compare.averages(session, 'http://es', 'c', POD_NETWORK, START, END)
+    # 180000 bytes over the 30 minutes between the first and the last document.
+    assert values[('n1', 'p1')]['network/rx counter rate'] == pytest.approx(100.0)
+    assert values[('n1', 'p1')]['network/tx counter rate'] == 0.0
+    # One document: no change to tell.
+    assert values[('n1', 'p2')]['network/rx counter rate'] is None
+    leaf = json.loads(session.calls[0][2]['data'])['aggs']['nodename']['aggs']['pod_name']['aggs']
+    assert leaf['max_network/rx'] == {'max': {'field': 'Metrics.network/rx.value'}}
+    assert leaf['first'] == {'min': {'field': 'NetworkMetricsTimestamp'}}
+
+
+def test_compare_lists_the_counter_rates_after_the_averages():
+    path = 'http://es/%s-2026.11.19,%s-2026.11.20/network/_search'
+    session = FakeSession({('POST', path % (index, index)): FakeResponse(body=POD_NETWORK_BODY)
+                           for index in ('heapster', 'cmp')})
+    rows = compare.compare(session, 'http://es', 'heapster', 'cmp', START, END, views=[POD_NETWORK])
+    assert [metric for _, entity, metric, _, _, _ in rows if entity == 'n1/p1'] == [
+        'network/rx_rate', 'network/tx_rate', 'network/rx counter rate', 'network/tx counter rate', 'samples']

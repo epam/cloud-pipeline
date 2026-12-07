@@ -308,14 +308,94 @@ def _single_set(cpu_usage, time, start='2026-11-20T12:00:00Z'):
     return {'node:n': metric_set}
 
 
-def test_rates_are_heapsters():
-    rates = builder.RateCalculator()
-    rates.process(_single_set(1000000000, '2026-11-20T12:00:00Z'))
+def _epoch(time):
+    return builder.stat_time_nanos(time) // 10 ** 9
+
+
+def test_rates_are_heapsters_where_the_stats_are_older_than_the_point():
+    rates = builder.RateCalculator(delay=20)
+    rates.process(_single_set(1000000000, '2026-11-20T12:00:00Z'), _epoch('2026-11-20T12:00:25Z'))
     current = _single_set(1000000000 + 45 * 10 ** 9 // 2, '2026-11-20T12:00:30Z')
-    rates.process(current)
+    # The point is 12:00:35, after the stats: the rate is between the two stats.
+    rates.process(current, _epoch('2026-11-20T12:00:55Z'))
     # 22.5 s of CPU over 30 s: 750 millicores, an integer.
     assert current['node:n'].values['cpu/usage_rate'] == 750
     assert current['node:n'].values['network/rx_rate'] == pytest.approx(22.5e9 / 30)
+
+
+def test_a_rate_ends_at_the_point_between_two_stats():
+    rates = builder.RateCalculator(delay=20)
+    # 1 s of CPU, and 1 GB, per second. The first stats are after the first point (11:59:50).
+    rates.process(_single_set(0, '2026-11-20T12:00:00Z'), _epoch('2026-11-20T12:00:10Z'))
+    second = _single_set(40 * 10 ** 9, '2026-11-20T12:00:40Z')
+    rates.process(second, _epoch('2026-11-20T12:00:50Z'))
+    # Up to 12:00:30, interpolated between 12:00:00 and 12:00:40.
+    assert second['node:n'].values['cpu/usage_rate'] == 1000
+    assert second['node:n'].values['network/rx_rate'] == pytest.approx(1e9)
+    third = _single_set(80 * 10 ** 9, '2026-11-20T12:01:20Z')
+    rates.process(third, _epoch('2026-11-20T12:01:20Z'))
+    # From 12:00:30 to 12:01:00, interpolated between 12:00:40 and 12:01:20.
+    assert third['node:n'].values['network/rx_rate'] == pytest.approx(1e9)
+
+
+def _bursty_stats():
+    """(nanoseconds, bytes): stats read 10 to 20 s apart, as the kubelet's cAdvisor refreshes them,
+    of a counter that grows in bursts."""
+    gaps = [10, 17, 13, 20, 11, 19, 14, 16, 12, 18, 15, 20, 10, 13, 19, 11, 17, 14, 20, 12]
+    bursts = [0, 9, 0, 0, 40, 1, 0, 25, 0, 3, 0, 0, 60, 2, 0, 0, 7, 30, 0, 5]
+    time, value, stats = builder.stat_time_nanos('2026-11-20T12:00:00Z'), 0, []
+    for gap, burst in zip(gaps * 10, bursts * 10):
+        time += gap * 10 ** 9
+        value += burst * 10 ** 6
+        stats.append((time, value))
+    return stats
+
+
+def _linear(stats, time):
+    for (time_0, value_0), (time_1, value_1) in zip(stats, stats[1:]):
+        if time_0 <= time <= time_1:
+            return value_0 + (value_1 - value_0) * (time - time_0) / (time_1 - time_0)
+
+
+def test_rates_average_to_the_counters_change():
+    stats = _bursty_stats()
+    rates = builder.RateCalculator(delay=20)
+    start = stats[0][0] // 10 ** 9 + 30 - stats[0][0] // 10 ** 9 % 30
+    written, read = [], []
+    for epoch in range(start, stats[-1][0] // 10 ** 9 - 30, 30):
+        # Collected 5 s after the batch's time, as the scrape offset does: the latest stats by then.
+        time, value = [stat for stat in stats if stat[0] <= (epoch + 5) * 10 ** 9][-1]
+        if not read or read[-1][0] < time:
+            read.append((time, value))
+        metric_set = builder.MetricSet(labels={'type': builder.TYPE_NODE}, start_time='s')
+        metric_set.values['network/rx'] = value
+        metric_set.stat_times['network/rx'] = time
+        rates.process({'node:n': metric_set}, epoch)
+        if 'network/rx_rate' in metric_set.values:
+            written.append((epoch, metric_set.values['network/rx_rate']))
+    assert len(written) > 20
+    # Each rate after the first covers the 30 s up to its batch's point: their plain average is the
+    # change, between the points, of the counter as read, whatever the stats' times.
+    first, last = written[1][0] - 30 - 20, written[-1][0] - 20
+    expected = (_linear(read, last * 10 ** 9) - _linear(read, first * 10 ** 9)) / (last - first)
+    average = sum(rate for _, rate in written[1:]) / len(written[1:])
+    assert average == pytest.approx(expected, rel=1e-6)
+    # Off the counter's own change only at the two ends, by less than one burst in each: over these
+    # 48 minutes, by less than 1%.
+    actual = (_linear(stats, last * 10 ** 9) - _linear(stats, first * 10 ** 9)) / (last - first)
+    assert abs(average - actual) * (last - first) < 2 * 60 * 10 ** 6
+    assert average == pytest.approx(actual, rel=0.01)
+
+
+def test_a_node_clock_ahead_gets_heapsters_rates_and_keeps_two_points():
+    # The node's clock is 60 s ahead: its stats are always newer than the batch's point.
+    rates = builder.RateCalculator(delay=20)
+    for batch in range(5):
+        current = _single_set(batch * 30 * 10 ** 9, '2026-11-20T12:0%d:%02dZ' % (1 + batch // 2, 30 * (batch % 2)))
+        rates.process(current, _epoch('2026-11-20T12:00:05Z') + 30 * batch)
+        if batch:
+            assert current['node:n'].values['cpu/usage_rate'] == 1000
+    assert len(rates._previous['node:n'].points['cpu/usage']) == 1
 
 
 @pytest.mark.parametrize('second', [
@@ -324,18 +404,27 @@ def test_rates_are_heapsters():
     _single_set(2 * 10 ** 9, '2026-11-20T12:00:00Z'),                                  # stale stats
 ])
 def test_no_rate(second):
-    rates = builder.RateCalculator()
-    rates.process(_single_set(10 ** 9, '2026-11-20T12:00:00Z'))
-    rates.process(second)
+    rates = builder.RateCalculator(delay=20)
+    rates.process(_single_set(10 ** 9, '2026-11-20T12:00:00Z'), _epoch('2026-11-20T12:00:25Z'))
+    rates.process(second, _epoch('2026-11-20T12:00:55Z'))
     assert 'cpu/usage_rate' not in second['node:n'].values
 
 
+def test_rates_start_again_after_a_counter_went_down():
+    rates = builder.RateCalculator(delay=20)
+    rates.process(_single_set(10 ** 9, '2026-11-20T12:00:00Z'), _epoch('2026-11-20T12:00:25Z'))
+    rates.process(_single_set(10 ** 8, '2026-11-20T12:00:30Z'), _epoch('2026-11-20T12:00:55Z'))
+    third = _single_set(10 ** 8 + 30 * 10 ** 9, '2026-11-20T12:01:00Z')
+    rates.process(third, _epoch('2026-11-20T12:01:25Z'))
+    assert third['node:n'].values['cpu/usage_rate'] == 1000
+
+
 def test_rates_use_the_previous_batch_only():
-    rates = builder.RateCalculator()
-    rates.process(_single_set(10 ** 9, '2026-11-20T12:00:00Z'))
-    rates.process({})
+    rates = builder.RateCalculator(delay=20)
+    rates.process(_single_set(10 ** 9, '2026-11-20T12:00:00Z'), _epoch('2026-11-20T12:00:25Z'))
+    rates.process({}, _epoch('2026-11-20T12:00:55Z'))
     third = _single_set(2 * 10 ** 9, '2026-11-20T12:01:00Z')
-    rates.process(third)
+    rates.process(third, _epoch('2026-11-20T12:01:25Z'))
     assert 'cpu/usage_rate' not in third['node:n'].values
 
 

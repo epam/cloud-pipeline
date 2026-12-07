@@ -150,7 +150,8 @@ def main(env=None):
         writer=ElasticWriter(config.elastic_url, config.index, new_session(2), config.timeout),
         kubelet_port=config.kubelet_port,
         cluster_name=config.cluster_name,
-        threads=config.threads)
+        threads=config.threads,
+        rate_delay=config.rate_delay)
     health = Health(config.resolution)
     server = ThreadingHTTPServer(('', config.port), _handler(health))
     threading.Thread(target=server.serve_forever, name='healthz', daemon=True).start()

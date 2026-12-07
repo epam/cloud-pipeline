@@ -43,8 +43,11 @@ The metrics, and where they come from:
 | `cpu/node_capacity`, `node_allocatable`, `node_utilization`, `node_reservation`, same for `memory/` | node status and usage | - | - |
 | `filesystem/usage`, `limit`, `inodes`, `inodes_free`, `available` | root cgroup's devices from `/metrics/cadvisor` | - | `usage` and `limit` of `containers[].rootfs` |
 
-Rates are computed by heapster's rules: between two batches, when the stats are newer and the
-start time is the same. `cpu/usage_rate` is an integer, `1000 * delta ns / delta ns`.
+A rate is a counter's change over one resolution, up to `CP_METRICS_COLLECTOR_RATE_DELAY` (20 s)
+before the batch's time, interpolated between the stats read before and after those points. There
+is no rate on a set's first batch, nor when its start time changed, nor when a counter went down,
+nor after a batch that did not have the set, as heapster's rules had it.
+`cpu/usage_rate` is an integer, `1000 * delta ns / delta ns`.
 `cpu/node_utilization` is `cpu/usage_rate` over the allocatable millicores, and
 `memory/node_utilization` is `memory/usage` (not the working set) over the allocatable bytes.
 
@@ -64,10 +67,21 @@ start time is the same. `cpu/usage_rate` is an integer, `1000 * delta ns / delta
   init containers left 34 MB of page cache in its pod cgroup.
 - **`container_base_image` is the image of the pod spec.** heapster wrote the one cAdvisor reported,
   which with Docker is often the image ID (`sha256:...`).
-- **Rate timing.** The summary gives the time of its stats in whole seconds, where heapster had
-  cAdvisor's nanoseconds. One 30 s rate can be off by up to about 3% (10% at 10 s), and a busy node's
-  `cpu/node_utilization` can go a little above 1 for one batch. The errors do not add up: over the
-  windows the readers average, the totals are exact.
+- **Rates on a regular grid, 20 s later.** heapster divided a counter's change by the time between
+  the two stats it read. The kubelet's cAdvisor refreshes a pod's stats 10 to 20 s apart, so at a
+  30 s resolution those intervals ran from about 12 to 48 s. The API and the autoscaler take plain
+  averages of the rates (Elasticsearch `avg`), a short interval weighing as much as a long one, so a
+  bursty pod's 30-minute network average could be 10% off its counters, in heapster too. Here
+  every rate covers the same 30 s, up to 20 s before the batch's time, and an average of rates is
+  the counter's change: off only at the window's ends. Where the stats are older than that point
+  (cAdvisor refreshes a container that did not change up to 30 s apart), the rate ends at them and
+  the next one starts there. The point is on the collector's clock, the stats' times on the node's:
+  a node whose clock is ahead by more than the 5 s scrape offset gets heapster's rates, between the
+  two stats, as does one behind by more than about 5 s for the stats older than the point.
+- **Stats times in whole seconds.** The summary gives them so, where heapster had cAdvisor's
+  nanoseconds. One rate can be off by a few percent, and a busy node's `cpu/node_utilization` can go
+  a little above 1 for one batch. The errors do not add up: the next rate starts where this one
+  ended.
 - **Native sidecars** (init containers with `restartPolicy: Always`, Kubernetes 1.28 and later) run
   beside the containers, and their requests, limits and image count as theirs. Pod-level
   `spec.resources` is not read.
@@ -126,6 +140,7 @@ The `CP_HEAPSTER_*` and `CP_KUBE_*` ones come from `cp-config-global`.
 | `CP_METRICS_COLLECTOR_THREADS` | `10` | |
 | `CP_METRICS_COLLECTOR_TIMEOUT` | `10`, at most half the resolution | seconds per request |
 | `CP_METRICS_COLLECTOR_SCRAPE_OFFSET` | `5s` | |
+| `CP_METRICS_COLLECTOR_RATE_DELAY` | `20s` | how long before the batch's time the rates end: at least the age of the stats at the scrape, less the scrape offset |
 | `CP_METRICS_COLLECTOR_PORT` | `8082` | `/healthz` |
 | `CP_METRICS_COLLECTOR_LOG_LEVEL` | `INFO` | |
 
@@ -150,7 +165,10 @@ would reach the GPU stats or the network events in the same Elasticsearch (`cp`,
 
 The compare tool prints, for each node, node device and pod, the averages the platform reads from
 `heapster-*` and from the collector's indices, with their difference, and with `--threshold` only
-the rows that differ by more percent, or that one side lacks.
+the rows that differ by more percent, or that one side lacks. The network views also have
+`network/rx counter rate` and `network/tx counter rate`: each side's counter change over the window,
+which is what the rate averages would be with no sampling error. A bursty pod's `rx_rate` and
+`tx_rate` rows can differ by 10% or more, from heapster's sampling; its counter rows must not.
 
 ## Tests
 

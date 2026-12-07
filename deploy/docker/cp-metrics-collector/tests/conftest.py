@@ -94,10 +94,15 @@ class Cluster:
         for scrape in range(1, scrapes_count + 1):
             scrapes = self.scrapes(scrape)
             sets = builder.build(scrapes, self.pods, self.namespaces)
-            rates.process(sets)
+            rates.process(sets, AFTER_RECORDINGS + 30 * scrape)
             builder.aggregate(sets)
             builder.enrich_nodes(sets, scrapes)
         return sets, builder.documents(sets, epoch, 'default')
+
+
+# 2026-11-20T13:00:00Z, after every stats time of the recordings: their rates are between their two
+# stats, as heapster's were (RateCalculator, where the latest stats are older than the batch's point).
+AFTER_RECORDINGS = 1795179600
 
 
 @pytest.fixture(params=['1.15', '1.37'])

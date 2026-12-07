@@ -19,6 +19,10 @@ and the deployment autoscaler average, from `<left>-YYYY.MM.dd` (heapster's, by 
 `<right>-YYYY.MM.dd` (the collector's, run beside heapster under another index name):
 
     python -m metrics_collector.compare --right cp-metrics-collector --minutes 30
+
+The network views also show each counter's change over the window, `<counter> counter rate`: what
+the averages of the rates would be with no sampling error. heapster's rates came from stats read
+10 to 20 s apart, and the averages of a bursty pod's rates can be off its counters by 10% or more.
 """
 
 import argparse
@@ -31,16 +35,18 @@ from metrics_collector import config as config_module
 from metrics_collector.kube import new_session
 from metrics_collector.mapping import timestamp_field
 
-# (name, family, MetricsTags.type, the tags that identify an entity, the averaged metrics)
+# (name, family, MetricsTags.type, the tags that identify an entity, the averaged metrics, the counters)
+_NETWORK_COUNTERS = ['network/rx', 'network/tx']
 VIEWS = [
-    ('node cpu', 'cpu', 'node', ['nodename'], ['cpu/usage_rate', 'cpu/node_utilization', 'cpu/node_capacity']),
+    ('node cpu', 'cpu', 'node', ['nodename'], ['cpu/usage_rate', 'cpu/node_utilization', 'cpu/node_capacity'], []),
     ('node memory', 'memory', 'node', ['nodename'],
-     ['memory/working_set', 'memory/usage', 'memory/node_utilization', 'memory/node_capacity']),
-    ('node network', 'network', 'node', ['nodename'], ['network/rx_rate', 'network/tx_rate']),
-    ('node disk', 'filesystem', 'node', ['nodename', 'resource_id'], ['filesystem/usage', 'filesystem/limit']),
-    ('pod cpu', 'cpu', 'pod', ['nodename', 'pod_name'], ['cpu/usage_rate', 'cpu/limit']),
-    ('pod memory', 'memory', 'pod', ['nodename', 'pod_name'], ['memory/working_set', 'memory/limit']),
-    ('pod network', 'network', 'pod', ['nodename', 'pod_name'], ['network/rx_rate', 'network/tx_rate']),
+     ['memory/working_set', 'memory/usage', 'memory/node_utilization', 'memory/node_capacity'], []),
+    ('node network', 'network', 'node', ['nodename'], ['network/rx_rate', 'network/tx_rate'], _NETWORK_COUNTERS),
+    ('node disk', 'filesystem', 'node', ['nodename', 'resource_id'], ['filesystem/usage', 'filesystem/limit'], []),
+    ('pod cpu', 'cpu', 'pod', ['nodename', 'pod_name'], ['cpu/usage_rate', 'cpu/limit'], []),
+    ('pod memory', 'memory', 'pod', ['nodename', 'pod_name'], ['memory/working_set', 'memory/limit'], []),
+    ('pod network', 'network', 'pod', ['nodename', 'pod_name'], ['network/rx_rate', 'network/tx_rate'],
+     _NETWORK_COUNTERS),
 ]
 _RAW = {'nodename', 'pod_name'}
 _MAX_BUCKETS = 10000
@@ -59,9 +65,19 @@ def _field(tag):
     return 'MetricsTags.%s%s' % (tag, '.raw' if tag in _RAW else '')
 
 
-def _query(family, set_type, tags, metrics, start, end):
+def counter_rate(counter):
+    return counter + ' counter rate'
+
+
+def _query(family, set_type, tags, metrics, start, end, counters=()):
     leaf = {'avg_' + metric: {'avg': {'field': 'Metrics.%s.value' % metric}} for metric in metrics}
     leaf['samples'] = {'value_count': {'field': timestamp_field(family)}}
+    for counter in counters:
+        leaf['min_' + counter] = {'min': {'field': 'Metrics.%s.value' % counter}}
+        leaf['max_' + counter] = {'max': {'field': 'Metrics.%s.value' % counter}}
+    if counters:
+        leaf['first'] = {'min': {'field': timestamp_field(family)}}
+        leaf['last'] = {'max': {'field': timestamp_field(family)}}
     aggregations = leaf
     for tag in reversed(tags):
         aggregations = {tag: {'terms': {'field': _field(tag), 'size': _MAX_BUCKETS}, 'aggs': aggregations}}
@@ -76,27 +92,37 @@ def _query(family, set_type, tags, metrics, start, end):
     }
 
 
-def _flatten(aggregations, tags, metrics, key=()):
+def _value(aggregations, name):
+    return (aggregations.get(name) or {}).get('value')
+
+
+def _flatten(aggregations, tags, metrics, counters=(), key=()):
     if not tags:
-        values = {metric: (aggregations.get('avg_' + metric) or {}).get('value') for metric in metrics}
-        values['samples'] = (aggregations.get('samples') or {}).get('value')
+        values = {metric: _value(aggregations, 'avg_' + metric) for metric in metrics}
+        values['samples'] = _value(aggregations, 'samples')
+        first, last = _value(aggregations, 'first'), _value(aggregations, 'last')
+        for counter in counters:
+            # A counter only grows while its pod runs: its change is the last value less the first.
+            low, high = _value(aggregations, 'min_' + counter), _value(aggregations, 'max_' + counter)
+            values[counter_rate(counter)] = None if None in (low, high, first, last) or last <= first \
+                else (high - low) / ((last - first) / 1000.0)
         return {key: values}
     result = {}
     for bucket in (aggregations.get(tags[0]) or {}).get('buckets') or []:
-        result.update(_flatten(bucket, tags[1:], metrics, key + (bucket['key'],)))
+        result.update(_flatten(bucket, tags[1:], metrics, counters, key + (bucket['key'],)))
     return result
 
 
 def averages(session, url, index, view, start, end, timeout=30):
     """{(tag values): {metric: average, 'samples': documents}} of one view in one set of indices."""
-    _, family, set_type, tags, metrics = view
+    _, family, set_type, tags, metrics, counters = view
     path = '%s/%s/%s/_search' % (url.rstrip('/'), ','.join(index_names(index, start, end)), family)
     response = session.request('POST', path,
                                params={'ignore_unavailable': 'true', 'allow_no_indices': 'true'},
-                               data=json.dumps(_query(family, set_type, tags, metrics, start, end)),
+                               data=json.dumps(_query(family, set_type, tags, metrics, start, end, counters)),
                                headers={'Content-Type': 'application/json'}, timeout=timeout)
     response.raise_for_status()
-    return _flatten(response.json().get('aggregations') or {}, tags, metrics)
+    return _flatten(response.json().get('aggregations') or {}, tags, metrics, counters)
 
 
 def difference(left, right):
@@ -111,11 +137,11 @@ def difference(left, right):
 def compare(session, url, left, right, start, end, views=VIEWS):
     rows = []
     for view in views:
-        name, _, _, _, metrics = view
+        name, _, _, _, metrics, counters = view
         left_values = averages(session, url, left, view, start, end)
         right_values = averages(session, url, right, view, start, end)
         for key in sorted(set(left_values) | set(right_values)):
-            for metric in metrics + ['samples']:
+            for metric in metrics + [counter_rate(counter) for counter in counters] + ['samples']:
                 left_value = (left_values.get(key) or {}).get(metric)
                 right_value = (right_values.get(key) or {}).get(metric)
                 rows.append((name, '/'.join(str(part) for part in key), metric, left_value, right_value,
