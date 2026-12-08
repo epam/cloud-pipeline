@@ -54,27 +54,22 @@ test('a cluster reader sees the pool tabs, not the admin-only node tabs', () => 
   expect(visibleTabs()).toEqual(['All nodes', 'Hot Node Pools', 'Pools Usage']);
 });
 
-// The role may create a future dated pool, but "+ Create" lives on the "Hot Node Pools"
-// tab, which was gated on `isClusterReader` and so unreachable for it. "Pools Usage"
-// stays hidden - `canReadNodePools` carries both backend ACLs.
+// "Pools Usage" stays hidden: `POST /report/pools` admits no node-pool role.
 test('a NODE_POOL_MANAGER sees the Hot Node Pools tab, and not Pools Usage', () => {
   renderNavigation(nodePoolManager);
   expect(visibleTabs()).toEqual(['All nodes', 'Hot Node Pools']);
 });
 
-// A non-admin RUN_ADMIN manages every pool (`hot-node-pool/permissions.js`) and was
-// shown no tab to manage one from. "Pools Usage" would answer it, but stays on
-// `isClusterReader` - see the comment on `canReadNodePools`.
 test('a RUN_ADMIN sees the Hot Node Pools tab', () => {
   renderNavigation(runAdmin);
   expect(visibleTabs()).toEqual(['All nodes', 'Hot Node Pools']);
 });
 
-// One tab is no navigation: `renderClusterNavigation` renders nothing below two, so a
-// plain user gets the node list with no menu above it, as before.
-test('a plain user gets no navigation at all', () => {
+// The tab is open to everyone; what the list holds is the backend's per-pool READ filter
+// to decide.
+test('a plain user sees the Hot Node Pools tab', () => {
   renderNavigation(plainUser);
-  expect(visibleTabs()).toEqual([]);
+  expect(visibleTabs()).toEqual(['All nodes', 'Hot Node Pools']);
 });
 
 test('an unloaded user gets no navigation at all', () => {

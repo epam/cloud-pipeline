@@ -5,10 +5,12 @@
 ***
 
 - [ML Block mode for a hot node pool](#ml-block-mode-for-a-hot-node-pool)
+- [Hot node pool form: calendar limits, a minimum node count and the ML Block duration rule](#hot-node-pool-form-calendar-limits-a-minimum-node-count-and-the-ml-block-duration-rule)
 - [Capacity reservation policies may also apply to an administrator's own request](#capacity-reservation-policies-may-also-apply-to-an-administrators-own-request)
 - [VS Code extension: updates and version](#vs-code-extension-updates-and-version)
 - [Remove a file from the upload pop-up](#remove-a-file-from-the-upload-pop-up)
 - [Packer node images: the instance type of the build](#packer-node-images-the-instance-type-of-the-build)
+- [Node pools are shared by permission, and configured by JSON](#node-pools-are-shared-by-permission-and-configured-by-json)
 - [Notable Bug fixes](#notable-bug-fixes)
     - [#5025 A node pool's permission mask was always "all permissions"](#5025-a-node-pools-permission-mask-was-always-all-permissions)
     - [SSH to a run accepts a key from a group-writable home folder](#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder)
@@ -24,13 +26,17 @@
 
 Creating a hot node pool now offers a third **Mode**, **ML Block**, beside **Default** and **Future dated**: a pool backed by an AWS Capacity Block for ML, bought whole for a fixed window AWS currently has for sale, rather than searched for over a date range the way a **Future dated** reservation is.
 
-In this mode, the **Search from** / **Search until** / **Duration (days)** fields (the last with a 1-day minimum, rather than 14, and **Search until** optional, unlike a **Future dated** reservation's) are joined by a **Search in region** field and one or more candidate instance types, each with a nodes count - the region moves into this section because it is itself a search criterion, and the pool's own **Region** field becomes read-only. As the candidates, the window, the duration or the region change, the platform searches AWS for offerings matching each candidate and shows them as cards, each listing the offering's availability zone, instance type, window and up-front price, in that order - or **No offerings** once a search has settled and found none. Each offering is its own card to pick, whether a row shows one or several. Picking one fills the pool's **Instance type** and **Nodes count** read-only from that exact offering, and **CREATE** is refused until one is picked. Changing **Search in region** clears the candidates, the search results and the pick.
+In this mode, the **Search from** field (with a 1-day minimum **Duration (days)**, rather than 14 - a capacity-block search needs no **Search until**, since an end to the window finds nothing extra) is joined by a **Search in region** field and one or more candidate instance types, each with a nodes count - the region moves into this section because it is itself a search criterion. As the candidates, the window, the duration or the region change, the platform searches AWS for offerings matching each candidate and shows them as cards, each listing the offering's availability zone, instance type, window and up-front price, in that order - or **No offerings** once a search has settled and found none. Each offering is its own card to pick, whether a row shows one or several. Picking one is what fills the pool's **Region**, **Price type**, **Instance type** and **Nodes count** - none of the four has anything of its own to show before then - and **CREATE** is refused until one is picked. Changing **Search in region** clears the candidates, the search results and the pick.
 
 An offering's window, and a purchased block's own granted window, are now shown converted to the viewer's own local time - an earlier release rendered the backend's UTC wall-clock values as if they were already local, understating a window's start and end by the viewer's own offset from UTC.
 
-Picking a day for **Search from** / **Search until** - in either a **Future dated** or an **ML Block** reservation - now sends that day's true start and end instant, computed in the viewer's own zone, rather than the day's wall-clock boundary sent as if the viewer were already in UTC; a viewer elsewhere could otherwise search, or request, a window off by their own offset from the day they actually picked.
+Picking a day for **Search from** - in either a **Future dated** or an **ML Block** reservation - or for **Search until**, in a **Future dated** one, now sends that day's true start and end instant, computed in the viewer's own zone, rather than the day's wall-clock boundary sent as if the viewer were already in UTC; a viewer elsewhere could otherwise search, or request, a window off by their own offset from the day they actually picked.
 
 The up-front fee is non-refundable, and a purchased block cannot be cancelled - it simply ends at its fixed time. See [ML Block node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#ml-block-node-pools).
+
+## Hot node pool form: calendar limits, a minimum node count and the ML Block duration rule
+
+For **Future dated** and **ML Block** pools, the calendars now disable the days the platform would reject, and the form checks more limits before **CREATE**: at least 32 vCPU for a **Future dated** pool, and for an **ML Block** pool a valid **Duration (days)**, at most 64 nodes per candidate, a limited number of candidates (`cluster.capacity.block.offering.candidates.max.count`) and only the instance types you may launch. A new **ML Block** pool takes its **Region**, **Price type**, **Instance type** and **Nodes count** from the chosen offering only. See [Future dated node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#future-dated-node-pools) and [ML Block node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#ml-block-node-pools).
 
 ## Capacity reservation policies may also apply to an administrator's own request
 
@@ -68,6 +74,18 @@ For more details see `deploy/infra/aws/packer/README.md`.
 
 Picking a node pool on the **Launch** page now hides the **Fallback node types** control, since a run on a pool takes the pool's own instance type. The resume-run dialog of a run on a pool hides it too. See [Manage Pipeline](../../manual/06_Manage_Pipeline/6._Manage_Pipeline.md#configuration).
 
+***
+
+## Node pools are shared by permission, and configured by JSON
+
+The **HOT NODE POOLS** tab is now open to every user. A **READ** permission lists a pool read-only, and **WRITE** also allows editing it. Admins and pool owners manage the permissions on a new **Permissions** tab of the pool. See [Pool permissions](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pool-permissions).
+
+The **AMI** field is replaced by the **AMI Configuration** JSON field, and a **Launch configuration** JSON field is added for a **Shareable node** pool. Each has its own tab. See [Pool creation](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pool-creation).
+
+**Pool type** can now be changed on an existing pool, and a refused **CREATE** or **SAVE** no longer closes the form. See [Edit existing pool](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#edit-existing-pool).
+
+***
+
 ## Notable Bug fixes
 
 ### #5025 A node pool's permission mask was always "all permissions"
@@ -78,7 +96,7 @@ Previously, `GET /cluster/pool`, `GET /cluster/pool/{id}` and `POST /cluster/poo
 Now, those four report the permissions their caller actually holds on each pool. **ROLE_ADMIN** and **ROLE_RUN_ADMIN** hold every permission on every pool, **ROLE_CLUSTER_READER** holds read on every pool, a pool's owner holds every permission on that pool, and anybody else holds what has been granted on the pool itself.
 Reading a pool's grant list back also works now. `GET /permissions?aclClass=NODE_POOL` used to fail with a server error for every caller, the administrator included, because the pool manager declared the operation unsupported - so a pool could be shared but the sharing could never be reviewed. It now answers, to whoever may read that pool, as it does for any other platform object.
 
-Please note, the roles scoped to every pool also reach what reading or writing a pool allows elsewhere: a **ROLE_RUN_ADMIN** may now manage a pool's permissions, change its owner and edit a pool's metadata, as it could already edit and remove the pool itself, and both **ROLE_RUN_ADMIN** and **ROLE_CLUSTER_READER** may now read a pool's metadata, its grant list and the capacity reservation that backs it.
+Please note, the roles scoped to every pool also reach what reading or writing a pool allows elsewhere: a **ROLE_RUN_ADMIN** may now manage a pool's permissions and change its owner through the API (in the GUI, the **Permissions** tab is shown to admins and the pool's owner only), and edit a pool's metadata, as it could already edit and remove the pool itself, and both **ROLE_RUN_ADMIN** and **ROLE_CLUSTER_READER** may now read a pool's metadata, its grant list and the capacity reservation that backs it.
 See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#node-pools-management).
 
 ### SSH to a run accepts a key from a group-writable home folder

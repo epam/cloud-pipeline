@@ -16,7 +16,7 @@
 
 import React from 'react';
 import moment from 'moment-timezone';
-import {render, screen, within, change, hover, fn} from '@test';
+import {render, screen, within, change, click, hover, fn} from '@test';
 import ReservationScheduleControl from './ReservationScheduleControl';
 import {MODE_FUTURE_DATED, MODE_ML_BLOCK} from '../constants';
 
@@ -194,7 +194,7 @@ test('changing Duration calls onChangeDuration', async () => {
   expect(onChangeDuration).toHaveBeenCalledWith(30);
 });
 
-test('the pickers show a day only in ML Block mode too', () => {
+test('the Search from picker shows a day in ML Block mode too, and Search until is absent', () => {
   render(
     <ReservationScheduleControl
       mode={MODE_ML_BLOCK}
@@ -209,9 +209,52 @@ test('the pickers show a day only in ML Block mode too', () => {
   expect(
     within(row('Search from:')).getByRole('textbox').value
   ).toBe('2026-01-01');
-  expect(
-    within(row('Search until:')).getByRole('textbox').value
-  ).toBe('2026-02-01');
+  expect(screen.queryByText('Search until:')).not.toBeInTheDocument();
+});
+
+test('Search until renders for future dated, and not for ML Block', () => {
+  const {rerender} = render(
+    <ReservationScheduleControl
+      mode={MODE_FUTURE_DATED}
+      start={undefined}
+      end={undefined}
+      durationDays={undefined}
+      onChangeStart={fn()}
+      onChangeEnd={fn()}
+      onChangeDuration={fn()}
+    />
+  );
+  expect(screen.getByText('Search until:')).toBeInTheDocument();
+
+  rerender(
+    <ReservationScheduleControl
+      mode={MODE_ML_BLOCK}
+      start={undefined}
+      end={undefined}
+      durationDays={undefined}
+      onChangeStart={fn()}
+      onChangeEnd={fn()}
+      onChangeDuration={fn()}
+    />
+  );
+  expect(screen.queryByText('Search until:')).not.toBeInTheDocument();
+});
+
+test('the Search until error row is absent in ML Block mode, even when touched and set', () => {
+  render(
+    <ReservationScheduleControl
+      mode={MODE_ML_BLOCK}
+      start={undefined}
+      end={undefined}
+      durationDays={undefined}
+      endError="End date is required"
+      touched
+      onChangeStart={fn()}
+      onChangeEnd={fn()}
+      onChangeDuration={fn()}
+    />
+  );
+  expect(screen.queryByText('End date is required')).not.toBeInTheDocument();
 });
 
 test('the duration minimum is 14 in future-dated mode and 1 in ML Block mode', () => {
@@ -244,6 +287,99 @@ test('the duration minimum is 14 in future-dated mode and 1 in ML Block mode', (
   expect(
     within(row('Duration (days):')).getByRole('textbox')
   ).toHaveAttribute('min', '1');
+});
+
+describe('disabledStartDate and disabledEndDate', () => {
+  test('with no predicate given, the Search from calendar disables nothing', async () => {
+    render(
+      <ReservationScheduleControl
+        start={undefined}
+        end={undefined}
+        durationDays={undefined}
+        onChangeStart={fn()}
+        onChangeEnd={fn()}
+        onChangeDuration={fn()}
+      />
+    );
+    await click(within(row('Search from:')).getByRole('textbox'));
+    expect(document.querySelectorAll('.ant-calendar-disabled-cell').length).toBe(0);
+  });
+
+  test('disabledStartDate\'s own day cells carry antd\'s disabled-cell class', async () => {
+    render(
+      <ReservationScheduleControl
+        start={undefined}
+        end={undefined}
+        durationDays={undefined}
+        disabledStartDate={() => true}
+        onChangeStart={fn()}
+        onChangeEnd={fn()}
+        onChangeDuration={fn()}
+      />
+    );
+    await click(within(row('Search from:')).getByRole('textbox'));
+    expect(document.querySelectorAll('.ant-calendar-disabled-cell').length).toBeGreaterThan(0);
+  });
+
+  test('disabledEndDate\'s own day cells carry antd\'s disabled-cell class, future dated',
+    async () => {
+      render(
+        <ReservationScheduleControl
+          mode={MODE_FUTURE_DATED}
+          start={undefined}
+          end={undefined}
+          durationDays={undefined}
+          disabledEndDate={() => true}
+          onChangeStart={fn()}
+          onChangeEnd={fn()}
+          onChangeDuration={fn()}
+        />
+      );
+      await click(within(row('Search until:')).getByRole('textbox'));
+      expect(document.querySelectorAll('.ant-calendar-disabled-cell').length).toBeGreaterThan(0);
+    });
+});
+
+test('a node durationError renders in the field\'s own error row, before children', () => {
+  render(
+    <ReservationScheduleControl
+      start={undefined}
+      end={undefined}
+      durationDays={16}
+      durationError={<span>Rule text<a>Set it to 14</a></span>}
+      touched
+      onChangeStart={fn()}
+      onChangeEnd={fn()}
+      onChangeDuration={fn()}
+    >
+      <div>Candidates placeholder</div>
+    </ReservationScheduleControl>
+  );
+  const durationLabel = screen.getByText('Duration (days):');
+  const link = screen.getByText('Set it to 14');
+  const child = screen.getByText('Candidates placeholder');
+  expect(screen.getByText('Rule text')).toBeInTheDocument();
+  expect(
+    durationLabel.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
+  expect(
+    link.compareDocumentPosition(child) & Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
+});
+
+test('an untouched duration field renders no error row', () => {
+  render(
+    <ReservationScheduleControl
+      start={undefined}
+      end={undefined}
+      durationDays={16}
+      durationError={<span>Rule text</span>}
+      onChangeStart={fn()}
+      onChangeEnd={fn()}
+      onChangeDuration={fn()}
+    />
+  );
+  expect(screen.queryByText('Rule text')).not.toBeInTheDocument();
 });
 
 test('children render between the Duration (days) row and the status notice', () => {

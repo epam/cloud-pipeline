@@ -125,6 +125,8 @@ function ReservationScheduleControl ({
   endHint,
   durationHint,
   reservationStatus,
+  disabledStartDate,
+  disabledEndDate,
   onChangeStart,
   onChangeEnd,
   onChangeDuration,
@@ -134,6 +136,11 @@ function ReservationScheduleControl ({
   const durationMin = mode === MODE_ML_BLOCK
     ? MIN_ML_BLOCK_DURATION_DAYS
     : MIN_COMMITMENT_DURATION_DAYS;
+  // antd hands the predicate a local `moment`; the helpers this control shares with the
+  // validator work in the same day-string the rest of it already converts to and from.
+  const toDisabledDate = (predicate) => predicate
+    ? (date) => Boolean(date) && predicate(date.format(COMMITMENT_DATE_ONLY_FORMAT))
+    : undefined;
   return (
     <div>
       <div className={styles.formRow}>
@@ -143,6 +150,7 @@ function ReservationScheduleControl ({
           placeholder="Start date"
           className={classNames(styles.formItem, styles.small)}
           disabled={disabled}
+          disabledDate={toDisabledDate(disabledStartDate)}
           value={
             start
               ? moment(toDisplayDay(start), COMMITMENT_DATE_ONLY_FORMAT, true)
@@ -161,26 +169,31 @@ function ReservationScheduleControl ({
           </div>
         )
       }
-      <div className={styles.formRow}>
-        <span className={styles.label}>Search until:</span>
-        <DatePicker
-          format={COMMITMENT_DATE_ONLY_FORMAT}
-          placeholder="End date"
-          className={classNames(styles.formItem, styles.small)}
-          disabled={disabled}
-          value={
-            end
-              ? moment(toDisplayDay(end), COMMITMENT_DATE_ONLY_FORMAT, true)
-              : undefined
-          }
-          onChange={date => onChangeEnd(
-            date ? date.format(COMMITMENT_DATE_ONLY_FORMAT) : undefined
-          )}
-        />
-        <HintControl hint={endHint} />
-      </div>
       {
-        endError && touched && (
+        mode !== MODE_ML_BLOCK && (
+          <div className={styles.formRow}>
+            <span className={styles.label}>Search until:</span>
+            <DatePicker
+              format={COMMITMENT_DATE_ONLY_FORMAT}
+              placeholder="End date"
+              className={classNames(styles.formItem, styles.small)}
+              disabled={disabled}
+              disabledDate={toDisabledDate(disabledEndDate)}
+              value={
+                end
+                  ? moment(toDisplayDay(end), COMMITMENT_DATE_ONLY_FORMAT, true)
+                  : undefined
+              }
+              onChange={date => onChangeEnd(
+                date ? date.format(COMMITMENT_DATE_ONLY_FORMAT) : undefined
+              )}
+            />
+            <HintControl hint={endHint} />
+          </div>
+        )
+      }
+      {
+        mode !== MODE_ML_BLOCK && endError && touched && (
           <div className={classNames(styles.formRow, styles.error, 'cp-error')}>
             {endError}
           </div>
@@ -217,12 +230,15 @@ ReservationScheduleControl.propTypes = {
   disabled: PropTypes.bool,
   startError: PropTypes.string,
   endError: PropTypes.string,
-  durationError: PropTypes.string,
+  // A node, not a string: ML Block's duration error carries links to the nearest valid values.
+  durationError: PropTypes.node,
   touched: PropTypes.bool,
   startHint: PropTypes.node,
   endHint: PropTypes.node,
   durationHint: PropTypes.node,
   reservationStatus: PropTypes.string,
+  disabledStartDate: PropTypes.func,
+  disabledEndDate: PropTypes.func,
   onChangeStart: PropTypes.func,
   onChangeEnd: PropTypes.func,
   onChangeDuration: PropTypes.func,

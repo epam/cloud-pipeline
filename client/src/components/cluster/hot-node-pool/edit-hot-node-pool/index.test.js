@@ -34,6 +34,7 @@ import EditHotNodePool from './index';
 import {buildCapacityBlockOfferingRequest, formatCapacityBlockInstanceType} from './helpers';
 import {ML_BLOCK_OFFERINGS_FETCH_DELAY_MS} from './constants';
 import CapacityBlockInstanceTypes from '../../../../models/cluster/CapacityBlockInstanceTypes';
+import styles from '../edit-hot-node-pool.css';
 
 // The catalogue cache is a module-level singleton, so one test's fetch would otherwise be
 // served from another's cache.
@@ -67,7 +68,11 @@ const instanceAllowedPayload = {
 
 function stores () {
   return {
+    // PermissionsForm, on the modal's Permissions tab, reads this store directly.
+    authenticatedUserInfo: loaded({admin: true, userName: 'USER1'}),
     awsRegions: awsRegionsStore(),
+    // The getter's value as a non-admin sees it: the preference is not visible to them.
+    preferences: observable({capacityBlockOfferingCandidatesMaxCount: 5}),
     allInstanceTypes: loaded([]),
     dockerRegistries: observable({
       loaded: true,
@@ -96,7 +101,7 @@ function fullPool (overrides = {}) {
     },
     count: 2,
     priceType: 'SPOT',
-    instanceImage: 'ami-1',
+    amiConfiguration: {ami: 'ami-1'},
     name: 'my-pool',
     regionId: 1,
     filter: undefined,
@@ -113,8 +118,8 @@ function fullPool (overrides = {}) {
   };
 }
 
-// `isCapacityReservation` is the backend's only reliable signal that a loaded pool is a
-// reservation pool; a future-dated pool has no `schedule`.
+// `isCapacityReservation` is the backend's own flag for a reservation pool. `startDate`/
+// `endDate` are the realized window, null while unscheduled, and `schedule` is always empty.
 function reservationPool (overrides = {}) {
   return fullPool({
     isCapacityReservation: true,
@@ -127,6 +132,8 @@ function reservationPool (overrides = {}) {
   });
 }
 
+// Waits for the mount's AllowedInstanceTypes request: a `.then()` resolving after `stubApi()`
+// is torn down leaks a network-access rejection into the next test.
 async function renderPool (props = {}, instanceTypesForCall = () => instanceAllowedPayload) {
   const api = stubApi();
   // `stubApi` matches only the first-registered handler for a pattern, so a second `reply()`
@@ -161,6 +168,21 @@ function mlBlockCandidateRow () {
 function selectIsDisabled (labelText) {
   const combobox = within(row(labelText)).getByRole('combobox');
   return combobox.closest('.ant-select').classList.contains('ant-select-disabled');
+}
+
+// A TabPane never shown yet renders nothing - the click is what mounts its field.
+async function openLaunchConfigurationTab () {
+  await click(screen.getByText('Launch configuration'));
+}
+
+async function openAmiConfigurationTab () {
+  await click(screen.getByText('AMI Configuration'));
+}
+
+// rc-tabs keeps a pane mounted once visited, marking only the active one `aria-hidden="false"`.
+function tabIsActive (fieldLabelText) {
+  const pane = screen.getByText(fieldLabelText).closest('[role="tabpanel"]');
+  return pane.getAttribute('aria-hidden') === 'false';
 }
 
 test('shows "Create" chrome with no pool and "Edit" chrome with one', async () => {
@@ -231,6 +253,69 @@ test(
     await click(screen.getByText('Default'));
 
     expect(screen.queryByText('Run owner')).not.toBeInTheDocument();
+  }
+);
+
+// `resolveLaunchConfig` keeps one for SHAREABLE_NODE alone, so the field belongs to that
+// type, and text left behind by a type switch would be sent and silently discarded.
+test('on Create, a Pool type switch shows the Launch configuration and empties it again',
+  async () => {
+    await renderPool();
+
+    expect(screen.queryByText('Launch configuration:')).not.toBeInTheDocument();
+
+    await click(within(row('Pool type:')).getByRole('combobox'));
+    await click(screen.getByText('Shareable node'));
+    await openLaunchConfigurationTab();
+
+    const field = within(row('Launch configuration:')).getByRole('textbox');
+    expect(field).not.toBeDisabled();
+    await change(field, '{"cpu": 2}');
+    expect(within(row('Launch configuration:')).getByRole('textbox'))
+      .toHaveValue('{"cpu": 2}');
+
+    // Pool type lives on Info; `getByRole` excludes an `aria-hidden` tab's own controls.
+    await click(screen.getByText('Info'));
+    await click(within(row('Pool type:')).getByRole('combobox'));
+    await click(screen.getByText('Standard'));
+
+    expect(screen.queryByText('Launch configuration:')).not.toBeInTheDocument();
+
+    await click(within(row('Pool type:')).getByRole('combobox'));
+    await click(screen.getByText('Shareable node'));
+    await openLaunchConfigurationTab();
+
+    expect(within(row('Launch configuration:')).getByRole('textbox')).toHaveValue('');
+  }
+);
+
+// The form refuses a blank field whose configuration the API would answer by keeping, so
+// the reset restores the loaded text rather than emptying it.
+test('on Edit, a Pool type switch restores the Launch configuration the pool loaded with',
+  async () => {
+    await renderPool({
+      pool: fullPool({poolType: 'SHAREABLE_NODE', launchConfig: {cpuRequestsEnabled: true}})
+    });
+    await openLaunchConfigurationTab();
+
+    const field = within(row('Launch configuration:')).getByRole('textbox');
+    expect(field).not.toBeDisabled();
+    await change(field, '{"cpu": 9}');
+
+    // Pool type lives on Info; `getByRole` excludes an `aria-hidden` tab's own controls.
+    await click(screen.getByText('Info'));
+    await click(within(row('Pool type:')).getByRole('combobox'));
+    await click(screen.getByText('Standard'));
+
+    expect(screen.queryByText('Launch configuration:')).not.toBeInTheDocument();
+
+    await click(within(row('Pool type:')).getByRole('combobox'));
+    await click(screen.getByText('Shareable node'));
+    await openLaunchConfigurationTab();
+
+    expect(within(row('Launch configuration:')).getByRole('textbox'))
+      .toHaveValue('{\n  "cpuRequestsEnabled": true\n}');
+    expect(screen.getByText('SAVE')).toBeInTheDocument();
   }
 );
 
@@ -329,8 +414,137 @@ test('Default-mode regression: Price type stays Spot and stays enabled', async (
   expect(within(row('Price type:')).getByText('Spot')).toBeInTheDocument();
 });
 
-// The Mode row is hidden here, so no `onPoolKindChange` fires: `updateInstanceTypes`'s
-// auto-pick is the only thing that can skip SPOT.
+describe('picking an instance type sets the future-dated count to its floor', () => {
+  // c5.large's 2 vCPU puts the floor at ceil(32 / 2) = 16; c5.9xlarge clears 32 on one node.
+  // westeurope sells neither, so moving to it clears the type the count was set for.
+  const withVcpu = (call) => (/regionId=2/.test(call.path)
+    ? {
+      'cluster.allowed.instance.types': [
+        {sku: 's3', name: 'm5.xlarge', instanceFamily: 'General purpose', vcpu: 4}
+      ],
+      'cluster.allowed.price.types': ['ON_DEMAND']
+    }
+    : {
+      'cluster.allowed.instance.types': [
+        {sku: 's1', name: 'c5.large', instanceFamily: 'Compute optimized', vcpu: 2},
+        {sku: 's2', name: 'c5.9xlarge', instanceFamily: 'Compute optimized', vcpu: 36}
+      ],
+      'cluster.allowed.price.types': ['ON_DEMAND']
+    });
+
+  const nodesCount = () => within(row('Nodes count:')).getByRole('textbox');
+
+  async function selectRegion (api, name) {
+    const callsBefore = api.calls
+      .filter(c => /cluster\/instance\/allowed/.test(c.path)).length;
+    await click(within(row('Region:')).getByRole('combobox'));
+    await click(screen.getByText(name));
+    await waitFor(() => {
+      const callsAfter = api.calls
+        .filter(c => /cluster\/instance\/allowed/.test(c.path)).length;
+      expect(callsAfter).toBeGreaterThan(callsBefore);
+    });
+    await flushPromises();
+    await waitFor(() => {
+      const select = within(row('Instance Type:')).getByRole('combobox').closest('.ant-select');
+      expect(select).not.toHaveClass('ant-select-disabled');
+    });
+  }
+
+  async function selectInstanceType (name) {
+    await click(within(row('Instance Type:')).getByRole('combobox'));
+    await click(screen.getByText(name));
+  }
+
+  it('sets it to the chosen type\'s floor', async () => {
+    const {api} = await renderPool({allowedModes: ['FUTURE_DATED']}, withVcpu);
+    await selectRegion(api, 'eu-central-1');
+
+    await selectInstanceType('c5.large');
+
+    expect(nodesCount()).toHaveValue('16');
+  });
+
+  it('sets 1 where one node of the type already clears the floor', async () => {
+    const {api} = await renderPool({allowedModes: ['FUTURE_DATED']}, withVcpu);
+    await selectRegion(api, 'eu-central-1');
+
+    await selectInstanceType('c5.9xlarge');
+
+    expect(nodesCount()).toHaveValue('1');
+  });
+
+  it('resets it on a later type change, rather than carrying the first floor over', async () => {
+    const {api} = await renderPool({allowedModes: ['FUTURE_DATED']}, withVcpu);
+    await selectRegion(api, 'eu-central-1');
+
+    await selectInstanceType('c5.9xlarge');
+    await selectInstanceType('c5.large');
+
+    expect(nodesCount()).toHaveValue('16');
+  });
+
+  it('lowers it again where the new type needs fewer nodes', async () => {
+    const {api} = await renderPool({allowedModes: ['FUTURE_DATED']}, withVcpu);
+    await selectRegion(api, 'eu-central-1');
+
+    await selectInstanceType('c5.large');
+    await selectInstanceType('c5.9xlarge');
+
+    // 16 nodes of a 36-vCPU type clears the floor, so nothing would have reported it.
+    expect(nodesCount()).toHaveValue('1');
+  });
+
+  it('replaces a count the user typed, since it was worked out for the previous type',
+    async () => {
+      const {api} = await renderPool({allowedModes: ['FUTURE_DATED']}, withVcpu);
+      await selectRegion(api, 'eu-central-1');
+      await selectInstanceType('c5.9xlarge');
+
+      await change(nodesCount(), '4');
+      await selectInstanceType('c5.large');
+
+      expect(nodesCount()).toHaveValue('16');
+    });
+
+  it('keeps a short count the user typed until the type changes, and reports it', async () => {
+    const {api} = await renderPool({allowedModes: ['FUTURE_DATED']}, withVcpu);
+    await selectRegion(api, 'eu-central-1');
+    await selectInstanceType('c5.large');
+
+    await change(nodesCount(), '4');
+
+    expect(nodesCount()).toHaveValue('4');
+    expect(screen.getByText(
+      '4 nodes of c5.large (2 vCPU) reserve 8 vCPU; at least 32 are required. ' +
+      'Minimum node count is 16.'
+    )).toBeInTheDocument();
+  });
+
+  it('sets it again after a region change drops the type it was set for', async () => {
+    const {api} = await renderPool({allowedModes: ['FUTURE_DATED']}, withVcpu);
+    await selectRegion(api, 'eu-central-1');
+    await selectInstanceType('c5.large');
+
+    await selectRegion(api, 'westeurope');
+    // m5.xlarge's 4 vCPU puts the floor at 8, where the dropped c5.large left 16.
+    await selectInstanceType('m5.xlarge');
+
+    expect(nodesCount()).toHaveValue('8');
+  });
+
+  it('leaves the count alone in Default mode, which has no floor', async () => {
+    const {api} = await renderPool({allowedModes: ['DEFAULT']}, withVcpu);
+    await selectRegion(api, 'eu-central-1');
+
+    await selectInstanceType('c5.large');
+
+    expect(nodesCount()).toHaveValue('');
+  });
+});
+
+// A forced-mode create never fires `onPoolKindChange` for mode, so `updateInstanceTypes`'s
+// auto-pick is the only thing setting `spot` - and it must skip SPOT.
 test('a forced-future-dated create never auto-selects the Spot price type', async () => {
   await renderPool({allowedModes: ['FUTURE_DATED']});
 
@@ -340,12 +554,14 @@ test('a forced-future-dated create never auto-selects the Spot price type', asyn
 });
 
 test(
-  'allowedModes=["FUTURE_DATED"]: opens forced into future-dated mode, with no Mode row, ' +
- 'the Run owner criterion already seeded and the Filters panel enabled',
+  'allowedModes=["FUTURE_DATED"]: opens forced into future-dated mode, with the Mode row ' +
+ 'disabled, the Run owner criterion already seeded and the Filters panel enabled',
   async () => {
     await renderPool({allowedModes: ['FUTURE_DATED']});
 
-    expect(screen.queryByText('Mode:')).not.toBeInTheDocument();
+    // Shown, so the user can see which kind of pool they are creating, with nothing to pick.
+    expect(within(row('Mode:')).getByText('Future dated')).toBeInTheDocument();
+    expect(selectIsDisabled('Mode:')).toBe(true);
     expect(within(row('Pool type:')).getByText('Standard')).toBeInTheDocument();
     // A single-mode caller does not lock Pool type; it is chosen like anyone else's.
     expect(selectIsDisabled('Pool type:')).toBe(false);
@@ -461,8 +677,8 @@ test('Default-mode edit: payload carries poolType but never mode/commitment*/' +
   ]);
 });
 
-// Only the weaker UI-level check: antd 2.13.14's commitment DatePickers cannot be driven
-// through the UI at all.
+// antd 2.13.14's DatePickers cannot be driven through the UI, so this checks only that no
+// `/cluster/nodeSchedule` call is made in future-dated mode, however far CREATE got.
 test('no schedule request is made while the form is in future-dated mode', async () => {
   const onSave = fn();
   const {api} = await renderPool({onSave});
@@ -486,20 +702,70 @@ test('no schedule request is made while the form is in future-dated mode', async
   expect(api.calls.every(c => !/nodeSchedule/.test(c.path))).toBe(true);
 });
 
-test('readOnly (!isNew): Region/AMI/Disk are disabled with a pool', async () => {
-  await renderPool({pool: fullPool()});
-  const regionSelect = within(row('Region:')).getByRole('combobox').closest('.ant-select');
-  expect(regionSelect).toHaveClass('ant-select-disabled');
-  expect(within(row('AMI:')).getByRole('textbox')).toBeDisabled();
-  expect(within(row('Disk:')).getByRole('textbox')).toBeDisabled();
+test('readOnly (!isNew): Region and Disk are disabled with a pool, AMI Configuration is not',
+  async () => {
+    await renderPool({pool: fullPool()});
+    const regionSelect = within(row('Region:')).getByRole('combobox').closest('.ant-select');
+    expect(regionSelect).toHaveClass('ant-select-disabled');
+    expect(within(row('Disk:')).getByRole('textbox')).toBeDisabled();
+    await openAmiConfigurationTab();
+    // A Default pool's own configuration can be updated, so this stays editable on an edit.
+    expect(within(row('AMI Configuration:')).getByRole('textbox')).not.toBeDisabled();
+  });
+
+// `resolveAmiConfiguration` back-fills a blank `ami` from the deprecated `instanceImage`,
+// which this form no longer sends, so a legacy pool's image has to arrive in the textarea.
+test('a pool carrying only the deprecated instanceImage shows it as an ami key', async () => {
+  const pool = fullPool({amiConfiguration: undefined, instanceImage: 'ami-legacy'});
+  await renderPool({pool});
+  await openAmiConfigurationTab();
+
+  expect(within(row('AMI Configuration:')).getByRole('textbox'))
+    .toHaveValue('{\n  "ami": "ami-legacy"\n}');
 });
 
-test('without a pool, Region/AMI/Disk are enabled (create mode)', async () => {
+// `instance_image` is not in `updateNodePoolQuery`'s SET list, so the image outlives any
+// save - clearing the field would report success and keep it.
+test('clearing the AMI Configuration a legacy pool prefilled blocks SAVE', async () => {
+  const onSave = fn();
+  const pool = fullPool({amiConfiguration: undefined, instanceImage: 'ami-legacy'});
+  await renderPool({pool, onSave});
+  await openAmiConfigurationTab();
+
+  await change(within(row('AMI Configuration:')).getByRole('textbox'), '');
+  await click(screen.getByText('SAVE'));
+
+  expect(onSave).not.toHaveBeenCalled();
+  expect(screen.getByText(
+    'Cannot be emptied - the stored configuration would be kept. Replace it instead'
+  )).toBeInTheDocument();
+});
+
+test('a stored amiConfiguration wins over the deprecated instanceImage', async () => {
+  const pool = fullPool({instanceImage: 'ami-legacy'});
+  await renderPool({pool});
+  await openAmiConfigurationTab();
+
+  expect(within(row('AMI Configuration:')).getByRole('textbox'))
+    .toHaveValue('{\n  "ami": "ami-1"\n}');
+});
+
+test('an existing shareable pool may have its Launch configuration edited', async () => {
+  await renderPool({pool: fullPool({poolType: 'SHAREABLE_NODE'})});
+  await openLaunchConfigurationTab();
+  expect(within(row('Launch configuration:')).getByRole('textbox')).not.toBeDisabled();
+});
+
+test('without a pool, Region/Disk/AMI Configuration are enabled (create mode)', async () => {
   await renderPool();
   const regionSelect = within(row('Region:')).getByRole('combobox').closest('.ant-select');
   expect(regionSelect).not.toHaveClass('ant-select-disabled');
-  expect(within(row('AMI:')).getByRole('textbox')).not.toBeDisabled();
   expect(within(row('Disk:')).getByRole('textbox')).not.toBeDisabled();
+  await openAmiConfigurationTab();
+  expect(within(row('AMI Configuration:')).getByRole('textbox')).not.toBeDisabled();
+  // A new pool is Standard until its Pool type says otherwise, and only a shareable pool
+  // keeps a launch configuration.
+  expect(screen.queryByText('Launch configuration')).not.toBeInTheDocument();
 });
 
 test('updateFromProps maps every field from the pool payload', async () => {
@@ -508,29 +774,42 @@ test('updateFromProps maps every field from the pool payload', async () => {
   expect(within(row('Pool name:')).getByRole('textbox')).toHaveValue('my-pool');
   expect(within(row('Disk:')).getByRole('textbox')).toHaveValue('50');
   expect(within(row('Nodes count:')).getByRole('textbox')).toHaveValue('2');
-  expect(within(row('AMI:')).getByRole('textbox')).toHaveValue('ami-1');
+  await openAmiConfigurationTab();
+  expect(within(row('AMI Configuration:')).getByRole('textbox'))
+    .toHaveValue('{\n  "ami": "ami-1"\n}');
   expect(screen.getByText('env:')).toBeInTheDocument();
   expect(screen.getByText('prod')).toBeInTheDocument();
   expect(screen.getByText('Starts on:')).toBeInTheDocument();
 });
 
+// A NODE_POOL_MANAGER is offered future-dated alone, yet edits the Default pools it owns:
+// without an option of its own the Select would show the raw `DEFAULT` instead.
+test('a Default pool edited by a future-dated-only caller still reads "Default"', async () => {
+  await renderPool({pool: fullPool(), allowedModes: ['FUTURE_DATED']});
+
+  expect(within(row('Mode:')).getByText('Default')).toBeInTheDocument();
+  expect(selectIsDisabled('Mode:')).toBe(true);
+});
+
 test(
-  'editing a reservation pool opens in future-dated mode, disabled, with the right Pool type',
+  'editing a reservation pool opens in future-dated mode, its Mode alone disabled',
   async () => {
     await renderPool({pool: reservationPool()});
 
     expect(within(row('Mode:')).getByText('Future dated')).toBeInTheDocument();
     expect(selectIsDisabled('Mode:')).toBe(true);
     expect(within(row('Pool type:')).getByText('Standard')).toBeInTheDocument();
-    expect(selectIsDisabled('Pool type:')).toBe(true);
+    // `validateReservationPoolUpdate` does not freeze `poolType`, unlike the count and the
+    // price type of the same pool.
+    expect(selectIsDisabled('Pool type:')).toBe(false);
   }
 );
 
-test('a SHAREABLE_NODE reservation pool opens showing Shareable node, disabled', async () => {
+test('a SHAREABLE_NODE reservation pool opens showing Shareable node, editable', async () => {
   await renderPool({pool: reservationPool({poolType: 'SHAREABLE_NODE'})});
 
   expect(within(row('Pool type:')).getByText('Shareable node')).toBeInTheDocument();
-  expect(selectIsDisabled('Pool type:')).toBe(true);
+  expect(selectIsDisabled('Pool type:')).toBe(false);
 });
 
 test(
@@ -601,13 +880,13 @@ test('editing a Default pool still opens in Default mode (regression)', async ()
   expect(screen.getByText('Autoscaled:')).toBeInTheDocument();
 });
 
-test('editing a Default pool loaded with poolType SHAREABLE_NODE shows Shareable node, disabled',
+test('editing a Default pool loaded with poolType SHAREABLE_NODE shows Shareable node, editable',
   async () => {
     await renderPool({pool: fullPool({poolType: 'SHAREABLE_NODE'})});
 
     expect(within(row('Mode:')).getByText('Default')).toBeInTheDocument();
     expect(within(row('Pool type:')).getByText('Shareable node')).toBeInTheDocument();
-    expect(selectIsDisabled('Pool type:')).toBe(true);
+    expect(selectIsDisabled('Pool type:')).toBe(false);
   });
 
 test('a reservation pool shows its window read-only', async () => {
@@ -826,6 +1105,29 @@ test(
     expect(payload.priceType).toBe('ON_DEMAND');
     expect(schedulePayload).toBeUndefined();
     expect(api.calls.every(c => !/nodeSchedule/.test(c.path))).toBe(true);
+  }
+);
+
+// `validateReservationPoolUpdate` refuses an `amiConfiguration` differing from the pool's
+// own, and a legacy pool stores none - so sending the prefilled image would make every
+// SAVE on such a pool fail.
+test(
+  'SAVE on a reservation pool holding only the deprecated instanceImage sends no ' +
+ 'amiConfiguration',
+  async () => {
+    const onSave = fn();
+    const pool = reservationPool({amiConfiguration: undefined, instanceImage: 'ami-legacy'});
+    await renderPool({pool, onSave});
+    await openAmiConfigurationTab();
+
+    expect(within(row('AMI Configuration:')).getByRole('textbox'))
+      .toHaveValue('{\n  "ami": "ami-legacy"\n}');
+
+    await click(screen.getByText('SAVE'));
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    const [payload] = onSave.mock.calls[0];
+    expect(Object.keys(payload)).not.toContain('amiConfiguration');
   }
 );
 
@@ -1074,6 +1376,71 @@ test('while creating, the CREATE button is disabled and shows its loading state'
   expect(createButton).toHaveClass('ant-btn-loading');
 });
 
+// The caller answers with the API's refusal rather than closing the modal, so what the
+// user typed is still there to correct.
+describe('a refused save', () => {
+  test('a refused CREATE reports the error and keeps the form as the user left it',
+    async () => {
+      const onSave = fn(() => Promise.resolve('Error creating pool: name is taken'));
+      const {api} = await renderPool({onSave});
+
+      await change(within(row('Pool name:')).getByRole('textbox'), 'my-pool');
+      const callsBeforeRegion = api.calls
+        .filter(c => /cluster\/instance\/allowed/.test(c.path)).length;
+      await click(within(row('Region:')).getByRole('combobox'));
+      await click(screen.getByText('eu-central-1'));
+      await waitFor(() => {
+        const callsAfterRegion = api.calls
+          .filter(c => /cluster\/instance\/allowed/.test(c.path)).length;
+        expect(callsAfterRegion).toBeGreaterThan(callsBeforeRegion);
+      });
+      await flushPromises();
+      await click(within(row('Instance Type:')).getByRole('combobox'));
+      await click(screen.getByText('m5.xlarge'));
+      await change(within(row('Disk:')).getByRole('textbox'), '50');
+      await change(within(row('Nodes count:')).getByRole('textbox'), '1');
+
+      await click(screen.getByText('CREATE'));
+
+      expect(onSave).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('Error creating pool: name is taken')).toBeInTheDocument();
+      expect(screen.getByText('CREATE')).toBeInTheDocument();
+      expect(within(row('Pool name:')).getByRole('textbox')).toHaveValue('my-pool');
+      expect(within(row('Disk:')).getByRole('textbox')).toHaveValue('50');
+    });
+
+  test('puts the error at the foot of the Schedule section', async () => {
+    const onSave = fn(() => Promise.resolve('No capacity for that window'));
+    await renderPool({pool: fullPool(), onSave});
+
+    await click(screen.getByText('SAVE'));
+
+    // Scoped to the modal holding the alert: an earlier case's antd portal is still in
+    // the body, so `document.body.textContent` would mix the two forms together.
+    const text = screen.getByText('No capacity for that window')
+      .closest('.ant-modal-body').textContent;
+    expect(text.indexOf('Add schedule'))
+      .toBeLessThan(text.indexOf('No capacity for that window'));
+    // `lastIndexOf`: the "AMI Configuration" tab title also contains the word, and the
+    // tab bar precedes the Info pane's own content in the DOM.
+    expect(text.indexOf('No capacity for that window'))
+      .toBeLessThan(text.lastIndexOf('Configuration'));
+  });
+
+  test('an accepted retry clears the error the previous attempt left', async () => {
+    const onSave = fn();
+    onSave.mockReturnValueOnce(Promise.resolve('Refused once'));
+    onSave.mockReturnValueOnce(Promise.resolve(undefined));
+    await renderPool({pool: fullPool(), onSave});
+
+    await click(screen.getByText('SAVE'));
+    expect(screen.getByText('Refused once')).toBeInTheDocument();
+
+    await click(screen.getByText('SAVE'));
+    expect(screen.queryByText('Refused once')).not.toBeInTheDocument();
+  });
+});
+
 test('the submit button carries no loading state when no operation is running', async () => {
   await renderPool({pool: fullPool()});
 
@@ -1106,6 +1473,293 @@ test('the Schedule section of a Default pool is editable when nothing is saving'
   });
 });
 
+describe('the modal\'s tabs', () => {
+  test('render in order: Info, AMI Configuration, Launch configuration, Permissions',
+    async () => {
+      await renderPool({
+        pool: fullPool({id: 42, poolType: 'SHAREABLE_NODE'}),
+        canEditPermissions: true
+      });
+
+      const text = document.body.textContent;
+      expect(text.indexOf('Info')).toBeLessThan(text.indexOf('AMI Configuration'));
+      expect(text.indexOf('AMI Configuration')).toBeLessThan(text.indexOf('Launch configuration'));
+      expect(text.indexOf('Launch configuration')).toBeLessThan(text.indexOf('Permissions'));
+    });
+
+  // The class is the hook the stylesheet scrolls each pane by, leaving the tab bar in place.
+  // jsdom computes no layout, so the geometry itself is untested.
+  test('carry the class the pane-scrolling rule is written against', async () => {
+    await renderPool();
+
+    expect(screen.getByText('Pool name:').closest(`.${styles.tabs}`)).not.toBeNull();
+  });
+
+  test('Launch configuration appears for a Shareable pool and disappears for a Standard one',
+    async () => {
+      await renderPool();
+      expect(screen.queryByText('Launch configuration')).not.toBeInTheDocument();
+
+      await click(within(row('Pool type:')).getByRole('combobox'));
+      await click(screen.getByText('Shareable node'));
+      expect(screen.getByText('Launch configuration')).toBeInTheDocument();
+
+      await click(within(row('Pool type:')).getByRole('combobox'));
+      await click(screen.getByText('Standard'));
+      expect(screen.queryByText('Launch configuration')).not.toBeInTheDocument();
+    });
+
+  // antd 2 shows an empty body for an activeKey whose pane is gone.
+  test('the active tab falls back to Info once the Launch configuration tab it was on ' +
+   'disappears', async () => {
+    await renderPool();
+
+    await click(within(row('Pool type:')).getByRole('combobox'));
+    await click(screen.getByText('Shareable node'));
+    await openLaunchConfigurationTab();
+    expect(tabIsActive('Launch configuration:')).toBe(true);
+
+    // Info's own pane is `aria-hidden` while Launch configuration is active, so this needs
+    // `hidden: true` - the point of the case is that the Pool type control still works then.
+    await click(within(row('Pool type:')).getByRole('combobox', {hidden: true}));
+    await click(screen.getByText('Standard'));
+    expect(tabIsActive('Pool name:')).toBe(true);
+  });
+
+  // A validation error renders inside its own tab's pane, hidden until that tab is active.
+  test('an invalid save switches to the AMI Configuration tab when only it holds an error',
+    async () => {
+      const onSave = fn();
+      await renderPool({onSave});
+
+      await change(within(row('Pool name:')).getByRole('textbox'), 'default-pool');
+      await click(within(row('Region:')).getByRole('combobox'));
+      await click(screen.getByText('eu-central-1'));
+      await waitFor(() => {
+        const select = within(row('Instance Type:')).getByRole('combobox')
+          .closest('.ant-select');
+        expect(select).not.toHaveClass('ant-select-disabled');
+      });
+      await click(within(row('Instance Type:')).getByRole('combobox'));
+      await click(screen.getByText('m5.xlarge'));
+      await change(within(row('Disk:')).getByRole('textbox'), '50');
+      await change(within(row('Nodes count:')).getByRole('textbox'), '1');
+
+      await openAmiConfigurationTab();
+      await change(within(row('AMI Configuration:')).getByRole('textbox'), '{');
+      await click(screen.getByText('Info'));
+
+      await click(screen.getByText('CREATE'));
+
+      expect(onSave).not.toHaveBeenCalled();
+      expect(tabIsActive('AMI Configuration:')).toBe(true);
+    });
+
+  test('an invalid save prefers the AMI Configuration tab over Launch configuration when ' +
+   'both hold an error', async () => {
+    const onSave = fn();
+    await renderPool({onSave});
+
+    await change(within(row('Pool name:')).getByRole('textbox'), 'default-pool');
+    await click(within(row('Pool type:')).getByRole('combobox'));
+    await click(screen.getByText('Shareable node'));
+    await click(within(row('Region:')).getByRole('combobox'));
+    await click(screen.getByText('eu-central-1'));
+    await waitFor(() => {
+      const select = within(row('Instance Type:')).getByRole('combobox').closest('.ant-select');
+      expect(select).not.toHaveClass('ant-select-disabled');
+    });
+    await click(within(row('Instance Type:')).getByRole('combobox'));
+    await click(screen.getByText('m5.xlarge'));
+    await change(within(row('Disk:')).getByRole('textbox'), '50');
+    await change(within(row('Nodes count:')).getByRole('textbox'), '1');
+
+    await openAmiConfigurationTab();
+    await change(within(row('AMI Configuration:')).getByRole('textbox'), '{');
+    await openLaunchConfigurationTab();
+    await change(within(row('Launch configuration:')).getByRole('textbox'), '{');
+    await click(screen.getByText('Info'));
+
+    await click(screen.getByText('CREATE'));
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(tabIsActive('AMI Configuration:')).toBe(true);
+    expect(tabIsActive('Launch configuration:')).toBe(false);
+  });
+
+  // A refused validation raises no notification of its own.
+  test('an invalid save switches back to Info when an Info field holds the error',
+    async () => {
+      const onSave = fn();
+      await renderPool({onSave});
+
+      await openAmiConfigurationTab();
+      await change(within(row('AMI Configuration:')).getByRole('textbox'), '{"a": 1}');
+
+      await click(screen.getByText('CREATE'));
+
+      expect(onSave).not.toHaveBeenCalled();
+      expect(tabIsActive('Pool name:')).toBe(true);
+      expect(screen.getByText('Name is required')).toBeInTheDocument();
+    });
+
+  test('both tabs stay available on a future-dated reservation pool', async () => {
+    await renderPool({pool: reservationPool({poolType: 'SHAREABLE_NODE'})});
+
+    expect(screen.getByText('AMI Configuration')).toBeInTheDocument();
+    expect(screen.getByText('Launch configuration')).toBeInTheDocument();
+  });
+
+  // `validateReservationPoolUpdate` rejects a changed `amiConfiguration` on a reservation
+  // pool, and says nothing about `launchConfig`.
+  test('an existing reservation pool locks AMI Configuration and leaves Launch configuration ' +
+   'open', async () => {
+    await renderPool({pool: reservationPool({poolType: 'SHAREABLE_NODE'})});
+
+    await openAmiConfigurationTab();
+    expect(within(row('AMI Configuration:')).getByRole('textbox')).toBeDisabled();
+
+    await openLaunchConfigurationTab();
+    expect(within(row('Launch configuration:')).getByRole('textbox')).not.toBeDisabled();
+  });
+
+  test('the old plain AMI field is gone', async () => {
+    await renderPool();
+    expect(screen.queryByText('AMI:')).not.toBeInTheDocument();
+  });
+});
+
+// A pool's permissions live on the backend's generic ACL endpoints, so the tab is only
+// meaningful once the pool has an id to grant on.
+describe('the Permissions tab', () => {
+  async function renderWithPermissions (props = {}) {
+    const result = await renderPool({
+      pool: fullPool({id: 42}),
+      canEditPermissions: true,
+      ...props
+    });
+    result.api.reply(/^\/grant\?/, {entity: {id: 42, owner: 'USER1'}, permissions: []});
+    await click(screen.getByText('Permissions'));
+    await flushPromises();
+    return result;
+  }
+
+  // Each case renders its own modal: antd's Dialog keeps its body-level portal around
+  // until a transition jsdom never fires, so two renders in one test see each other.
+  test('is absent on Create', async () => {
+    await renderPool({canEditPermissions: true});
+    expect(screen.queryByText('Permissions')).not.toBeInTheDocument();
+  });
+
+  test('is present on a Default pool, beside Info', async () => {
+    await renderPool({pool: fullPool({id: 42}), canEditPermissions: true});
+    expect(screen.getByText('Permissions')).toBeInTheDocument();
+    expect(screen.getByText('Info')).toBeInTheDocument();
+  });
+
+  test('is present on a future-dated pool, beside Info', async () => {
+    await renderPool({pool: reservationPool({id: 42}), canEditPermissions: true});
+    expect(screen.getByText('Permissions')).toBeInTheDocument();
+    expect(screen.getByText('Info')).toBeInTheDocument();
+  });
+
+  // Grants live on the platform's generic ACL endpoints, which know nothing of a pool's
+  // mode, so an ML Block pool earns the tab exactly as the other two modes do.
+  test('is present on an ML Block pool, beside Info', async () => {
+    await renderPool({
+      pool: reservationPool({id: 42}),
+      canEditPermissions: true,
+      allowedModes: ['DEFAULT', 'FUTURE_DATED', 'ML_BLOCK'],
+      reservations: [
+        {nodePoolId: 42, reservationType: 'CAPACITY_BLOCK', instanceCount: 2, status: 'SCHEDULED'}
+      ]
+    });
+    expect(within(row('Mode:')).getByText('ML Block')).toBeInTheDocument();
+    expect(screen.getByText('Permissions')).toBeInTheDocument();
+    expect(screen.getByText('Info')).toBeInTheDocument();
+  });
+
+  test('is absent for a viewer who may not grant on the pool', async () => {
+    await renderPool({pool: fullPool({id: 42}), canEditPermissions: false});
+    expect(screen.queryByText('Permissions')).not.toBeInTheDocument();
+  });
+
+  test('replaces SAVE with CLOSE, since PermissionsForm applies its own changes',
+    async () => {
+      await renderWithPermissions();
+
+      expect(screen.queryByText('SAVE')).not.toBeInTheDocument();
+      expect(screen.getByText('CLOSE')).toBeInTheDocument();
+    });
+
+  test('offers APPLY to a user who may grant', async () => {
+    await renderWithPermissions();
+    expect(screen.getByText('APPLY')).toBeInTheDocument();
+  });
+
+  test('asks the backend for the pool\'s own grants', async () => {
+    const {api} = await renderWithPermissions();
+
+    const grantCall = api.calls.find(call => /^\/grant\?/.test(call.path));
+    expect(grantCall.url).toContain('id=42');
+    expect(grantCall.url).toContain('aclClass=NODE_POOL');
+  });
+});
+
+test('a read-only viewer gets no SAVE and a disabled form', async () => {
+  await renderPool({pool: fullPool({poolType: 'SHAREABLE_NODE'}), viewOnly: true});
+
+  expect(screen.queryByText('SAVE')).not.toBeInTheDocument();
+  expect(screen.getByText('CLOSE')).toBeInTheDocument();
+  expect(within(row('Pool name:')).getByRole('textbox')).toBeDisabled();
+  expect(screen.getByRole('button', {name: 'Add schedule'})).toBeDisabled();
+  // The two JSON fields ignore `readOnly`, so `disabled`/`viewOnly` are the only things
+  // locking them for a viewer.
+  await openAmiConfigurationTab();
+  expect(within(row('AMI Configuration:')).getByRole('textbox')).toBeDisabled();
+  await openLaunchConfigurationTab();
+  expect(within(row('Launch configuration:')).getByRole('textbox')).toBeDisabled();
+});
+
+const mlBlockReservation = (nodePoolId) => ([
+  {nodePoolId, reservationType: 'CAPACITY_BLOCK', instanceCount: 2, status: 'SCHEDULED'}
+]);
+
+test('a read-only viewer of an ML Block pool gets no SAVE and a disabled form', async () => {
+  await renderPool({
+    pool: reservationPool({id: 56}),
+    viewOnly: true,
+    allowedModes: ['DEFAULT', 'FUTURE_DATED', 'ML_BLOCK'],
+    reservations: mlBlockReservation(56)
+  });
+
+  expect(within(row('Mode:')).getByText('ML Block')).toBeInTheDocument();
+  expect(screen.queryByText('SAVE')).not.toBeInTheDocument();
+  expect(screen.getByText('CLOSE')).toBeInTheDocument();
+  expect(within(row('Pool name:')).getByRole('textbox')).toBeDisabled();
+  await openAmiConfigurationTab();
+  expect(within(row('AMI Configuration:')).getByRole('textbox')).toBeDisabled();
+});
+
+// The same save path as the other two modes, and the mode a refusal is likeliest in: a
+// capacity block the provider can no longer honour.
+test('a refused save on an ML Block pool keeps the dialog and reports the error', async () => {
+  const onSave = fn(() => Promise.resolve('That capacity block is no longer available'));
+  await renderPool({
+    pool: reservationPool({id: 57}),
+    onSave,
+    allowedModes: ['DEFAULT', 'FUTURE_DATED', 'ML_BLOCK'],
+    reservations: mlBlockReservation(57)
+  });
+
+  await click(screen.getByText('SAVE'));
+
+  expect(onSave).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('That capacity block is no longer available')).toBeInTheDocument();
+  expect(screen.getByText('SAVE')).toBeInTheDocument();
+  expect(within(row('Mode:')).getByText('ML Block')).toBeInTheDocument();
+});
+
 // ML Block comes from a real caller's `allowedModes`; `EditHotNodePool`'s default omits it.
 
 // Real timers throughout this section: antd 2's `Modal` leave animation leaks across a
@@ -1132,16 +1786,19 @@ function mlBlockOffering (overrides = {}) {
 
 // Returns the `EditHotNodePool` instance via `wrappedInstance`, the only handle onto
 // `commitmentStart`/`commitmentEnd` - no test drives the antd DatePicker.
-async function renderMlBlockPool (props = {}, instanceTypesForCall) {
+async function renderMlBlockPool (props = {}, instanceTypesForCall, extraStores = {}) {
   const api = stubApi();
-  // `p5.48xlarge` is listed here too: the read-only Instance Type select renders from this
-  // list, not the capacity-block catalogue.
   const defaultInstanceTypesForCall = () => ({
     status: 'OK',
     payload: {
       'cluster.allowed.instance.types': [
         {sku: 's1', name: 'm5.xlarge', instanceFamily: 'General purpose'},
         {sku: 's2', name: 'p5.48xlarge', instanceFamily: 'GPU'}
+      ],
+      'cluster.allowed.instance.types.docker': [
+        {sku: 's1', name: 'm5.xlarge', instanceFamily: 'General purpose'},
+        {sku: 's2', name: 'p5.48xlarge', instanceFamily: 'GPU'},
+        {sku: 's3', name: 'p4d.24xlarge', instanceFamily: 'GPU'}
       ],
       'cluster.allowed.price.types': ['SPOT', 'ON_DEMAND']
     }
@@ -1158,7 +1815,7 @@ async function renderMlBlockPool (props = {}, instanceTypesForCall) {
       allowedModes={['DEFAULT', 'ML_BLOCK']}
       {...props}
     />,
-    stores()
+    {...stores(), ...extraStores}
   );
   await waitFor(() => expect(api.calls.length).toBeGreaterThan(0));
   await flushPromises();
@@ -1284,6 +1941,102 @@ test('Retry fetches a failed catalogue again without leaving ML Block mode', asy
   await waitFor(() => expect(screen.getByRole('button', {name: 'Add instance type'}))
     .not.toBeDisabled());
   expect(screen.queryByText('Temporary failure')).not.toBeInTheDocument();
+});
+
+test('a capacity block type missing from the allowed docker list is not offered', async () => {
+  const {api} = await renderMlBlockPool();
+  const notAllowed = {...mlBlockInstanceTypeInfo, instanceType: 'trn1.32xlarge'};
+  api.reply(
+    /\/cluster\/capacity-reservation\/instance-types/,
+    [mlBlockInstanceTypeInfo, notAllowed]
+  );
+
+  await enterMlBlockMode();
+  await selectRegion('eu-central-1');
+  await waitFor(() => expect(
+    screen.getByRole('button', {name: 'Add instance type'})
+  ).not.toBeDisabled());
+  await click(screen.getByRole('button', {name: 'Add instance type'}));
+  await click(within(mlBlockCandidateRow()).getByRole('combobox'));
+
+  expect(screen.getByText(formatCapacityBlockInstanceType(mlBlockInstanceTypeInfo)))
+    .toBeInTheDocument();
+  expect(screen.queryByText(formatCapacityBlockInstanceType(notAllowed))).not.toBeInTheDocument();
+});
+
+test('an empty allowed docker list leaves nothing to add, and says so', async () => {
+  const {api} = await renderMlBlockPool({}, () => ({
+    status: 'OK',
+    payload: {
+      'cluster.allowed.instance.types': [],
+      'cluster.allowed.instance.types.docker': [],
+      'cluster.allowed.price.types': ['ON_DEMAND']
+    }
+  }));
+  api.reply(/\/cluster\/capacity-reservation\/instance-types/, [mlBlockInstanceTypeInfo]);
+
+  await enterMlBlockMode();
+  await selectRegion('eu-central-1');
+
+  await waitFor(() => expect(
+    screen.getByText('No capacity block instance type in this region is allowed for you')
+  ).toBeInTheDocument());
+  expect(screen.getByRole('button', {name: 'Add instance type'})).toBeDisabled();
+});
+
+test('a failed allowed-types request leaves the catalogue unfiltered for CREATE to check',
+  async () => {
+    const {api} = await renderMlBlockPool({}, () => ({status: 'ERROR', message: 'Timed out'}));
+    api.reply(/\/cluster\/capacity-reservation\/instance-types/, [mlBlockInstanceTypeInfo]);
+
+    await enterMlBlockMode();
+    await selectRegion('eu-central-1');
+    await waitFor(() => expect(
+      screen.getByRole('button', {name: 'Add instance type'})
+    ).not.toBeDisabled());
+    await click(screen.getByRole('button', {name: 'Add instance type'}));
+    await click(within(mlBlockCandidateRow()).getByRole('combobox'));
+
+    expect(screen.getByText(formatCapacityBlockInstanceType(mlBlockInstanceTypeInfo)))
+      .toBeInTheDocument();
+    expect(screen.queryByText('No capacity block instance type in this region is allowed for you'))
+      .not.toBeInTheDocument();
+  });
+
+test('a limit that drops after rows were added is reported without another edit', async () => {
+  const preferences = observable({capacityBlockOfferingCandidatesMaxCount: 5});
+  const {api} = await renderMlBlockPool({}, undefined, {preferences});
+  api.reply(/\/cluster\/capacity-reservation\/instance-types/, [mlBlockInstanceTypeInfo]);
+
+  await enterMlBlockMode();
+  await selectRegion('eu-central-1');
+  await waitFor(() => expect(
+    screen.getByRole('button', {name: 'Add instance type'})
+  ).not.toBeDisabled());
+  await click(screen.getByRole('button', {name: 'Add instance type'}));
+  await click(screen.getByRole('button', {name: 'Add instance type'}));
+
+  await act(() => { preferences.capacityBlockOfferingCandidatesMaxCount = 1; });
+
+  await waitFor(() => expect(screen.getByText('Specify at most 1 instance type'))
+    .toBeInTheDocument());
+  expect(screen.getByRole('button', {name: 'Add instance type'})).toBeDisabled();
+});
+
+test('Add instance type stops at the limit the preferences store reports', async () => {
+  const {api} = await renderMlBlockPool({}, undefined, {
+    preferences: observable({capacityBlockOfferingCandidatesMaxCount: 1})
+  });
+  api.reply(/\/cluster\/capacity-reservation\/instance-types/, [mlBlockInstanceTypeInfo]);
+
+  await enterMlBlockMode();
+  await selectRegion('eu-central-1');
+  await waitFor(() => expect(
+    screen.getByRole('button', {name: 'Add instance type'})
+  ).not.toBeDisabled());
+  await click(screen.getByRole('button', {name: 'Add instance type'}));
+
+  expect(screen.getByRole('button', {name: 'Add instance type'})).toBeDisabled();
 });
 
 test('a freshly added candidate row defaults its nodes count to 1', async () => {
@@ -1434,7 +2187,7 @@ async function renderMlBlockPoolWithOffering (props = {}) {
   };
 }
 
-test('selecting an offering fills the read-only Instance type and Nodes count, enables CREATE',
+test('selecting an offering fills instanceType and count, enables CREATE',
   async () => {
     const offering = mlBlockOffering();
     const {api, instance} = await renderMlBlockPool();
@@ -1460,12 +2213,14 @@ test('selecting an offering fills the read-only Instance type and Nodes count, e
     });
     await click(screen.getByText(new RegExp(offering.availabilityZone)));
 
-    expect(within(row('Instance Type:')).getByText('p5.48xlarge')).toBeInTheDocument();
-    expect(within(row('Nodes count:')).getByRole('textbox')).toHaveValue('2');
+    // The Configuration section's own Instance Type/Nodes count are hidden for a new ML Block
+    // pool, so the offering's fill-in is read from state - `buildPoolPayload` reads it too.
+    expect(instance().state.instanceType).toBe('p5.48xlarge');
+    expect(instance().state.count).toBe(2);
     expect(screen.getByRole('button', {name: 'CREATE'})).not.toBeDisabled();
   });
 
-test('a region change clears the candidates, the offerings and the two read-only fields',
+test('a region change clears the candidates, the offerings and the selected instanceType/count',
   async () => {
     const {api, instance} = await renderMlBlockPoolWithOffering();
     const catalogueCallsBefore = api.calls
@@ -1481,17 +2236,33 @@ test('a region change clears the candidates, the offerings and the two read-only
     await flushPromises();
 
     expect(instance().state.mlBlockCandidates).toEqual([]);
-    expect(within(row('Instance Type:')).queryByText('p5.48xlarge')).not.toBeInTheDocument();
-    expect(within(row('Nodes count:')).getByRole('textbox')).toHaveValue('');
+    expect(instance().state.instanceType).toBeUndefined();
+    expect(instance().state.count).toBeUndefined();
     expect(screen.getByRole('button', {name: 'CREATE'})).toBeDisabled();
     expect(instance().state.mlBlockOfferingId).toBeUndefined();
   });
+
+// A value typed while Future dated must not survive into an ML Block payload: the control
+// itself no longer offers "Search until" in this mode.
+test('switching to ML Block clears a typed Search until', async () => {
+  const {instance} = await renderMlBlockPool({allowedModes: ['FUTURE_DATED', 'ML_BLOCK']});
+  expect(within(row('Mode:')).getByText('Future dated')).toBeInTheDocument();
+
+  await act(() => instance().onChangeField('commitmentEnd', '2026-12-31'));
+  expect(instance().state.commitmentEnd).toBe('2026-12-31');
+  expect(instance().state.touched.commitmentEnd).toBe(true);
+
+  await enterMlBlockMode();
+
+  expect(instance().state.commitmentEnd).toBeUndefined();
+  expect(instance().state.touched.commitmentEnd).toBe(false);
+});
 
 test(
   'a search that no longer contains the selected offering drops the selection and ' +
  'disables CREATE again',
   async () => {
-    const {api, setOfferingsResponse} = await renderMlBlockPoolWithOffering();
+    const {api, instance, setOfferingsResponse} = await renderMlBlockPoolWithOffering();
     expect(screen.getByRole('button', {name: 'CREATE'})).not.toBeDisabled();
 
     // The next search (the count edit below) finds nothing matching the offering
@@ -1504,8 +2275,8 @@ test(
       timeout: ML_BLOCK_SEARCH_TIMEOUT
     });
 
-    expect(within(row('Instance Type:')).queryByText('p5.48xlarge')).not.toBeInTheDocument();
-    expect(within(row('Nodes count:')).getByRole('textbox')).toHaveValue('');
+    expect(instance().state.instanceType).toBeUndefined();
+    expect(instance().state.count).toBeUndefined();
     expect(screen.getByRole('button', {name: 'CREATE'})).toBeDisabled();
   }
 );
@@ -1555,7 +2326,6 @@ test('CREATE on a complete ML Block pool sends the capacity-block payload helper
     await change(within(row('Disk:')).getByRole('textbox'), '50');
     await change(within(row('Duration (days):')).getByRole('textbox'), '1');
     await act(() => instance().onChangeField('commitmentStart', '2026-12-25'));
-    await act(() => instance().onChangeField('commitmentEnd', '2026-12-31'));
 
     await click(screen.getByRole('button', {name: 'Add instance type'}));
     await click(within(mlBlockCandidateRow()).getByRole('combobox'));
@@ -1660,25 +2430,31 @@ test(
   }
 );
 
-// A slow allowed-types request can land after a selected offering already filled
+// An allowed-types response can land after a selected offering already filled
 // `instanceType`; the general allowed list must not blank that field.
 test(
   'a late allowed-types response does not blank the instance type a selected offering filled',
   async () => {
-    let resolveAllowedForRegion1;
+    let holdNext = false;
+    let resolveHeld;
+    // The general list lacks the offering's type; the docker list, which ML Block filters by,
+    // has it.
     const limitedAllowedPayload = {
       status: 'OK',
       payload: {
         'cluster.allowed.instance.types': [
           {sku: 's1', name: 'm5.xlarge', instanceFamily: 'General purpose'}
         ],
+        'cluster.allowed.instance.types.docker': [
+          {sku: 's2', name: 'p5.48xlarge', instanceFamily: 'GPU'}
+        ],
         'cluster.allowed.price.types': ['SPOT', 'ON_DEMAND']
       }
     };
-    const {api, instance} = await renderMlBlockPool({}, (call) => {
-      if (/regionId=1/.test(call.path)) {
+    const {api, instance} = await renderMlBlockPool({}, () => {
+      if (holdNext) {
         return new Promise((resolve) => {
-          resolveAllowedForRegion1 = () => resolve(limitedAllowedPayload);
+          resolveHeld = () => resolve(limitedAllowedPayload);
         });
       }
       return limitedAllowedPayload;
@@ -1689,7 +2465,6 @@ test(
 
     await enterMlBlockMode();
     await selectRegion('eu-central-1');
-    await waitFor(() => expect(resolveAllowedForRegion1).toBeDefined());
     await waitFor(() => expect(
       screen.getByRole('button', {name: 'Add instance type'})
     ).not.toBeDisabled());
@@ -1711,9 +2486,11 @@ test(
     await click(screen.getByText(new RegExp(offering.availabilityZone)));
     expect(instance().state.instanceType).toBe('p5.48xlarge');
 
-    // The held allowed-types response for this region lands only now, after the card was
-    // already clicked.
-    resolveAllowedForRegion1();
+    // No user action refetches after a card click today; this guards the handler if one does.
+    holdNext = true;
+    await act(() => instance().setState({prevSpot: -1}));
+    await waitFor(() => expect(resolveHeld).toBeDefined());
+    resolveHeld();
     await flushPromises();
 
     expect(instance().state.mlBlockOfferingId).toBe(offering.offeringId);

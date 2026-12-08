@@ -25,7 +25,7 @@
   display: flex;
   flex-direction: row;
   align-items: center;
-  margin: 5px 0;
+  margin: 5px;
 }
 
 .label {
@@ -62,6 +62,26 @@
 .section-header {
   border-bottom: 1px solid transparent;
   padding: 5px 0;
+}
+
+.save-error {
+  margin: 5px 0;
+}
+
+.development-notice {
+  margin: 5px 0;
+}
+
+.ml-block-duration-suggestion {
+  margin-left: 8px;
+}
+
+/* The pane scrolls, not the modal body, so the tab bar stays in view. The cap is the body's
+   border-box one (80vh - 130px, set in index.js), less its 8px + 16px padding and the small
+   tab bar's 33px + 16px margin. */
+.tabs > :global(.ant-tabs-content) > :global(.ant-tabs-tabpane) {
+  max-height: calc(80vh - 203px);
+  overflow-y: auto;
 }
 
 .capacity-block-offering-card {
@@ -132,7 +152,7 @@
   display: flex;
   flex-direction: row;
   align-items: center;
-  flex: 0 0 380px;
+  flex: 0 0 auto;
   margin-right: 8px;
 }
 
@@ -140,9 +160,17 @@
   margin-right: 5px;
 }
 
+/* An antd Select is as wide as the value it holds, so without a floor every row came out a
+   different width. The floor fits the longest catalogue label; a longer one still grows. */
 .capacity-block-candidate-type {
-  flex: 1 1 auto;
-  min-width: 0;
+  flex: 0 0 auto;
+  min-width: 250px;
+}
+
+/* Not `.label`: that class's fixed 150px width is built for a form row, not this flex line. */
+.capacity-block-candidate-count-label {
+  font-weight: bold;
+  white-space: nowrap;
 }
 
 .capacity-block-candidate-count {

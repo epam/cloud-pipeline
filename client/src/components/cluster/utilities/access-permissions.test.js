@@ -47,32 +47,23 @@ describe('isRunAdmin', () => {
   });
 });
 
-// The "Hot Node Pools" tab's gate - see the comment on `canReadNodePools` for the
-// backend ACL it mirrors, and for what it deliberately leaves out.
 describe('canReadNodePools', () => {
-  // `isNodePoolManager` alone answers `false` for an admin carrying no roles, so this
-  // case rests entirely on `isClusterReader` being evaluated first.
-  test('an admin may, with or without roles of their own', () => {
+  test('every authenticated user may, whatever their roles', () => {
     expect(canReadNodePools({admin: true, roles: []})).toBe(true);
-    expect(canReadNodePools({admin: true, roles: [{name: 'ROLE_CLUSTER_READER'}]})).toBe(true);
-  });
-
-  test('a cluster reader may', () => {
     expect(canReadNodePools(clusterReader)).toBe(true);
-  });
-
-  test('a NODE_POOL_MANAGER may, without being a cluster reader', () => {
     expect(canReadNodePools(nodePoolManager)).toBe(true);
-    expect(isClusterReader(nodePoolManager)).toBe(false);
-  });
-
-  test('a RUN_ADMIN may, without being a cluster reader', () => {
     expect(canReadNodePools(runAdmin)).toBe(true);
-    expect(isClusterReader(runAdmin)).toBe(false);
+    expect(canReadNodePools(plainUser)).toBe(true);
   });
 
-  test('a plain user and an unloaded user may not', () => {
-    expect(canReadNodePools(plainUser)).toBe(false);
+  // A plain user reaching the tab is the point of this gate: the backend's per-pool READ
+  // filter, not the client, decides what the list holds.
+  test('a plain user may, without being a cluster reader', () => {
+    expect(canReadNodePools(plainUser)).toBe(true);
+    expect(isClusterReader(plainUser)).toBe(false);
+  });
+
+  test('an unloaded user may not', () => {
     expect(canReadNodePools(undefined)).toBe(false);
   });
 });
