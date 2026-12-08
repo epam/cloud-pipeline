@@ -24,14 +24,6 @@ CLOUD_PIPELINE_BUILD_NUMBER=$(($CLOUD_PIPELINE_BUILD_NUMBER_SEED+$GITHUB_RUN_NUM
           --no-daemon \
           -x :pipe-cli:test
 
-# Cloud Data app for MacOS, signed as the pipe CLI is (CLOUD_DATA_REQUIRES_SIGNING)
-./gradlew -PbuildNumber=${CLOUD_PIPELINE_BUILD_NUMBER}.${GITHUB_SHA} \
-          -Pprofile=release \
-          cloud-pipeline-webdav-client:buildMacArm \
-          --no-daemon
-CLOUD_DATA_DIST_NAME="cloud-data-macos-arm64.${CLOUD_PIPELINE_BUILD_NUMBER}.zip"
-cp cloud-pipeline-webdav-client/out/cloud-data-macos-arm64.zip "$CLOUD_DATA_DIST_NAME"
-
 pip install awscli
 
 cd pipe-cli
@@ -40,6 +32,5 @@ tar -zcf $DIST_TGZ_NAME dist
 if [ "$GITHUB_REPOSITORY" == "epam/cloud-pipeline" ]; then
     if [ "$GITHUB_REF_NAME" == "develop" ] || [ "$GITHUB_REF_NAME" == "master" ] || [[ "$GITHUB_REF_NAME" == "release/"* ]] || [[ "$GITHUB_REF_NAME" == "stage/"* ]] || [[ "$GITHUB_REF_NAME" == "vscode-ext" ]] ; then
         aws s3 cp --no-progress $DIST_TGZ_NAME s3://cloud-pipeline-oss-builds/temp/
-        aws s3 cp --no-progress "../$CLOUD_DATA_DIST_NAME" s3://cloud-pipeline-oss-builds/temp/
     fi
 fi
