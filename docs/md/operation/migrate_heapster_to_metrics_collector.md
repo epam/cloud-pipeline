@@ -5,7 +5,7 @@ For a deployment on Kubernetes 1.15 that runs `cp-heapster` and `cp-heapster-elk
 The collector writes into the same `heapster-YYYY.MM.dd` indices. It first runs beside heapster under another index name, for a comparison. Then heapster is stopped, and the collector writes in its place.
 
 ```bash
-export VERSION=0.25           # the collector image tag: 0.25 (the latest build) or 0.25.<commit, 8 chars>
+export VERSION=0.26           # the collector image tag: 0.26 (the latest build) or 0.26.<commit, 8 chars>
 export REF=develop            # the git ref of that build, to take the specs from
 ```
 
