@@ -22,6 +22,7 @@ import com.epam.pipeline.entity.docker.ImageDescription;
 import com.epam.pipeline.entity.docker.ImageHistoryLayer;
 import com.epam.pipeline.entity.docker.ToolDescription;
 import com.epam.pipeline.entity.docker.ToolVersion;
+import com.epam.pipeline.entity.docker.ToolVersionDeletionMode;
 import com.epam.pipeline.entity.pipeline.Tool;
 import com.epam.pipeline.entity.scan.ToolScanPolicy;
 import com.epam.pipeline.entity.scan.ToolScanResultView;
@@ -68,6 +69,7 @@ public class ToolControllerTest extends AbstractControllerTest {
     private static final String UPDATE_BLACK_LIST_URL = TOOL_URL + "/updateBlackList";
     private static final String LOAD_TOOL_URL = TOOL_URL + "/load";
     private static final String DELETE_TOOL_URL = TOOL_URL + "/delete";
+    private static final String MODE = "mode";
     private static final String LOAD_IMAGE_TAGS_URL = TOOL_URL + "/%d/tags";
     private static final String LOAD_IMAGE_DESCRIPTIONS_URL = TOOL_URL + "/%d/description";
     private static final String LOAD_IMAGE_HISTORY_URL = TOOL_URL + "/%d/history";
@@ -231,11 +233,31 @@ public class ToolControllerTest extends AbstractControllerTest {
         params.add(IMAGE, TEST_STRING);
         params.add(VERSION, TEST_STRING);
         params.add(HARD, TRUE_AS_STRING);
-        doReturn(tool).when(mockToolApiService).deleteToolVersion(TEST_STRING, TEST_STRING, TEST_STRING);
+        doReturn(tool).when(mockToolApiService)
+                .deleteToolVersion(TEST_STRING, TEST_STRING, TEST_STRING, ToolVersionDeletionMode.DIGEST);
 
         final MvcResult mvcResult = performRequest(delete(DELETE_TOOL_URL).params(params));
 
-        verify(mockToolApiService).deleteToolVersion(TEST_STRING, TEST_STRING, TEST_STRING);
+        verify(mockToolApiService)
+                .deleteToolVersion(TEST_STRING, TEST_STRING, TEST_STRING, ToolVersionDeletionMode.DIGEST);
+        assertResponse(mvcResult, tool, DockerCreatorUtils.TOOL_INSTANCE_TYPE);
+    }
+
+    @Test
+    @WithMockUser
+    public void shouldDeleteOnlyToolVersionTagIfRequested() {
+        final MultiValueMap<String, String> params = new LinkedMultiValueMap<>();
+        params.add(REGISTRY, TEST_STRING);
+        params.add(IMAGE, TEST_STRING);
+        params.add(VERSION, TEST_STRING);
+        params.add(MODE, ToolVersionDeletionMode.TAG.name());
+        doReturn(tool).when(mockToolApiService)
+                .deleteToolVersion(TEST_STRING, TEST_STRING, TEST_STRING, ToolVersionDeletionMode.TAG);
+
+        final MvcResult mvcResult = performRequest(delete(DELETE_TOOL_URL).params(params));
+
+        verify(mockToolApiService)
+                .deleteToolVersion(TEST_STRING, TEST_STRING, TEST_STRING, ToolVersionDeletionMode.TAG);
         assertResponse(mvcResult, tool, DockerCreatorUtils.TOOL_INSTANCE_TYPE);
     }
 
