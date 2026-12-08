@@ -10,6 +10,7 @@
 - [VS Code extension: updates and version](#vs-code-extension-updates-and-version)
 - [Remove a file from the upload pop-up](#remove-a-file-from-the-upload-pop-up)
 - [Packer node images: the instance type of the build](#packer-node-images-the-instance-type-of-the-build)
+- [Service endpoints accept the `Authorization: Bearer` header](#service-endpoints-accept-the-authorization-bearer-header)
 - [Node pools are shared by permission, and configured by JSON](#node-pools-are-shared-by-permission-and-configured-by-json)
 - [Notable Bug fixes](#notable-bug-fixes)
     - [#5025 A node pool's permission mask was always "all permissions"](#5025-a-node-pools-permission-mask-was-always-all-permissions)
@@ -65,6 +66,14 @@ For more details see [here](../../manual/08_Manage_Data_Storage/8.2._Upload_Down
 
 The `deploy/infra/aws/packer/build.sh` wrapper now takes `--instance-type`, the type of the temporary instance that builds the node image, in place of the `instance_type` of `$TYPE/ami.pkrvars.hcl` (`m6i.large` for `cpu`, `g5.xlarge` for `gpu`). Use it where the zone of the subnet does not offer the default type, e.g. `--type gpu --instance-type g4dn.xlarge` in `us-west-1`, which has no `g5`: there the build failed with an `Unsupported` error. The option needs a single `--type`, `cpu` or `gpu`.  
 For more details see `deploy/infra/aws/packer/README.md`.
+
+## Service endpoints accept the `Authorization: Bearer` header
+
+Previously, the edge took the access token for a run's service endpoint only from the `bearer` cookie or from a header named `bearer`. A request with the standard `Authorization: Bearer <token>` header was treated as having no token and redirected to the sign-in page. So MCP clients, SDKs and gateways (e.g. AWS Bedrock AgentCore Gateway), which send the token that way, could not call an endpoint.
+
+Now the edge also takes the token from `Authorization: Bearer <token>`, after the `bearer` cookie and the `bearer` header, which work as before. The token is checked the same way as the others: an invalid token, or the token of a user the run is not shared with, gets `401`. No `bearer` cookie is set from the header, and the header is passed on to the service as it is.  
+Also, in the maintenance mode, the edge no longer writes the token of an `Authorization: Bearer` header to its log.  
+For more details see [15.1. Starting an Interactive application](../../manual/15_Interactive_services/15.1._Starting_an_Interactive_application.md#calling-a-service-from-a-script-or-an-api-client).
 
 ***
 
