@@ -189,6 +189,8 @@
     </li>
     <li class="toctree-l4"><a class="reference internal" href="#edit-existing-pool">Edit existing pool</a>
     </li>
+    <li class="toctree-l4"><a class="reference internal" href="#pool-permissions">Pool permissions</a>
+    </li>
     <li class="toctree-l4"><a class="reference internal" href="#delete-existing-pool">Delete existing pool</a>
     </li>
     <li class="toctree-l4"><a class="reference internal" href="#pool-launch-configuration">Pool launch configuration</a>
@@ -472,6 +474,7 @@
 <li><a href="#ml-block-node-pools">ML Block node pools</a></li>
 <li><a href="#view-existing-pools">View existing pools</a></li>
 <li><a href="#edit-existing-pool">Edit existing pool</a></li>
+<li><a href="#pool-permissions">Pool permissions</a></li>
 <li><a href="#delete-existing-pool">Delete existing pool</a></li>
 </ul>
 </li>
@@ -484,33 +487,25 @@
 </li>
 </ul>
 <blockquote>
-<p>To create a node pool you need the <strong>ROLE_ADMIN</strong> or <strong>ROLE_RUN_ADMIN</strong> role, or the <strong>ROLE_NODE_POOL_MANAGER</strong> role (restricted to a <strong>Future dated</strong> or an <strong>ML Block</strong> pool - see <a href="#future-dated-node-pools">Future dated node pools</a> and <a href="#ml-block-node-pools">ML Block node pools</a>). To view, edit or remove an existing pool you need <strong>ROLE_ADMIN</strong> or <strong>ROLE_RUN_ADMIN</strong>; a <strong>ROLE_NODE_POOL_MANAGER</strong> may also edit or remove a pool it owns.</p>
+<p>To create a node pool you need the <strong>ROLE_ADMIN</strong> or <strong>ROLE_RUN_ADMIN</strong> role, or the <strong>ROLE_NODE_POOL_MANAGER</strong> role (restricted to a <strong>Future dated</strong> or an <strong>ML Block</strong> pool - see <a href="#future-dated-node-pools">Future dated node pools</a> and <a href="#ml-block-node-pools">ML Block node pools</a>). Every user can open the <strong>HOT NODE POOLS</strong> tab and see the pools they may read. Editing an existing pool needs <strong>ROLE_ADMIN</strong>, <strong>ROLE_RUN_ADMIN</strong>, <strong>READ</strong> and <strong>WRITE</strong> permissions on that pool, or ownership of it; removing it needs one of the same two roles or ownership - see <a href="#pool-permissions">Pool permissions</a>.</p>
 </blockquote>
 <p>For some jobs, a waiting for a node launch can be too long. It is convenient to have some scope of the running nodes in the background that will be always or on schedule be available.</p>
 <p><strong>Cloud Pipeline</strong> allows controlling the number of persistent compute nodes in the cluster - i.e. a certain number (<strong><code>cluster.min.size</code></strong>) of the nodes of a specified size (<strong><code>cluster.instance.type</code></strong>/<strong><code>cluster.instance.hdd</code></strong>) will be always available in the cluster (even if there is no workload) - see details about System Preferences could be applied for the cluster <a href="../../12_Manage_Settings/12.10._Manage_system-level_settings/#cluster">here</a>.<br />
 This is useful to speed up the compute instances creation process (as the nodes are already up and running).<br />
 But this mechanism can be expanded and be a bit more flexible by another platform ability - it is the ability to create "<strong><em>hot node pools</em></strong>".</p>
 <h2 id="overview">Overview</h2>
-<p>Administrators and users with the <strong>ROLE_RUN_ADMIN</strong> role can create and manage node pools in any mode. A user with the <strong>ROLE_NODE_POOL_MANAGER</strong> role can also create a <strong>Future dated</strong> or an <strong>ML Block</strong> node pool (see <a href="#future-dated-node-pools">Future dated node pools</a> and <a href="#ml-block-node-pools">ML Block node pools</a>), and can open, edit or remove a pool they own, but cannot reach a pool owned by somebody else:</p>
+<p>Administrators and users with the <strong>ROLE_RUN_ADMIN</strong> role can create and manage node pools in any mode. A user with the <strong>ROLE_NODE_POOL_MANAGER</strong> role can also create a <strong>Future dated</strong> or an <strong>ML Block</strong> node pool (see <a href="#future-dated-node-pools">Future dated node pools</a> and <a href="#ml-block-node-pools">ML Block node pools</a>), and can edit or remove a pool they own. Any other user can see the pools they have been granted, and change the ones their grant allows - see <a href="#pool-permissions">Pool permissions</a>:</p>
 <ul>
 <li>each pool contains <em>one or several identical nodes</em> - admin specifies the node configuration (instance type, disk, Cloud Region, etc.) and a corresponding number of such nodes. This count can be fixed or flexible ("autoscaled")</li>
 <li>each pool has <em>the schedule of these nodes creation/termination</em>. E.g. the majority of the new compute jobs are started during the workday, so no need to keep these persistent instances over the weekends. For the pool, several schedules can be specified</li>
 <li>for each pool can be configured additional filters - to restrict its usage by the specific users/groups or for the specific pipelines/tools etc.</li>
 </ul>
 <p>When the pool is created, corresponding nodes are being up (<em>according to pool's schedule(s)</em>) and waiting in background. If the user starts a job in this time and the instance requested for a job matches to the pool's node - such running node from the pool is automatically being assigned to the job.</p>
-<p><strong><em>Note</em></strong>: removing an existing pool is available for admins and <strong>ROLE_RUN_ADMIN</strong>, who may also view and edit any pool, and for a pool's own owner (see <a href="#node-pools-management">Pool permissions</a>). Creating a <strong>Future dated</strong> or an <strong>ML Block</strong> node pool is also available to a <strong>ROLE_NODE_POOL_MANAGER</strong>, who may additionally view and edit the pools it owns - see <a href="#future-dated-node-pools">Future dated node pools</a> and <a href="#ml-block-node-pools">ML Block node pools</a>. Usage of pool nodes is available for any user.</p>
+<p><strong><em>Note</em></strong>: who may view, edit or remove a pool is described in <a href="#pool-permissions">Pool permissions</a>. Usage of pool nodes is available for any user.</p>
 <h2 id="node-pools-management">Node pools management</h2>
 <p>For the node pools management a new tab is implemented in the <strong>Cluster State</strong> section - <strong>HOT NODE POOLS</strong> tab:<br />
 <img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_01.png" /></p>
-<p><strong><em>Note</em></strong>: the <strong>HOT NODE POOLS</strong> tab is shown to admins and to users with the <strong>ROLE_RUN_ADMIN</strong>, <strong>ROLE_CLUSTER_READER</strong> or <strong>ROLE_NODE_POOL_MANAGER</strong> role - a <strong>ROLE_NODE_POOL_MANAGER</strong> reaches it to create a <strong>Future dated</strong> or an <strong>ML Block</strong> pool. The neighbouring <strong>POOLS USAGE</strong> tab is shown to admins and to the <strong>ROLE_CLUSTER_READER</strong> role.</p>
-<p><strong>Pool permissions</strong>: a node pool is a permission-managed object - <strong>Read</strong>, <strong>Write</strong> and <strong>Owner</strong> can be granted on a single pool to a user or a role, the same way as for any other platform object. Viewing a pool, listing the pools and filtering them report, with each pool, the permissions the asker holds on that pool. Who holds what:</p>
-<ul>
-<li><strong>ROLE_ADMIN</strong> and <strong>ROLE_RUN_ADMIN</strong> hold every permission on every pool, which includes managing a pool's permissions and changing its owner</li>
-<li>a pool's owner holds every permission on that pool</li>
-<li><strong>ROLE_CLUSTER_READER</strong> holds <strong>Read</strong> on every pool, which also lets it read a pool's metadata and see who the pool is shared with - as <strong>Read</strong> on any other platform object does</li>
-<li>anybody else holds what has been granted on the pool itself</li>
-</ul>
-<p>The GUI does not expose per-pool sharing yet, so the controls it shows follow the roles and the ownership described in this page rather than those grants.</p>
+<p><strong><em>Note</em></strong>: the <strong>HOT NODE POOLS</strong> tab is shown to every user. Admins and users with the <strong>ROLE_RUN_ADMIN</strong> or <strong>ROLE_CLUSTER_READER</strong> role see every pool. Other users see the pools they own and the pools they have <strong>READ</strong> on, so the list may be empty. The <strong>POOLS USAGE</strong> tab is shown to admins and to the <strong>ROLE_CLUSTER_READER</strong> role.</p>
 <h3 id="pool-creation">Pool creation</h3>
 <p>To create a new pool:</p>
 <ol>
@@ -521,7 +516,7 @@ But this mechanism can be expanded and be a bit more flexible by another platfor
 <li>Specify the <strong>Pool type</strong>:<ul>
 <li><strong>Standard</strong> - a pool node runs one job at a time, as every pool does today.</li>
 <li><strong>Shareable node</strong> - several jobs may share one pool node, which the platform divides between them.<br />
-The pool type is chosen when the pool is created and cannot be changed afterwards.</li>
+The pool type can also be changed on an existing pool - see <a href="#edit-existing-pool">Edit existing pool</a>.</li>
 </ul>
 </li>
 <li>Specify the pool schedule - weekly time period during which the pool nodes will be up (running and waiting for the jobs):<ul>
@@ -554,8 +549,6 @@ The pool type is chosen when the pool is created and cannot be changed afterward
 <img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_09.png" /></li>
 <li>Specify the instance type that will be used for the pool nodes:<br />
 <img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_10.png" /></li>
-<li>If you wish, you may specify the <strong>AMI</strong> that will be used for the pool nodes. It is non-required. Without specifying - the default deployment <strong>AMI</strong> will be used.<br />
-<strong><em>Note</em></strong>: this field is deprecated in favor of the pool's <a href="#pool-launch-configuration">launch configuration</a>. It is still honored: when specified - at creation, or later by editing the pool - it is used as the <code>ami</code> of the pool's launch configuration.</li>
 <li>Specify the disk size (in <code>Gb</code>) for the pool nodes, e.g.:<br />
 <img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_11.png" /><br />
 <strong><em>Note</em></strong>: the pool node will be assign to the job only if user request for a job a smaller disk than pool node has. Also note that the <em>real</em> disk size used for a job differs upwards from the user request - both these notes should be considered. E.g. if user requests 30 GB disk, <em>real</em> node disk may be 40 GB. Then if the pool node has disk setting 35 GB - it will not be assigned to the user job (as the <em>real</em> disk size 40 GB is more than the pool node disk size 35 GB). But if the pool node has disk setting 45 GB - it <strong>will be</strong> assigned normally to the user job. So, the pool disk should be set with a margin - of course, if the admin knows the disk size usually requested by the user.<br />
@@ -571,21 +564,34 @@ The pool type is chosen when the pool is created and cannot be changed afterward
 <strong><em>Note</em></strong>: at least one Docker image shall be added. Select of these images means that they will be pre-uploaded to the pool nodes. But such nodes also can be assigned to other jobs (with non-selected images) if other pool settings match the user request. In this case necessary requested image will be uploaded during the job initialization (so, it will just take longer).</li>
 </ul>
 </li>
-<li>If you wish you can set additional filters for the pool usage. They can be customized at the <strong>Filters</strong> panel:<br />
+<li>
+<p>If you wish, you may specify the <strong>AMI Configuration</strong> of the pool nodes - the image they launch from and what is applied on top of it - on the pop-up's own <strong>AMI Configuration</strong> tab. It is non-required; without it, the default deployment <strong>AMI</strong> is used. The field takes a JSON object, e.g.:</p>
+<p><code>json
+{
+  "ami": "ami-0123456789abcdef0",
+  "init_script": "/opt/scripts/pool-init.sh"
+}</code></p>
+<p><strong><em>Note</em></strong>: the GUI checks only that the text is a valid JSON object. The API <strong>drops an unknown key without an error</strong>, so check the key names in <a href="#pool-launch-configuration">Pool launch configuration</a>.<br />
+<strong><em>Note</em></strong>: this field replaces the former plain <strong>AMI</strong> text field. A pool created with that field keeps its image.<br />
+<strong><em>Note</em></strong>: on an existing pool, this field cannot be emptied, since the API keeps the stored configuration in that case. Replace its content instead.
+13. If you wish, you may specify the <strong>Launch configuration</strong> of the pool - how its nodes run jobs - on the pop-up's own <strong>Launch configuration</strong> tab. The tab is shown only while <strong>Pool type</strong> is <strong>Shareable node</strong>. The field is non-required and takes a JSON object. Its fields are described in <a href="#shareable-pool-runs-configuration">Shareable pool runs configuration</a>.<br />
+<strong><em>Note</em></strong>: here, an unknown key <strong>fails the request</strong>, and the error is shown after clicking <strong>CREATE</strong> or <strong>SAVE</strong>. On an existing pool, this field cannot be emptied either.<br />
+<strong><em>Note</em></strong>: every change of <strong>Pool type</strong> resets the field to the value the pool was opened with (empty for a new pool). A <strong>Shareable node</strong> pool saved with the field empty gets the platform's default configuration - see <a href="#edit-existing-pool">Edit existing pool</a>.
+14. If you wish you can set additional filters for the pool usage. They can be customized at the <strong>Filters</strong> panel:<br />
 <img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_15.png" /><br />
 <strong>Condition</strong> field allows to set which condition will use for the set filters:<br />
 <img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_16.png" /><br />
 <strong>Filters</strong> section allows to add any count of additional filters for the created pool.<br />
-    Click the button <img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_17.png" /> to add a filter.<br />
-    In the appeared field select a property that will be used for the filtering:<br />
+Click the button <img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_17.png" /> to add a filter.<br />
+In the appeared field select a property that will be used for the filtering:<br />
 <img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_18.png" /><br />
-    Possible properties:  <ul>
-<li><strong>Run owner</strong> - allows to set user restrictions for the current pool usage</li>
-<li><strong>Run owner group</strong> - allows to set user group restrictions for the current pool usage</li>
-<li><strong>Pipeline</strong> - allows to set pipeline restrictions for the current pool usage</li>
-<li><strong>Parameter</strong> - allows to set parameter (and its value) restrictions for the current pool usage</li>
-<li><strong>Run configuration</strong> - allows to set detach configuration restrictions for the current pool usage</li>
-<li><strong>Docker image</strong> - allows to set docker image restrictions for the current pool usage<br />
+Possible properties:<br />
+- <strong>Run owner</strong> - allows to set user restrictions for the current pool usage
+- <strong>Run owner group</strong> - allows to set user group restrictions for the current pool usage
+- <strong>Pipeline</strong> - allows to set pipeline restrictions for the current pool usage
+- <strong>Parameter</strong> - allows to set parameter (and its value) restrictions for the current pool usage
+- <strong>Run configuration</strong> - allows to set detach configuration restrictions for the current pool usage
+- <strong>Docker image</strong> - allows to set docker image restrictions for the current pool usage<br />
 Set the desired property in the list, e.g.:<br />
 <img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_19.png" /><br />
 For the selected property set the condition:<br />
@@ -596,59 +602,59 @@ You can select any count of properties in the same way as described above, e.g.:
 <img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_22.png" /><br />
 In the example above, nodes from the pool will be assigned to the job only if it will be launched by any user (except <em>USER1</em> and <em>USER2</em>) with the <em>ROLE_USER</em> role (of course, if other settings match).<br />
 To remove the filter use the corresponding button <img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_06.png" /> in the filter row<br />
-The filters that say <em>whose</em> jobs the pool serves - <strong>Run owner</strong> and <strong>Run owner group</strong> - do not hold against the pool's own owner: a job of the user who owns the pool is assigned to one of its free nodes as if those filters matched it, even where a <strong>Run owner</strong> filter excludes that user. The filters about the job itself - its <strong>Docker image</strong>, <strong>Pipeline</strong>, <strong>Run configuration</strong> or a <strong>Parameter</strong> - hold for the owner as for anyone else, so a pool kept for one image still serves that image only. A pool backed by a capacity reservation adds one more condition its owner does not escape: a job is assigned to its nodes only inside the reservation's window.</li>
-</ul>
+The filters that say <em>whose</em> jobs the pool serves - <strong>Run owner</strong> and <strong>Run owner group</strong> - do not hold against the pool's own owner: a job of the user who owns the pool is assigned to one of its free nodes as if those filters matched it, even where a <strong>Run owner</strong> filter excludes that user. The filters about the job itself - its <strong>Docker image</strong>, <strong>Pipeline</strong>, <strong>Run configuration</strong> or a <strong>Parameter</strong> - hold for the owner as for anyone else, so a pool kept for one image still serves that image only. A pool backed by a capacity reservation adds one more condition its owner does not escape: a job is assigned to its nodes only inside the reservation's window.
+15. To confirm the pool creation, click the <strong>CREATE</strong> button. While the pool is being created, that button shows a progress indicator and the whole form is blocked - every field, the <strong>Add schedule</strong> button and the schedule rows included - so the request cannot be sent twice or the form edited while it runs. The <strong>SAVE</strong> button of an existing pool behaves the same way
+16. Created pool will appear in the list:<br />
+<img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_23.png" /></p>
 </li>
-<li>To confirm the pool creation, click the <strong>CREATE</strong> button. While the pool is being created, that button shows a progress indicator and the whole form is blocked - every field, the <strong>Add schedule</strong> button and the schedule rows included - so the request cannot be sent twice or the form edited while it runs. The <strong>SAVE</strong> button of an existing pool behaves the same way</li>
-<li>Created pool will appear in the list:<br />
-<img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_23.png" /></li>
 </ol>
 <h3 id="future-dated-node-pools">Future dated node pools</h3>
 <ol>
 <li>At the <strong>HOT NODE POOLS</strong> tab, click the "<strong>+ Create</strong>" button. The pop-up now starts with a <strong>Mode</strong> field:<ul>
-<li><strong>Default</strong> - the pool described in <a href="#pool-creation">Pool creation</a> above. This is the preselected value.</li>
+<li><strong>Default</strong> - the pool described in <a href="#pool-creation">Pool creation</a> above. This is the preselected value for a user who may create any mode.</li>
 <li><strong>Future dated</strong> - a pool that reserves a block of capacity for a single, one-time commitment window instead of a weekly recurring schedule.<br />
-<strong><em>Note</em></strong>: <strong>Mode</strong> can only be chosen while creating a pool - it is disabled when <a href="#edit-existing-pool">editing</a> an existing pool. Reopening an existing <strong>Future dated</strong> pool correctly shows <strong>Future dated</strong>, not <strong>Default</strong>.</li>
+<strong><em>Note</em></strong>: <strong>Mode</strong> is disabled when <a href="#edit-existing-pool">editing</a> an existing pool, and whenever only one mode is on offer, where it still shows that mode rather than hiding it - see <strong>Who may create what</strong> below. <strong>Pool type</strong>, the row above it, stays editable in both cases. Reopening an existing <strong>Future dated</strong> pool correctly shows <strong>Future dated</strong>, not <strong>Default</strong>.</li>
 </ul>
 </li>
 <li>Both pool types from <a href="#pool-creation">Pool creation</a> are available in <strong>Future dated</strong> mode. A <strong>new</strong> <strong>Future dated</strong> pool opens with its <strong>Filters</strong> panel already pre-filled with one criterion - <strong>Run owner</strong> <strong>Equals</strong> <code>&lt;your login&gt;</code> - and the <strong>Condition</strong> set to <code>Matches all filters ("and")</code>. This is a starting point, not a locked value: you may edit or remove it, and it applies the same way for either pool type. Opening an <em>existing</em> pool for editing never re-adds or changes this criterion, so it is never rewritten to whoever happens to open the pool.</li>
 <li>For a <strong>Future dated</strong> pool, the <strong>Schedule</strong> panel shows a single one-time commitment window instead of the weekly recurring schedule:<ul>
-<li><strong>Search from</strong> - the earliest day the reservation may begin. The field picks a day, not a time, and the search uses that day from its very first moment (00:00). Together with <strong>Search until</strong> it defines a search window: the cloud provider reserves the requested <strong>Duration (days)</strong> somewhere inside that window, as soon as matching capacity becomes available, so the dates actually granted are chosen for the reservation, not these two values. <strong>Search from</strong> must be between <strong>6</strong> and <strong>121</strong> days from today - today itself is never far enough ahead, since the window begins at the very start of the picked day.</li>
-<li><strong>Search until</strong> - the end of the search window, picked as a day too; the search uses that day up to its very last moment (23:59:59.999), so the reservation must finish by then. It must be later than <strong>Search from</strong>.</li>
+<li><strong>Search from</strong> - the earliest day the reservation may begin. The field picks a day, not a time, and the search uses that day from its very first moment (00:00). Together with <strong>Search until</strong> it defines a search window: the cloud provider reserves the requested <strong>Duration (days)</strong> somewhere inside that window, as soon as matching capacity becomes available, so the dates actually granted are chosen for the reservation, not these two values. <strong>Search from</strong> must be between <strong>6</strong> and <strong>121</strong> days from today - today itself is never far enough ahead, since the window begins at the very start of the picked day. The calendar disables every day outside that range, so it cannot be picked there either - typing one in anyway still fails with the same message.</li>
+<li><strong>Search until</strong> - the end of the search window, picked as a day too; the search uses that day up to its very last moment (23:59:59.999), so the reservation must finish by then. It must be later than <strong>Search from</strong> and, once <strong>Duration (days)</strong> carries a value, at least that many days later; the calendar disables every day that would fail either check, and, with no <strong>Search from</strong> picked yet, disables only the days already in the past.</li>
 <li><strong>Duration (days)</strong> - the committed length, in whole days, with a minimum of <strong>14</strong>. Because <strong>Search until</strong> is sent as the end of its day, the window must span more than the duration: an N-day duration needs N+1 calendar days between <strong>Search from</strong> and <strong>Search until</strong>. A hint under the fields tells you whether the current window covers the duration.</li>
 </ul>
 </li>
 <li>The following constraints also apply when creating a <strong>Future dated</strong> pool:<ul>
 <li><strong>Spot pricing is not available</strong> - only on-demand price type can be used for a reservation.</li>
 <li><strong>Nodes count must be at least 1</strong> when you create the pool - but once created, <strong>the pool shows no nodes until the reservation is activated</strong>: the platform sets the pool's node count to the reserved amount when the reservation starts, and back to zero once it ends.</li>
+<li>Once an instance type is chosen, <strong>Nodes count</strong> must also reserve at least <strong>32 vCPU</strong> in total - its own vCPU count times the nodes count. That is <strong>16</strong> nodes of a 2-vCPU type, <strong>2</strong> of a 16-vCPU one, and <strong>1</strong> of anything with 32 vCPU or more. The field stays disabled, with no minimum to work out yet, until a type is picked. Picking a type sets <strong>Nodes count</strong> to that type's own minimum - <strong>every</strong> time the type changes, not only the first, so the count never carries a figure worked out for a type you have moved off. Raise it afterwards as you like; a count below the type's minimum stays as entered, rather than being raised for you, but <strong>CREATE</strong> is refused, with the shortfall named under the field, e.g. <code>2 nodes of m5.large (2 vCPU) reserve 4 vCPU; at least 32 are required. Minimum node count is 16.</code></li>
 <li><strong>Autoscaling is not available for Future dated pools</strong> - the <strong>Autoscaled</strong> checkbox and its settings (described in step 6 of <a href="#pool-creation">Pool creation</a>) are not shown. A <strong>Future dated</strong> pool always keeps the fixed pool nodes count.</li>
 </ul>
 </li>
-<li>The rest of the pool settings - <strong>Cloud Provider</strong>/<strong>Region</strong>, instance type, <strong>AMI</strong>, disk size, docker images, node labels - are specified exactly as for a <strong>Default</strong> pool (price type is restricted as described in step 4 above).</li>
+<li>The rest of the pool settings - <strong>Cloud Provider</strong>/<strong>Region</strong>, instance type, disk size, docker images, node labels, <strong>AMI Configuration</strong> and <strong>Launch configuration</strong> - are specified exactly as for a <strong>Default</strong> pool (price type is restricted as described in step 4 above).</li>
 <li>Click the <strong>CREATE</strong> button to confirm. The reservation is <strong>submitted to the platform for approval</strong> rather than applied immediately, and the platform may still reject it for provider-side limits (for example a minimum total vCPU count, or an instance family that is not allowed for reservations) - in which case the error is reported right after clicking <strong>CREATE</strong>.</li>
 </ol>
-<p><strong>Who may create what</strong>: administrators and users with the <strong>ROLE_RUN_ADMIN</strong> role can create a pool in any mode, and can view, edit or remove any existing pool. A user with the <strong>ROLE_NODE_POOL_MANAGER</strong> role also sees the "<strong>+ Create</strong>" button, and can create a <strong>Future dated</strong> or an <strong>ML Block</strong> pool (see <a href="#ml-block-node-pools">ML Block node pools</a>) - the <strong>Mode</strong> field is shown to such a user for that choice, but <strong>Default</strong> is not offered. Such a user may open, edit or remove the pools it owns, which are the ones it created, and cannot reach a pool owned by anybody else. A pool can be shared through the platform's permissions (see <a href="#node-pools-management">Node pools management</a>), but the GUI does not expose per-pool sharing, so ownership is the whole of a <strong>ROLE_NODE_POOL_MANAGER</strong>'s access to an existing pool.</p>
-<p>Reopening an existing <strong>Future dated</strong> pool whose reservation has already been scheduled shows the granted window as read-only text under <strong>Reservation window:</strong>, instead of the editable <strong>Search from</strong> / <strong>Search until</strong> / <strong>Duration (days)</strong> controls. The granted window shown there is converted to <strong>your own local time</strong>, the same as an <strong>ML Block</strong> offering's window (see step 5 of <a href="#ml-block-node-pools">ML Block node pools</a>) - the platform itself stores and compares it in UTC. If the reservation has not been scheduled yet, those three controls are shown instead, as read-only (disabled) controls carrying the originally requested values, together with a notice stating what the reservation is doing - waiting for an administrator's approval, waiting to be placed with the cloud provider, being assessed by it - or, where it will never be placed, why: the reservation was cancelled, failed, or has ended. <strong>Nodes count</strong> is shown as read-only text in the form <code>0 out of N</code> (N being the reserved instance count), because the pool's own node count stays <code>0</code> until the reservation is activated. The price type is also disabled on an existing reservation pool, because neither it nor the window can be changed through this form once the pool exists.</p>
+<p><strong>Who may create what</strong>: administrators and users with the <strong>ROLE_RUN_ADMIN</strong> role can create a pool in any mode, and can view, edit or remove any existing pool. A user with the <strong>ROLE_NODE_POOL_MANAGER</strong> role also sees the "<strong>+ Create</strong>" button, and can create a <strong>Future dated</strong> or an <strong>ML Block</strong> pool (see <a href="#ml-block-node-pools">ML Block node pools</a>) - the <strong>Mode</strong> field offers that user those two modes, and does not offer <strong>Default</strong>. What any user may do with an <em>existing</em> pool is decided by that pool's own permissions - see <a href="#pool-permissions">Pool permissions</a>.</p>
+<p>Reopening an existing <strong>Future dated</strong> pool whose reservation has already been scheduled shows the granted window as read-only text under <strong>Reservation window:</strong>, instead of the editable <strong>Search from</strong> / <strong>Search until</strong> / <strong>Duration (days)</strong> controls. The granted window shown there is converted to <strong>your own local time</strong>, the same as an <strong>ML Block</strong> offering's window (see step 5 of <a href="#ml-block-node-pools">ML Block node pools</a>) - the platform itself stores and compares it in UTC. If the reservation has not been scheduled yet, those three controls are shown instead, as read-only (disabled) controls carrying the originally requested values, together with a notice stating what the reservation is doing - waiting for an administrator's approval, waiting to be placed with the cloud provider, being assessed by it - or, where it will never be placed, why: the reservation was cancelled, failed, or has ended. <strong>Nodes count</strong> is shown as read-only text in the form <code>0 out of N</code> (N being the reserved instance count), because the pool's own node count stays <code>0</code> until the reservation is activated. The price type and <strong>AMI Configuration</strong> are also disabled on an existing reservation pool, because neither they nor the window can be changed through this form once the pool exists.</p>
 <h3 id="ml-block-node-pools">ML Block node pools</h3>
 <ol>
 <li>At the <strong>HOT NODE POOLS</strong> tab, click the "<strong>+ Create</strong>" button. In the <strong>Mode</strong> field, choose <strong>ML Block</strong> - a pool backed by an AWS Capacity Block for ML instead of a weekly recurring schedule or a searched-for <strong>Future dated</strong> reservation. A Capacity Block is bought whole, for one of the fixed windows AWS currently has for sale, and is a separate kind of reservation from a <strong>Future dated</strong> one - see <a href="#browsing-capacity-block-offerings">Browsing capacity block offerings</a> and <a href="#pools-backed-by-a-capacity-block">Pools backed by a capacity block</a> for how the platform handles it once bought.</li>
-<li>The <strong>Schedule</strong> panel is replaced by a panel titled <strong>ML Block</strong>. It keeps the same <strong>Search from</strong> and <strong>Search until</strong> fields as a <strong>Future dated</strong> pool - each picking a day, not a time, with the search using <strong>Search from</strong>'s day from its very first moment and <strong>Search until</strong>'s day up to its very last - together defining the window to search in. <strong>Duration (days)</strong> has a minimum of <strong>1</strong> day instead of 14, <strong>Search from</strong> carries no 6-to-121-day lead time (but today itself is still never valid, since its start is already past once picked), and <strong>Search until</strong> is optional: leaving it empty searches with no end to the window, rather than blocking <strong>CREATE</strong> the way an empty <strong>Future dated</strong> window does. When given, it must still be later than <strong>Search from</strong>. The constraints listed in step 4 of <a href="#future-dated-node-pools">Future dated node pools</a> - no Spot pricing, no autoscaling, nodes count at least 1 - hold for an <strong>ML Block</strong> pool too, and a new one's <strong>Filters</strong> panel is pre-filled with a <strong>Run owner</strong> criterion exactly as a new <strong>Future dated</strong> pool's is.</li>
-<li>Under <strong>Duration (days)</strong>, choose <strong>Search in region</strong> - the region whose capacity-block catalogue and offerings are searched. This is the only place the region is editable in <strong>ML Block</strong> mode: the <strong>Configuration</strong> section's own <strong>Region</strong> field below shows the same value but is read-only, since it is this field that decides it.</li>
+<li>The <strong>Schedule</strong> panel is replaced by a panel titled <strong>ML Block</strong>. It keeps the same <strong>Search from</strong> field as a <strong>Future dated</strong> pool - picking a day, not a time, with the search using that day from its very first moment - but has no <strong>Search until</strong>: a capacity block search needs only a start to look from, since an end to the window finds nothing extra. <strong>Search from</strong> carries no 6-to-121-day lead time, but must still be no more than <strong>8 weeks</strong> from today; the calendar disables every day outside today-to-8-weeks (today itself is still never valid, since its start is already past once picked), and typing one in anyway is refused with <code>Search from date should be within 8 weeks from now</code> - the cloud provider sells no capacity block that starts later. <strong>Duration (days)</strong> accepts any whole number of days from <strong>1</strong> to <strong>14</strong>, or a <strong>7-day step</strong> above that, up to <strong>182</strong> (21, 28, ..., 182) - the steps AWS itself sells a block in. A value outside those steps - <strong>16</strong>, say - is refused with an error below the field, <code>Duration must be 1 to 14 days, or a 7-day step up to 182 days.</code>, alongside up to two links to the nearest valid value either side of what was typed, e.g. <code>Set it to 14</code> and <code>Set it to 21</code>; clicking one replaces the field's value with it. The constraints listed in step 4 of <a href="#future-dated-node-pools">Future dated node pools</a> - no Spot pricing, no autoscaling, nodes count at least 1 - hold for an <strong>ML Block</strong> pool too (its 32-vCPU floor does not: a capacity block names an exact offering rather than a size to enforce), and a new one's <strong>Filters</strong> panel is pre-filled with a <strong>Run owner</strong> criterion exactly as a new <strong>Future dated</strong> pool's is.</li>
+<li>Under <strong>Duration (days)</strong>, choose <strong>Search in region</strong> - the region whose capacity-block catalogue and offerings are searched. This is the only place the region is set in <strong>ML Block</strong> mode: for a <strong>new</strong> pool, the <strong>Configuration</strong> section's own <strong>Region</strong> field is not shown at all, since this field is its only source; reopening an <strong>existing</strong> <strong>ML Block</strong> pool shows it there instead, read-only.</li>
 <li>Under <strong>Search in region</strong>, describe one or more candidate instance types to search offers for. While that region's own catalogue of instance types is still loading, the <strong>Instance types:</strong> label carries a <strong>Fetching instance types...</strong> indicator; once loaded, the catalogue is kept for the rest of the page session, so revisiting the region or reopening the dialog does not fetch it again. If the catalogue fails to load, an error with a <strong>Retry</strong> button is shown instead, and "<strong>+ Add instance type</strong>" stays disabled until a retry succeeds:<ul>
-<li>click the "<strong>+ Add instance type</strong>" button to add a row; a new row starts with its <strong>Nodes count</strong> already set to <strong>1</strong></li>
-<li>in the row, select an instance type - only the types <strong>Search in region</strong> currently sells as a capacity block are offered, each with its vCPU count, memory and, where it has one, GPU shown alongside its name; a type already chosen in another row is not offered again</li>
-<li>set the nodes count wanted of that type</li>
+<li>click the "<strong>+ Add instance type</strong>" button to add a row; a new row starts with its <strong>Nodes count</strong> already set to <strong>1</strong>. The button is disabled once the rows reach the limit set by the <strong><code>cluster.capacity.block.offering.candidates.max.count</code></strong> system preference (default <code>5</code>, <code>-1</code> disables the limit). This preference is not visible to users who are not administrators, so for them the limit is always <code>5</code></li>
+<li>in the row, select an instance type - only the types <strong>Search in region</strong> currently sells as a capacity block <strong>and</strong> that you are allowed to launch (the <strong><code>cluster.allowed.instance.types.docker</code></strong> list, the same check <strong>CREATE</strong> applies) are offered, each with its vCPU count, memory and, where it has one, GPU shown alongside its name; a type already chosen in another row is not offered again. If none of the region's capacity block types is allowed, the warning <code>No capacity block instance type in this region is allowed for you</code> is shown and "<strong>+ Add instance type</strong>" is disabled</li>
+<li>set the nodes count wanted of that type, in the <strong>Node count:</strong> field beside it - at most <strong>64</strong>, the most AWS sells in one capacity block. A larger value is set back to <strong>64</strong> when you leave the field, and a row over <strong>64</strong> is not searched</li>
 <li>a row can be removed by its own remove button</li>
 </ul>
 </li>
-<li>As soon as a row carries both a type and a nodes count - and <strong>Search until</strong>, if set, is later than <strong>Search from</strong> - the platform searches AWS for offerings matching that row <strong>alone</strong> - changing one row's instance type or nodes count searches only that row, and every other row keeps showing whatever it already found. Changing <strong>Search from</strong>, <strong>Search until</strong>, <strong>Duration (days)</strong> or <strong>Search in region</strong> instead re-searches <strong>every</strong> complete row in a single request, since what they already found no longer applies to the new criteria; while that search runs, the single <strong>Search for offerings...</strong> indicator beside the <strong>Instance types:</strong> label is enough, and no individual row shows a spinner of its own.<br />
-    A row's own offering area shows one of four things: a spinner, while that row's own search (as opposed to the one above) is in flight; the offerings found, as cards to its right, each naming the offering's availability zone, instance type, window and up-front price - in dollars, since AWS prices a capacity block in USD (the nodes count is shown once the offering is chosen, in the <strong>Configuration</strong> section below); <strong>No offerings</strong>, once a search has settled and found none for that row; or, where the search itself failed, an error carrying the server's own message. An offering's window is shown converted to <strong>your own local time</strong>, not the UTC the platform searches and stores it in.</li>
-<li>Choose an offering by clicking its card - one row may show several cards, and each is its own thing to click. The card chosen is highlighted; the others stay as they were. The <strong>Configuration</strong> section's <strong>Instance type</strong> and <strong>Nodes count</strong> fields are then filled from the choice and turn read-only - in <strong>ML Block</strong> mode they are no longer typed in directly, only chosen this way.</li>
-<li>Changing <strong>Search in region</strong> clears every candidate row, every search result and the chosen offering, together with the <strong>Instance type</strong> and <strong>Nodes count</strong> fields it had filled - a region's own capacity block catalogue and offerings do not carry over to another region.</li>
+<li>As soon as a row carries both a type and a nodes count, the platform searches AWS for offerings matching that row <strong>alone</strong> - changing one row's instance type or nodes count searches only that row, and every other row keeps showing whatever it already found. Changing <strong>Search from</strong>, <strong>Duration (days)</strong> or <strong>Search in region</strong> instead re-searches <strong>every</strong> complete row in a single request, since what they already found no longer applies to the new criteria; while that search runs, the single <strong>Search for offerings...</strong> indicator beside the <strong>Instance types:</strong> label is enough, and no individual row shows a spinner of its own.<br />
+    A row's own offering area shows one of four things: a spinner, while that row's own search (as opposed to the one above) is in flight; the offerings found, as cards to its right, each naming the offering's availability zone, instance type, window and up-front price - in dollars, since AWS prices a capacity block in USD; <strong>No offerings</strong>, once a search has settled and found none for that row; or, where the search itself failed, an error carrying the server's own message. An offering's window is shown converted to <strong>your own local time</strong>, not the UTC the platform searches and stores it in.</li>
+<li>Choose an offering by clicking its card - one row may show several cards, and each is its own thing to click. The card chosen is highlighted; the others stay as they were. The <strong>Configuration</strong> section shows none of <strong>Instance type</strong>, <strong>Nodes count</strong> or <strong>Price type</strong>, before or after a choice: all three, like <strong>Region</strong> in step 3, come only from the chosen offering, so there is nothing of their own to show in this section before the pool is actually created.</li>
+<li>Changing <strong>Search in region</strong> clears every candidate row, every search result and the chosen offering - a region's own capacity block catalogue and offerings do not carry over to another region.</li>
 <li>Click the <strong>CREATE</strong> button to confirm. It stays disabled until an offering is chosen - there is nothing yet to buy otherwise - and the pool is then created against that exact offering: its own granted window, zone and nodes count, not the search criteria that found it.</li>
 </ol>
 <p><strong><em>Note</em></strong>: the up-front fee is charged once the block is purchased and is never refunded, and the block itself cannot be cancelled once bought - it simply runs until the fixed time AWS granted it. See <a href="#pools-backed-by-a-capacity-block">Pools backed by a capacity block</a> for what this means when deleting the pool.</p>
-<p>Reopening an existing <strong>ML Block</strong> pool shows it read-only, the same way a <strong>Future dated</strong> pool is shown: the granted window under <strong>Reservation window:</strong>, or, while none is granted yet, the same waiting/cancelled/failed notice described in <a href="#future-dated-node-pools">Future dated node pools</a>. No candidate rows are shown for an existing pool - nothing about an already-purchased block can be changed through this form.</p>
+<p>Reopening an existing <strong>ML Block</strong> pool shows it read-only, the same way a <strong>Future dated</strong> pool is shown: the granted window under <strong>Reservation window:</strong>, or, while none is granted yet, the same waiting/cancelled/failed notice described in <a href="#future-dated-node-pools">Future dated node pools</a>. No candidate rows are shown for an existing pool - nothing about an already-purchased block can be changed through this form - so, unlike a new one, it shows <strong>Region</strong>, <strong>Price type</strong>, <strong>Instance type</strong> and <strong>Nodes count</strong> in the <strong>Configuration</strong> section, all read-only: with no candidate rows or offering cards of its own, that section is the only place left to see what the pool was bought with.</p>
 <h3 id="view-existing-pools">View existing pools</h3>
 <p>At the <strong>HOT NODE POOLS</strong> tab, you can view all existing node pools, their schedules, settings, states.</p>
 <p><img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_24.png" /></p>
@@ -662,10 +668,14 @@ The filters that say <em>whose</em> jobs the pool serves - <strong>Run owner</st
 <li><strong>f</strong> - the list of pool schedules</li>
 <li><strong>g</strong> - the count of pool nodes assigned to jobs in the current moment</li>
 <li><strong>h</strong> - the summary count of pool nodes running in the current moment (in background or assigned to jobs)</li>
-<li><strong>i</strong> - controls to edit/remove the pool, and to open its utilization. Each appears only where it can be used: editing and removing for an administrator, a <strong>ROLE_RUN_ADMIN</strong> or the pool's owner, and the utilization chart for whoever may open the <strong>Pools usage</strong> tab behind it - an administrator, a <strong>ROLE_RUN_ADMIN</strong> or a <strong>ROLE_CLUSTER_READER</strong></li>
+<li><strong>i</strong> - controls to edit or remove the pool, and to open its utilization. A user who may only read the pool gets a view control instead of the edit control. Each control is shown only to the users who may use it - see <a href="#pool-permissions">Pool permissions</a>. The utilization chart is shown to admins and to the <strong>ROLE_RUN_ADMIN</strong> and <strong>ROLE_CLUSTER_READER</strong> roles</li>
 </ul>
 <p>A <strong>Future dated</strong> or an <strong>ML Block</strong> pool's card additionally carries a reservation badge, reflecting the reservation's own status as reported by the platform - one of <em>Requires approval</em>, <em>Approved</em>, <em>Assessing by cloud provider</em>, <em>Scheduled</em>, <em>Active</em>, <em>Finalizing</em>, <em>Finished</em>, <em>Purchase failed</em>, <em>Failed</em> or <em>Cancelled</em>. While the reservation is not yet activated, the card shows the reserved instance count as its total node count instead of <code>0</code> - e.g. <code>0 / 3</code> for a reservation of 3 instances, rather than <code>0 / 0</code> - and such a pool is still <strong>not</strong> marked <code>(disabled)</code>, unlike a <strong>Default</strong> pool with a node count of <code>0</code>, which still is.</p>
 <p>An active pool is listed on the launch form for every user who can read it - see <a href="../../06_Manage_Pipeline/6._Manage_Pipeline/#configuration">6. Manage Pipeline</a>.</p>
+<p>Clicking a pool's card opens its state, for any pool the list shows. The nodes it lists are the ones
+the user is allowed to see, so for a user who is not an administrator, a <strong>ROLE_RUN_ADMIN</strong> or a
+<strong>ROLE_CLUSTER_READER</strong> the list holds only the pool nodes currently running their own jobs, and is
+empty where there are none.</p>
 <p>To view the pool state, click it in the list, e.g.:<br />
 <img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_25.png" /></p>
 <p>The pool nodes list will appear:<br />
@@ -678,23 +688,63 @@ Pool nodes that are running in background but not assigned to jobs yet have <em>
 The button stays disabled while the page is still loading the pools' capacity reservations.</p>
 <p>The edit pop-up will be open:<br />
 <img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_28.png" /><br />
-You can edit only pool name, pool schedules, pool nodes count (and "autoscaled" property/settings) and filters.</p>
+You can edit only pool name, <strong>Pool type</strong>, pool schedules, pool nodes count (and "autoscaled"
+property/settings), filters, <strong>AMI Configuration</strong> and <strong>Launch configuration</strong>. The last two are on
+their own tabs of the pop-up.</p>
+<ul>
+<li><strong>AMI Configuration</strong> is disabled for a pool backed by a reservation - <strong>Future dated</strong> or
+  <strong>ML Block</strong>.</li>
+<li>The <strong>Launch configuration</strong> tab is shown only for a <strong>Shareable node</strong> pool. Switching <strong>Pool type</strong>
+  to <strong>Standard</strong> drops the pool's launch configuration. Switching back restores the configuration
+  the pool was opened with.</li>
+<li>A <strong>Shareable node</strong> pool saved with an empty <strong>Launch configuration</strong> gets the platform's default
+  one: CPU and memory requests enabled, GPU requests only for a GPU instance type.</li>
+</ul>
 <p>Make changes and click the <strong>SAVE</strong> button to confirm.</p>
+<p>If the platform refuses <strong>CREATE</strong> or <strong>SAVE</strong>, the pop-up stays open and keeps what you entered. The
+error is shown at the bottom of the <strong>Schedule</strong> section and as a notification at the top of the page.</p>
+<p>If the form itself finds an invalid field, it opens the tab that holds that field.</p>
+<p>A user who may only read the pool sees every field disabled, and a <strong>CLOSE</strong> button instead of
+<strong>SAVE</strong>.</p>
+<p>A pool created with the former plain <strong>AMI</strong> field shows its image as the <code>ami</code> key of
+<strong>AMI Configuration</strong>.</p>
+<h3 id="pool-permissions">Pool permissions</h3>
+<p>A node pool can be shared with other users through its permissions:</p>
+<ul>
+<li><strong>READ</strong> lists the pool on the user's <strong>HOT NODE POOLS</strong> tab and opens its settings read-only.</li>
+<li><strong>WRITE</strong>, together with <strong>READ</strong>, also allows editing the pool - see
+  <a href="#edit-existing-pool">Edit existing pool</a>.</li>
+</ul>
+<p>The <strong>EXECUTE</strong> permission has no effect on a pool. Who may run jobs on a pool is set by the pool's
+<strong>Filters</strong> - see step 14 of <a href="#pool-creation">Pool creation</a>.</p>
+<p>Admins and users with the <strong>ROLE_RUN_ADMIN</strong> role see, edit and remove every pool. A
+<strong>ROLE_CLUSTER_READER</strong> sees every pool. A user always sees the pools they own. Only admins,
+<strong>ROLE_RUN_ADMIN</strong> users and the pool's owner may remove a pool.</p>
+<p>To change a pool's permissions, open the pool for editing and go to the <strong>Permissions</strong> tab. The tab is
+shown only to admins and to the pool's owner, for a pool of any mode and type. A new pool has no such
+tab. Permissions are managed as for any other object, see
+<a href="../../13_Permissions/13._Permissions/">13. Permissions</a>.</p>
 <h3 id="delete-existing-pool">Delete existing pool</h3>
 <p>To delete a pool, click the corresponding button on its tile. A confirmation pop-up asks
 "<strong>Are you sure you want to delete "<code>&lt;pool name&gt;</code>" pool?</strong>".</p>
-<p>For a <strong>Future dated</strong> pool whose capacity reservation is still open - any status but
-<em>Requires approval</em>, <em>Finished</em>, <em>Purchase failed</em>, <em>Failed</em> or <em>Cancelled</em> (see
+<p>For a pool backed by a capacity reservation - <strong>Future dated</strong> or <strong>ML Block</strong> - whose
+reservation is still open, that is in any status but <em>Requires approval</em>, <em>Finished</em>,
+<em>Purchase failed</em>, <em>Failed</em> or <em>Cancelled</em> (see
 <a href="#future-dated-node-pools">Future dated node pools</a>) - the pop-up additionally shows a
 warning: deleting the pool gives the reservation up too, and the cloud provider may still
 charge for the capacity it already committed. The <strong>DELETE</strong> button stays disabled until
 the <strong>Force deletion</strong> checkbox is ticked, confirming the deletion is wanted despite that.
 This applies equally to an administrator and to the <strong>ROLE_NODE_POOL_MANAGER</strong> who owns the
-pool - neither role waives the warning. A <strong>Default</strong> pool, and a <strong>Future dated</strong> one
-whose reservation has already reached one of the statuses above, show no warning and no
+pool - neither role waives the warning. A <strong>Default</strong> pool, and a reservation pool whose
+reservation has already reached one of the statuses above, show no warning and no
 checkbox: the <strong>DELETE</strong> button is enabled right away.</p>
+<p>One case the checkbox cannot carry: an <strong>ML Block</strong> pool whose capacity block has already
+been <strong>purchased</strong> cannot be deleted at all, because AWS does not take a purchased block
+back. Ticking <strong>Force deletion</strong> and clicking <strong>DELETE</strong> reports <em>"Capacity block
+reservation ... was already purchased and cannot be cancelled"</em> and the pool stays. Such a
+pool can be deleted once its block has run out and its reservation has reached <em>Finished</em>.</p>
 <h3 id="pool-launch-configuration">Pool launch configuration</h3>
-<p>A pool may have its own launch configuration - how its nodes are started - in the <code>amiConfiguration</code> field of the pool. It has the same form as an entry of the <code>amis</code> list of the region in the <strong><code>cluster.networks.config</code></strong> system preference:</p>
+<p>A pool may have its own launch configuration - how its nodes are started - in the <code>amiConfiguration</code> field of the pool, which is the <strong>AMI Configuration</strong> field of the pool form. It has the same form as an entry of the <code>amis</code> list of the region in the <strong><code>cluster.networks.config</code></strong> system preference:</p>
 <pre><code class="language-json">&quot;amiConfiguration&quot;: {
     &quot;ami&quot;: &quot;ami-0123456789abcdef0&quot;,
     &quot;init_script&quot;: &quot;/opt/api/scripts/init_multicloud_v1.15.4.sh&quot;,
@@ -710,13 +760,13 @@ checkbox: the <strong>DELETE</strong> button is enabled right away.</p>
 <li>if a create request specifies it, it is used as is</li>
 <li>if a create request doesn't specify it, the pool has none, and its nodes are launched as the region's <code>amis</code> entries say</li>
 <li>if an update request specifies it, it replaces the current one; if not, the current one is kept</li>
-<li>the <strong>AMI</strong> of the pool, if specified, is used as the <code>ami</code> when the launch configuration doesn't specify one, and also when the <strong>AMI</strong> is changed later by editing the pool</li>
+<li>a pool created with the former plain <strong>AMI</strong> field keeps that image: it is used as the <code>ami</code> when the launch configuration doesn't specify one</li>
 </ul>
 <p>A launch configuration only needs the fields that differ from the region's <code>amis</code> entry the pool's nodes match - the other fields are taken from that entry when a node is launched, so changes of <strong><code>cluster.networks.config</code></strong> reach the pool's new nodes.</p>
 <p>A specified launch configuration is checked:</p>
 <ul>
 <li>for an AWS region that configures <code>networks</code> in <strong><code>cluster.networks.config</code></strong>, the <code>availability_zone</code> shall be one of its zones, and the <code>subnet</code> shall be the subnet configured for that zone</li>
-<li>Windows images are not allowed, as for the <strong>AMI</strong> field</li>
+<li>Windows images are not allowed</li>
 </ul>
 <p>A launch configuration sent unchanged in an update request - e.g. when the pool is resized - is not checked again.</p>
 <p>When a node of a pool with a launch configuration is launched, the pool's configuration is applied over the region's first <code>amis</code> entry that matches the node, as for any other node:</p>
@@ -728,7 +778,7 @@ checkbox: the <strong>DELETE</strong> button is enabled right away.</p>
 <li>if <code>availability_zone</code> is set and no subnet fixes it, the pool's nodes are launched in that zone</li>
 </ul>
 <p>Currently, the launch configuration is applied to AWS pools only - except its <code>ami</code>, which is used as the pool's image on every Cloud Provider.</p>
-<p>A run uses a pool's node only if it asks for the same node image as the pool - the launch configuration's <code>ami</code>, or the pool's <strong>AMI</strong> - or if neither the run nor the pool sets one: both then get the image of the region's matching <code>amis</code> entry.</p>
+<p>A run uses a pool's node only if it asks for the same node image as the pool - the launch configuration's <code>ami</code>, or the image of a pool created with the former <strong>AMI</strong> field - or if neither the run nor the pool sets one: both then get the image of the region's matching <code>amis</code> entry.</p>
 <h3 id="pools-backed-by-a-capacity-reservation">Pools backed by a capacity reservation</h3>
 <p>Capacity reservations are available in AWS regions only. A request that creates a pool backed by a capacity reservation in a region of another cloud provider is rejected.</p>
 <p>An administrator creates any pool. A user with the <strong>ROLE_NODE_POOL_MANAGER</strong> role creates a pool only when the request carries a capacity reservation: a request for an ordinary pool from such a user is refused as unauthorized, rather than rejected as invalid. Whether the reservation then needs an administrator's approval is for the policies below to say.</p>
@@ -780,7 +830,7 @@ checkbox: the <strong>DELETE</strong> button is enabled right away.</p>
 <p>A retry of a request that failed - after approval, or at the provider - may name that failed request's id as <code>originId</code> in the body of <code>POST /cluster/capacity-reservation/{id}/extension</code>. Asking for no more than the failed request's own duration inherits its approval without waiting on an administrator again, the same way a retried <a href="#pools-backed-by-a-capacity-reservation">capacity reservation</a> or <a href="#pools-backed-by-a-capacity-block">capacity block</a> purchase does: an administrator who already approved paying for 48 hours has, by that, already approved paying for 24. Naming an <code>originId</code> that is not <code>FAILED</code>, that asks for more than it did, or that belongs to another reservation, is not an error - the request simply goes through the policies as if it were new.</p>
 <p>The pre-expiry warning (<code>CAPACITY_RESERVATION_FINALIZING</code>, see <a href="../../12_Manage_Settings/12._Manage_Settings/#email-notifications">Email notifications</a>) says whether the block can still be extended at all, through its <code>extensionAvailable</code> template parameter: true for a capacity block that is active or finalizing, false otherwise - including always false for a future-dated reservation, which this template is also sent for. This is a simpler check than <code>GET .../extension-offerings</code> itself makes for a specific duration: it says nothing about the narrower AWS lead-time window, or about whether a given duration still fits the single-extension 14-day/182-day stepping.</p>
 <h3 id="shareable-pool-runs-configuration">Shareable pool runs configuration</h3>
-<p>A pool with the <code>SHAREABLE_NODE</code> <code>poolType</code> lets several runs share one of its nodes. How they divide it is set by the <code>launchConfig</code> field of the pool:</p>
+<p>A pool with the <code>SHAREABLE_NODE</code> <code>poolType</code> lets several runs share one of its nodes. How they divide it is set by the <code>launchConfig</code> field of the pool, which is the <strong>Launch configuration</strong> field of the pool form:</p>
 <ul>
 <li>if a create request specifies it, it is used</li>
 <li>if a create request doesn't specify it, it is derived from the pool's instance type: CPU and RAM requests are enabled, GPU requests only when the instance type has GPUs; 1 CPU and <code>1GiB</code> of RAM are held back from each node; the runs' containers are privileged and don't skip container requests</li>
