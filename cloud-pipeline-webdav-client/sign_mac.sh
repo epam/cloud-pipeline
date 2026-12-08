@@ -72,20 +72,36 @@ cat > entitlements.plist <<EOF
 </plist>
 EOF
 
-echo "Signing $CLOUD_DATA_PATH"
-# "{} +": find fails if codesign fails ("{} \;" would ignore it)
-find "$CLOUD_DATA_PATH" -type f \( -name "*.node" \) -exec \
-  codesign --force --options runtime \
-  --entitlements entitlements.plist \
-  --keychain "$_KEYCHAIN" \
-  --sign "$MAC_SIGN_IDENTITY" {} +
+function sign_code() {
+  codesign --force --options runtime --timestamp \
+    --entitlements entitlements.plist \
+    --keychain "$_KEYCHAIN" \
+    --sign "$MAC_SIGN_IDENTITY" "$@"
+}
 
-codesign --deep --force --verify --verbose \
-  --options runtime \
-  --entitlements entitlements.plist \
-  --keychain "$_KEYCHAIN" \
-  --sign "$MAC_SIGN_IDENTITY" \
-  "$CLOUD_DATA_PATH"
+# Paths with the most "/" first: what is inside is signed before what contains it
+function deepest_first() {
+  awk -F/ '{ print NF "\t" $0 }' | sort -rn | cut -f2-
+}
+
+# Signed inside out, as Electron's own @electron/osx-sign does: "codesign --deep" signs the nested code in the
+# standard locations only, and the notarization rejects any binary it leaves, such as the Electron Framework
+# libraries and the native modules (*.node)
+echo "Signing the binaries of $CLOUD_DATA_PATH"
+find "$CLOUD_DATA_PATH" -type f | deepest_first | while IFS= read -r _file; do
+  if file -b "$_file" | grep -q 'Mach-O'; then
+    sign_code "$_file" || exit 1
+  fi
+done
+
+echo "Signing the bundles of $CLOUD_DATA_PATH"
+find "$CLOUD_DATA_PATH/Contents" -type d \( -name "*.app" -o -name "*.framework" \) | deepest_first \
+  | while IFS= read -r _bundle; do
+  sign_code "$_bundle" || exit 1
+done
+
+echo "Signing $CLOUD_DATA_PATH"
+sign_code "$CLOUD_DATA_PATH"
 
 echo "Verifying signature..."
 codesign --verify --deep --strict --verbose=2 "$CLOUD_DATA_PATH"
@@ -100,7 +116,20 @@ xcrun notarytool submit cloud-data.zip \
   --key-id "$MAC_SIGN_KEY_ID" \
   --issuer "$MAC_SIGN_ISSUER_ID" \
   --team-id "$MAC_SIGN_TEAM_ID" \
-  --wait
+  --wait 2>&1 | tee notarization.txt
+if ! grep -q -E '^ *status: Accepted' notarization.txt; then
+  # The log of the submission says which files the notarization rejected, and why
+  _SUBMISSION_ID="$(grep -m1 -E '^ *id: ' notarization.txt | awk '{ print $2 }')"
+  echo "[ERROR] Notarization failed, submission ${_SUBMISSION_ID:-unknown}"
+  if [ -n "$_SUBMISSION_ID" ]; then
+    xcrun notarytool log "$_SUBMISSION_ID" \
+      --key AuthKey.p8 \
+      --key-id "$MAC_SIGN_KEY_ID" \
+      --issuer "$MAC_SIGN_ISSUER_ID" \
+      --team-id "$MAC_SIGN_TEAM_ID" || true
+  fi
+  exit 1
+fi
 
 echo "Stapling the notarization ticket..."
 xcrun stapler staple "$CLOUD_DATA_PATH"
