@@ -67,6 +67,7 @@
 - [EDGE moved to nginx 1.31](#edge-moved-to-nginx-131)
 - [Tool version deletion: the tag only or the whole image](#tool-version-deletion-the-tag-only-or-the-whole-image)
 - [Kubelet metrics collector in place of heapster](#kubelet-metrics-collector-in-place-of-heapster)
+- [Deployment autoscaler for a deployment in any namespace](#deployment-autoscaler-for-a-deployment-in-any-namespace)
 
 ***
 
@@ -1206,6 +1207,36 @@ The monitoring data behind the node and run charts, the idle, network and overlo
 In the current version, a new service, `cp-metrics-collector`, reads each kubelet's stats summary and cAdvisor metrics and writes documents of heapster's shape into the same `heapster-*` indices of `cp-heapster-elk`, so the platform reads them unchanged. Over 30 minutes side by side with heapster on a Kubernetes **1.15.4** deployment, the CPU, memory, network and disk averages that the platform's monitors, charts and autoscaler read agreed within 1% on the 5 nodes that ran the whole time. The collector's rates cover even 30-second steps: for the network series of 1 KB/s or more on those nodes, its averages match the traffic counters within 2%, where heapster's were off by up to 16%. A pod's memory is lower by its pause container's few hundred KB. The service's README lists where its documents still differ from heapster's. It works on Kubernetes **1.15** and on current releases (checked on **1.15.4** and **1.37.0**).
 
 Before heapster is removed, the collector can run beside it under another index name, and its compare tool shows, per node and pod, how the two differ. `pipectl` does not install it yet: see [Replace heapster with cp-metrics-collector](../../operation/migrate_heapster_to_metrics_collector.md) for the steps, and `deploy/docker/cp-metrics-collector/README.md` for the service.
+
+## Deployment autoscaler for a deployment in any namespace
+
+[#2639](https://github.com/epam/cloud-pipeline/issues/2639)
+
+The deployment autoscaler (`cp-deployment-autoscaler`) scales a Kubernetes deployment and the cloud instances it runs on. Previously, it could scale only the platform's own services:
+
+- it found the target deployment and its pods in the `default` namespace only
+- it read and scaled deployments through the `extensions/v1beta1` API, which Kubernetes **1.16** and later do not serve
+- the nodes it launched took any pod that selected their labels, and such a pod kept the node from ever being scaled down
+- its replicas followed the cluster size (`cluster_nodes_per_target_replicas`), which suits the API service, not an application whose load does not depend on the number of nodes
+- scaling a node down terminated its instance 2 minutes after its pods were deleted, even if a pod's termination grace period was longer
+- its instance init script installed the lustre client on Amazon Linux 2 only, and the root volume size was set for the `/dev/sda1` device, which on Amazon Linux 2 and 2023 images attached one more volume instead
+
+In the current version:
+
+- `target.namespace` sets the namespace of the target deployments. Pods in all namespaces count when a node is checked for other workloads, and are deleted when it is drained
+- deployments and replica sets are read through `apps/v1`, served since Kubernetes **1.9**
+- `target.taints` taints the nodes the autoscaler launches, so that only the target deployment, which tolerates them, runs there
+- `trigger.cluster_nodes_per_target_replicas` of `0` disables the cluster size coefficient: the replicas are scaled up by the pressure and utilization triggers, and back down to the minimum replicas number
+- nodes without target pods are scaled down first, forbidden nodes are skipped rather than stopping the scale down, and a node's eviction waits for the longest termination grace period of its pods
+- the nodes can be launched from the platform's cluster node image, which has no docker and kubernetes: the init script installs them as the platform's node init script does, with the same installer, which the autoscaler image now has, from `node.global_distribution_url`. The system pods' images are loaded from there too, and the proxies are set once the node uses the cluster DNS, as they can be cluster services
+- `node.well_known_hosts` and `node.docker_registry_certs` give the nodes the `/etc/hosts` entries and the docker registries' CA certificates that the platform's nodes get, so they can pull from the platform's docker registry
+- the instance profile (`instance.instance_role`) is optional
+- the configuration is checked before an instance is launched: the values that go into the instance's init script cannot contain shell characters, the distribution URL is `https://` only, and the user data cannot exceed the cloud's 16 KB limit
+- the init script installs the lustre client on Amazon Linux 2 and 2023, mounts the shared file system to `node.fs_mount_point` (`/opt` by default), or skips it if `node.aws_fs_url` is empty. A custom init script can be given in a configmap. The root volume takes the image's own root device name
+- the utilization is read from the daily `heapster-*` indices that the monitoring period spans, named by UTC days, so a period across midnight reads both days
+- the autoscaler runs with its own service account and cluster role, instead of the master's kubeconfig
+
+See `deploy/contents/k8s/cp-deployment-autoscaler/README.md` for the settings and an example of a deployment in its own namespace.
 
 ***
 
