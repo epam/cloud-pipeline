@@ -16,6 +16,7 @@
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
 import com.epam.pipeline.elasticsearchagent.dao.PipelineEventDao;
+import com.epam.pipeline.elasticsearchagent.exception.EntityLoadException;
 import com.epam.pipeline.elasticsearchagent.exception.EntityNotFoundException;
 import com.epam.pipeline.elasticsearchagent.model.EntityContainer;
 import com.epam.pipeline.elasticsearchagent.model.EventType;
@@ -30,6 +31,7 @@ import com.epam.pipeline.elasticsearchagent.service.impl.converter.pipeline.Pipe
 import com.epam.pipeline.elasticsearchagent.utils.EventProcessorUtils;
 import com.epam.pipeline.entity.pipeline.Pipeline;
 import com.epam.pipeline.entity.pipeline.Revision;
+import com.epam.pipeline.exception.PipelineResponseException;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.extern.jackson.Jacksonized;
@@ -176,11 +178,29 @@ public class PipelineSynchronizer implements ElasticsearchSynchronizer {
             return failed;
         } catch (BulkRequestSender.ElasticsearchUnavailableException e) {
             throw e;
+        } catch (EntityLoadException | PipelineResponseException e) {
+            // the pipeline, or its versions or code, cannot be loaded from the API
+            log.error("An error during pipeline {} synchronization: {}", pipelineId, e.getMessage());
+            // the pipeline events are loaded without a chunk limit, so a pipeline blocks no other
+            requestSender.reportLoadFailure(getObjectTypes(events), pipelineId, syncStart, e.getMessage(), false);
+            return failed + 1;
         } catch (Exception e) {
             log.error("An error during pipeline {} synchronization: {}", pipelineId, e.getMessage());
             log.error(e.getMessage(), e);
             return failed + 1;
         }
+    }
+
+    /**
+     * The object types whose events a pipeline's documents clear: the pipeline document clears both kinds,
+     * as it also reindexes the code.
+     */
+    private static List<PipelineEvent.ObjectType> getObjectTypes(final List<PipelineEvent> events) {
+        final boolean pipelineEvents = ListUtils.emptyIfNull(events).stream()
+                .anyMatch(event -> event.getObjectType() == PipelineEvent.ObjectType.PIPELINE);
+        return pipelineEvents
+                ? Arrays.asList(PipelineEvent.ObjectType.PIPELINE, PipelineEvent.ObjectType.PIPELINE_CODE)
+                : Collections.singletonList(PipelineEvent.ObjectType.PIPELINE_CODE);
     }
 
     private PipelineDocRequests buildDocRequests(final Long pipelineId,
