@@ -8,6 +8,7 @@ const CliDialog = require('./utilities/cli-dialog');
 const Operations = require('../shared/operations');
 const printOperationContinueCommand = require('./utilities/print-operation-continue-command');
 const Operation = require('../shared/operations/base');
+const isDirectoryDestination = require('./utilities/is-directory-destination');
 
 function printHelp() {
   console.log('cp <path from> <path to> [--skip/-s] [--force/-f/-r]');
@@ -40,9 +41,10 @@ module.exports = async function copy(args) {
     const source = await fromInfo.adapter.createInterface();
     const destination = await toInfo.adapter.createInterface();
     const isDirectory = await source.isDirectory(fromInfo.path);
+    const toDirectory = await isDirectoryDestination(destination, toInfo.path);
     await operations.submit('copy', {
       source,
-      sourceElements: toInfo.path.endsWith('/') || isDirectory ? [fromInfo.path] : fromInfo.path,
+      sourceElements: toDirectory || isDirectory ? [fromInfo.path] : fromInfo.path,
       destination,
       destinationPath: toInfo.path,
       saveOperationInfo: true,

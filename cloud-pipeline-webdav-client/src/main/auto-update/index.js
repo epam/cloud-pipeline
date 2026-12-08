@@ -331,8 +331,9 @@ class AutoUpdatesChecker extends EventEmitter {
     }
     if (platform !== Platforms.windows) {
       await autoUpdateDarwinLinuxApplication(settings);
+    } else {
+      await autoUpdateWindowsApplication(settings);
     }
-    await autoUpdateWindowsApplication(settings);
   }
 }
 
