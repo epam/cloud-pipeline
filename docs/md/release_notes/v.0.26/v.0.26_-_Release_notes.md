@@ -11,6 +11,7 @@
 - [Remove a file from the upload pop-up](#remove-a-file-from-the-upload-pop-up)
 - [Packer node images: the instance type of the build](#packer-node-images-the-instance-type-of-the-build)
 - [Service endpoints accept the `Authorization: Bearer` header](#service-endpoints-accept-the-authorization-bearer-header)
+- [#4906 Kubelet metrics collector in place of heapster](#4906-kubelet-metrics-collector-in-place-of-heapster)
 - [Node pools are shared by permission, and configured by JSON](#node-pools-are-shared-by-permission-and-configured-by-json)
 - [Notable Bug fixes](#notable-bug-fixes)
     - [#5025 A node pool's permission mask was always "all permissions"](#5025-a-node-pools-permission-mask-was-always-all-permissions)
@@ -74,6 +75,16 @@ Previously, the edge took the access token for a run's service endpoint only fro
 Now the edge also takes the token from `Authorization: Bearer <token>`, after the `bearer` cookie and the `bearer` header, which work as before. The token is checked the same way as the others: an invalid token, or the token of a user the run is not shared with, gets `401`. No `bearer` cookie is set from the header, and the header is passed on to the service as it is.  
 Also, in the maintenance mode, the edge no longer writes the token of an `Authorization: Bearer` header to its log.  
 For more details see [15.1. Starting an Interactive application](../../manual/15_Interactive_services/15.1._Starting_an_Interactive_application.md#calling-a-service-from-a-script-or-an-api-client).
+
+***
+
+## #4906 Kubelet metrics collector in place of heapster
+
+The monitoring data behind the node and run charts, the idle, network and overload run notifications, the free disk check before a commit or a pause, and the deployment autoscaler come from heapster **1.5.4**. heapster is retired, and it reads kubelet endpoints that current Kubernetes releases no longer serve.
+
+In the current version, a new service, `cp-metrics-collector`, reads each kubelet's stats summary and cAdvisor metrics and writes documents of heapster's shape into the same `heapster-*` indices of `cp-heapster-elk`, so the platform reads them unchanged. Over 30 minutes side by side with heapster on a Kubernetes **1.15.4** deployment, the CPU, memory, network and disk averages that the platform's monitors, charts and autoscaler read agreed within 1% on the 5 nodes that ran the whole time. The collector's rates cover even 30-second steps: for the network series of 1 KB/s or more on those nodes, its averages match the traffic counters within 2%, where heapster's were off by up to 16%. A pod's memory is lower by its pause container's few hundred KB. The service's README lists where its documents still differ from heapster's. It works on Kubernetes **1.15** and on current releases (checked on **1.15.4** and **1.37.0**).
+
+Before heapster is removed, the collector can run beside it under another index name, and its compare tool shows, per node and pod, how the two differ. `pipectl` does not install it yet: see [Replace heapster with cp-metrics-collector](../../operation/migrate_heapster_to_metrics_collector.md) for the steps, and `deploy/docker/cp-metrics-collector/README.md` for the service.
 
 ***
 
