@@ -126,23 +126,39 @@ systemctl enable kubelet
 systemctl start docker
 
 # The system pods' images, as the platform's node init script loads them: downloaded from the distribution
-# for the node's kubernetes version, or the ones the cluster node image has. Then the pod network starts
-# without pulling them from public registries, which a node behind a proxy may not reach before it joins
+# for the node's kubernetes version or, only if that fails, the ones the cluster node image has. Then the pod
+# network starts without pulling them from public registries, which a node behind a proxy may not reach before
+# it joins. The cluster node image's ones are not loaded beside the downloaded ones: its flannel can be v0.11.0
+_SYS_IMGS_DOWNLOADED="${_SYS_IMGS_DOWNLOADED:-/tmp/docker-system-images}"
+_SYS_IMGS_OF_IMAGE="${_SYS_IMGS_OF_IMAGE:-/opt/docker-system-images}"
 _KUBE_VERSION="$(kubelet --version 2>/dev/null | grep -oE "[0-9]+\.[0-9]+\.[0-9]+")"
-mkdir -p /tmp/docker-system-images
+_SYS_IMGS=""
+mkdir -p "$_SYS_IMGS_DOWNLOADED"
 if [ "$_KUBE_VERSION" == "1.15.4" ]; then
+    _SYS_IMGS="$_SYS_IMGS_DOWNLOADED"
+    # The same images as the platform's node init script (scripts/autoscaling/init_multicloud_v1.15.4.ext.sh).
+    # Its flannel is v0.26.4, tagged as the v0.11.0 which the canal daemon set runs: v0.11.0 itself announces
+    # a VXLAN MAC address that systemd (MACAddressPolicy=persistent) then changes, so the node gets no pod network
     for _DOCKER_SYS_IMG in calico-node-v3.14.1 calico-pod2daemon-flexvol-v3.14.1 calico-cni-v3.14.1 \
-                           k8s.gcr.io-kube-proxy-v1.15.4 quay.io-coreos-flannel-v0.11.0 k8s.gcr.io-pause-3.1; do
-        wget --timeout=10 --waitretry=1 --tries=10 -q \
-            "${GLOBAL_DISTRIBUTION_URL}tools/kube/${_KUBE_VERSION}/docker/${_DOCKER_SYS_IMG}.tar" \
-            -O "/tmp/docker-system-images/${_DOCKER_SYS_IMG:?}.tar" \
-            || echo "System image ${_DOCKER_SYS_IMG} cannot be downloaded"
+                           k8s.gcr.io-kube-proxy-v1.15.4 ghcr.io-flannel-io-flannel-v0.26.4 k8s.gcr.io-pause-3.1; do
+        if ! wget --timeout=10 --waitretry=1 --tries=10 -q \
+                "${GLOBAL_DISTRIBUTION_URL}tools/kube/${_KUBE_VERSION}/docker/${_DOCKER_SYS_IMG}.tar" \
+                -O "${_SYS_IMGS_DOWNLOADED:?}/${_DOCKER_SYS_IMG:?}.tar"; then
+            echo "System image ${_DOCKER_SYS_IMG} cannot be downloaded"
+            _SYS_IMGS=""
+        fi
     done
 fi
-for _DOCKER_SYS_IMG in /tmp/docker-system-images/*.tar /opt/docker-system-images/*.tar; do
-    [ -s "$_DOCKER_SYS_IMG" ] && echo "Loading $_DOCKER_SYS_IMG" && docker load -i "$_DOCKER_SYS_IMG"
-done
-rm -rf /tmp/docker-system-images
+if [ -z "$_SYS_IMGS" ] && [ -d "$_SYS_IMGS_OF_IMAGE" ]; then
+    echo "The system images of the cluster node image are used"
+    _SYS_IMGS="$_SYS_IMGS_OF_IMAGE"
+fi
+if [ "$_SYS_IMGS" ]; then
+    for _DOCKER_SYS_IMG in "$_SYS_IMGS"/*.tar; do
+        [ -s "$_DOCKER_SYS_IMG" ] && echo "Loading $_DOCKER_SYS_IMG" && docker load -i "$_DOCKER_SYS_IMG"
+    done
+fi
+rm -rf "${_SYS_IMGS_DOWNLOADED:?}"
 
 cloud="$(curl --head -s "http://169.254.169.254/latest/dynamic/instance-identity/document" | grep Server | cut -f2 -d:)"
 gcloud_header="$(curl --head -s "http://169.254.169.254/latest/dynamic/instance-identity/document" | grep Metadata-Flavor | cut -f2 -d:)"

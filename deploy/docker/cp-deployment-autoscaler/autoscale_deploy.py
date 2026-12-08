@@ -1,4 +1,4 @@
-# Copyright 2017-2022 EPAM Systems, Inc. (https://www.epam.com/)
+# Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -37,6 +37,25 @@ from autoscaler.timer import AutoscalingTimer
 from autoscaler.trigger import AutoscalingTrigger, ClusterNodesPerTargetReplicasCoefficientTrigger, \
     TargetReplicasPerTargetNodesCoefficientTrigger, \
     NodeDiskPressureTrigger, NodeMemoryPressureTrigger, NodePidPressureTrigger, NodeHeapsterElasticMetricTrigger
+
+
+def create_kube_client(service_account_path='/var/run/secrets/kubernetes.io/serviceaccount',
+                       kube_config_path=os.path.join(os.path.expanduser('~'), '.kube', 'config'),
+                       timeout=None):
+    """
+    Returns the Kubernetes API client of the pod's service account, or else of the kubeconfig.
+
+    The API server's certificate is verified with the cluster CA they have.
+    A request times out after `timeout` seconds (CP_DEPLOYMENT_AUTOSCALE_KUBE_TIMEOUT, 60 by default):
+    a list of all the pods of a large cluster can take longer than pykube's own 10 s.
+    """
+    if timeout is None:
+        timeout = float(os.getenv('CP_DEPLOYMENT_AUTOSCALE_KUBE_TIMEOUT', default='60'))
+    try:
+        return pykube.HTTPClient(pykube.KubeConfig.from_service_account(service_account_path), timeout=timeout)
+    except Exception as e:
+        logging.info('Service account is not available (%s). Kubeconfig %s is used.', e, kube_config_path)
+        return pykube.HTTPClient(pykube.KubeConfig.from_file(kube_config_path), timeout=timeout)
 
 
 class AutoscalingDaemon:
@@ -225,12 +244,7 @@ if __name__ == '__main__':
                             configuration.instance.cloud)
             raise UnsupportedCloudProviderConfigurationError(configuration.instance.cloud)
 
-        try:
-            kube_client = pykube.HTTPClient(pykube.KubeConfig.from_service_account())
-        except Exception:
-            kube_config_path = os.path.join(os.path.expanduser('~'), '.kube', 'config')
-            kube_client = pykube.HTTPClient(pykube.KubeConfig.from_file(kube_config_path))
-        kube_client.session.verify = False
+        kube_client = create_kube_client()
         node_provider = KubeProvider(kube=kube_client, configuration=configuration)
         pod_provider = node_provider
         deployment_provider = node_provider
