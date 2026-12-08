@@ -63,4 +63,12 @@ public class RunConfigurationLoader extends AbstractCloudPipelineEntityLoader<Ru
         return entity.getConfiguration().getAclClass();
     }
 
+    /**
+     * The answer of the API for a deleted entity ({@code error.run.config.not.found}). The default one would also match
+     * the answer for another entity it refers to, e.g. a deleted pipeline with the same ID.
+     */
+    @Override
+    protected String buildNotFoundErrorMessage(final Long id) {
+        return String.format("Failed to find run configuration by identifier %d", id);
+    }
 }

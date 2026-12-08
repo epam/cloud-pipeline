@@ -40,4 +40,18 @@ public interface BulkResponsePostProcessor {
                             Long entityId,
                             LocalDateTime syncStart,
                             String message);
+
+    /**
+     * Counts a failed attempt to load an entity from the API, so that no document could be built for it. As the API
+     * also answers with errors during its own outages, such a failure needs a period as well as attempts before the
+     * events of the entity are deleted, unless the entity blocks its type.
+     *
+     * @param blocksType the events of the entity fill the whole chunk of its type, so that no other entity of the
+     *                   type is indexed while they stay
+     */
+    void postProcessLoadFailure(List<PipelineEvent.ObjectType> objectTypes,
+                                Long entityId,
+                                LocalDateTime syncStart,
+                                String message,
+                                boolean blocksType);
 }

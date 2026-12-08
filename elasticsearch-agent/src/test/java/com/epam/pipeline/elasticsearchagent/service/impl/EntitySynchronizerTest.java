@@ -22,7 +22,12 @@ import com.epam.pipeline.elasticsearchagent.dao.PipelineEventDao;
 import com.epam.pipeline.elasticsearchagent.exception.ElasticClientException;
 import com.epam.pipeline.elasticsearchagent.model.EventType;
 import com.epam.pipeline.elasticsearchagent.model.PipelineEvent;
+import com.epam.pipeline.elasticsearchagent.model.ToolWithDescription;
 import com.epam.pipeline.elasticsearchagent.service.EventToRequestConverter;
+import com.epam.pipeline.elasticsearchagent.service.impl.converter.EventToRequestConverterImpl;
+import com.epam.pipeline.elasticsearchagent.service.impl.converter.tool.ToolLoader;
+import com.epam.pipeline.elasticsearchagent.service.impl.converter.tool.ToolMapper;
+import com.epam.pipeline.exception.PipelineResponseIOException;
 import com.epam.pipeline.elasticsearchagent.utils.EventProcessorUtils;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
@@ -37,12 +42,16 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.BiConsumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -98,6 +107,78 @@ class EntitySynchronizerTest {
         assertEquals(Collections.emptyList(), synchronize(0));
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldCountFailedAttemptOfEntityThatCannotBeLoaded() {
+        final PipelineEventDao eventDao = mock(PipelineEventDao.class);
+        final EventToRequestConverter converter = mock(EventToRequestConverter.class);
+        final BulkRequestSender sender = mock(BulkRequestSender.class);
+        final LocalDateTime syncStart = LocalDateTime.now();
+        when(eventDao.loadPipelineEventsByObjectType(PipelineEvent.ObjectType.TOOL, syncStart, CHUNK_SIZE))
+                .thenReturn(Collections.singletonList(
+                        createEvent(EventType.UPDATE, syncStart.minusMinutes(1), PipelineEvent.ObjectType.TOOL, 7L)));
+        when(converter.buildIndexName()).thenReturn(INDEX);
+        when(converter.convertEventsToRequest(anyList(), eq(INDEX), any())).thenAnswer(invocation -> {
+            ((BiConsumer<Long, String>) invocation.getArgument(2)).accept(7L, "ToolLoader cannot load the entity 7");
+            return Collections.emptyList();
+        });
+
+        new EntitySynchronizer(eventDao, PipelineEvent.ObjectType.TOOL, MAPPING, converter,
+                mock(ElasticIndexService.class), sender, CHUNK_SIZE, SEND_CHUNK_SIZE).synchronize(null, syncStart);
+
+        verify(sender).reportLoadFailure(Collections.singletonList(PipelineEvent.ObjectType.TOOL), 7L, syncStart,
+                "ToolLoader cannot load the entity 7", false);
+        verify(sender, never()).indexDocuments(any(), any(PipelineEvent.ObjectType.class), anyList(), any(),
+                anyInt());
+    }
+
+    @Test
+    void shouldCountFailedAttemptOfToolWhenApiCannotBeReached() {
+        final PipelineEventDao eventDao = mock(PipelineEventDao.class);
+        final CloudPipelineAPIClient apiClient = mock(CloudPipelineAPIClient.class);
+        final BulkRequestSender sender = mock(BulkRequestSender.class);
+        final LocalDateTime syncStart = LocalDateTime.now();
+        when(eventDao.loadPipelineEventsByObjectType(PipelineEvent.ObjectType.TOOL, syncStart, CHUNK_SIZE))
+                .thenReturn(Collections.singletonList(
+                        createEvent(EventType.UPDATE, syncStart.minusMinutes(1), PipelineEvent.ObjectType.TOOL, 7L)));
+        when(apiClient.loadTool("7")).thenThrow(new PipelineResponseIOException("Connection refused"));
+        final EventToRequestConverterImpl<ToolWithDescription> converter = new EventToRequestConverterImpl<>(
+                "cp-", "tool", new ToolLoader(apiClient), new ToolMapper(), ElasticStackVersion.V6);
+
+        new EntitySynchronizer(eventDao, PipelineEvent.ObjectType.TOOL, MAPPING, converter,
+                mock(ElasticIndexService.class), sender, CHUNK_SIZE, SEND_CHUNK_SIZE).synchronize(null, syncStart);
+
+        verify(sender).reportLoadFailure(eq(Collections.singletonList(PipelineEvent.ObjectType.TOOL)), eq(7L),
+                eq(syncStart), argThat(message -> message.contains("Connection refused")), eq(false));
+        verify(sender, never()).indexDocuments(any(), any(PipelineEvent.ObjectType.class), anyList(), any(),
+                anyInt());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldReportEntityWhoseEventsFillTheChunkAsBlockingItsType() {
+        final int chunkSize = 2;
+        final PipelineEventDao eventDao = mock(PipelineEventDao.class);
+        final EventToRequestConverter converter = mock(EventToRequestConverter.class);
+        final BulkRequestSender sender = mock(BulkRequestSender.class);
+        final LocalDateTime syncStart = LocalDateTime.now();
+        when(eventDao.loadPipelineEventsByObjectType(PipelineEvent.ObjectType.RUN, syncStart, chunkSize))
+                .thenReturn(Arrays.asList(
+                        createEvent(EventType.UPDATE, syncStart.minusMinutes(2), PipelineEvent.ObjectType.RUN, 7L),
+                        createEvent(EventType.UPDATE, syncStart.minusMinutes(1), PipelineEvent.ObjectType.RUN, 7L)));
+        when(converter.buildIndexName()).thenReturn(INDEX);
+        when(converter.convertEventsToRequest(anyList(), eq(INDEX), any())).thenAnswer(invocation -> {
+            ((BiConsumer<Long, String>) invocation.getArgument(2)).accept(7L, "PipelineRunLoader cannot load 7");
+            return Collections.emptyList();
+        });
+
+        new EntitySynchronizer(eventDao, PipelineEvent.ObjectType.RUN, MAPPING, converter,
+                mock(ElasticIndexService.class), sender, chunkSize, SEND_CHUNK_SIZE).synchronize(null, syncStart);
+
+        verify(sender).reportLoadFailure(Collections.singletonList(PipelineEvent.ObjectType.RUN), 7L, syncStart,
+                "PipelineRunLoader cannot load 7", true);
+    }
+
     private List<String> synchronize(final int failedDocuments) throws ElasticClientException {
         final PipelineEventDao eventDao = mock(PipelineEventDao.class);
         final EventToRequestConverter converter = mock(EventToRequestConverter.class);
@@ -112,7 +193,7 @@ class EntitySynchronizerTest {
         when(eventDao.loadPipelineEventsByObjectType(PipelineEvent.ObjectType.RUN, syncStart, CHUNK_SIZE))
                 .thenReturn(events);
         when(converter.buildIndexName()).thenReturn(INDEX);
-        when(converter.convertEventsToRequest(anyList(), eq(INDEX))).thenReturn(requests);
+        when(converter.convertEventsToRequest(anyList(), eq(INDEX), any())).thenReturn(requests);
         when(sender.indexDocuments(INDEX, PipelineEvent.ObjectType.RUN, requests, syncStart, SEND_CHUNK_SIZE))
                 .thenReturn(failedDocuments);
         final Logger logger = (Logger) LogManager.getLogger(EntitySynchronizer.class);
@@ -128,7 +209,7 @@ class EntitySynchronizerTest {
         }
 
         verify(indexService).createIndexIfNotExist(INDEX, MAPPING);
-        verify(converter).convertEventsToRequest(argThat(merged -> merged.size() == 1), eq(INDEX));
+        verify(converter).convertEventsToRequest(argThat(merged -> merged.size() == 1), eq(INDEX), any());
         verify(sender).indexDocuments(INDEX, PipelineEvent.ObjectType.RUN, requests, syncStart, SEND_CHUNK_SIZE);
         return appender.getWarnings();
     }

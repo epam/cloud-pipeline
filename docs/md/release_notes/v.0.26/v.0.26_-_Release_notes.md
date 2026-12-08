@@ -21,6 +21,7 @@
     - [#5039 Search: a run that cannot be indexed stops the indexing of all the new runs](#5039-search-a-run-that-cannot-be-indexed-stops-the-indexing-of-all-the-new-runs)
     - [#5049 Search: the index preferences have no defaults, and the Azure blob files are not found](#5049-search-the-index-preferences-have-no-defaults-and-the-azure-blob-files-are-not-found)
     - [Packer GPU node images for Amazon Linux 2023: the 610 and later Nvidia drivers fail to install](#packer-gpu-node-images-for-amazon-linux-2023-the-610-and-later-nvidia-drivers-fail-to-install)
+    - [#5067 Search: an entity that fails to load, e.g. a tool whose owner was deleted, is never indexed](#5067-search-an-entity-that-fails-to-load-eg-a-tool-whose-owner-was-deleted-is-never-indexed)
 
 ***
 
@@ -198,3 +199,23 @@ Previously, the `gpu` image of the `deploy/infra/aws/packer` scripts always down
 Now, for the 610 and later drivers, the `nvidia-driver-common` package is downloaded instead, which holds `libnvidia-cfg` since then. The drivers before 610, including the default `595.58.03`, get `libnvidia-cfg` as before.  
 `deploy/infra/aws/packer/README.md` now also shows how to create the archive for `nvidia_driver_url_prefix` (`--nvidia-driver-url-prefix`), e.g. an internal mirror. The 610 and later `nvidia-driver-common` packages enable `nvidia-powerd`, which is for notebook GPUs only, so the build disables it.  
 Please note: the image needs Fabric Manager, and the scripts install only the `nvidia-fabricmanager` package of the driver version. For the 620 drivers, Nvidia ships Fabric Manager as other packages (`nvidia-fabricmanager-direct` and `libnvidia-fmdrv`), so the 620 drivers are not supported.
+
+### #5067 Search: an entity that fails to load, e.g. a tool whose owner was deleted, is never indexed
+
+[#5067](https://github.com/epam/cloud-pipeline/issues/5067)
+
+To index an entity, the search service (`cp-search`) loads it from the API, with its owner, metadata and permissions. Previously, if the API answered with an error, the service left the entity out, and kept its pending changes for the next cycle, where it failed again. So such an entity was never indexed, and its changes were never removed. This happened with:
+
+- the tools and tool groups, and other entities, whose owner was deleted: the owner could not be loaded
+- the tools whose image is no longer in the docker registry: the versions of the tool could not be loaded
+- the runs of a deleted pipeline: the permissions of the pipeline could not be loaded
+- the entities whose owner has a user name of digits only, e.g. `50082197`: the API reads such a name as a user ID, so the owner could not be loaded
+
+The same happened if the service could not reach the API.  
+Now:
+
+- if the owner of an entity does not exist, the entity is indexed with the name of the owner only. This also covers an owner whose user name has digits only
+- if the pipeline of a run was deleted, the run is indexed as visible to its owner only, as a run without a pipeline is
+- if the image of a tool is no longer in its docker registry (404), the tool is indexed without versions
+- if the API fails for an entity in any other way - it answers with another error, or cannot be reached - the cycle counts as failed for that entity. The service removes the pending changes of the entity, and logs an error with its type and ID, once it has failed in 3 cycles in a row (`CP_SEARCH_ENTITY_MAX_FAILED_ATTEMPTS`) and for at least 60 minutes since the first failure (`CP_SEARCH_ENTITY_LOAD_FAILED_MINUTES`). The API also answers with errors for every entity while its database, GitLab or a docker registry is down, so such an outage that is shorter than that removes nothing. Only if the pending changes of one entity fill the whole cycle of its type (`CP_SEARCH_CHUNK_SIZE`), so that no other entity of the type is indexed, are they removed after the 3 cycles, without waiting. If the pending changes of several such entities fill it together, the other entities of the type wait until these are removed, at most for the 60 minutes. The entity is indexed again at its next change
+- if the API answers that a pipeline or a run configuration no longer exists, the service removes it from the search, with the code of a pipeline. Previously, it did not recognize this answer for them, so it failed for them at each cycle
