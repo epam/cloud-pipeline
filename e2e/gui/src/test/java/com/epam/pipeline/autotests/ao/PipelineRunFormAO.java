@@ -497,6 +497,15 @@ public class PipelineRunFormAO implements AccessObject<PipelineRunFormAO> {
                         "No such node type with RAM {%s}.", minRAM)));
     }
 
+    /**
+     * The run mounts no data storage: without a limit, a run mounts every storage its user can see, one after
+     * another, which takes many minutes on a platform with many storages.
+     */
+    public PipelineRunFormAO withoutMounts() {
+        expandTab(ADVANCED_PANEL);
+        return doNotMountStoragesSelect(true).assertDoNotMountStoragesIsChecked();
+    }
+
     public PipelineRunFormAO doNotMountStoragesSelect(boolean isSelected) {
         if ((!get(DO_NOT_MOUNT_STORAGES).has(cssClass("ant-checkbox-checked")) && isSelected) ||
                 (get(DO_NOT_MOUNT_STORAGES).has(cssClass("ant-checkbox-checked")) && !isSelected)) {
