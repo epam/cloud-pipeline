@@ -24,20 +24,6 @@ from autoscaler.exception import NodeEvictionTimeoutError
 from autoscaler.model import Node, Condition, Pod, Deployment, Persistence
 
 
-class AppsV1Deployment(pykube.Deployment):
-    """
-    Deployment of the apps/v1 API group.
-
-    pykube 0.15 uses extensions/v1beta1 which Kubernetes 1.16+ does not serve.
-    apps/v1 is served since Kubernetes 1.9.
-    """
-    version = 'apps/v1'
-
-
-class AppsV1ReplicaSet(pykube.ReplicaSet):
-    version = 'apps/v1'
-
-
 class KubeProvider(NodeProvider, PodProvider, DeploymentProvider):
 
     def __init__(self, kube: pykube.HTTPClient, configuration: AutoscalingConfiguration):
@@ -200,7 +186,7 @@ class KubeProvider(NodeProvider, PodProvider, DeploymentProvider):
                                   for deployment in deployments]
         reserved_by_label_pods = [leader_pod for leader_pod in reserved_by_label_pods if leader_pod]
         replica_sets = [replica_set for replica_set
-                        in AppsV1ReplicaSet.objects(self._kube, namespace=self._target_namespace())
+                        in pykube.ReplicaSet.objects(self._kube, namespace=self._target_namespace())
                         if self._is_owned_by_deployments(replica_set, *deployments)]
         pods = [pod for pod in self._target_pods() if self._is_owned_by_replica_sets(pod, *replica_sets)]
         for pod in pods:
@@ -243,7 +229,7 @@ class KubeProvider(NodeProvider, PodProvider, DeploymentProvider):
 
     def get_deployments(self, names: [str]) -> Iterator[Deployment]:
         for name in names:
-            kube_deployment = AppsV1Deployment.objects(self._kube, namespace=self._target_namespace()) \
+            kube_deployment = pykube.Deployment.objects(self._kube, namespace=self._target_namespace()) \
                 .get_by_name(name)
             yield Deployment(
                 name=kube_deployment.name,
@@ -251,7 +237,7 @@ class KubeProvider(NodeProvider, PodProvider, DeploymentProvider):
                 labels=dict(kube_deployment.labels))
 
     def scale_deployment(self, deployment: Deployment, replicas: int):
-        kube_deployment = AppsV1Deployment.objects(self._kube, namespace=self._target_namespace()) \
+        kube_deployment = pykube.Deployment.objects(self._kube, namespace=self._target_namespace()) \
             .get_by_name(deployment.name)
         kube_deployment.replicas = replicas
         kube_deployment.update()

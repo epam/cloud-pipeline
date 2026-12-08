@@ -410,9 +410,11 @@ The `instance`, `node` and `misc` sections are the same as for any other deploym
 
 ## Tests
 
+The image runs Python 3.12 on Rocky Linux 9.8. The tests run on Python 3.12, with the image's requirements:
+
 ```bash
 cd deploy/docker/cp-deployment-autoscaler
-python3 -m venv /tmp/cp-deployment-autoscaler-venv
+python3.12 -m venv /tmp/cp-deployment-autoscaler-venv
 /tmp/cp-deployment-autoscaler-venv/bin/pip install -r requirements.txt pytest
 /tmp/cp-deployment-autoscaler-venv/bin/python -m pytest tests
 ```

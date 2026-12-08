@@ -79,7 +79,7 @@ def _client(routes):
         'current-context': 'x'
     })
     client = pykube.HTTPClient(config)
-    client._session = FakeSession(routes)
+    client.session = FakeSession(routes)
     return client
 
 
@@ -176,9 +176,11 @@ def test_node_with_target_pods_only_is_not_reserved(configuration):
 def test_eviction_deletes_pods_of_all_namespaces_except_daemon_sets(configuration, monkeypatch):
     monkeypatch.setattr('time.sleep', lambda seconds: None)
     deleted = set()
+    cordons = []
     routes = {
         ('GET', '/api/v1/nodes/i-1'): _node('i-1', {}),
-        ('PATCH', '/api/v1/nodes/i-1'): _node('i-1', {}),
+        ('PATCH', '/api/v1/nodes/i-1'):
+            lambda kwargs: cordons.append(json.loads(kwargs['data'])['spec'].get('unschedulable')) or _node('i-1', {}),
         ('GET', '/api/v1/pods'): _list('Pod', [
             TARGET_POD,
             _pod('stray', 'other-namespace', 'i-1', 'ReplicaSet', 'stray-1'),
@@ -191,6 +193,7 @@ def test_eviction_deletes_pods_of_all_namespaces_except_daemon_sets(configuratio
     KubeProvider(client, configuration).drain_node(Node('i-1', Persistence.TRANSIENT, False, True))
     assert deleted == {'my-app-1-a', 'stray'}
     assert ('PATCH', '/api/v1/nodes/i-1') in client.session.requests
+    assert cordons == [True]
 
 
 @pytest.mark.parametrize('grace_periods, expected_timeout', [
@@ -267,3 +270,15 @@ def test_eviction_skips_mirror_pods(configuration, monkeypatch):
         ('GET', '/api/v1/pods'): _list('Pod', [_mirror_pod('etcd-i-1', 'i-1')])})
     KubeProvider(client, configuration).drain_node(Node('i-1', Persistence.TRANSIENT, False, False))
     assert not [request for request in client.session.requests if request[0] == 'DELETE']
+
+
+def test_all_nodes_are_counted(configuration):
+    client = _client({('GET', '/api/v1/nodes'): _list('Node', NODES)})
+    assert KubeProvider(client, configuration).get_all_nodes_count() == len(NODES)
+
+
+def test_missing_node_is_none(configuration):
+    client = _client({('GET', '/api/v1/nodes/i-1'): _node('i-1', {})})
+    provider = KubeProvider(client, configuration)
+    assert provider.get_node('i-1').name == 'i-1'
+    assert provider.get_node('i-404') is None
