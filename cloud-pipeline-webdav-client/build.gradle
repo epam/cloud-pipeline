@@ -76,7 +76,7 @@ task buildCli(type: Exec) {
   }
 }
 
-// Runs on a MacOS host (Apple silicon), as ":pipe-cli:buildMacArm" does: the CI builds it in the MacOS job,
+// Runs on a MacOS host (Apple silicon), as ":pipe-cli:buildMacArm" does: the CI builds it in a MacOS job of its own,
 // and the distribution build takes the zip from there. Signs and notarizes the app with the same
 // MAC_SIGN_* settings as the pipe CLI, when CLOUD_DATA_REQUIRES_SIGNING is "true"
 task buildMacArm(type: Exec) {
