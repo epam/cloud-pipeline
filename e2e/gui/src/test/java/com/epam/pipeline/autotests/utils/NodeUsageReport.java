@@ -36,7 +36,8 @@ import static org.testng.Assert.assertTrue;
  * Timestamp, CPU_cores, CPU_usage_avg[%], CPU_usage_max[%], MEM_capacity[bytes], MEM_usage_avg[%], MEM_usage_max[%],
  * &lt;disk&gt;_total[bytes], &lt;disk&gt;_usage[%] per disk, &lt;interface&gt;_in[bytes], &lt;interface&gt;_out[bytes] per interface
  * </pre>
- * Timestamp is the end of the interval, in UTC, e.g. "2026-12-07T10:05:00.0Z". A disk's usage is the percent of its
+ * Timestamp is the end of the interval, in UTC, e.g. "2026-12-07T10:05:00.0Z". The CPU usage is in percent of one
+ * core: 400 for 4 busy cores, as the API reports the CPU of a node in cores. A disk's usage is the percent of its
  * total that is used. The network columns are the average bytes per second of the interval: the API reads them from
  * the rx_rate/tx_rate of the node, despite the "[bytes]" of the header. A value the interval has none of is empty.
  */

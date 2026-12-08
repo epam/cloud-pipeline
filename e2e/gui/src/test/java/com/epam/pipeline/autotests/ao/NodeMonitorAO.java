@@ -117,7 +117,7 @@ public class NodeMonitorAO implements AccessObject<NodeMonitorAO> {
 
     /**
      * Moves the mouse across the plot of the chart, from left to right, and collects the value that the tooltip
-     * shows for the series at each point, e.g. "0.97" for the "CPU Usage (average)" series. A point the mouse
+     * shows for the series at each point, e.g. "3.97" (cores) for the "CPU Usage (average)" series. A point the mouse
      * passes more than once is collected once.
      *
      * @return the values by the "Date" of their point, in the order of the points
@@ -144,7 +144,7 @@ public class NodeMonitorAO implements AccessObject<NodeMonitorAO> {
 
     /**
      * The numbers of {@link #tooltipValues}, with the unit dropped: for the series whose values are plain numbers,
-     * such as the CPU fraction, the memory megabytes and percents.
+     * such as the CPU cores, the memory megabytes and percents.
      */
     public List<Double> tooltipNumbers(final String chartTitle, final String series) {
         final List<Double> numbers = new ArrayList<>();

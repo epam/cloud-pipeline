@@ -103,8 +103,11 @@ public class NodeMonitorTest extends AbstractSeveralPipelineRunningTest implemen
     // The node reports the usage of an interval up to about a minute after it ends: the intervals within this many
     // seconds of the start of a workload, or of now, are not read
     private static final int REPORT_MARGIN_SECONDS = 120;
-    private static final double CPU_LOADED = 0.8;
-    private static final double CPU_IDLE = 0.2;
+    // The monitor shows the CPU usage in cores: the API multiplies the utilization of the node by its cores, at most
+    // all of them (dao/monitoring/metricrequester/CPURequester), and the CSV report has it in percent of a core
+    // (400 for 4 busy cores). The thresholds are shares of all the cores of the node.
+    private static final double CPU_LOADED_SHARE = 0.8;
+    private static final double CPU_IDLE_SHARE = 0.2;
     // The part of the available memory that the test holds
     private static final double MEMORY_SHARE = 0.5;
     private static final double MEMORY_TOLERANCE_PERCENT = 5;
@@ -136,6 +139,7 @@ public class NodeMonitorTest extends AbstractSeveralPipelineRunningTest implemen
     private String loadRunId;
     private long loadStart;
     private long idleStart;
+    private int loadCores;
 
     @Test(priority = 1)
     @TestCase("5066_1")
@@ -153,6 +157,9 @@ public class NodeMonitorTest extends AbstractSeveralPipelineRunningTest implemen
             times[0] = execute(shell, runId, "echo IDLE=$(date -u +%s)=");
         });
         final int coreCount = (int) number(cores[0], "CORES=(\\d+)=");
+        loadCores = coreCount;
+        final double loaded = loadedCores();
+        final double idle = idleCores();
         final long memTotalKib = (long) number(memory[0], "MemTotal:\\s*(\\d+) kB");
         final long memAvailableKib = (long) number(memory[0], "MemAvailable:\\s*(\\d+) kB");
         idleStart = (long) number(times[0], "IDLE=(\\d+)=");
@@ -177,9 +184,9 @@ public class NodeMonitorTest extends AbstractSeveralPipelineRunningTest implemen
         sleepUntil(loadStartedAt + LOAD_CHECK_AFTER_SECONDS * 1000L);
         monitor.waitForData();
         final List<Double> cpu = monitor.tooltipNumbers(CPU, CPU_AVERAGE);
-        assertTrue(max(cpu) >= CPU_LOADED,
-                format("The CPU Usage chart shows no '%s' of at least %.2f under the load of all %d cores: %s",
-                        CPU_AVERAGE, CPU_LOADED, coreCount, cpu));
+        assertTrue(max(cpu) >= loaded && max(cpu) <= coreCount,
+                format("The CPU Usage chart shows no '%s' of %.2f to %d cores under the load of all %d cores: %s",
+                        CPU_AVERAGE, loaded, coreCount, coreCount, cpu));
         final List<Double> memoryPercent = monitor.tooltipNumbers(MEMORY, MEMORY_PERCENT);
         assertTrue(max(memoryPercent) >= holdPercent - MEMORY_TOLERANCE_PERCENT && max(memoryPercent) <= 100,
                 format("The Memory Usage chart shows no '%s' of at least %.1f while %d MiB (%.1f%%) are held: %s",
@@ -203,8 +210,9 @@ public class NodeMonitorTest extends AbstractSeveralPipelineRunningTest implemen
                     format("The memory capacity of the CSV report is not the MemTotal of the node (%d kB): %s",
                             memTotalKib, row));
         }
-        assertTrue(NodeUsageReport.max(loadRows, CPU_AVG).orElse(0) >= CPU_LOADED * 100,
-                format("No interval of the load has a %s of at least %.0f:%n%s", CPU_AVG, CPU_LOADED * 100, underLoad));
+        assertTrue(NodeUsageReport.max(loadRows, CPU_AVG).orElse(0) >= loaded * 100,
+                format("No interval of the load of all %d cores has a %s of at least %.0f:%n%s", coreCount, CPU_AVG,
+                        loaded * 100, underLoad));
         assertTrue(NodeUsageReport.max(loadRows, MEM_AVG).orElse(0) >= holdPercent - MEMORY_TOLERANCE_PERCENT,
                 format("No interval of the load has a %s of at least %.1f while %d MiB are held:%n%s",
                         MEM_AVG, holdPercent - MEMORY_TOLERANCE_PERCENT, holdMib, underLoad));
@@ -215,16 +223,16 @@ public class NodeMonitorTest extends AbstractSeveralPipelineRunningTest implemen
                 Long.MAX_VALUE);
         assertFalse(idleRows.isEmpty(), format("The CSV report has no interval after the load (from %d):%n%s",
                 loadStart + LOAD_SECONDS, afterLoad));
-        assertTrue(NodeUsageReport.max(idleRows, CPU_AVG).orElse(100) < CPU_IDLE * 100,
-                format("An interval after the load has a %s of %.0f or more:%n%s", CPU_AVG, CPU_IDLE * 100, afterLoad));
+        assertTrue(NodeUsageReport.max(idleRows, CPU_AVG).orElse(Double.POSITIVE_INFINITY) < idle * 100,
+                format("An interval after the load has a %s of %.0f or more:%n%s", CPU_AVG, idle * 100, afterLoad));
         assertTrue(NodeUsageReport.max(idleRows, MEM_AVG).orElse(100)
                         <= NodeUsageReport.max(loadRows, MEM_AVG).orElse(0) - holdPercent / 2,
                 format("The memory is not released after the load: %s of the intervals after it is not %.1f lower "
                         + "than under it:%n%s", MEM_AVG, holdPercent / 2, afterLoad));
         final List<Double> cpuAfter = monitor.tooltipNumbers(CPU, CPU_AVERAGE);
         assertFalse(cpuAfter.isEmpty(), "The CPU Usage chart shows no tooltip after the load");
-        assertTrue(cpuAfter.get(cpuAfter.size() - 1) < CPU_IDLE,
-                format("The last point of the CPU Usage chart is %.2f or more after the load: %s", CPU_IDLE, cpuAfter));
+        assertTrue(cpuAfter.get(cpuAfter.size() - 1) < idle,
+                format("The last point of the CPU Usage chart is %.2f or more after the load: %s", idle, cpuAfter));
     }
 
     @Test(priority = 2, dependsOnMethods = "cpuAndMemoryUsageOfAWorkloadAreShown")
@@ -311,14 +319,15 @@ public class NodeMonitorTest extends AbstractSeveralPipelineRunningTest implemen
         assertFixedEnd(idle, local(idleTo));
         final List<Double> idleCpu = idle.tooltipNumbers(CPU, CPU_AVERAGE);
         assertFalse(idleCpu.isEmpty(), format("The CPU Usage chart shows no point for %s - %s", idleFrom, idleTo));
-        assertTrue(max(idleCpu) < CPU_IDLE,
+        assertTrue(max(idleCpu) < idleCores(),
                 format("The CPU Usage chart for %s - %s, before the load, shows %.2f or more: %s",
-                        idleFrom, idleTo, CPU_IDLE, idleCpu));
+                        idleFrom, idleTo, idleCores(), idleCpu));
         final NodeMonitorAO loaded = openMonitor(link.node, Instant.ofEpochSecond(loadStart + 60),
                 Instant.ofEpochSecond(loadStart + LOAD_SECONDS - 60));
         final List<Double> loadedCpu = loaded.tooltipNumbers(CPU, CPU_AVERAGE);
-        assertTrue(max(loadedCpu) >= CPU_LOADED,
-                format("The CPU Usage chart for the load shows no %.2f or more: %s", CPU_LOADED, loadedCpu));
+        assertTrue(max(loadedCpu) >= loadedCores() && max(loadedCpu) <= loadCores,
+                format("The CPU Usage chart for the load shows no %.2f to %d cores: %s", loadedCores(), loadCores,
+                        loadedCpu));
 
         // a finished run: the monitor of its MONITOR link ends at the end of the run
         open(C.ROOT_ADDRESS);
@@ -442,6 +451,14 @@ public class NodeMonitorTest extends AbstractSeveralPipelineRunningTest implemen
                 .withoutMounts()
                 .launchTool(this, C.TEST_DOCKER_IMAGE)
                 .showLog(getLastRunId());
+    }
+
+    private double loadedCores() {
+        return CPU_LOADED_SHARE * loadCores;
+    }
+
+    private double idleCores() {
+        return CPU_IDLE_SHARE * loadCores;
     }
 
     private LogAO runPage(final String runId) {
