@@ -75,8 +75,7 @@ export function canReadPool (pool, authenticatedUserInfo) {
   return !!pool && !!currentUser(authenticatedUserInfo);
 }
 
-// `NODE_POOL_ID_WRITE`. `getPermissionsMask` singles out ADMIN alone, so a RUN_ADMIN gets 0
-// on a pool it does not own, and a pool with no ACL row answers only through `owner`.
+// `NODE_POOL_ID_WRITE`. A pool with no ACL row answers only through `owner`.
 export function canEditPool (pool, authenticatedUserInfo) {
   const user = currentUser(authenticatedUserInfo);
   if (!user) {
@@ -94,8 +93,8 @@ export function canDeletePool (pool, authenticatedUserInfo) {
   return hasBlanketManageRights(user) || isPoolOwner(pool, user);
 }
 
-// Granting is `hasRole('ADMIN') or ownerPermission(...)`: RUN_ADMIN is not admitted, and the
-// backend reads the `owner` field rather than the mask.
+// The GUI offers permission changes to an admin and the pool's owner only, read through
+// `owner` rather than the mask.
 export function canChangePoolPermissions (pool, authenticatedUserInfo) {
   const user = currentUser(authenticatedUserInfo);
   return Boolean(isAdmin(user)) || isPoolOwner(pool, user);

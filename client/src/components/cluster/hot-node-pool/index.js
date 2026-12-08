@@ -181,6 +181,20 @@ class HotCluster extends React.Component {
     }
   };
 
+  // A refused create leaves its schedule behind. Its removal is best effort and does not hold
+  // the modal open.
+  cancelEditPoolModal = () => {
+    const {createdScheduleId} = this.state;
+    this.closeEditPoolModal();
+    if (createdScheduleId) {
+      removeSchedule(createdScheduleId)
+        .catch(error => console.warn(
+          `Schedule #${createdScheduleId} of a pool that was not created is not removed:`,
+          error.message
+        ));
+    }
+  };
+
   closeEditPoolModal = () => {
     this.setState({
       createNewPool: false,
@@ -377,7 +391,7 @@ class HotCluster extends React.Component {
             ? [MODE_DEFAULT, MODE_FUTURE_DATED, MODE_ML_BLOCK]
             : [MODE_FUTURE_DATED, MODE_ML_BLOCK]}
           reservations={reservationsList}
-          onCancel={this.closeEditPoolModal}
+          onCancel={this.cancelEditPoolModal}
           onSave={this.operationWrapper(this.onSaveEditablePool)}
         />
         <DeletePoolModal

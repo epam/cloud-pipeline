@@ -178,8 +178,7 @@ describe('canChangePoolPermissions', () => {
       .toBe(true);
   });
 
-  // Granting is `hasRole('ADMIN') or ownerPermission(...)`: RUN_ADMIN is not admitted,
-  // and a WRITE grant is not ownership.
+  // The GUI keeps permission changes to an admin and the owner; a WRITE grant is not ownership.
   test('a RUN_ADMIN and a WRITE grant may not', () => {
     expect(canChangePoolPermissions(
       {mask: OWNER},

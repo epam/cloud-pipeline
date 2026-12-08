@@ -25,6 +25,7 @@ import {
   waitFor,
   flushPromises,
   fn,
+  spyOn,
   stubApi
 } from '@test';
 import HotCluster from './index';
@@ -951,5 +952,80 @@ test('admin: retrying a refused create updates the schedule it already created',
     expect(scheduleBodies).toHaveLength(2);
     expect(scheduleBodies[1].id).toBe(77);
 
+    api.reply('/cluster/nodeSchedule/77', {id: 77});
     await click(screen.getByText('CANCEL'));
+    await flushPromises();
   });
+
+async function refuseCreateWithSchedule (api) {
+  api.reply('/cluster/nodeSchedule', {id: 77});
+  api.fail('/cluster/pool', 'Pool name is taken');
+  await click(screen.getByText('Create'));
+  await waitFor(() => expect(screen.getByText('Pool name:')).toBeInTheDocument());
+  await fillNewPoolForm(api, 'new-pool');
+  await click(screen.getByText('CREATE'));
+  await flushPromises();
+  expect((await screen.findAllByText('Error creating pool: Pool name is taken')).length)
+    .toBeGreaterThan(0);
+}
+
+const scheduleDeletes = (api) => api.calls
+  .filter(c => c.path === '/cluster/nodeSchedule/77' && c.method === 'DELETE');
+
+test('admin: CANCEL after a refused create removes the schedule that create left',
+  async () => {
+    const {api} = await renderCluster(admin);
+    api.reply('/cluster/nodeSchedule/77', {id: 77});
+    await refuseCreateWithSchedule(api);
+
+    await click(screen.getByText('CANCEL'));
+    await flushPromises();
+
+    expect(scheduleDeletes(api)).toHaveLength(1);
+    await waitFor(() => expect(screen.getByText('Pool name:')).not.toBeVisible());
+  });
+
+test('admin: a failed removal of that schedule only warns, and CANCEL still closes',
+  async () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    const {api} = await renderCluster(admin);
+    api.fail('/cluster/nodeSchedule/77', 'Schedule is locked');
+    await refuseCreateWithSchedule(api);
+
+    await click(screen.getByText('CANCEL'));
+    await flushPromises();
+
+    expect(scheduleDeletes(api)).toHaveLength(1);
+    await waitFor(() => expect(screen.getByText('Pool name:')).not.toBeVisible());
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('Schedule #77'),
+      'Schedule is locked'
+    );
+  });
+
+test('admin: a create accepted on retry keeps the schedule it created', async () => {
+  const {api} = await renderCluster(admin);
+  api.reply('/cluster/nodeSchedule', {id: 77});
+  let attempts = 0;
+  api.handle('/cluster/pool', () => {
+    attempts += 1;
+    return attempts === 1
+      ? {status: 'ERROR', message: 'Pool name is taken'}
+      : {status: 'OK', payload: {id: 30, name: 'new-pool', scheduleId: 77}};
+  });
+  api.reply('/cluster/pool/filter', []);
+  await click(screen.getByText('Create'));
+  await waitFor(() => expect(screen.getByText('Pool name:')).toBeInTheDocument());
+  await fillNewPoolForm(api, 'new-pool');
+
+  await click(screen.getByText('CREATE'));
+  await flushPromises();
+  expect((await screen.findAllByText('Error creating pool: Pool name is taken')).length)
+    .toBeGreaterThan(0);
+  await click(screen.getByText('CREATE'));
+  await flushPromises();
+
+  expect(attempts).toBe(2);
+  await waitFor(() => expect(screen.getByText('Pool name:')).not.toBeVisible());
+  expect(scheduleDeletes(api)).toHaveLength(0);
+});
