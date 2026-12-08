@@ -27,5 +27,7 @@ RUN pip install -r ${DEPLOYMENT_AUTOSCALER_HOME}/requirements.txt
 COPY autoscale_deploy.py ${DEPLOYMENT_AUTOSCALER_HOME}/autoscale_deploy.py
 COPY autoscaler ${DEPLOYMENT_AUTOSCALER_HOME}/autoscaler
 COPY init_multicloud.sh ${DEPLOYMENT_AUTOSCALER_HOME}/init_multicloud.sh
+# Copied from scripts/autoscaling before the build
+COPY init_multicloud_install_docker.sh ${DEPLOYMENT_AUTOSCALER_HOME}/init_multicloud_install_docker.sh
 
 CMD python ${DEPLOYMENT_AUTOSCALER_HOME}/autoscale_deploy.py

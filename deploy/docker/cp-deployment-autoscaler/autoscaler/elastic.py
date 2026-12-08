@@ -1,4 +1,4 @@
-# Copyright 2017-2022 EPAM Systems, Inc. (https://www.epam.com/)
+# Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -37,7 +37,8 @@ class ElasticSearchClient:
 
     def _get_cpu_utilization(self, node, from_timestamp, to_timestamp):
         return self._extract_cpu_utilization(self._request(self._request_cpu_utilization(
-            node_name=node.name, from_timestamp=from_timestamp, to_timestamp=to_timestamp)))
+            node_name=node.name, from_timestamp=from_timestamp, to_timestamp=to_timestamp),
+            from_timestamp, to_timestamp))
 
     def _request_cpu_utilization(self, node_name: str, from_timestamp: float, to_timestamp: float):
         return self._request_utilization(node_name, 'CpuMetricsTimestamp', from_timestamp, to_timestamp, {
@@ -62,7 +63,8 @@ class ElasticSearchClient:
 
     def _get_memory_utilization(self, node, from_timestamp, to_timestamp):
         return self._extract_memory_utilization(self._request(self._request_memory_utilization(
-            node_name=node.name, from_timestamp=from_timestamp, to_timestamp=to_timestamp)))
+            node_name=node.name, from_timestamp=from_timestamp, to_timestamp=to_timestamp),
+            from_timestamp, to_timestamp))
 
     def _request_memory_utilization(self, node_name, from_timestamp, to_timestamp):
         return self._request_utilization(node_name, 'MemoryMetricsTimestamp', from_timestamp, to_timestamp, {
@@ -82,6 +84,23 @@ class ElasticSearchClient:
         utilization = response.get('aggregations', {}).get('avg_memory_utilization', {}).get('value') or 0
         capacity = response.get('aggregations', {}).get('avg_memory_capacity', {}).get('value') or 0
         return int(float(utilization) / float(capacity) * 100) if capacity else None
+
+    @staticmethod
+    def _get_indices(from_timestamp, to_timestamp):
+        """
+        Returns the daily heapster indices which the monitoring period spans.
+
+        The indices are named by UTC days, both by heapster and by cp-metrics-collector.
+        A period which crosses midnight spans two of them.
+        """
+        from_day = datetime.datetime.fromtimestamp(from_timestamp, tz=datetime.timezone.utc).date()
+        to_day = datetime.datetime.fromtimestamp(to_timestamp, tz=datetime.timezone.utc).date()
+        indices = []
+        day = from_day
+        while day <= to_day:
+            indices.append('heapster-' + day.strftime('%Y.%m.%d'))
+            day += datetime.timedelta(days=1)
+        return indices
 
     def _request_utilization(self, node_name, metric_timestamp_name, from_timestamp, to_timestamp, aggregations):
         from_timestamp = int(from_timestamp) * 1000
@@ -127,9 +146,10 @@ class ElasticSearchClient:
             "aggregations": aggregations
         })
 
-    def _request(self, data):
-        indices = 'heapster-' + datetime.datetime.now().strftime('%Y.%m.%d')
-        url = f'{self._elastic_protocol}://{self._elastic_host}:{self._elastic_port}/{indices}/_search'
+    def _request(self, data, from_timestamp, to_timestamp):
+        indices = ','.join(self._get_indices(from_timestamp, to_timestamp))
+        url = f'{self._elastic_protocol}://{self._elastic_host}:{self._elastic_port}/{indices}/_search' \
+              f'?ignore_unavailable=true'
         response = requests.request('GET', url, headers=self._headers, data=data)
         if response.status_code != 200:
             logging.warning('Unexpected response HTTP status code %s.', response.status_code)

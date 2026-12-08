@@ -1,4 +1,4 @@
-# Copyright 2017-2022 EPAM Systems, Inc. (https://www.epam.com/)
+# Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -126,11 +126,19 @@ class NodeScaler:
         if not nodes:
             logging.info('There are no nodes to scale down.')
             return None
-        scaling_down_node = nodes[0]
-        if scaling_down_node.name in self._configuration.target.forbidden_nodes:
-            logging.warning('Node %s is forbidden to be scaled down.')
-            raise ForbiddenNodeScaleDownError(scaling_down_node.name)
-        logging.info('Node %s has been selected for scaling down.', scaling_down_node.name)
+        allowed_nodes = []
+        for node in nodes:
+            if node.name in self._configuration.target.forbidden_nodes:
+                logging.info('Node %s is forbidden to be scaled down. Skipping it...', node.name)
+                continue
+            allowed_nodes.append(node)
+        if not allowed_nodes:
+            logging.warning('All the nodes are forbidden to be scaled down.')
+            raise ForbiddenNodeScaleDownError(','.join(node.name for node in nodes))
+        # Nodes without target pods go first: scaling them down interrupts nothing
+        scaling_down_node = sorted(allowed_nodes, key=lambda node: node.used)[0]
+        logging.info('Node %s (%s) has been selected for scaling down.',
+                     scaling_down_node.name, 'used' if scaling_down_node.used else 'unused')
         return scaling_down_node
 
     @AutoscalingTimer.wraps

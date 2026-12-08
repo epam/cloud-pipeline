@@ -1,5 +1,6 @@
 {
   "target": {
+    "namespace": "default",
     "deployments": [
       "cp-api-srv"
     ],
@@ -9,6 +10,7 @@
     "transient_labels": {
       "cloud-pipeline/persistence": "transient"
     },
+    "taints": [],
     "tags": {
       "cloud-pipeline/environment": "dev",
       "cloud-pipeline/deployment": "cp-api-srv"
@@ -42,7 +44,7 @@
     }
   },
   "rules": {
-    "on_lost_instances" : "SKIP",
+    "on_lost_instances": "SKIP",
     "on_lost_nodes": "SKIP",
     "on_threshold_trigger": {
       "extra_replicas": 2,
@@ -78,6 +80,7 @@
     "kube_port": "6443",
     "kube_dns_ip": "10.96.0.10",
     "aws_fs_url": "fs-12345678901234567.fsx.eu-central-1.amazonaws.com@tcp:/12345678",
+    "fs_mount_point": "/opt",
     "http_proxy": "",
     "https_proxy": "",
     "no_proxy": ""

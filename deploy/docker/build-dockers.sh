@@ -305,9 +305,11 @@ docker push "$CP_DNS_PODS_SYNC_DIST_NAME"
 
 # Deployment autoscaler
 CP_DEPLOYMENT_AUTOSCALER_DIST_NAME=${CP_DEPLOYMENT_AUTOSCALER_DIST_NAME:-"$CP_DIST_REPO_NAME:deployment-autoscaler-${DOCKERS_VERSION}"}
+\cp $DOCKERS_SOURCES_PATH/../../scripts/autoscaling/init_multicloud_install_docker.sh $DOCKERS_SOURCES_PATH/cp-deployment-autoscaler/
 docker build    $DOCKERS_SOURCES_PATH/cp-deployment-autoscaler \
                 -t "$CP_DEPLOYMENT_AUTOSCALER_DIST_NAME" \
                 --build-arg CP_API_DIST_URL="$CP_API_DIST_URL"
+rm -f $DOCKERS_SOURCES_PATH/cp-deployment-autoscaler/init_multicloud_install_docker.sh
 docker push "$CP_DEPLOYMENT_AUTOSCALER_DIST_NAME"
 
 # Storage Lifecycle Service
