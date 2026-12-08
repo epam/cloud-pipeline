@@ -19,6 +19,7 @@ import com.epam.pipeline.elasticsearch.ElasticStackVersion;
 import com.epam.pipeline.elasticsearch.ElasticsearchException;
 import com.epam.pipeline.elasticsearch.client.ElasticsearchServiceClient;
 import com.epam.pipeline.elasticsearchagent.dao.PipelineEventDao;
+import com.epam.pipeline.elasticsearchagent.exception.EntityLoadException;
 import com.epam.pipeline.elasticsearchagent.exception.EntityNotFoundException;
 import com.epam.pipeline.elasticsearchagent.model.EntityContainer;
 import com.epam.pipeline.elasticsearchagent.model.EventType;
@@ -28,6 +29,7 @@ import com.epam.pipeline.elasticsearchagent.service.BulkResponsePostProcessor;
 import com.epam.pipeline.elasticsearchagent.service.impl.converter.pipeline.PipelineLoader;
 import com.epam.pipeline.elasticsearchagent.service.impl.converter.pipeline.PipelineMapper;
 import com.epam.pipeline.entity.pipeline.Pipeline;
+import com.epam.pipeline.exception.PipelineResponseApiException;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -42,6 +44,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -60,10 +63,11 @@ class PipelineSynchronizerIndexingTest {
     private final PipelineLoader loader = mock(PipelineLoader.class);
     private final PipelineMapper mapper = mock(PipelineMapper.class);
     private final BulkResponsePostProcessor postProcessor = mock(BulkResponsePostProcessor.class);
+    private final PipelineCodeHandler codeHandler = mock(PipelineCodeHandler.class);
     private final PipelineSynchronizer synchronizer = new PipelineSynchronizer(eventDao,
             "pipeline.json", "pipeline_code.json", "cp-", "pipeline", "pipeline-code", "src/", 1000,
             10 * 1024 * 1024, apiClient, elasticsearchClient, mock(ElasticIndexService.class), loader, mapper,
-            mock(PipelineCodeHandler.class), postProcessor);
+            codeHandler, postProcessor);
 
     private final LocalDateTime syncStart = LocalDateTime.now();
 
@@ -94,6 +98,53 @@ class PipelineSynchronizerIndexingTest {
 
         verify(elasticsearchClient, times(1)).sendRequests(anyString(), anyList());
         verify(postProcessor, never()).postProcessFailure(any(), anyLong(), any(), anyString());
+    }
+
+    @Test
+    void shouldCountFailedAttemptOfPipelineThatCannotBeLoaded() throws Exception {
+        mockPipelines(PIPELINE_ID);
+        when(loader.loadEntity(PIPELINE_ID)).thenThrow(new EntityLoadException(
+                "PipelineLoader cannot load the entity 7", new IllegalStateException("Access is denied")));
+
+        synchronizer.synchronize(null, syncStart);
+
+        verify(postProcessor).postProcessLoadFailure(
+                Arrays.asList(PipelineEvent.ObjectType.PIPELINE, PipelineEvent.ObjectType.PIPELINE_CODE),
+                PIPELINE_ID, syncStart, "PipelineLoader cannot load the entity 7", false);
+        verify(elasticsearchClient, never()).sendRequests(anyString(), anyList());
+    }
+
+    @Test
+    void shouldCountFailedAttemptOfPipelineWhoseVersionsCannotBeLoaded() throws Exception {
+        mockPipelines(PIPELINE_ID);
+        when(apiClient.loadPipelineVersions(PIPELINE_ID)).thenThrow(new PipelineResponseApiException(
+                "Unexpected response api status: ERROR, GitLab is not available"));
+
+        synchronizer.synchronize(null, syncStart);
+
+        verify(postProcessor).postProcessLoadFailure(
+                eq(Arrays.asList(PipelineEvent.ObjectType.PIPELINE, PipelineEvent.ObjectType.PIPELINE_CODE)),
+                eq(PIPELINE_ID), eq(syncStart), argThat(message -> message.contains("GitLab is not available")),
+                eq(false));
+        verify(elasticsearchClient, never()).sendRequests(anyString(), anyList());
+    }
+
+    @Test
+    void shouldCountFailedAttemptOfPipelineCodeOnlyAsCode() throws Exception {
+        final PipelineEvent codeEvent = new PipelineEvent();
+        codeEvent.setEventType(EventType.UPDATE);
+        codeEvent.setObjectType(PipelineEvent.ObjectType.PIPELINE_CODE);
+        codeEvent.setObjectId(PIPELINE_ID);
+        codeEvent.setCreatedDate(syncStart.minusMinutes(1));
+        when(eventDao.loadPipelineEventsByObjectType(PipelineEvent.ObjectType.PIPELINE_CODE, syncStart))
+                .thenReturn(Collections.singletonList(codeEvent));
+        when(codeHandler.processGitEvents(eq(PIPELINE_ID), anyList())).thenThrow(new EntityLoadException(
+                "PipelineLoader cannot load the entity 7", new IllegalStateException("Access is denied")));
+
+        synchronizer.synchronize(null, syncStart);
+
+        verify(postProcessor).postProcessLoadFailure(Collections.singletonList(PipelineEvent.ObjectType.PIPELINE_CODE),
+                PIPELINE_ID, syncStart, "PipelineLoader cannot load the entity 7", false);
     }
 
     private void mockPipelines(final Long... ids) throws EntityNotFoundException {

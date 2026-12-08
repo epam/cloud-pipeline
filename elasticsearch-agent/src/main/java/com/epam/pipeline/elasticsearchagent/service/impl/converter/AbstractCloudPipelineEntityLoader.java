@@ -15,6 +15,7 @@
  */
 package com.epam.pipeline.elasticsearchagent.service.impl.converter;
 
+import com.epam.pipeline.elasticsearchagent.exception.EntityLoadException;
 import com.epam.pipeline.elasticsearchagent.exception.EntityNotFoundException;
 import com.epam.pipeline.elasticsearchagent.model.EntityContainer;
 import com.epam.pipeline.elasticsearchagent.model.PermissionsContainer;
@@ -24,6 +25,7 @@ import com.epam.pipeline.entity.metadata.MetadataEntry;
 import com.epam.pipeline.entity.metadata.PipeConfValue;
 import com.epam.pipeline.entity.security.acl.AclClass;
 import com.epam.pipeline.entity.user.PipelineUser;
+import com.epam.pipeline.exception.PipelineResponseApiException;
 import com.epam.pipeline.exception.PipelineResponseException;
 import com.epam.pipeline.vo.EntityPermissionVO;
 import com.epam.pipeline.vo.EntityVO;
@@ -40,6 +42,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 @Getter
@@ -47,21 +50,44 @@ import java.util.stream.Stream;
 @RequiredArgsConstructor
 public abstract class AbstractCloudPipelineEntityLoader<T> implements EntityLoader<T> {
 
+    private static final String USER_NOT_FOUND = "User with identifier not found";
+    private static final String USER_ID_NOT_FOUND = "Failed to find user by id";
+
     private final CloudPipelineAPIClient apiClient;
 
+    /**
+     * @throws EntityNotFoundException if the API answers that the entity does not exist
+     * @throws EntityLoadException if the API fails for the entity in any other way: it answers with an error,
+     *                             with an unexpected HTTP status, or cannot be reached
+     */
     @Override
     public Optional<EntityContainer<T>> loadEntity(final Long id) throws EntityNotFoundException {
         try {
             return Optional.of(buildContainer(id));
         } catch (PipelineResponseException e) {
-            log.error(e.getMessage(), e);
             final String errorMessageWithId = buildNotFoundErrorMessage(id);
             log.debug("Expected error message: {}", errorMessageWithId);
-            if (e.getMessage().replaceAll("[^\\w\\s]", "").contains(errorMessageWithId)) {
+            if (e instanceof PipelineResponseApiException && isNotFound(e.getMessage(), errorMessageWithId)) {
                 throw new EntityNotFoundException(e);
             }
-            return Optional.empty();
+            log.error(e.getMessage(), e);
+            throw new EntityLoadException(String.format("%s cannot load the entity %d: %s",
+                    getClass().getSimpleName(), id, e.getMessage()), e);
         }
+    }
+
+    /**
+     * The API formats an ID with grouping (e.g. '1,234'), and quotes it, so both messages are compared without
+     * punctuation. The expected message shall start at a word: "17 was not found" is not "7 was not found".
+     */
+    private static boolean isNotFound(final String message, final String expected) {
+        return Pattern.compile("(?<!\\w)" + Pattern.quote(withoutPunctuation(expected)))
+                .matcher(withoutPunctuation(message))
+                .find();
+    }
+
+    private static String withoutPunctuation(final String message) {
+        return StringUtils.defaultString(message).replaceAll("[^\\w\\s]", "");
     }
 
     protected abstract T fetchEntity(Long id);
@@ -99,11 +125,34 @@ public abstract class AbstractCloudPipelineEntityLoader<T> implements EntityLoad
         return permissionsContainer;
     }
 
+    /**
+     * Loads the owner of an entity. If the API answers that the owner does not exist, e.g. a deleted user, or an
+     * all-digits user name that the API reads as an ID, the entity is indexed with the owner's name only. Any other
+     * error fails the entity.
+     */
     protected PipelineUser loadUser(final String username) {
         if (StringUtils.isBlank(username)) {
             return null;
         }
-        return apiClient.loadUserByName(username);
+        try {
+            return apiClient.loadUserByName(username);
+        } catch (PipelineResponseApiException e) {
+            if (!isUserNotFound(e)) {
+                throw e;
+            }
+            log.warn("Cannot load the owner {}, so the entity is indexed with the owner name only: {}",
+                    username, e.getMessage());
+            return new PipelineUser(username);
+        }
+    }
+
+    /**
+     * The answers of the API for a user that does not exist, e.g. a deleted one, and for an all-digits user name,
+     * which the API reads as an ID.
+     */
+    private static boolean isUserNotFound(final PipelineResponseApiException e) {
+        final String message = StringUtils.defaultString(e.getMessage());
+        return message.contains(USER_NOT_FOUND) || message.contains(USER_ID_NOT_FOUND);
     }
 
     protected Map<String, String> loadMetadata(final Long id,

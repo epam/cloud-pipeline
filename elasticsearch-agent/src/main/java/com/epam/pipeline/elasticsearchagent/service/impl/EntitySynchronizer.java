@@ -26,6 +26,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 
 import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.List;
 
 @RequiredArgsConstructor
@@ -68,7 +69,9 @@ public class EntitySynchronizer implements ElasticsearchSynchronizer {
             final String indexName = converter.buildIndexName();
             indexService.createIndexIfNotExist(indexName, indexMappingFile);
 
-            final List<DocWriteRequest> documentRequests = converter.convertEventsToRequest(mergeEvents, indexName);
+            final List<DocWriteRequest> documentRequests = converter.convertEventsToRequest(mergeEvents, indexName,
+                (id, error) -> bulkRequestSender.reportLoadFailure(Collections.singletonList(objectType), id, syncStart,
+                        error, fillsChunk(pipelineEvents, id)));
             if (CollectionUtils.isEmpty(documentRequests)) {
                 log.debug("No index requests created for {}", objectType);
                 return;
@@ -86,5 +89,14 @@ public class EntitySynchronizer implements ElasticsearchSynchronizer {
             log.error("An error during {} synchronization: {}", objectType, e.getMessage());
             log.error(e.getMessage(), e);
         }
+    }
+
+    /**
+     * Whether the events of an entity fill the whole chunk: then no other entity of the type is loaded while they
+     * stay.
+     */
+    private boolean fillsChunk(final List<PipelineEvent> events, final Long entityId) {
+        return chunkSize > 0 && events.size() >= chunkSize
+                && events.stream().allMatch(event -> entityId.equals(event.getObjectId()));
     }
 }
