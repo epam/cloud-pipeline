@@ -96,6 +96,8 @@
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#packer-gpu-node-images-for-amazon-linux-2023-the-610-and-later-nvidia-drivers-fail-to-install">Packer GPU node images for Amazon Linux 2023: the 610 and later Nvidia drivers fail to install</a>
     </li>
+    <li class="toctree-l3"><a class="reference internal" href="#5067-search-an-entity-that-fails-to-load-eg-a-tool-whose-owner-was-deleted-is-never-indexed">#5067 Search: an entity that fails to load, e.g. a tool whose owner was deleted, is never indexed</a>
+    </li>
         </ul>
     </li>
     </ul>
@@ -481,6 +483,7 @@
 <li><a href="#5039-search-a-run-that-cannot-be-indexed-stops-the-indexing-of-all-the-new-runs">#5039 Search: a run that cannot be indexed stops the indexing of all the new runs</a></li>
 <li><a href="#5049-search-the-index-preferences-have-no-defaults-and-the-azure-blob-files-are-not-found">#5049 Search: the index preferences have no defaults, and the Azure blob files are not found</a></li>
 <li><a href="#packer-gpu-node-images-for-amazon-linux-2023-the-610-and-later-nvidia-drivers-fail-to-install">Packer GPU node images for Amazon Linux 2023: the 610 and later Nvidia drivers fail to install</a></li>
+<li><a href="#5067-search-an-entity-that-fails-to-load-eg-a-tool-whose-owner-was-deleted-is-never-indexed">#5067 Search: an entity that fails to load, e.g. a tool whose owner was deleted, is never indexed</a></li>
 </ul>
 </li>
 </ul>
@@ -602,6 +605,24 @@ Now:</p>
 Now, for the 610 and later drivers, the <code>nvidia-driver-common</code> package is downloaded instead, which holds <code>libnvidia-cfg</code> since then. The drivers before 610, including the default <code>595.58.03</code>, get <code>libnvidia-cfg</code> as before.<br />
 <code>deploy/infra/aws/packer/README.md</code> now also shows how to create the archive for <code>nvidia_driver_url_prefix</code> (<code>--nvidia-driver-url-prefix</code>), e.g. an internal mirror. The 610 and later <code>nvidia-driver-common</code> packages enable <code>nvidia-powerd</code>, which is for notebook GPUs only, so the build disables it.<br />
 Please note: the image needs Fabric Manager, and the scripts install only the <code>nvidia-fabricmanager</code> package of the driver version. For the 620 drivers, Nvidia ships Fabric Manager as other packages (<code>nvidia-fabricmanager-direct</code> and <code>libnvidia-fmdrv</code>), so the 620 drivers are not supported.</p>
+<h3 id="5067-search-an-entity-that-fails-to-load-eg-a-tool-whose-owner-was-deleted-is-never-indexed">#5067 Search: an entity that fails to load, e.g. a tool whose owner was deleted, is never indexed</h3>
+<p><a href="https://github.com/epam/cloud-pipeline/issues/5067">#5067</a></p>
+<p>To index an entity, the search service (<code>cp-search</code>) loads it from the API, with its owner, metadata and permissions. Previously, if the API answered with an error, the service left the entity out, and kept its pending changes for the next cycle, where it failed again. So such an entity was never indexed, and its changes were never removed. This happened with:</p>
+<ul>
+<li>the tools and tool groups, and other entities, whose owner was deleted: the owner could not be loaded</li>
+<li>the tools whose image is no longer in the docker registry: the versions of the tool could not be loaded</li>
+<li>the runs of a deleted pipeline: the permissions of the pipeline could not be loaded</li>
+<li>the entities whose owner has a user name of digits only, e.g. <code>50082197</code>: the API reads such a name as a user ID, so the owner could not be loaded</li>
+</ul>
+<p>The same happened if the service could not reach the API.<br />
+Now:</p>
+<ul>
+<li>if the owner of an entity does not exist, the entity is indexed with the name of the owner only. This also covers an owner whose user name has digits only</li>
+<li>if the pipeline of a run was deleted, the run is indexed as visible to its owner only, as a run without a pipeline is</li>
+<li>if the image of a tool is no longer in its docker registry (404), the tool is indexed without versions</li>
+<li>if the API fails for an entity in any other way - it answers with another error, or cannot be reached - the cycle counts as failed for that entity. The service removes the pending changes of the entity, and logs an error with its type and ID, once it has failed in 3 cycles in a row (<code>CP_SEARCH_ENTITY_MAX_FAILED_ATTEMPTS</code>) and for at least 60 minutes since the first failure (<code>CP_SEARCH_ENTITY_LOAD_FAILED_MINUTES</code>). The API also answers with errors for every entity while its database, GitLab or a docker registry is down, so such an outage that is shorter than that removes nothing. Only if the pending changes of one entity fill the whole cycle of its type (<code>CP_SEARCH_CHUNK_SIZE</code>), so that no other entity of the type is indexed, are they removed after the 3 cycles, without waiting. If the pending changes of several such entities fill it together, the other entities of the type wait until these are removed, at most for the 60 minutes. The entity is indexed again at its next change</li>
+<li>if the API answers that a pipeline or a run configuration no longer exists, the service removes it from the search, with the code of a pipeline. Previously, it did not recognize this answer for them, so it failed for them at each cycle</li>
+</ul>
               
             </div>
           </div><footer>
