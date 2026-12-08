@@ -13,10 +13,30 @@ if [ ! -d "$CLOUD_DATA_PATH" ]; then
   exit 1
 fi
 
+CLOUD_DATA_PATH="$(cd "$(dirname "$CLOUD_DATA_PATH")" && pwd)/$(basename "$CLOUD_DATA_PATH")"
+
 echo "Starting cloud data signing for MacOS"
+
+# The certificate, the notarization key and the keychain are removed however the script ends
+_SIGN_WORK_DIR="$(mktemp -d)"
+_KEYCHAIN_CREATED=""
+_DEFAULT_KEYCHAIN="$(security default-keychain -d user | sed -e 's/^ *"//' -e 's/" *$//')"
+function cleanup() {
+  echo "Cleanup..."
+  if [ -n "$_KEYCHAIN_CREATED" ]; then
+    if [ -n "$_DEFAULT_KEYCHAIN" ]; then
+      security default-keychain -d user -s "$_DEFAULT_KEYCHAIN" || true
+    fi
+    security delete-keychain "$MAC_SIGN_KEYCHAIN" || true
+  fi
+  rm -rf "$_SIGN_WORK_DIR"
+}
+trap cleanup EXIT
+cd "$_SIGN_WORK_DIR"
 
 echo "Creating keychain..."
 security create-keychain -p "$MAC_SIGN_KEYCHAIN_PASSWORD" "$MAC_SIGN_KEYCHAIN"
+_KEYCHAIN_CREATED="true"
 security default-keychain -s "$MAC_SIGN_KEYCHAIN"
 security unlock-keychain -p "$MAC_SIGN_KEYCHAIN_PASSWORD" "$MAC_SIGN_KEYCHAIN"
 security set-keychain-settings -t 3600 -u "$MAC_SIGN_KEYCHAIN"
@@ -70,11 +90,7 @@ xcrun notarytool submit cloud-data.zip \
   --team-id "$MAC_SIGN_TEAM_ID" \
   --wait
 
-echo "Cleanup..."
-security delete-keychain "$MAC_SIGN_KEYCHAIN"
-rm -f entitlements.plist
-rm -f cert.p12
-rm -f pipe-cli.zip
-rm -f AuthKey.p8
+echo "Stapling the notarization ticket..."
+xcrun stapler staple "$CLOUD_DATA_PATH"
 
-echo "Signing for pipe-cli completed"
+echo "Signing for cloud data completed"
