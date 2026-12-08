@@ -279,6 +279,9 @@ public class ToolManagerVersionDeleteUnitTest {
         toolManager.deleteToolVersion(REGISTRY_PATH, IMAGE, VERSION, ToolVersionDeletionMode.DIGEST);
 
         verify(toolDao).updateDefaultVersion(TOOL_ID, null);
+        // the registry removes the default tag along with the manifest, so it is not left in the database
+        verifyVersionIsDeletedFromDatabase(VERSION);
+        verifyVersionIsDeletedFromDatabase(SHARING_VERSION);
     }
 
     @Test

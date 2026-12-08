@@ -51,8 +51,11 @@ import java.util.List;
 import static com.epam.pipeline.test.creator.CommonCreatorConstants.ID;
 import static com.epam.pipeline.test.creator.CommonCreatorConstants.TEST_STRING;
 import static com.epam.pipeline.test.creator.CommonCreatorConstants.TEST_STRING_LIST;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -259,6 +262,22 @@ public class ToolControllerTest extends AbstractControllerTest {
         verify(mockToolApiService)
                 .deleteToolVersion(TEST_STRING, TEST_STRING, TEST_STRING, ToolVersionDeletionMode.TAG);
         assertResponse(mvcResult, tool, DockerCreatorUtils.TOOL_INSTANCE_TYPE);
+    }
+
+    @Test
+    @WithMockUser
+    public void shouldDeleteWholeToolWhateverDeletionModeIsRequested() {
+        final MultiValueMap<String, String> params = new LinkedMultiValueMap<>();
+        params.add(REGISTRY, TEST_STRING);
+        params.add(IMAGE, TEST_STRING);
+        params.add(MODE, ToolVersionDeletionMode.TAG.name());
+        doReturn(tool).when(mockToolApiService).delete(TEST_STRING, TEST_STRING, false);
+
+        performRequest(delete(DELETE_TOOL_URL).params(params));
+
+        verify(mockToolApiService).delete(TEST_STRING, TEST_STRING, false);
+        verify(mockToolApiService, never()).deleteToolVersion(anyString(), anyString(), anyString(),
+                any(ToolVersionDeletionMode.class));
     }
 
     @Test

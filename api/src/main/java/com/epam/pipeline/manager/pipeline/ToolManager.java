@@ -569,9 +569,12 @@ public class ToolManager implements SecuredEntityManager {
         final boolean tagOnly = mode == ToolVersionDeletionMode.TAG;
         // the digests are compared before the deletion removes them from the database
         final boolean sharesDefaultVersionManifest = !tagOnly && isDefaultVersionDeletedWith(tool, version);
+        // a default version, that shares the manifest by the recorded digests, is deleted along with it,
+        // even if a registry fails to report it as a sharing tag
         final List<String> deletedVersions = tagOnly
                 ? deleteToolTagFromRegistry(tool, version)
-                : deleteToolVersionFromRegistry(tool, version);
+                : deleteToolVersionFromRegistry(tool, version, sharesDefaultVersionManifest
+                        ? tool.getDefaultVersion() : null);
         deletedVersions.forEach(deletedVersion -> {
             deleteToolVersionScan(tool.getId(), deletedVersion);
             toolVersionManager.deleteToolVersion(tool.getId(), deletedVersion);
@@ -618,9 +621,11 @@ public class ToolManager implements SecuredEntityManager {
      * is the only way to detect a tag, that a registry has not removed along with its manifest, but it may lag
      * behind the deletion, and a lagging listing must not turn a successful deletion into a failure.
      *
+     * @param knownSharingTag a tag, that is known to share the manifest, even if a registry does not report it
      * @return the deleted tag followed by the other tags, that a registry removes together with the manifest
      */
-    private List<String> deleteToolVersionFromRegistry(final Tool tool, final String version) {
+    private List<String> deleteToolVersionFromRegistry(final Tool tool, final String version,
+                                                       final String knownSharingTag) {
         final DockerRegistry dockerRegistry = dockerRegistryManager.load(tool.getRegistryId());
         final String image = tool.getImage();
         final List<String> sharingTags = dockerRegistryManager.findTagsSharingManifest(
@@ -633,6 +638,9 @@ public class ToolManager implements SecuredEntityManager {
         final List<String> deletedVersions = new ArrayList<>();
         deletedVersions.add(version);
         deletedVersions.addAll(sharingTags);
+        if (StringUtils.hasText(knownSharingTag) && !deletedVersions.contains(knownSharingTag)) {
+            deletedVersions.add(knownSharingTag);
+        }
         final List<String> listedTags = dockerRegistryManager.findImageTags(dockerRegistry, image);
         deletedVersions.stream()
                 .filter(listedTags::contains)
@@ -648,6 +656,11 @@ public class ToolManager implements SecuredEntityManager {
 
     /**
      * Removes only a tool version (a tag) from a docker registry, the manifest it points to is kept.
+     *
+     * The tag is repointed to the same empty manifest list as any other removed tag, and that list is deleted,
+     * see {@link DockerRegistryManager#untagImage(DockerRegistry, String, String)}. So two tags of the same image,
+     * removed at the same time, may be removed by one deletion: the other one then fails, and its version is kept
+     * in the database, while the registry no longer lists it.
      *
      * @return the removed tag
      */

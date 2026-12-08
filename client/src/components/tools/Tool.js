@@ -360,7 +360,11 @@ export default class Tool extends localization.LocalizedReactComponent {
   };
 
   deleteToolVersion = async (version, mode, sharingVersions = []) => {
-    if (version && !versionDeletionAllowed(mode, sharingVersions, this.versionsCount)) {
+    if (
+      version &&
+      this.props.versions.loaded &&
+      !versionDeletionAllowed(mode, sharingVersions, this.versionsCount)
+    ) {
       message.warning(
         this.isLastVersion
           ? 'It is unable to delete the only version of the tool'

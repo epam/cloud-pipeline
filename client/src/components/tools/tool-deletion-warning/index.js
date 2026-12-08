@@ -505,5 +505,4 @@ function deleteToolConfirm (
   });
 }
 
-export {ToolDeletionWarning};
 export default deleteToolConfirm;
