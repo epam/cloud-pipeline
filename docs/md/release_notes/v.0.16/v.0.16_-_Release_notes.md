@@ -66,6 +66,7 @@
 - [Run prices are billed per status period](#run-prices-are-billed-per-status-period)
 - [EDGE moved to nginx 1.31](#edge-moved-to-nginx-131)
 - [Tool version deletion: the tag only or the whole image](#tool-version-deletion-the-tag-only-or-the-whole-image)
+- [Service endpoints accept the `Authorization: Bearer` header](#service-endpoints-accept-the-authorization-bearer-header)
 - [Kubelet metrics collector in place of heapster](#kubelet-metrics-collector-in-place-of-heapster)
 - [Cloud Data application update and Cloud Data CLI](#cloud-data-application-update-and-cloud-data-cli)
 
@@ -1197,6 +1198,14 @@ When a version shares its image with other versions, the GUI confirmation dialog
 The new `pipe delete-tool` command deletes a tool version from the CLI. It deletes only the tag by default, and the image with `--mode digest`. Also, `pipe view-tools` now shows the digest of a tool version. For more details see [here](../../manual/14_CLI/14.8._View_tools_definitions_via_CLI.md#delete-a-tool-version).
 
 The `DELETE /tool/delete` API method has a new `mode` parameter: `TAG` or `DIGEST`. Without it, a version is deleted by `DIGEST`, as before.
+
+## Service endpoints accept the `Authorization: Bearer` header
+
+Previously, the edge took the access token for a run's service endpoint only from the `bearer` cookie or from a header named `bearer`. A request with the standard `Authorization: Bearer <token>` header was treated as having no token and redirected to the sign-in page. So MCP clients, SDKs and gateways (e.g. AWS Bedrock AgentCore Gateway), which send the token that way, could not call an endpoint.
+
+Now the edge also takes the token from `Authorization: Bearer <token>`, after the `bearer` cookie and the `bearer` header, which work as before. The token is checked the same way as the others: an invalid token, or the token of a user the run is not shared with, gets `401`. No `bearer` cookie is set from the header, and the header is passed on to the service as it is.  
+Also, in the maintenance mode, the edge no longer writes the token of an `Authorization: Bearer` header to its log.  
+For more details see [15.1. Starting an Interactive application](../../manual/15_Interactive_services/15.1._Starting_an_Interactive_application.md#calling-a-service-from-a-script-or-an-api-client).
 
 ***
 
