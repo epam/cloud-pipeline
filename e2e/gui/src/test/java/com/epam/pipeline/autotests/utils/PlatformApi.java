@@ -20,8 +20,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
-import java.util.Iterator;
-import java.util.Map;
 import java.util.Optional;
 
 import static java.lang.String.format;
@@ -85,20 +83,5 @@ public final class PlatformApi {
         } catch (IOException e) {
             return Optional.empty();
         }
-    }
-
-    /**
-     * The address the notifier sends the emails of a user (as the API returns the user) to: the "email" attribute, in
-     * any case.
-     */
-    public static Optional<String> email(final JsonNode user) {
-        final Iterator<Map.Entry<String, JsonNode>> attributes = user.path("attributes").fields();
-        while (attributes.hasNext()) {
-            final Map.Entry<String, JsonNode> attribute = attributes.next();
-            if (attribute.getKey().equalsIgnoreCase("email") && !attribute.getValue().asText().trim().isEmpty()) {
-                return Optional.of(attribute.getValue().asText().trim());
-            }
-        }
-        return Optional.empty();
     }
 }

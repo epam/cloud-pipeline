@@ -15,10 +15,10 @@
  */
 package com.epam.pipeline.autotests.utils;
 
-import com.codeborne.selenide.Selenide;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import javax.net.ssl.SSLException;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -36,9 +36,11 @@ import static java.lang.String.format;
 /**
  * Calls the Docker Registry API v2 of the platform registry {@link C#DEFAULT_REGISTRY_IP}, as the admin of the tests.
  *
- * The registry token is issued by the API ({@code dockerRegistry/oauth}) for a JWT of {@link C#LOGIN}, which the API
- * issues to the session of the GUI tab, so the tab must show a platform page, as for {@link PlatformApi}. The registry
- * itself is called from the tests JVM: it sends no CORS headers to the GUI tab.
+ * A JWT of {@link C#LOGIN} is issued by the API to the session of the GUI tab, so the tab must show a platform page,
+ * as for {@link PlatformApi}. The registry token ({@code dockerRegistry/oauth}) and the registry itself are called
+ * from the tests JVM: the registry sends no CORS headers to the GUI tab, and a browser extension, that authenticates
+ * the GUI tab, may replace the authorization header of the token request. So the JVM must reach both the API and the
+ * registry, and trust their certificates.
  */
 public final class RegistryApi {
 
@@ -48,6 +50,8 @@ public final class RegistryApi {
     private static final String ACCEPTED_MANIFESTS = MANIFEST_V2 + "," + OCI_MANIFEST;
     private static final int JWT_EXPIRATION_SECONDS = 900;
     private static final int TIMEOUT_MILLIS = 60_000;
+    private static final String BEARER = "Bearer ";
+    private static final String BASIC = "Basic ";
 
     private RegistryApi() {
     }
@@ -66,7 +70,7 @@ public final class RegistryApi {
         final String sourceTag = source.substring(source.lastIndexOf(':') + 1);
         final String token = token(format("repository:%s:pull", sourceRepository),
                 format("repository:%s:pull,push", repository));
-        final Response manifest = request("GET", format("%s/manifests/%s", sourceRepository, sourceTag), token,
+        final Response manifest = registry("GET", format("%s/manifests/%s", sourceRepository, sourceTag), token,
                 ACCEPTED_MANIFESTS, null, null);
         manifest.expect(200);
         final JsonNode body = manifest.json();
@@ -74,10 +78,10 @@ public final class RegistryApi {
         blobs.add(body.path("config").path("digest").asText());
         body.path("layers").forEach(layer -> blobs.add(layer.path("digest").asText()));
         for (final String blob : blobs) {
-            request("POST", format("%s/blobs/uploads/?mount=%s&from=%s", repository, blob, sourceRepository),
+            registry("POST", format("%s/blobs/uploads/?mount=%s&from=%s", repository, blob, sourceRepository),
                     token, null, null, new byte[0]).expect(201);
         }
-        request("PUT", format("%s/manifests/%s", repository, tag), token, null, manifest.contentType, manifest.body)
+        registry("PUT", format("%s/manifests/%s", repository, tag), token, null, manifest.contentType, manifest.body)
                 .expect(201);
     }
 
@@ -86,7 +90,7 @@ public final class RegistryApi {
      * a repository of a registered tool, so the repository must be the image of a tool.
      */
     public static List<String> tags(final String repository) {
-        final Response response = request("GET", format("%s/tags/list", repository),
+        final Response response = registry("GET", format("%s/tags/list", repository),
                 token(format("repository:%s:pull", repository)), null, null, null);
         final List<String> tags = new ArrayList<>();
         if (response.status == 404) {
@@ -112,34 +116,31 @@ public final class RegistryApi {
         for (final String requested : scopes) {
             url.append("&scope=").append(encode(requested));
         }
-        final Object response = Selenide.executeAsyncJavaScript(
-                "const done = arguments[arguments.length - 1];"
-                        + "fetch(arguments[0], {headers: {'Authorization': 'Basic ' + arguments[1]}})"
-                        + ".then(r => r.text()).then(done, e => done('fetch failed: ' + e));",
-                url.toString(), basic);
-        try {
-            final JsonNode json = JSON.readTree(String.valueOf(response));
-            final String token = json.path("token").asText();
-            if (token.isEmpty()) {
-                throw new IllegalStateException(format("No registry token for the scope %s: %s", scope,
-                        json.path("message").asText(String.valueOf(response))));
-            }
-            return token;
-        } catch (IOException e) {
-            throw new IllegalStateException(format("No registry token for the scope %s", scope), e);
+        final Response response = send("GET", url.toString(), BASIC + basic, null, null, null);
+        final JsonNode json = response.json();
+        final String token = json.path("token").asText();
+        if (token.isEmpty()) {
+            throw new IllegalStateException(format("No registry token for the scope %s: %s", scope,
+                    json.path("message").asText(new String(response.body, StandardCharsets.UTF_8))));
         }
+        return token;
     }
 
-    private static Response request(final String method, final String path, final String token, final String accept,
-                                    final String contentType, final byte[] body) {
-        final String url = format("https://%s/v2/%s", C.DEFAULT_REGISTRY_IP, path);
+    private static Response registry(final String method, final String path, final String token,
+                                     final String accept, final String contentType, final byte[] body) {
+        return send(method, format("https://%s/v2/%s", C.DEFAULT_REGISTRY_IP, path), BEARER + token, accept,
+                contentType, body);
+    }
+
+    private static Response send(final String method, final String url, final String authorization,
+                                 final String accept, final String contentType, final byte[] body) {
         try {
             final HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
             connection.setRequestMethod(method);
             connection.setConnectTimeout(TIMEOUT_MILLIS);
             connection.setReadTimeout(TIMEOUT_MILLIS);
             connection.setInstanceFollowRedirects(false);
-            connection.setRequestProperty("Authorization", "Bearer " + token);
+            connection.setRequestProperty("Authorization", authorization);
             if (accept != null) {
                 connection.setRequestProperty("Accept", accept);
             }
@@ -156,6 +157,9 @@ public final class RegistryApi {
             final int status = connection.getResponseCode();
             final InputStream stream = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
             return new Response(method + " " + url, status, connection.getContentType(), read(stream));
+        } catch (SSLException e) {
+            throw new IllegalStateException(format("%s %s: the JVM of the tests does not trust the certificate, add "
+                    + "its CA to the trust store of the JDK the tests run with: %s", method, url, e.getMessage()), e);
         } catch (IOException e) {
             throw new IllegalStateException(format("%s %s: %s", method, url, e.getMessage()), e);
         }

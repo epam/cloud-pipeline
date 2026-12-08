@@ -48,6 +48,10 @@ import static org.testng.Assert.assertTrue;
  * the images of {@link C#TOOL_WITHOUT_DEFAULT_SETTINGS} and {@link C#TESTING_TOOL_NAME}, so several tags of a tool
  * point to one image. The registry notifies the API of each tag, which registers the tool and records the digests
  * the GUI compares. The images themselves are not changed: only their blobs are mounted into the new repositories.
+ *
+ * The test needs more than the GUI: the JVM of the tests calls the API and the registry, and the two tools of the
+ * configuration shall be registered images of the default tool group with a {@code latest} tag each, of different
+ * digests (see e2e/gui/README.md).
  */
 public class ToolVersionDeletionModeTest extends AbstractBfxPipelineTest implements Navigation {
 
@@ -72,6 +76,10 @@ public class ToolVersionDeletionModeTest extends AbstractBfxPipelineTest impleme
     @BeforeClass
     public void createTools() {
         open(C.ROOT_ADDRESS);
+        for (final String source : asList(C.TOOL_WITHOUT_DEFAULT_SETTINGS, C.TESTING_TOOL_NAME)) {
+            assertTrue(findTool(source).isPresent(), format("The tool %s of the configuration, whose image the test "
+                    + "copies, is not registered in %s", source, C.DEFAULT_REGISTRY_IP));
+        }
         // a tool a previous run left behind, e.g. an interrupted one, is deleted with its tags
         deleteTools();
         createTool(tagTool, asList(SHARED_1, SHARED_2, SHARED_3));
