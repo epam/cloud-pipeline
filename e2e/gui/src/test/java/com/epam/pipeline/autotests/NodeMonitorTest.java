@@ -20,7 +20,6 @@ import com.epam.pipeline.autotests.ao.LogAO;
 import com.epam.pipeline.autotests.ao.NodeMonitorAO;
 import com.epam.pipeline.autotests.ao.NodeMonitorAO.DiskUsage;
 import com.epam.pipeline.autotests.ao.PipelineRunFormAO;
-import com.epam.pipeline.autotests.ao.RunsMenuAO;
 import com.epam.pipeline.autotests.ao.ShellAO;
 import com.epam.pipeline.autotests.ao.ToolTab;
 import com.epam.pipeline.autotests.mixins.Authorization;
@@ -47,7 +46,6 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import static com.codeborne.selenide.Selenide.$;
 import static com.codeborne.selenide.Selenide.open;
 import static com.epam.pipeline.autotests.ao.NodeMonitorAO.COMMON_RANGE;
 import static com.epam.pipeline.autotests.ao.NodeMonitorAO.CPU;
@@ -122,7 +120,6 @@ public class NodeMonitorTest extends AbstractSeveralPipelineRunningTest implemen
     private static final double RX_SHARE = 0.5;
     private static final int METRICS_DELAY_SECONDS = 150;
     private static final long FILL_TIMEOUT_MS = 15 * 60 * 1000;
-    private static final long STOP_TIMEOUT_MS = 5 * 60 * 1000;
     // How far the live update may move the start of the range on, between the opening of the monitor and the check
     private static final long LIVE_START_SHIFT_MINUTES = 2;
     // A File System bar shows the average of the last interval of the range: the range read after a write starts
@@ -332,7 +329,7 @@ public class NodeMonitorTest extends AbstractSeveralPipelineRunningTest implemen
         // a finished run: the monitor of its MONITOR link ends at the end of the run
         open(C.ROOT_ADDRESS);
         runsMenu().stopRun(runId);
-        final LogAO stopped = completedRunPage(runId).waitForCompletion();
+        final LogAO stopped = stoppedRunPage(runId).waitForCompletion();
         final MonitorLink stoppedLink = MonitorLink.of(stopped.monitorLink().getAttribute("href"));
         assertNotNull(stoppedLink.to, format("The MONITOR link of the stopped run has no end: %s", stoppedLink.href));
         assertFixedEnd(stopped.openMonitor(), local(stoppedLink.to));
@@ -467,22 +464,12 @@ public class NodeMonitorTest extends AbstractSeveralPipelineRunningTest implemen
     }
 
     /**
-     * The page of a stopped run, from the Completed runs tab, where the run is listed once it has stopped
+     * The page of a stopped run, from the runs tab that lists the STOPPED runs: a deployment configures the tabs
+     * (ui.runs.filters), so that is not always "Completed Runs"
      */
-    private LogAO completedRunPage(final String runId) {
-        final long deadline = System.currentTimeMillis() + STOP_TIMEOUT_MS;
-        while (true) {
-            open(C.ROOT_ADDRESS);
-            runsMenu().completedRuns();
-            if ($("#run-" + runId + "-logs-button").exists()) {
-                return new RunsMenuAO().showLog(runId);
-            }
-            if (System.currentTimeMillis() > deadline) {
-                fail(format("The run %s is not listed in the Completed runs %d s after it was stopped", runId,
-                        STOP_TIMEOUT_MS / 1000));
-            }
-            Selenide.sleep(10_000);
-        }
+    private LogAO stoppedRunPage(final String runId) {
+        open(C.ROOT_ADDRESS);
+        return runsMenu().runsTabWithStatus(runId, "STOPPED").showLog(runId);
     }
 
     private static String prompt(final String runId) {
