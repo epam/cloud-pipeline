@@ -24,14 +24,9 @@ import {
 } from './edit-hot-node-pool/helpers';
 import styles from './delete-pool-modal.css';
 
-// A capacity-reservation (future dated) pool whose reservation has not reached a
-// safe-to-delete status - see `needsForceToDeletePool` - still holds, or may still hold,
-// capacity with the cloud provider: deleting the pool gives that reservation up too, and
-// the provider may still charge for it. The backend refuses that implicit cancellation
-// unless the caller forces it, so this modal collects the same consent before it tries -
-// for an admin exactly as much as for the pool's own `ROLE_NODE_POOL_MANAGER` owner;
-// neither role waives the disclaimer. A `Default` pool, which is never a capacity
-// reservation, never shows one.
+// Deleting a reservation pool gives up its reservation, which the backend refuses unless the
+// caller forces it - and for a purchased ML Block it refuses even then
+// (`CapacityReservationService.cancel`).
 class DeletePoolModal extends React.Component {
   state = {
     force: false

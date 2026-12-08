@@ -167,7 +167,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Data_storages</b> (163 tests, 86 automated)</summary>
+<summary><b>Data_storages</b> (177 tests, 86 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
@@ -255,6 +255,8 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**4570_15**](Data_storages/4570/4570_15.md) | Remove deletes only the selected items the user may write to | |
 | [**4570_16**](Data_storages/4570/4570_16.md) | Generate URL creates URLs only for the files that can be downloaded | |
 | [**4570_17**](Data_storages/4570/4570_17.md) | Restore is not offered for a selected folder the user may only read | |
+| [**4865_1**](Data_storages/4865/4865_1.md) | Controls row and column header stay visible while scrolling the storage content |  |
+| [**4865_2**](Data_storages/4865/4865_2.md) | [MANUAL] An item focused by keyboard is not hidden under the sticky rows |  |
 | [**EPMCMBIBPC-2274**](Data_storages/NFS_mount/EPMCMBIBPC-2274.md) | Validation of NFS storage creation | :white_check_mark: |
 | [**EPMCMBIBPC-2275**](Data_storages/NFS_mount/EPMCMBIBPC-2275.md) | Create existing NFS mount (negative), validation | :white_check_mark: |
 | [**EPMCMBIBPC-2276**](Data_storages/NFS_mount/EPMCMBIBPC-2276.md) | Create folder/file in NFS mount, validation | :white_check_mark: |
@@ -301,39 +303,54 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**EPMCMBIBPC-1283**](Data_storages/Version_control/EPMCMBIBPC-1283.md) | [MANUAL] Validation of hard deletion files with common keys |  |
 | [**EPMCMBIBPC-1502**](Data_storages/Version_control/EPMCMBIBPC-1502.md) | Deleting bucket after the disable of versioning | :white_check_mark: |
 | [**EPMCMBIBPC-1540**](Data_storages/Version_control/EPMCMBIBPC-1540.md) | Delete one of sibling files | :white_check_mark: |
-| [**EPMCMBIBPC-813**](Data_storages/Version_control/EPMCMBIBPC-813.md) | Validation of "Show files versions" behavior | :white_check_mark: |
-| [**EPMCMBIBPC-815**](Data_storages/Version_control/EPMCMBIBPC-815.md) | Delete file by non admin user | :white_check_mark: |
-| [**EPMCMBIBPC-816**](Data_storages/Version_control/EPMCMBIBPC-816.md) | Restore file validation | :white_check_mark: |
-| [**EPMCMBIBPC-820**](Data_storages/Version_control/EPMCMBIBPC-820.md) | Check versions if user update file | :white_check_mark: |
-| [**EPMCMBIBPC-841**](Data_storages/Version_control/EPMCMBIBPC-841.md) | Delete file that has delete marker | :white_check_mark: |
-| [**EPMCMBIBPC-842**](Data_storages/Version_control/EPMCMBIBPC-842.md) | Delete empty folder validation | :white_check_mark: |
-| [**EPMCMBIBPC-844**](Data_storages/Version_control/EPMCMBIBPC-844.md) | Mark for deletion not empty folder | :white_check_mark: |
-| [**EPMCMBIBPC-845**](Data_storages/Version_control/EPMCMBIBPC-845.md) | Delete not empty folder | :white_check_mark: |
-| [**EPMCMBIBPC-854**](Data_storages/Version_control/EPMCMBIBPC-854.md) | Read permission test for bucket that have enabled versioning | :white_check_mark: |
-| [**EPMCMBIBPC-855**](Data_storages/Version_control/EPMCMBIBPC-855.md) | Edit permission test for bucket that have enabled versioning | :white_check_mark: |
-| [**EPMCMBIBPC-877**](Data_storages/Version_control/EPMCMBIBPC-877.md) | [MANUAL] Validation of mark for deletion file |  |
-| [**EPMCMBIBPC-881**](Data_storages/Version_control/EPMCMBIBPC-881.md) | [MANUAL] Validation of restore marked for deletion file |  |
-| [**EPMCMBIBPC-882**](Data_storages/Version_control/EPMCMBIBPC-882.md) | [MANUAL] Validation of file versions |  |
-| [**EPMCMBIBPC-883**](Data_storages/Version_control/EPMCMBIBPC-883.md) | [MANUAL] Validation of restore specified version |  |
-| [**EPMCMBIBPC-884**](Data_storages/Version_control/EPMCMBIBPC-884.md) | [MANUAL] Validation hard deletion file |  |
-| [**EPMCMBIBPC-885**](Data_storages/Version_control/EPMCMBIBPC-885.md) | [MANUAL] Validation of mark for deletion non-empty folder |  |
-| [**EPMCMBIBPC-886**](Data_storages/Version_control/EPMCMBIBPC-886.md) | [MANUAL] Validation of restore marked for deletion non-empty folder |  |
-| [**EPMCMBIBPC-887**](Data_storages/Version_control/EPMCMBIBPC-887.md) | [MANUAL] Validation hard deletion non-empty folder |  |
-| [**EPMCMBIBPC-888**](Data_storages/Version_control/EPMCMBIBPC-888.md) | Restore specified file version validation | :white_check_mark: |
-| [**EPMCMBIBPC-889**](Data_storages/Version_control/EPMCMBIBPC-889.md) | [MANUAL] Validation of mark for deletion file for non-admin user |  |
-| [**EPMCMBIBPC-890**](Data_storages/Version_control/EPMCMBIBPC-890.md) | [MANUAL] Validation of mark for deletion non-empty folder for non-admin user |  |
-| [**EPMCMBIBPC-891**](Data_storages/Version_control/EPMCMBIBPC-891.md) | [MANUAL] [Negative] Validation of file versions for non-admin and non-owner user |  |
-| [**EPMCMBIBPC-892**](Data_storages/Version_control/EPMCMBIBPC-892.md) | [MANUAL] [Negative] Validation hard deletion file for non-admin and non-owner user |  |
-| [**EPMCMBIBPC-893**](Data_storages/Version_control/EPMCMBIBPC-893.md) | [MANUAL] [Negative] Validation of restore marked for deletion non-empty folder for non-admin and non-owner user |  |
-| [**EPMCMBIBPC-894**](Data_storages/Version_control/EPMCMBIBPC-894.md) | [MANUAL] [Negative] Validation of restore marked for deletion file for non admin and non-owner user |  |
-| [**EPMCMBIBPC-895**](Data_storages/Version_control/EPMCMBIBPC-895.md) | [MANUAL] [Negative] Validation hard deletion non-empty folder for non-admin and non-owner user |  |
-| [**EPMCMBIBPC-945**](Data_storages/Version_control/EPMCMBIBPC-945.md) | [MANUAL] [Negative] Try to mark for delete unexisting file |  |
-| [**EPMCMBIBPC-946**](Data_storages/Version_control/EPMCMBIBPC-946.md) | [MANUAL] [Negative] Try to hard delete unexisting file |  |
-| [**EPMCMBIBPC-947**](Data_storages/Version_control/EPMCMBIBPC-947.md) | [MANUAL] [Negative] Try to restore unexciting file version |  |
-| [**EPMCMBIBPC-948**](Data_storages/Version_control/EPMCMBIBPC-948.md) | [MANUAL] [Negative] Try to restore not removed file |  |
-| [**EPMCMBIBPC-949**](Data_storages/Version_control/EPMCMBIBPC-949.md) | [MANUAL] [Negative] Try to restore latest version of file |  |
-| [**EPMCMBIBPC-993**](Data_storages/Version_control/EPMCMBIBPC-993.md) | [MANUAL] Validation of hard deletion of marked for delete file |  |
-| [**EPMCMBIBPC-998**](Data_storages/Version_control/EPMCMBIBPC-998.md) | [MANUAL] Validation of hard deletion of marked for non-empty folder |  |
+| [**EPMCMBIBPC-813**](Data_storages/Version_control/EPMCMBIBPC-813.md)   | Validation of "Show files versions" behavior | :white_check_mark: |
+| [**EPMCMBIBPC-815**](Data_storages/Version_control/EPMCMBIBPC-815.md)   | Delete file by non admin user | :white_check_mark: |
+| [**EPMCMBIBPC-816**](Data_storages/Version_control/EPMCMBIBPC-816.md)   | Restore file validation | :white_check_mark: |
+| [**EPMCMBIBPC-820**](Data_storages/Version_control/EPMCMBIBPC-820.md)   | Check versions if user update file | :white_check_mark: |
+| [**EPMCMBIBPC-841**](Data_storages/Version_control/EPMCMBIBPC-841.md)   | Delete file that has delete marker | :white_check_mark: |
+| [**EPMCMBIBPC-842**](Data_storages/Version_control/EPMCMBIBPC-842.md)   | Delete empty folder validation | :white_check_mark: |
+| [**EPMCMBIBPC-844**](Data_storages/Version_control/EPMCMBIBPC-844.md)   | Mark for deletion not empty folder | :white_check_mark: |
+| [**EPMCMBIBPC-845**](Data_storages/Version_control/EPMCMBIBPC-845.md)   | Delete not empty folder | :white_check_mark: |
+| [**EPMCMBIBPC-854**](Data_storages/Version_control/EPMCMBIBPC-854.md)   | Read permission test for bucket that have enabled versioning | :white_check_mark: |
+| [**EPMCMBIBPC-855**](Data_storages/Version_control/EPMCMBIBPC-855.md)   | Edit permission test for bucket that have enabled versioning | :white_check_mark: |
+| [**EPMCMBIBPC-877**](Data_storages/Version_control/EPMCMBIBPC-877.md)   | [MANUAL] Validation of mark for deletion file |  |
+| [**EPMCMBIBPC-881**](Data_storages/Version_control/EPMCMBIBPC-881.md)   | [MANUAL] Validation of restore marked for deletion file |  |
+| [**EPMCMBIBPC-882**](Data_storages/Version_control/EPMCMBIBPC-882.md)   | [MANUAL] Validation of file versions |  |
+| [**EPMCMBIBPC-883**](Data_storages/Version_control/EPMCMBIBPC-883.md)   | [MANUAL] Validation of restore specified version |  |
+| [**EPMCMBIBPC-884**](Data_storages/Version_control/EPMCMBIBPC-884.md)   | [MANUAL] Validation hard deletion file |  |
+| [**EPMCMBIBPC-885**](Data_storages/Version_control/EPMCMBIBPC-885.md)   | [MANUAL] Validation of mark for deletion non-empty folder |  |
+| [**EPMCMBIBPC-886**](Data_storages/Version_control/EPMCMBIBPC-886.md)   | [MANUAL] Validation of restore marked for deletion non-empty folder |  |
+| [**EPMCMBIBPC-887**](Data_storages/Version_control/EPMCMBIBPC-887.md)   | [MANUAL] Validation hard deletion non-empty folder |  |
+| [**EPMCMBIBPC-888**](Data_storages/Version_control/EPMCMBIBPC-888.md)   | Restore specified file version validation | :white_check_mark: |
+| [**EPMCMBIBPC-889**](Data_storages/Version_control/EPMCMBIBPC-889.md)   | [MANUAL] Validation of mark for deletion file for non-admin user |  |
+| [**EPMCMBIBPC-890**](Data_storages/Version_control/EPMCMBIBPC-890.md)   | [MANUAL] Validation of mark for deletion non-empty folder for non-admin user |  |
+| [**EPMCMBIBPC-891**](Data_storages/Version_control/EPMCMBIBPC-891.md)   | [MANUAL] [Negative] Validation of file versions for non-admin and non-owner user |  |
+| [**EPMCMBIBPC-892**](Data_storages/Version_control/EPMCMBIBPC-892.md)   | [MANUAL] [Negative] Validation hard deletion file for non-admin and non-owner user |  |
+| [**EPMCMBIBPC-893**](Data_storages/Version_control/EPMCMBIBPC-893.md)   | [MANUAL] [Negative] Validation of restore marked for deletion non-empty folder for non-admin and non-owner user |  |
+| [**EPMCMBIBPC-894**](Data_storages/Version_control/EPMCMBIBPC-894.md)   | [MANUAL] [Negative] Validation of restore marked for deletion file for non admin and non-owner user |  |
+| [**EPMCMBIBPC-895**](Data_storages/Version_control/EPMCMBIBPC-895.md)   | [MANUAL] [Negative] Validation hard deletion non-empty folder for non-admin and non-owner user |  |
+| [**EPMCMBIBPC-945**](Data_storages/Version_control/EPMCMBIBPC-945.md)   | [MANUAL] [Negative] Try to mark for delete unexisting file |  |
+| [**EPMCMBIBPC-946**](Data_storages/Version_control/EPMCMBIBPC-946.md)   | [MANUAL] [Negative] Try to hard delete unexisting file |  |
+| [**EPMCMBIBPC-947**](Data_storages/Version_control/EPMCMBIBPC-947.md)   | [MANUAL] [Negative] Try to restore unexciting file version |  |
+| [**EPMCMBIBPC-948**](Data_storages/Version_control/EPMCMBIBPC-948.md)   | [MANUAL] [Negative] Try to restore not removed file |  |
+| [**EPMCMBIBPC-949**](Data_storages/Version_control/EPMCMBIBPC-949.md)   | [MANUAL] [Negative] Try to restore latest version of file |  |
+| [**EPMCMBIBPC-993**](Data_storages/Version_control/EPMCMBIBPC-993.md)   | [MANUAL] Validation of hard deletion of marked for delete file |  |
+| [**EPMCMBIBPC-998**](Data_storages/Version_control/EPMCMBIBPC-998.md)   | [MANUAL] Validation of hard deletion of marked for non-empty folder |  |
+| [**4571_1**](Data_storages/4571/4571_1.md)                              | Picking an archive together with other files pauses the upload behind a confirmation pop-up |  |
+| [**4571_2**](Data_storages/4571/4571_2.md)                              | "Upload" on the confirmation pop-up uploads the archive as-is, without extracting it |  |
+| [**4571_3**](Data_storages/4571/4571_3.md)                              | "Upload and extract" uploads the batch, then queues extraction and closes |  |
+| [**4571_4**](Data_storages/4571/4571_4.md)                              | The upload confirmation pop-up is not offered outside NFS-mounted-NFS storages |  |
+| [**4571_5**](Data_storages/4571/4571_5.md)                              | The Storage tasks window: its columns, the task type, and filtering on one type |  |
+| [**4571_6**](Data_storages/4571/4571_6.md)                              | An extraction task offers Cancel, and never Download |  |
+| [**4571_7**](Data_storages/4571/4571_7.md)                              | Extract archive from the storage's selection menu |  |
+| [**4571_8**](Data_storages/4571/4571_8.md)                              | [MANUAL] The archive-task allowance governs Upload and extract, and frees up on its own |  |
+| [**4571_9**](Data_storages/4571/4571_9.md)                              |  Extract archive is dimmed at the archive-task limit, and explains why |  |
+| [**4571_10**](Data_storages/4571/4571_10.md)                            | [MANUAL] A finished extraction raises its own notification, with no download link |  |
+| [**4571_11**](Data_storages/4571/4571_11.md)                            | An archive extraction fails before it is fetched once the archive itself exceeds `maxArchiveSizeBytes` configured in `system.async.tasks.config` |  |
+| [**4571_12**](Data_storages/4571/4571_12.md)                            | An archive extraction fails once its uncompressed content exceeds `maxSizeBytes` configured in `system.async.tasks.config` |  |
+| [**4571_13**](Data_storages/4571/4571_13.md)                            | An archive extraction fails once its entries exceed `maxFilesCount` configured in `system.async.tasks.config` |  |
+| [**4571_14**](Data_storages/4571/4571_14.md)                            | Files can be removed from the upload confirmation pop-up before anything is uploaded |  |
+| [**4571_15**](Data_storages/4571/4571_15.md)                            | Removing an archive brings the batch back under the archive-task allowance |  |
 
 </details>
 
@@ -511,7 +528,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Pipe_CLI</b> (5 tests, 0 automated)</summary>
+<summary><b>Pipe_CLI</b> (7 tests, 0 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
@@ -520,6 +537,8 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**1948_2_check_pipe_cli_user_run_as_user**](Pipe_CLI/1948_launch_run_as_different_user/1948_2_check_pipe_cli_user_run_as_user.md) | Check Pipe CLI User Run As User |  |
 | [**2115_1_check_pipe_cli_installation_content**](Pipe_CLI/2115_store_cli_config_in_install_dir/2115_1_check_pipe_cli_installation_content.md) | Check Pipe CLI Installation Content |  |
 | [**2115_2_check_pipe_cli_config_store**](Pipe_CLI/2115_store_cli_config_in_install_dir/2115_2_check_pipe_cli_config_store.md) | Check Pipe CLI Config Store |  |
+| [**5055_1**](Pipe_CLI/5055/5055_1.md) | VS Code extension install instructions link to the versioned and the current extension file |  |
+| [**5055_2**](Pipe_CLI/5055/5055_2.md) | [MANUAL] Both VS Code extension addresses serve the same package without sign-in |  |
 
 </details>
 

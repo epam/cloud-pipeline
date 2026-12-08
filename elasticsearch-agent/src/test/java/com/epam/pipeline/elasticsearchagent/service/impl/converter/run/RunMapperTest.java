@@ -27,7 +27,11 @@ import com.epam.pipeline.entity.pipeline.run.parameter.PipelineRunParameter;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.Date;
 import java.util.Map;
 
 import static com.epam.pipeline.elasticsearchagent.MapperVerificationUtils.verifyPermissions;
@@ -49,10 +53,13 @@ class RunMapperTest {
     private static final int NODE_DISK = 40;
     private static final BigDecimal PRICE = new BigDecimal("1.2");
     private static final int MAX_LOG_LINES = 100;
+    private static final long MAX_LOG_SIZE = 1024 * 1024;
+    private static final String TASK = "task";
+    private static final LocalDateTime LOG_START = LocalDateTime.of(2026, 1, 1, 0, 0);
 
     @Test
     void shouldMapRun() {
-        PipelineRunMapper mapper = new PipelineRunMapper(MAX_LOG_LINES);
+        PipelineRunMapper mapper = new PipelineRunMapper(MAX_LOG_LINES, MAX_LOG_SIZE);
 
         PipelineRunWithLog pipelineRunWithLog = new PipelineRunWithLog();
 
@@ -106,5 +113,68 @@ class RunMapperTest {
         verifyRunLogs(Collections.singletonList(TEST_NAME + " " + TEST_DESCRIPTION), contentBuilder);
         verifyPipelineUser(USER, contentBuilder);
         verifyPermissions(PERMISSIONS_CONTAINER, contentBuilder);
+    }
+
+    @Test
+    void shouldKeepNewestLogLinesThatFitLogSize() {
+        // "task " and 5 characters make 10 bytes a line
+        final PipelineRunMapper mapper = new PipelineRunMapper(MAX_LOG_LINES, 26);
+
+        final Map<String, ?> contentBuilder = mapper.map(runContainer(
+                runLog("old-1", 1), runLog("new-3", 3), runLog("mid-2", 2)));
+
+        verifyRunLogs(Arrays.asList(TASK + " new-3", TASK + " mid-2", TASK + " o"), contentBuilder);
+    }
+
+    @Test
+    void shouldCutLogLineLongerThanLogSize() {
+        final PipelineRunMapper mapper = new PipelineRunMapper(MAX_LOG_LINES, 8);
+
+        final Map<String, ?> contentBuilder = mapper.map(runContainer(
+                runLog("a very long line", 2), runLog("older", 1)));
+
+        verifyRunLogs(Collections.singletonList(TASK + " a v"), contentBuilder);
+    }
+
+    @Test
+    void shouldNotSplitCharacterWhenCuttingLogLine() {
+        // "task " is 5 bytes, each "\u00e9" is 2 bytes in UTF-8
+        final PipelineRunMapper mapper = new PipelineRunMapper(MAX_LOG_LINES, 8);
+
+        final Map<String, ?> contentBuilder = mapper.map(runContainer(runLog("\u00e9\u00e9\u00e9", 1)));
+
+        verifyRunLogs(Collections.singletonList(TASK + " \u00e9"), contentBuilder);
+    }
+
+    @Test
+    void shouldNotLimitLogSizeIfLogSizeIsNotPositive() {
+        final PipelineRunMapper mapper = new PipelineRunMapper(MAX_LOG_LINES, 0);
+
+        final Map<String, ?> contentBuilder = mapper.map(runContainer(
+                runLog("a very long line", 2), runLog("older", 1)));
+
+        verifyRunLogs(Arrays.asList(TASK + " a very long line", TASK + " older"), contentBuilder);
+    }
+
+    private static EntityContainer<PipelineRunWithLog> runContainer(final RunLog... logs) {
+        final PipelineRun run = new PipelineRun();
+        run.setId(1L);
+        run.setPricePerHour(PRICE);
+        final PipelineRunWithLog pipelineRunWithLog = new PipelineRunWithLog();
+        pipelineRunWithLog.setPipelineRun(run);
+        pipelineRunWithLog.setRunLogs(Arrays.asList(logs));
+        return EntityContainer.<PipelineRunWithLog>builder()
+                .entity(pipelineRunWithLog)
+                .owner(USER)
+                .permissions(PERMISSIONS_CONTAINER)
+                .build();
+    }
+
+    private static RunLog runLog(final String text, final int minute) {
+        final RunLog runLog = new RunLog();
+        runLog.setLogText(text);
+        runLog.setTask(new PipelineTask(TASK));
+        runLog.setDate(Date.from(LOG_START.plusMinutes(minute).toInstant(ZoneOffset.UTC)));
+        return runLog;
     }
 }

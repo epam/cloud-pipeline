@@ -452,11 +452,6 @@ public final class MessageConstants {
     public static final String ERROR_SCALING_LOCAL_CLUSTER = "cluster.local.scaling.error";
     public static final String ERROR_DNS_LOCAL_CLUSTER = "cluster.local.dns.error";
 
-    //CAdvicer
-    public static final String DEBUG_SEND_CADVISOR_REQUEST = "cadvisor.send.request";
-    public static final String DEBUG_RECEIVE_CADVISOR_RESPONSE = "cadvisor.receive.response";
-    public static final String CADVISOR_STATS_REPORTS_NOT_SUPPORTED = "cadvisor.reports.not.supported";
-
     // Users
     public static final String ERROR_USER_ID_NOT_FOUND = "user.id.not.found";
     public static final String ERROR_USER_LIST_EMPTY = "user.list.is.empty";
@@ -1086,6 +1081,11 @@ public final class MessageConstants {
             "error.async.task.transition.not.allowed";
     public static final String ERROR_ASYNC_TASK_CHANGED_MEANWHILE = "error.async.task.changed.meanwhile";
     public static final String ERROR_ASYNC_TASK_ALREADY_FINISHED = "error.async.task.already.finished";
+    public static final String ERROR_ASYNC_TASK_NOT_RUNNING = "error.async.task.not.running";
+    public static final String ERROR_ASYNC_TASK_ERROR_MESSAGE_REQUIRED =
+            "error.async.task.error.message.required";
+    public static final String ERROR_ASYNC_TASK_RETRIED = "error.async.task.retried";
+    public static final String ERROR_ASYNC_TASK_RETRY_LIMIT_REACHED = "error.async.task.retry.limit.reached";
     public static final String ERROR_ASYNC_TASK_RESULT_INVALID = "error.async.task.result.invalid";
     public static final String ERROR_ASYNC_TASK_PAYLOAD_TYPE_MISMATCH =
             "error.async.task.payload.type.mismatch";

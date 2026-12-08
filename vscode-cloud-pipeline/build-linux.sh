@@ -33,6 +33,9 @@ if [[ ! -f "$VSC_EXTENSION_ROOT/package-lock.json" ]]; then
 fi
 
 VSC_COMMIT_HASH=$(git log --pretty=tformat:"%H" -n1 "${VSC_EXTENSION_ROOT}")
+VSC_EXTENSION_FILENAME="cloud-pipeline-remote${VSC_EXTENSION_VERSION:+.${VSC_EXTENSION_VERSION}}.vsix"
+
+rm -f "${VSC_EXTENSION_ROOT}"/cloud-pipeline-remote*.vsix
 
 docker pull "$VSC_EXTENSION_BUILD_DOCKER_IMAGE" &> /dev/null
 
@@ -72,4 +75,4 @@ if [ ! -f "${VSC_EXTENSION_ROOT}"/cloud-pipeline-remote*.vsix ]; then
   exit 1
 fi
 
-mv "${VSC_EXTENSION_ROOT}"/cloud-pipeline-remote*.vsix "${VSC_EXTENSION_ROOT}"/cloud-pipeline-remote.vsix
+mv "${VSC_EXTENSION_ROOT}"/cloud-pipeline-remote*.vsix "${VSC_EXTENSION_ROOT}/${VSC_EXTENSION_FILENAME}"

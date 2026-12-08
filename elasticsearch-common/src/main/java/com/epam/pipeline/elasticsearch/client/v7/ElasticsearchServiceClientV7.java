@@ -113,6 +113,11 @@ public class ElasticsearchServiceClientV7 implements ElasticsearchServiceClient 
         this.client = new OpenSearchClient(builder.build());
     }
 
+    ElasticsearchServiceClientV7(final OpenSearchClient client) {
+        this.mapper = new JacksonJsonpMapper();
+        this.client = client;
+    }
+
     @Override
     public ElasticStackVersion getVersion() {
         return ElasticStackVersion.V7;
@@ -185,8 +190,10 @@ public class ElasticsearchServiceClientV7 implements ElasticsearchServiceClient 
                         return r;
                     }));
 
+            // as with V6, the failed items are returned in the response, so that the caller can tell them
+            // from the items that are indexed
             if (bulkResponse.errors()) {
-                throw new IllegalStateException("Failed to create Elasticsearch documents");
+                log.debug("Some of {} documents are not indexed", bulkOperations.size());
             }
 
             if (StringUtils.isNotBlank(indexName)) {

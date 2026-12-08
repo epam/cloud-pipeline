@@ -157,6 +157,7 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
         givenVcpusPerInstance(INSTANCE_VCPUS);
         setPolicies("[]");
         resetInstanceTypePatterns();
+        resetAdminAutoApprove();
         givenAMatchingCapacityBlockOffering();
     }
 
@@ -425,10 +426,21 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
     @Test
     @WithMockUser(username = OWNER, roles = ADMIN)
     public void shouldAutoApproveForAdmin() {
+        enableAdminAutoApprove();
+
         final NodePool created = poolManager.create(reservationPoolVO());
 
         assertThat(reservationDao.findByNodePoolId(created.getId()).orElseThrow(AssertionError::new)
                 .getStatus()).isEqualTo(CapacityReservationStatus.APPROVED);
+    }
+
+    @Test
+    @WithMockUser(username = OWNER, roles = ADMIN)
+    public void shouldRequireApprovalForAdminWhenAdminAutoApproveIsDisabled() {
+        final NodePool created = poolManager.create(reservationPoolVO());
+
+        assertThat(reservationDao.findByNodePoolId(created.getId()).orElseThrow(AssertionError::new)
+                .getStatus()).isEqualTo(CapacityReservationStatus.REQUIRED_APPROVE);
     }
 
     @Test
@@ -1104,6 +1116,18 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
         preferenceManager.update(Collections.singletonList(preference));
     }
 
+    private void enableAdminAutoApprove() {
+        final Preference preference =
+                SystemPreferences.CLUSTER_CAPACITY_RESERVATION_POLICIES_ADMIN_AUTO_APPROVE.toPreference();
+        preference.setValue("true");
+        preferenceManager.update(Collections.singletonList(preference));
+    }
+
+    private void resetAdminAutoApprove() {
+        preferenceManager.update(Collections.singletonList(
+                SystemPreferences.CLUSTER_CAPACITY_RESERVATION_POLICIES_ADMIN_AUTO_APPROVE.toPreference()));
+    }
+
     private void setInstanceTypePattern(final CapacityReservationType type, final String pattern) {
         final Preference preference =
                 SystemPreferences.CLUSTER_CAPACITY_RESERVATION_INSTANCE_FAMILIES.toPreference();
@@ -1119,6 +1143,8 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
     @Test
     @WithMockUser(username = OWNER, roles = ADMIN)
     public void shouldSayWhyAnAdministratorsReservationNeededNoApproval() {
+        enableAdminAutoApprove();
+
         final NodePool created = poolManager.create(reservationPoolVO());
 
         assertThat(statusOf(created)).isEqualTo(CapacityReservationStatus.APPROVED);

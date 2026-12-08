@@ -22,6 +22,10 @@ One round:
     3. claim tasks while slots are free            one call per task, over every type it runs
     4. sleep until the next round                  interruptibly
 
+Before the first round, once, the tasks lost with the previous process are queued again - see
+`_retry_lost_tasks`. It goes before the loop rather than into a round because it reads every
+`RUNNING` task as lost, and that is true only while this process holds none of its own.
+
 **One task per claim, and the slot taken before the claim.** `/async-task/next` marks a task `RUNNING`
 and hands it over; between that and a worker starting on it, nobody is working on the task. Claiming
 into a slot we already hold keeps exactly one task in that window instead of a batch.
@@ -90,10 +94,12 @@ class Orchestrator:
             LOG.info('Cleanups run every %s s', self._config.cleanup_interval_seconds)
         else:
             # Loud, because the consequence is silent.
-            LOG.warning('Cleanups are turned off (--cleanup-interval-seconds 0). Nothing in this '
-                        'process will finish a task whose worker is gone, delete an expired archive '
-                        'or remove an abandoned scratch directory')
+            LOG.warning('Cleanups are turned off (--cleanup-interval-seconds 0). Beyond the one pass '
+                        'that retries the tasks lost with the previous process, nothing here will '
+                        'finish a task whose worker is gone, delete an expired archive or remove an '
+                        'abandoned scratch directory')
         self._config.work_dir.mkdir(parents=True, exist_ok=True)
+        self._retry_lost_tasks()
         with ThreadPoolExecutor(max_workers=self._config.slots,
                                 thread_name_prefix='worker') as pool:
             while True:
@@ -118,6 +124,22 @@ class Orchestrator:
         Called from a signal handler, so it does as little as possible.
         """
         self._shutdown.set()
+
+    # ------------------------------------------------------------------ before the loop
+
+    def _retry_lost_tasks(self) -> None:
+        """
+        Queues the tasks lost with the previous process, once, before the loop starts.
+        """
+        configs = self._load_task_configs()
+        if configs is None:
+            LOG.warning('The tasks lost with the previous process are left to the stuck cleanup')
+            return
+        try:
+            self._cleaner.retry_lost_tasks(configs)
+        except Exception as error:
+            LOG.exception('Retrying the tasks lost with the previous process failed (%s), the stuck '
+                          'cleanup will reach them', error)
 
     # ------------------------------------------------------------------ one round
 

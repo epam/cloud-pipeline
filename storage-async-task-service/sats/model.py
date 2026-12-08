@@ -199,6 +199,8 @@ class ArchiveTask:
     # the cleaner then derives the key from the configured destination.
     result_storage_id: int | None = None
     result_path: str | None = None
+    origin_id: str | None = None
+    retry_count: int = 0
     created: datetime.datetime | None = None
     started: datetime.datetime | None = None
     status_changed: datetime.datetime | None = None
@@ -246,6 +248,8 @@ class ArchiveTask:
                     if task_type is AsyncTaskType.UNPACK_ARCHIVE else None),
             result_storage_id=result.get('storageId'),
             result_path=result.get('path'),
+            origin_id=raw.get('originId'),
+            retry_count=raw.get('retryCount') or 0,
             created=parse_api_datetime(raw.get('created')),
             started=parse_api_datetime(raw.get('started')),
             status_changed=parse_api_datetime(raw.get('statusChanged')),

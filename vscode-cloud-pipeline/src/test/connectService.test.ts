@@ -17,7 +17,7 @@
 import './support/registerVscodeStub';
 import { strict as assert } from 'node:assert';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
-import { openRemoteWindow } from '../connectService';
+import { openRemoteWindow, remoteMachineSettingsRequest } from '../connectService';
 import type { KeyProvisionResult } from '../keyProvisioning';
 import type { RemoteRunEnv } from '../remoteWorkspacePath';
 import { executedCommands, shownWarnings } from './support/vscode';
@@ -112,5 +112,34 @@ describe('openRemoteWindow', () => {
     await openRemoteWindow('cp-run-42', keyResult('U1037187', runEnv), 42, '');
     assert.deepEqual(shownWarnings, []);
     assert.equal(warn.mock.callCount(), 0);
+  });
+});
+
+describe('remoteMachineSettingsRequest', () => {
+  const VALUES = { 'search.followSymlinks': false, 'files.exclude': { '**/cloud-data': true } };
+
+  function config(settings: Record<string, unknown>) {
+    return { get: <T>(key: string): T | undefined => settings[key] as T | undefined };
+  }
+
+  it('asks for the configured values, in the server folder of the editor', () => {
+    assert.deepEqual(remoteMachineSettingsRequest(config({ 'remoteMachineSettings.values': VALUES })), {
+      serverDirName: '.vscode-server',
+      settings: VALUES,
+    });
+  });
+
+  it('asks for nothing, if it is turned off', () => {
+    assert.equal(
+      remoteMachineSettingsRequest(
+        config({ 'remoteMachineSettings.enabled': false, 'remoteMachineSettings.values': VALUES })
+      ),
+      undefined
+    );
+  });
+
+  it('asks for nothing, if there are no values', () => {
+    assert.equal(remoteMachineSettingsRequest(config({ 'remoteMachineSettings.values': {} })), undefined);
+    assert.equal(remoteMachineSettingsRequest(config({})), undefined);
   });
 });

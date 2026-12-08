@@ -16,14 +16,14 @@
 
 import React from 'react';
 import {observable} from 'mobx';
-import {renderWithStores, screen, within, click, change, fn} from '@test';
+import {renderWithStores, screen, within, click, change, hover, fn} from '@test';
 import EditHotNodePoolForm from './edit-hot-node-pool-form';
-import {MODE_DEFAULT} from './constants';
+import {MODE_DEFAULT, MODE_FUTURE_DATED} from './constants';
+import {ML_BLOCK_DEVELOPMENT_MODE_ERROR} from '../../../../utils/ml-block-development-guard';
 
 const loaded = (value) => observable({loaded: true, pending: false, value});
 
-// AWSRegionTag reads awsRegions.getRegion(id)/getRegionByUID(id), not just
-// .loaded/.value — mirrors src/models/cloudRegions/CloudRegions.js.
+// AWSRegionTag reads `getRegion(id)`/`getRegionByUID(id)`, not just `.loaded`/`.value`.
 function awsRegionsStore (regionsList) {
   return observable({
     loaded: true,
@@ -71,7 +71,6 @@ function baseValues (overrides = {}) {
     region: 1,
     spot: 'SPOT',
     instanceType: 'm5.xlarge',
-    instanceImage: undefined,
     disk: 50,
     dockerImages: [],
     labels: [],
@@ -122,20 +121,16 @@ function renderForm (props = {}) {
 }
 
 function row (labelText) {
-  // The label's immediate ancestor div is the formRow div, which also holds
-  // the control itself.
+  // The label's ancestor div is the formRow div, which also holds the control.
   return screen.getByText(labelText).closest('div');
 }
 
-// antd's Select combobox carries no native `disabled` attribute; the state is
-// a class on the `.ant-select` ancestor instead.
+// antd's Select has no native `disabled` attribute; the state is a class on `.ant-select`.
 function selectIsDisabled (labelText) {
   const combobox = within(row(labelText)).getByRole('combobox');
   return combobox.closest('.ant-select').classList.contains('ant-select-disabled');
 }
 
-// The form renders Pool name, then Pool type, then Mode. This assertion used to pin the
-// opposite order, which an earlier reorder of the two rows had already made wrong.
 test('the Mode row renders and follows Pool name', () => {
   renderForm();
   const text = document.body.textContent;
@@ -153,17 +148,18 @@ test('readOnly=false leaves the Mode select enabled', () => {
 });
 
 test(
-  'allowedModes={["FUTURE_DATED"]} hides the Mode row, future-dated-only rows still render, ' +
-  'and Pool type is not disabled by a single mode (regression)',
+  'allowedModes={["FUTURE_DATED"]} disables the Mode row, future-dated-only rows still ' +
+  'render, and Pool type is not disabled by a single mode (regression)',
   () => {
     renderForm({
       allowedModes: ['FUTURE_DATED'],
       values: baseValues({mode: 'FUTURE_DATED'})
     });
-    expect(screen.queryByText('Mode:')).not.toBeInTheDocument();
+    // Named rather than hidden, so the kind of pool is visible, with nothing to choose.
+    expect(within(row('Mode:')).getByText('Future dated')).toBeInTheDocument();
+    expect(selectIsDisabled('Mode:')).toBe(true);
     expect(screen.getByText('Pool type:')).toBeInTheDocument();
-    // A single-mode caller (a ROLE_NODE_POOL_MANAGER's Create) chooses its Pool type
-    // like anyone else - the dropped `modes.length <= 1` lock no longer applies.
+    // A single-mode caller still chooses its own Pool type.
     expect(selectIsDisabled('Pool type:')).toBe(false);
     expect(screen.getByText('Duration (days):')).toBeInTheDocument();
   }
@@ -203,9 +199,9 @@ test('Pool type is enabled with readOnly=false in Default mode', () => {
   expect(selectIsDisabled('Pool type:')).toBe(false);
 });
 
-test('Pool type is disabled with readOnly=true in Default mode', () => {
+test('Pool type stays enabled with readOnly=true in Default mode', () => {
   renderForm({values: baseValues({mode: 'DEFAULT'}), readOnly: true});
-  expect(selectIsDisabled('Pool type:')).toBe(true);
+  expect(selectIsDisabled('Pool type:')).toBe(false);
 });
 
 test('Pool type is enabled with readOnly=false in future-dated mode', () => {
@@ -213,8 +209,13 @@ test('Pool type is enabled with readOnly=false in future-dated mode', () => {
   expect(selectIsDisabled('Pool type:')).toBe(false);
 });
 
-test('Pool type is disabled with readOnly=true in future-dated mode', () => {
+test('Pool type stays enabled with readOnly=true in future-dated mode', () => {
   renderForm({values: baseValues({mode: 'FUTURE_DATED'}), readOnly: true});
+  expect(selectIsDisabled('Pool type:')).toBe(false);
+});
+
+test('Pool type is disabled for a viewer who may not write', () => {
+  renderForm({values: baseValues({mode: 'DEFAULT'}), disabled: true});
   expect(selectIsDisabled('Pool type:')).toBe(true);
 });
 
@@ -256,8 +257,8 @@ test('future-dated mode renders Search from, Search until and Duration as three 
     renderForm({
       values: baseValues({
         mode: 'FUTURE_DATED',
-        commitmentStart: '2026-01-01 10:00:00.000',
-        commitmentEnd: '2026-02-01 10:00:00.000',
+        commitmentStart: '2026-01-01',
+        commitmentEnd: '2026-02-01',
         commitmentDurationDays: 14
       })
     });
@@ -266,7 +267,7 @@ test('future-dated mode renders Search from, Search until and Duration as three 
     expect(screen.getByText('Duration (days):')).toBeInTheDocument();
     expect(
       within(row('Search until:')).getByRole('textbox').value
-    ).toBe('2026-02-01 10:00:00.000');
+    ).toBe('2026-02-01');
   });
 
 test('future-dated mode shows the commitment start error once touched', () => {
@@ -315,6 +316,43 @@ test('an existing reservation pool disables Nodes count and Price type', () => {
   expect(selectIsDisabled('Price type:')).toBe(true);
 });
 
+describe('disabledStartDate/disabledEndDate wiring (own helpers, not a second copy)', () => {
+  test('a new future-dated pool\'s Search from calendar disables a day the validator refuses',
+    async () => {
+      renderForm({
+        values: baseValues({mode: 'FUTURE_DATED'}),
+        isExistingReservation: false
+      });
+      await click(within(row('Search from:')).getByRole('textbox'));
+      expect(document.querySelectorAll('.ant-calendar-disabled-cell').length).toBeGreaterThan(0);
+    });
+
+  test('a new future-dated pool\'s Search until calendar disables a day the validator refuses',
+    async () => {
+      renderForm({
+        values: baseValues({mode: 'FUTURE_DATED'}),
+        isExistingReservation: false
+      });
+      await click(within(row('Search until:')).getByRole('textbox'));
+      expect(document.querySelectorAll('.ant-calendar-disabled-cell').length).toBeGreaterThan(0);
+    });
+
+  // The read-only control is hardcoded `disabled`, which stops rc-calendar's own trigger from
+  // opening a panel at all - there is nothing left for disabledStartDate/disabledEndDate to
+  // apply to, which is why the form passes neither.
+  test('an existing reservation\'s read-only window opens no calendar to disable', async () => {
+    renderForm({
+      values: baseValues({mode: 'FUTURE_DATED'}),
+      readOnly: true,
+      isExistingReservation: true,
+      reservationRequestedStartDate: '2026-03-01 10:00:00.000',
+      reservationRequestedEndDate: '2026-04-01 10:00:00.000'
+    });
+    await click(within(row('Search from:')).getByRole('textbox'));
+    expect(document.querySelector('.ant-calendar')).not.toBeInTheDocument();
+  });
+});
+
 test('a Default-mode edit leaves Nodes count editable (regression)', () => {
   renderForm({
     values: baseValues({mode: 'DEFAULT'}),
@@ -344,11 +382,81 @@ test('a new future-dated pool still renders the editable window', () => {
   expect(screen.queryByText('Reservation window:')).not.toBeInTheDocument();
 });
 
+test('a new future-dated pool disables Nodes count until an instance type is chosen', () => {
+  renderForm({
+    values: baseValues({mode: 'FUTURE_DATED', instanceType: undefined}),
+    isExistingReservation: false
+  });
+  expect(within(row('Nodes count:')).getByRole('textbox')).toBeDisabled();
+});
+
+test('a new future-dated pool enables Nodes count once an instance type is chosen', () => {
+  renderForm({
+    values: baseValues({mode: 'FUTURE_DATED', instanceType: 'm5.xlarge'}),
+    isExistingReservation: false
+  });
+  expect(within(row('Nodes count:')).getByRole('textbox')).not.toBeDisabled();
+});
+
+test('Nodes count keeps the plain floor as its min, so the vCPU floor cannot clamp it', () => {
+  // `rc-input-number` clamps its display to a raised `min` without firing `onChange`, which
+  // would leave the box disagreeing with `count`. m5.xlarge's own floor would be 8.
+  renderForm({
+    values: baseValues({mode: 'FUTURE_DATED', instanceType: 'm5.xlarge'}),
+    isExistingReservation: false
+  });
+  expect(within(row('Nodes count:')).getByRole('textbox')).toHaveAttribute('min', '0');
+});
+
+test('the vCPU floor error renders in the Nodes count field\'s own error row', () => {
+  renderForm({
+    values: baseValues({mode: 'FUTURE_DATED', instanceType: 'm5.large', count: 2}),
+    validation: {count: '2 nodes of m5.large (2 vCPU) reserve 4 vCPU'},
+    touched: {count: true}
+  });
+  expect(
+    within(row('Nodes count:').parentNode)
+      .getByText('2 nodes of m5.large (2 vCPU) reserve 4 vCPU')
+  ).toBeInTheDocument();
+});
+
+test('no count error renders no message under Nodes count', () => {
+  renderForm({values: baseValues({mode: 'FUTURE_DATED'})});
+  expect(screen.queryByText(/reserve.*vCPU/)).not.toBeInTheDocument();
+});
+
 test('renders all three section headers', () => {
   renderForm();
   expect(screen.getByText('Schedule')).toBeInTheDocument();
   expect(screen.getByText('Configuration')).toBeInTheDocument();
   expect(screen.getByText('Filters')).toBeInTheDocument();
+});
+
+// The order is the whole point of the row group: a later edit to this JSX must not reshuffle it.
+function labelPositions (labels) {
+  const spans = Array.from(document.querySelectorAll('span'));
+  return labels.map(l => spans.findIndex(span => span.textContent === l));
+}
+
+test('Configuration runs Autoscaled, Region, Instance Type, Nodes count, Price type', () => {
+  renderForm();
+  const positions = labelPositions([
+    'Autoscaled:', 'Region:', 'Instance Type:', 'Nodes count:', 'Price type:', 'Disk:'
+  ]);
+  expect(positions).not.toContain(-1);
+  expect(positions).toEqual([...positions].sort((a, b) => a - b));
+});
+
+test('a future-dated pool keeps that order with Autoscaled gone', () => {
+  renderForm({
+    allowedModes: ['FUTURE_DATED'],
+    values: baseValues({mode: MODE_FUTURE_DATED, spot: 'ON_DEMAND'})
+  });
+  const positions = labelPositions([
+    'Region:', 'Instance Type:', 'Nodes count:', 'Price type:', 'Disk:'
+  ]);
+  expect(positions).not.toContain(-1);
+  expect(positions).toEqual([...positions].sort((a, b) => a - b));
 });
 
 test('when not autoscaled, Nodes count shows and the autoscale-only rows are absent', () => {
@@ -414,20 +522,19 @@ test('DEFAULT mode regression: autoscaled=true still shows the checkbox and all 
   expect(screen.queryByText('Nodes count:')).not.toBeInTheDocument();
 });
 
-test('readOnly disables Region/Price/Instance Type/AMI/Disk, not Pool name/Nodes count', () => {
-  renderForm({readOnly: true});
-  expect(selectIsDisabled('Region:')).toBe(true);
-  expect(selectIsDisabled('Price type:')).toBe(true);
-  expect(selectIsDisabled('Instance Type:')).toBe(true);
-  expect(within(row('AMI:')).getByRole('textbox')).toBeDisabled();
-  expect(within(row('Disk:')).getByRole('textbox')).toBeDisabled();
-  expect(within(row('Pool name:')).getByRole('textbox')).not.toBeDisabled();
-  expect(within(row('Nodes count:')).getByRole('textbox')).not.toBeDisabled();
-  expect(screen.queryByText('Add docker image')).not.toBeInTheDocument();
-});
+test('readOnly disables Region/Price/Instance Type/Disk, not Pool name/Nodes count',
+  () => {
+    renderForm({readOnly: true});
+    expect(selectIsDisabled('Region:')).toBe(true);
+    expect(selectIsDisabled('Price type:')).toBe(true);
+    expect(selectIsDisabled('Instance Type:')).toBe(true);
+    expect(within(row('Disk:')).getByRole('textbox')).toBeDisabled();
+    expect(within(row('Pool name:')).getByRole('textbox')).not.toBeDisabled();
+    expect(within(row('Nodes count:')).getByRole('textbox')).not.toBeDisabled();
+    expect(screen.queryByText('Add docker image')).not.toBeInTheDocument();
+  });
 
-// `disabled` is the parent's "a save is in flight" flag, so it blocks the whole form -
-// the Add buttons of every section included, the weekly schedule's among them.
+// `disabled` is the parent's "a save is in flight" flag, so it blocks the whole form.
 test('disabled disables every field and the docker, labels and schedule Add buttons', () => {
   renderForm({disabled: true});
   expect(within(row('Pool name:')).getByRole('textbox')).toBeDisabled();
@@ -462,15 +569,376 @@ test('builds grouped region/instance options and provider-specific price type na
   expect(screen.getAllByText('Low priority').length).toBeGreaterThan(0);
 });
 
+test('a group\'s instances are sorted by core count, not by catalogue order', async () => {
+  const unsortedList = [
+    {sku: 's1', name: 'm.large', instanceFamily: 'General purpose', vcpu: 8, memory: 32},
+    {sku: 's2', name: 'z.large', instanceFamily: 'General purpose', vcpu: 2, memory: 8},
+    {sku: 's3', name: 'a.large', instanceFamily: 'General purpose', vcpu: 4, memory: 16}
+  ];
+  renderForm({
+    instanceTypes: [{family: 'General purpose', instances: unsortedList}],
+    allowedInstanceTypes: unsortedList
+  });
+
+  await click(within(row('Instance Type:')).getByRole('combobox'));
+
+  // Ascending by vcpu (z: 2, a: 4, m: 8) - neither the catalogue order nor alphabetical.
+  const text = document.body.textContent;
+  expect(text.indexOf('z.large')).toBeLessThan(text.indexOf('a.large'));
+  expect(text.indexOf('a.large')).toBeLessThan(text.indexOf('m.large'));
+});
+
 test('future-dated mode locks Price type to On-demand and disables the control', () => {
   renderForm({values: baseValues({mode: 'FUTURE_DATED', spot: 'ON_DEMAND'})});
 
   expect(selectIsDisabled('Price type:')).toBe(true);
-  // On-demand is the only legal value for a capacity reservation (`NodePoolValidator`
-  // rejects SPOT outright), so there is nothing to pick between - the control is
-  // disabled rather than merely filtered, and Spot never appears at all.
+  // `NodePoolValidator` rejects SPOT outright, so the control is disabled, not just filtered.
   expect(screen.getByText('On-demand')).toBeInTheDocument();
   expect(screen.queryByText('Spot')).not.toBeInTheDocument();
+});
+
+test('ML Block mode renders the ML Block section header instead of Schedule', () => {
+  renderForm({values: baseValues({mode: 'ML_BLOCK'})});
+  // A heading query, not a text one: the Mode row's selected value also reads "ML Block".
+  expect(screen.getByRole('heading', {name: 'ML Block'})).toBeInTheDocument();
+  expect(screen.queryByText('Schedule')).not.toBeInTheDocument();
+});
+
+test('ML Block mode shows the one-time commitment window, not the weekly schedule UI', () => {
+  renderForm({values: baseValues({mode: 'ML_BLOCK'})});
+  expect(screen.getByText('Search from:')).toBeInTheDocument();
+  expect(screen.getByText('Duration (days):')).toBeInTheDocument();
+  expect(screen.queryByText('Add schedule')).not.toBeInTheDocument();
+});
+
+// A capacity block search needs only a start to look from; the end limit finds nothing extra.
+test('ML Block mode renders no Search until row', () => {
+  renderForm({values: baseValues({mode: 'ML_BLOCK'})});
+  expect(screen.queryByText('Search until:')).not.toBeInTheDocument();
+});
+
+async function hoverHint (labelText) {
+  await hover(within(row(labelText)).getByLabelText('Hint'));
+}
+
+test.each([
+  ['Search from:', /no more than 8 weeks/],
+  ['Duration (days):', /1 to 14 days, or 7-day steps/]
+])('ML Block mode shows its own %s hint', async (label, text) => {
+  renderForm({values: baseValues({mode: 'ML_BLOCK'})});
+  await hoverHint(label);
+  expect(await screen.findByText(text)).toBeInTheDocument();
+  expect(screen.queryByText(/Must be between 6 and 121 days/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/minimum 14/)).not.toBeInTheDocument();
+});
+
+test('Future dated mode keeps its own Search from hint', async () => {
+  renderForm({values: baseValues({mode: 'FUTURE_DATED'})});
+  await hoverHint('Search from:');
+  expect(await screen.findByText(/Must be between 6 and 121 days/)).toBeInTheDocument();
+});
+
+test('ML Block mode hides the Autoscaled checkbox', () => {
+  renderForm({values: baseValues({mode: 'ML_BLOCK'})});
+  expect(screen.queryByText('Autoscaled:')).not.toBeInTheDocument();
+});
+
+test(
+  'an existing ML Block reservation keeps Instance Type and Nodes count, disabled and ' +
+  'filled from the offering',
+  () => {
+    renderForm({
+      values: baseValues({mode: 'ML_BLOCK'}),
+      readOnly: true,
+      isExistingReservation: true,
+      reservationStartDate: '2026-03-01 10:00:00.000',
+      reservationEndDate: '2026-04-01 10:00:00.000'
+    });
+    expect(selectIsDisabled('Instance Type:')).toBe(true);
+    expect(within(row('Nodes count:')).getByRole('textbox')).toBeDisabled();
+  }
+);
+
+test('ML Block mode renders the candidates control under Duration (days)', () => {
+  renderForm({values: baseValues({mode: 'ML_BLOCK'})});
+  const text = document.body.textContent;
+  expect(text.indexOf('Duration (days):')).toBeLessThan(text.indexOf('Instance types:'));
+  expect(screen.getByRole('button', {name: 'Add instance type'})).toBeInTheDocument();
+});
+
+test(
+  'ML Block mode renders Search in region under Duration (days) and above the candidates',
+  () => {
+    renderForm({values: baseValues({mode: 'ML_BLOCK'})});
+    const text = document.body.textContent;
+    expect(text.indexOf('Duration (days):')).toBeLessThan(text.indexOf('Search in region:'));
+    expect(text.indexOf('Search in region:')).toBeLessThan(text.indexOf('Instance types:'));
+  }
+);
+
+test(
+  'a new ML Block pool hides Configuration\'s Region, editable only through Search in region',
+  () => {
+    renderForm({values: baseValues({mode: 'ML_BLOCK'})});
+    expect(screen.queryByText('Region:')).not.toBeInTheDocument();
+    expect(selectIsDisabled('Search in region:')).toBe(false);
+  }
+);
+
+test('changing Search in region calls onChange with (\'region\', value)', async () => {
+  const onChange = fn();
+  renderForm({onChange, values: baseValues({mode: 'ML_BLOCK', region: 1})});
+
+  await click(within(row('Search in region:')).getByRole('combobox'));
+  await click(screen.getByText('westeurope'));
+
+  expect(onChange).toHaveBeenLastCalledWith('region', '2');
+});
+
+// SelectInput renders its error line as a sibling of the formRow, under a shared wrapper div.
+function selectInputWrapper (labelText) {
+  return screen.getByText(labelText).closest('div').parentElement;
+}
+
+test(
+  'ML Block mode shows a region error once, under Search in region, not under the ' +
+  'disabled Configuration Region',
+  () => {
+    renderForm({
+      values: baseValues({mode: 'ML_BLOCK', region: undefined}),
+      validation: {region: 'Region is required'},
+      touched: {region: true}
+    });
+    expect(screen.getAllByText('Region is required')).toHaveLength(1);
+    expect(within(selectInputWrapper('Search in region:')).getByText('Region is required'))
+      .toBeInTheDocument();
+  }
+);
+
+test('Default mode shows a region error once, under Configuration\'s Region', () => {
+  renderForm({
+    values: baseValues({mode: MODE_DEFAULT, region: undefined}),
+    validation: {region: 'Region is required'},
+    touched: {region: true}
+  });
+  expect(screen.getAllByText('Region is required')).toHaveLength(1);
+  expect(within(selectInputWrapper('Region:')).getByText('Region is required'))
+    .toBeInTheDocument();
+});
+
+test('Default mode has no Search in region and Region stays editable', () => {
+  renderForm({values: baseValues({mode: MODE_DEFAULT})});
+  expect(screen.queryByText('Search in region:')).not.toBeInTheDocument();
+  expect(selectIsDisabled('Region:')).toBe(false);
+});
+
+test('Future dated mode has no Search in region and Region stays editable', () => {
+  renderForm({values: baseValues({mode: 'FUTURE_DATED'})});
+  expect(screen.queryByText('Search in region:')).not.toBeInTheDocument();
+  expect(selectIsDisabled('Region:')).toBe(false);
+});
+
+// `validation.region` is never set for a loaded pool, so this does not exercise the
+// `mlBlock && !isExistingReservation` condition directly.
+test('an existing ML Block reservation pool has no Search in region and no region error',
+  () => {
+    renderForm({
+      values: baseValues({mode: 'ML_BLOCK'}),
+      readOnly: true,
+      isExistingReservation: true,
+      reservationStartDate: '2026-03-01 10:00:00.000',
+      reservationEndDate: '2026-04-01 10:00:00.000'
+    });
+    expect(screen.queryByText('Search in region:')).not.toBeInTheDocument();
+    expect(selectIsDisabled('Region:')).toBe(true);
+    expect(screen.queryByText('Region is required')).not.toBeInTheDocument();
+  });
+
+test('an existing ML Block reservation locks Price type to On-demand and hides Spot', () => {
+  renderForm({
+    values: baseValues({mode: 'ML_BLOCK', spot: 'ON_DEMAND'}),
+    readOnly: true,
+    isExistingReservation: true,
+    reservationStartDate: '2026-03-01 10:00:00.000',
+    reservationEndDate: '2026-04-01 10:00:00.000'
+  });
+  expect(selectIsDisabled('Price type:')).toBe(true);
+  expect(screen.getByText('On-demand')).toBeInTheDocument();
+  expect(screen.queryByText('Spot')).not.toBeInTheDocument();
+});
+
+function configurationFieldLabels () {
+  return ['Nodes count:', 'Region:', 'Price type:', 'Instance Type:'];
+}
+
+// A new ML Block pool buys an offering that sets all four; an existing one has no offering
+// card on screen, so these are its only place to see them.
+test('a new ML Block pool hides Nodes count, Region, Price type and Instance Type', () => {
+  renderForm({values: baseValues({mode: 'ML_BLOCK'})});
+  configurationFieldLabels().forEach((label) => {
+    expect(screen.queryByText(label)).not.toBeInTheDocument();
+  });
+});
+
+test('Default mode keeps Nodes count, Region, Price type and Instance Type', () => {
+  renderForm({values: baseValues({mode: MODE_DEFAULT})});
+  configurationFieldLabels().forEach((label) => {
+    expect(screen.getByText(label)).toBeInTheDocument();
+  });
+});
+
+test('Future dated mode keeps Nodes count, Region, Price type and Instance Type', () => {
+  renderForm({values: baseValues({mode: 'FUTURE_DATED'})});
+  configurationFieldLabels().forEach((label) => {
+    expect(screen.getByText(label)).toBeInTheDocument();
+  });
+});
+
+test('an existing ML Block pool keeps Nodes count, Region, Price type and Instance Type',
+  () => {
+    renderForm({
+      values: baseValues({mode: 'ML_BLOCK'}),
+      readOnly: true,
+      isExistingReservation: true,
+      reservationStartDate: '2026-03-01 10:00:00.000',
+      reservationEndDate: '2026-04-01 10:00:00.000'
+    });
+    configurationFieldLabels().forEach((label) => {
+      expect(screen.getByText(label)).toBeInTheDocument();
+    });
+  });
+
+test('Add instance type calls onChange with an add action for mlBlockCandidates', async () => {
+  const onChange = fn();
+  renderForm({onChange, values: baseValues({mode: 'ML_BLOCK'})});
+
+  await click(screen.getByRole('button', {name: 'Add instance type'}));
+
+  expect(onChange).toHaveBeenLastCalledWith('mlBlockCandidates', {action: 'add'});
+});
+
+test('selecting an offering calls onChange with (\'mlBlockOffering\', offeringId)', async () => {
+  const onChange = fn();
+  renderForm({
+    onChange,
+    values: baseValues({
+      mode: 'ML_BLOCK',
+      mlBlockCandidates: [{id: 1, instanceType: 'p5.48xlarge', instanceCount: 4}]
+    }),
+    mlBlockOfferingsByCandidate: {
+      1: {
+        offerings: [{
+          offeringId: 'o-1',
+          instanceType: 'p5.48xlarge',
+          instanceCount: 4,
+          availabilityZone: 'eu-central-1a',
+          startDate: '2026-12-21 04:14:02.500',
+          endDate: '2026-12-31 04:14:02.500'
+        }],
+        pending: false,
+        error: undefined,
+        searched: true
+      }
+    }
+  });
+
+  await click(screen.getByRole('button', {name: /p5\.48xlarge/}));
+
+  expect(onChange).toHaveBeenLastCalledWith('mlBlockOffering', 'o-1');
+});
+
+test('ML Block mode shows the "Select one of the offerings" error once touched', () => {
+  renderForm({
+    values: baseValues({mode: 'ML_BLOCK'}),
+    validation: {mlBlockOffering: 'Select one of the offerings'},
+    touched: {mlBlockOffering: true}
+  });
+  expect(screen.getByText('Select one of the offerings')).toBeInTheDocument();
+});
+
+const mlBlockDurationErrorMessage =
+  'Duration must be 1 to 14 days, or a 7-day step up to 182 days.';
+
+test('an invalid ML Block duration shows both suggestion links in the field\'s error row', () => {
+  renderForm({
+    values: baseValues({mode: 'ML_BLOCK', commitmentDurationDays: 16}),
+    validation: {commitmentDurationDays: mlBlockDurationErrorMessage},
+    touched: {commitmentDurationDays: true}
+  });
+  expect(screen.getByText(mlBlockDurationErrorMessage)).toBeInTheDocument();
+  expect(screen.getByText('Set it to 14')).toBeInTheDocument();
+  expect(screen.getByText('Set it to 21')).toBeInTheDocument();
+});
+
+test('clicking the second suggestion link calls onChange with that value', async () => {
+  const onChange = fn();
+  renderForm({
+    onChange,
+    values: baseValues({mode: 'ML_BLOCK', commitmentDurationDays: 16}),
+    validation: {commitmentDurationDays: mlBlockDurationErrorMessage},
+    touched: {commitmentDurationDays: true}
+  });
+
+  await click(screen.getByText('Set it to 21'));
+
+  expect(onChange).toHaveBeenLastCalledWith('commitmentDurationDays', 21);
+});
+
+test('a valid ML Block duration shows no duration error', () => {
+  renderForm({
+    values: baseValues({mode: 'ML_BLOCK', commitmentDurationDays: 14}),
+    validation: {},
+    touched: {commitmentDurationDays: true}
+  });
+  expect(screen.queryByText(mlBlockDurationErrorMessage)).not.toBeInTheDocument();
+});
+
+test('an untouched invalid ML Block duration shows nothing yet', () => {
+  renderForm({
+    values: baseValues({mode: 'ML_BLOCK', commitmentDurationDays: 16}),
+    validation: {commitmentDurationDays: mlBlockDurationErrorMessage}
+  });
+  expect(screen.queryByText(mlBlockDurationErrorMessage)).not.toBeInTheDocument();
+  expect(screen.queryByText('Set it to 21')).not.toBeInTheDocument();
+});
+
+test('future-dated mode shows the duration error with no suggestion links', () => {
+  renderForm({
+    values: baseValues({mode: 'FUTURE_DATED', commitmentDurationDays: 16}),
+    validation: {commitmentDurationDays: mlBlockDurationErrorMessage},
+    touched: {commitmentDurationDays: true}
+  });
+  expect(screen.getByText(mlBlockDurationErrorMessage)).toBeInTheDocument();
+  expect(screen.queryByText('Set it to 21')).not.toBeInTheDocument();
+});
+
+test('ML Block mode shows the development guard alert when creation is disabled', () => {
+  renderForm({values: baseValues({mode: 'ML_BLOCK'}), mlBlockCreationDisabledInDevelopment: true});
+  expect(screen.getByText(ML_BLOCK_DEVELOPMENT_MODE_ERROR)).toBeInTheDocument();
+});
+
+test('ML Block mode has no development guard alert once creation is enabled', () => {
+  renderForm({values: baseValues({mode: 'ML_BLOCK'}), mlBlockCreationDisabledInDevelopment: false});
+  expect(screen.queryByText(ML_BLOCK_DEVELOPMENT_MODE_ERROR)).not.toBeInTheDocument();
+});
+
+test.each([
+  ['Default', MODE_DEFAULT],
+  ['Future dated', MODE_FUTURE_DATED]
+])('%s mode has no development guard alert, even with creation disabled', (name, mode) => {
+  renderForm({values: baseValues({mode}), mlBlockCreationDisabledInDevelopment: true});
+  expect(screen.queryByText(ML_BLOCK_DEVELOPMENT_MODE_ERROR)).not.toBeInTheDocument();
+});
+
+test('an existing ML Block reservation pool has no development guard alert', () => {
+  renderForm({
+    values: baseValues({mode: 'ML_BLOCK'}),
+    mlBlockCreationDisabledInDevelopment: true,
+    isExistingReservation: true,
+    reservationStartDate: '2026-03-01 10:00:00.000',
+    reservationEndDate: '2026-04-01 10:00:00.000'
+  });
+  expect(screen.queryByText(ML_BLOCK_DEVELOPMENT_MODE_ERROR)).not.toBeInTheDocument();
 });
 
 test('DEFAULT mode still offers both price types', async () => {
