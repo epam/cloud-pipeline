@@ -140,6 +140,19 @@ public class LogAO implements AccessObject<LogAO> {
         return this;
     }
 
+    /**
+     * The MONITOR link of the run page. It appears once the run has a node, and passes the start of the run, and the
+     * end of a finished run, as the from/to of the monitor (client/src/components/runs/logs/Log.js:2235-2245).
+     */
+    public SelenideElement monitorLink() {
+        return $$(tagName("a")).findBy(exactText("MONITOR")).shouldBe(visible, ofMillis(SSH_LINK_APPEARING_TIMEOUT));
+    }
+
+    public NodeMonitorAO openMonitor() {
+        monitorLink().click();
+        return new NodeMonitorAO().waitForCharts();
+    }
+
     public LogAO waitForCommitButton() {
         get(COMMIT).shouldBe(visible, ofMillis(COMMIT_BUTTON_APPEARING_TIMEOUT));
         return this;

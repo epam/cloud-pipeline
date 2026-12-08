@@ -93,4 +93,7 @@ webdav.dev.config
 
 certs/
 
-package-lock.json
+dist-cli
+
+# Build scripts the build_*.sh write for the docker container
+.build_*_inner.sh

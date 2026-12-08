@@ -55,6 +55,18 @@ local function split_str(inputstr, sep)
     return t
 end
 
+-- Returns the token of an "Authorization: Bearer <token>" header, or nil for any other header value
+local function bearer_from_authorization()
+    local auth = ngx.var.http_authorization
+    if auth then
+        local token = auth:match("^%s*[Bb][Ee][Aa][Rr][Ee][Rr]%s+(%S+)%s*$")
+        if token and token ~= "" then
+            return token
+        end
+    end
+    return nil
+end
+
 -- If edge_jwt_auth is set to true - it is requested to bypass authentication
 if ngx.var.edge_jwt_auth == "False" then
     ngx.log(ngx.WARN,"[SECURITY] Application: " .. ngx.var.route_location_root ..
@@ -62,8 +74,9 @@ if ngx.var.edge_jwt_auth == "False" then
     return
 end
 
--- Check if request alread contains a cookie or a header named "bearer"
-local token = ngx.var.cookie_bearer or ngx.var.http_bearer
+-- Check if request already contains a cookie or a header named "bearer",
+-- then an "Authorization: Bearer <token>" header (used by the API clients)
+local token = ngx.var.cookie_bearer or ngx.var.http_bearer or bearer_from_authorization()
 if token then
 
     -- If cookie present - validate it

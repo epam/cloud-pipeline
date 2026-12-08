@@ -81,6 +81,7 @@ task buildAllFast(dependsOn: [":core:build", "client:buildUI", buildPipe, buildD
                               ":elasticsearch-agent:bootJar", ":data-transfer-service:bootJar", ":vm-monitor:bootJar",
                               ":fs-browser:build", ":workflows:buildGpuStat", ":billing-report-agent:bootJar",
                               ":cloud-pipeline-webdav-client:buildWin", ":cloud-pipeline-webdav-client:buildLinux",
+                              ":cloud-pipeline-webdav-client:buildCli",
                               ":git-reader:build", ":monitoring-service:build", ":storage-lifecycle-service:build",
                               ":storage-async-task-service:build",
                               ":vscode-cloud-pipeline:buildVSCodeExtension"]) {
@@ -93,6 +94,7 @@ task buildAll(dependsOn: [":core:build", "client:buildUI", buildPipe, buildDoc,
                           ":elasticsearch-agent:build", ":data-transfer-service:build", ":vm-monitor:build",
                           ":fs-browser:build", ":workflows:buildGpuStat", ":billing-report-agent:build",
                           ":cloud-pipeline-webdav-client:buildWin", ":cloud-pipeline-webdav-client:buildLinux",
+                          ":cloud-pipeline-webdav-client:buildCli",
                           ":git-reader:build", ":monitoring-service:build", ":storage-lifecycle-service:build",
                           ":storage-async-task-service:build",
                           ":vscode-cloud-pipeline:buildVSCodeExtension"]) {

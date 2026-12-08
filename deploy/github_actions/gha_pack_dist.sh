@@ -63,6 +63,13 @@ function get_pipe_binaries() {
   mv $_OSX_CLI_PATH/dist/dist-folder/pipe-osx*.tar.gz ${API_STATIC_PATH}/
 }
 
+# The Cloud Data app for MacOS, built by the MacOS job (gha_build_macos_arm.sh)
+function get_cloud_data_macos() {
+  aws s3 cp --no-progress \
+      "s3://cloud-pipeline-oss-builds/temp/cloud-data-macos-arm64.$CLOUD_PIPELINE_BUILD_NUMBER.zip" \
+      "${API_STATIC_PATH}/cloud-data-macos-arm64.zip"
+}
+
 # A Python 3.12 virtual environment has no setuptools, which "setup.py sdist" needs
 pip install setuptools==81.0.0 mkdocs==1.6.1 || exit 1
 
@@ -88,6 +95,7 @@ rm -rf build/install/dist/*
 mkdir -p ${API_STATIC_PATH}
 
 get_pipe_binaries "-arm"
+get_cloud_data_macos
 
 ./gradlew distTar   -PbuildNumber=${CLOUD_PIPELINE_BUILD_NUMBER}.${GITHUB_SHA} \
                     -Pprofile=release \
