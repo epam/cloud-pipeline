@@ -64,18 +64,25 @@ module.exports = function apiBaseRequest(api, endpoint, options = {}) {
       let data = '';
       response.on('data', (chunk) => { data += chunk; });
       response.on('end', () => {
+        log(`${endpoint}: ${data.length} bytes`);
+        let json;
         try {
-          log(`${endpoint}: ${data.length} bytes`);
-          const json = JSON.parse(data);
-          if (json && /^ok$/i.test(json.status)) {
-            resolve(json.payload);
-          } else {
-            reject(new ApiError(json.message || `Error fetching "${endpoint}"`));
-            logError(`${endpoint}: ${json.message}`);
-          }
+          json = JSON.parse(data);
         } catch (e) {
-          logError(`${endpoint}:`, e.message);
-          reject(e);
+          logError(`${endpoint}: HTTP ${response.statusCode}:`, e.message);
+          // The server answered, but rejected the request: retrying will not help
+          if (response.statusCode >= 400 && response.statusCode < 500) {
+            reject(new ApiError(`Error fetching "${endpoint}": HTTP ${response.statusCode}`));
+          } else {
+            reject(e);
+          }
+          return;
+        }
+        if (json && /^ok$/i.test(json.status)) {
+          resolve(json.payload);
+        } else {
+          reject(new ApiError((json && json.message) || `Error fetching "${endpoint}"`));
+          logError(`${endpoint}: ${json && json.message}`);
         }
       });
     });

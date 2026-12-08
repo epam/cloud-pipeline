@@ -3,7 +3,7 @@ const getFlags = require('./get-flag');
 
 module.exports = class CliDialog {
   constructor(args = []) {
-    this.skip = getFlags(args, '--skip');
+    this.skip = getFlags(args, '--skip', '-s');
     this.force = getFlags(args, '--force', '-f', '-r');
   }
   /**
