@@ -28,6 +28,7 @@ import org.testng.annotations.Test;
 
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -38,6 +39,7 @@ import static com.codeborne.selenide.Selenide.sleep;
 import static java.lang.String.format;
 import static java.util.Arrays.asList;
 import static java.util.Collections.singletonList;
+import static java.util.stream.Collectors.toList;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertTrue;
 
@@ -57,6 +59,7 @@ public class ToolVersionDeletionModeTest extends AbstractBfxPipelineTest impleme
     private static final String OTHER = "other";
     private static final long REGISTRATION_TIMEOUT_MILLIS = 5 * 60 * 1000;
     private static final long REGISTRATION_POLL_MILLIS = 5 * 1000;
+    private static final long REPUSH_AFTER_MILLIS = 30 * 1000;
 
     private final String registry = C.DEFAULT_REGISTRY;
     private final String group = C.DEFAULT_GROUP;
@@ -164,24 +167,46 @@ public class ToolVersionDeletionModeTest extends AbstractBfxPipelineTest impleme
     /**
      * Puts the image shared by the given tags and one other image (the tag {@link #OTHER}) into a new repository, and
      * waits until the API registers it as a tool with the digests of all its tags.
+     *
+     * The registry may notify the API of a push before it links the tag to the manifest: the API then finds no
+     * manifest of the tag and records no digest of it, and is not notified again. So a tag the tool does not list
+     * with a digest {@link #REPUSH_AFTER_MILLIS} after its push is pushed again: the same manifest under the same tag,
+     * which notifies the API once more, now of a tag that exists. A failed push is retried the same way.
      */
     private void createTool(final String tool, final List<String> sharedTags) {
-        sharedTags.forEach(tag -> RegistryApi.copyImage(sharedImage, tool, tag));
-        RegistryApi.copyImage(otherImage, tool, OTHER);
-        final int versionsCount = sharedTags.size() + 1;
-        final long deadline = System.currentTimeMillis() + REGISTRATION_TIMEOUT_MILLIS;
+        final Map<String, String> sources = new LinkedHashMap<>();
+        sharedTags.forEach(tag -> sources.put(tag, sharedImage));
+        sources.put(OTHER, otherImage);
+        sources.forEach((tag, source) -> RegistryApi.copyImage(source, tool, tag));
+        long pushed = System.currentTimeMillis();
+        final long deadline = pushed + REGISTRATION_TIMEOUT_MILLIS;
         while (true) {
             final Map<String, String> toolDigests = findTool(tool)
                     .flatMap(found -> PlatformApi.find(format("tool/%d/attributes", found.path("id").asLong())))
                     .map(this::versionDigests)
                     .orElseGet(HashMap::new);
-            if (toolDigests.size() == versionsCount && !toolDigests.containsValue("")) {
+            final List<String> missing = sources.keySet().stream()
+                    .filter(tag -> toolDigests.getOrDefault(tag, "").isEmpty())
+                    .collect(toList());
+            if (missing.isEmpty() && toolDigests.size() == sources.size()) {
                 toolDigests.forEach((version, digest) -> digests.put(tool + ":" + version, digest));
                 break;
             }
             assertTrue(System.currentTimeMillis() < deadline, format("The tool %s with the digests of %d versions "
-                    + "is not registered in %d s: %s", tool, versionsCount, REGISTRATION_TIMEOUT_MILLIS / 1000,
+                    + "is not registered in %d s: %s", tool, sources.size(), REGISTRATION_TIMEOUT_MILLIS / 1000,
                     toolDigests));
+            if (!missing.isEmpty() && System.currentTimeMillis() - pushed > REPUSH_AFTER_MILLIS) {
+                System.err.printf("No digest of %s:%s is recorded yet, the tags are pushed again%n", tool, missing);
+                for (final String tag : missing) {
+                    try {
+                        RegistryApi.copyImage(sources.get(tag), tool, tag);
+                    } catch (IllegalStateException e) {
+                        System.err.printf("%s:%s is not pushed again, retried later: %s%n", tool, tag,
+                                e.getMessage());
+                    }
+                }
+                pushed = System.currentTimeMillis();
+            }
             sleep(REGISTRATION_POLL_MILLIS);
         }
         final String sharedDigest = digest(tool, sharedTags.get(0));
