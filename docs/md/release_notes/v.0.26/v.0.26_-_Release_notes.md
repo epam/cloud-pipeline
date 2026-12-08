@@ -13,6 +13,7 @@
 - [Service endpoints accept the `Authorization: Bearer` header](#service-endpoints-accept-the-authorization-bearer-header)
 - [#4906 Kubelet metrics collector in place of heapster](#4906-kubelet-metrics-collector-in-place-of-heapster)
 - [Node pools are shared by permission, and configured by JSON](#node-pools-are-shared-by-permission-and-configured-by-json)
+- [Cloud Data for macOS and the Cloud Data CLI from the API server](#cloud-data-for-macos-and-the-cloud-data-cli-from-the-api-server)
 - [Notable Bug fixes](#notable-bug-fixes)
     - [#5025 A node pool's permission mask was always "all permissions"](#5025-a-node-pools-permission-mask-was-always-all-permissions)
     - [SSH to a run accepts a key from a group-writable home folder](#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder)
@@ -21,6 +22,7 @@
     - [#5039 Search: a run that cannot be indexed stops the indexing of all the new runs](#5039-search-a-run-that-cannot-be-indexed-stops-the-indexing-of-all-the-new-runs)
     - [#5049 Search: the index preferences have no defaults, and the Azure blob files are not found](#5049-search-the-index-preferences-have-no-defaults-and-the-azure-blob-files-are-not-found)
     - [Packer GPU node images for Amazon Linux 2023: the 610 and later Nvidia drivers fail to install](#packer-gpu-node-images-for-amazon-linux-2023-the-610-and-later-nvidia-drivers-fail-to-install)
+    - [Cloud Data: storage access for non-admin users, the CLI copy into a folder, and the Windows update offer](#cloud-data-storage-access-for-non-admin-users-the-cli-copy-into-a-folder-and-the-windows-update-offer)
 
 ***
 
@@ -103,6 +105,16 @@ The **HOT NODE POOLS** tab is now open to every user. A **READ** permission list
 The **AMI** field is replaced by the **AMI Configuration** JSON field, and a **Launch configuration** JSON field is added for a **Shareable node** pool. Each has its own tab. See [Pool creation](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pool-creation).
 
 **Pool type** can now be changed on an existing pool, and a refused **CREATE** or **SAVE** no longer closes the form. See [Edit existing pool](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#edit-existing-pool).
+
+***
+
+## Cloud Data for macOS and the Cloud Data CLI from the API server
+
+The **Cloud Data** application for macOS (Apple silicon) is now built by the distribution build, as the `pipe` CLI for macOS is, and signed and notarized when the `pipe` CLI is. The API server provides it at `/pipeline/cloud-data-macos-arm64.zip`.
+
+The **Cloud Data CLI** - `ls`, `cp`, `mv`, `rm` and `mkdir` over local, Cloud data and FTP paths - is provided by the API server at `/pipeline/cloud-data-cli-linux`, `/pipeline/cloud-data-cli-macos` and `/pipeline/cloud-data-cli-win.exe`. A copy or a move that stops can be continued later.
+
+See [Cloud Data application](../../manual/08_Manage_Data_Storage/8.12._Cloud_Data_app.md) and its [Cloud Data CLI](../../manual/08_Manage_Data_Storage/8.12._Cloud_Data_app.md#cloud-data-cli) section.
 
 ***
 
@@ -198,3 +210,9 @@ Previously, the `gpu` image of the `deploy/infra/aws/packer` scripts always down
 Now, for the 610 and later drivers, the `nvidia-driver-common` package is downloaded instead, which holds `libnvidia-cfg` since then. The drivers before 610, including the default `595.58.03`, get `libnvidia-cfg` as before.  
 `deploy/infra/aws/packer/README.md` now also shows how to create the archive for `nvidia_driver_url_prefix` (`--nvidia-driver-url-prefix`), e.g. an internal mirror. The 610 and later `nvidia-driver-common` packages enable `nvidia-powerd`, which is for notebook GPUs only, so the build disables it.  
 Please note: the image needs Fabric Manager, and the scripts install only the `nvidia-fabricmanager` package of the driver version. For the 620 drivers, Nvidia ships Fabric Manager as other packages (`nvidia-fabricmanager-direct` and `libnvidia-fmdrv`), so the 620 drivers are not supported.
+
+### Cloud Data: storage access for non-admin users, the CLI copy into a folder, and the Windows update offer
+
+Previously, for a user who is not an admin, the Cloud Data application failed to list the object storages, and its **Request access** always failed, unless an admin had made the **`ui.hidden.objects`** and **`storage.webdav.access.duration.seconds`** preferences visible. Now the storages are listed, and the access is requested for 24 hours, as the GUI does. The storages hidden by **`ui.hidden.objects`** are left out of the list only if that preference is visible: a user who cannot read it sees them too.  
+The Windows build of the application had no component version, so it offered an update at every check, even right after the update.  
+The Cloud Data CLI wrote `cp a.txt folder/` as a file named `folder`, copied nothing into an existing folder without the trailing `/`, and ignored `-s`. Now a destination that ends with `/` or is an existing folder gets the file inside, and `-s` keeps the existing files, as `--skip` does.
