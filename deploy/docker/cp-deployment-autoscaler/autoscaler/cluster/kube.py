@@ -1,4 +1,4 @@
-# Copyright 2017-2022 EPAM Systems, Inc. (https://www.epam.com/)
+# Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -24,11 +24,26 @@ from autoscaler.exception import NodeEvictionTimeoutError
 from autoscaler.model import Node, Condition, Pod, Deployment, Persistence
 
 
+class AppsV1Deployment(pykube.Deployment):
+    """
+    Deployment of the apps/v1 API group.
+
+    pykube 0.15 uses extensions/v1beta1 which Kubernetes 1.16+ does not serve.
+    apps/v1 is served since Kubernetes 1.9.
+    """
+    version = 'apps/v1'
+
+
+class AppsV1ReplicaSet(pykube.ReplicaSet):
+    version = 'apps/v1'
+
+
 class KubeProvider(NodeProvider, PodProvider, DeploymentProvider):
 
     def __init__(self, kube: pykube.HTTPClient, configuration: AutoscalingConfiguration):
         self._kube = kube
         self._configuration = configuration
+        self._daemon_set_pods_namespace = 'kube-system'
         self._conditions_mapping = {
             'MemoryPressure': Condition.MEMORY_PRESSURE,
             'DiskPressure': Condition.DISK_PRESSURE,
@@ -57,12 +72,14 @@ class KubeProvider(NodeProvider, PodProvider, DeploymentProvider):
         logging.debug('Resolved %s reserved by label target nodes: %s.',
                       len(reserved_by_label_node_names), reserved_by_label_node_names)
         logging.debug('Resolving reserved by non target pods target nodes...')
-        pod_names = [pod.name for pod in pods]
+        target_pod_keys = set((pod.namespace, pod.name) for pod in pods)
         reserved_by_non_target_pods_node_names = list(set(pod.obj.get('spec', {}).get('nodeName', '')
-                                                          for pod in pykube.Pod.objects(self._kube)
+                                                          for pod in self._all_pods()
                                                           if pod.obj.get('spec', {}).get('nodeName', '') in node_names
-                                                          and pod.name not in pod_names
-                                                          and not self._is_owned_by_daemon_set(pod)))
+                                                          and (pod.namespace, pod.name) not in target_pod_keys
+                                                          and not self._is_owned_by_daemon_set(pod)
+                                                          and not self._is_mirror(pod)
+                                                          and not self._is_finished(pod)))
         logging.debug('Resolved %s reserved by non target pods target nodes: %s.',
                       len(reserved_by_non_target_pods_node_names), reserved_by_non_target_pods_node_names)
         reserved_node_names = list(set(reserved_by_label_node_names + reserved_by_non_target_pods_node_names))
@@ -71,6 +88,24 @@ class KubeProvider(NodeProvider, PodProvider, DeploymentProvider):
         used_node_names = list(set(pod.node_name for pod in pods))
         for node in nodes:
             yield self._get_node(node, used_node_names, reserved_node_names)
+
+    def _target_namespace(self):
+        return self._configuration.target.namespace
+
+    def _all_pods(self):
+        return pykube.Pod.objects(self._kube, namespace=pykube.all)
+
+    def _target_pods(self):
+        return pykube.Pod.objects(self._kube, namespace=self._target_namespace())
+
+    def _is_mirror(self, pod):
+        # A static pod of the node's kubelet: its API object comes back as soon as it is deleted
+        return 'kubernetes.io/config.mirror' in (pod.metadata.get('annotations') or {}) \
+            or any(owner.get('kind', '') == 'Node' for owner in pod.metadata.get('ownerReferences', []))
+
+    def _is_finished(self, pod):
+        # A completed or failed pod (of a job, for example) is not running there and does not reserve the node
+        return pod.obj.get('status', {}).get('phase', '') in ('Succeeded', 'Failed')
 
     def _is_owned_by_daemon_set(self, child):
         for child_owner in child.metadata.get('ownerReferences', []):
@@ -111,14 +146,14 @@ class KubeProvider(NodeProvider, PodProvider, DeploymentProvider):
     def _evict_node(self, node: Node):
         logging.info('Evicting node %s...', node.name)
         kube_pods = []
-        for kube_pod in pykube.Pod.objects(self._kube):
-            if self._is_owned_by_daemon_set(kube_pod):
+        for kube_pod in self._all_pods():
+            if self._is_owned_by_daemon_set(kube_pod) or self._is_mirror(kube_pod):
                 continue
             if node.name and kube_pod.obj.get('spec', {}).get('nodeName', '') == node.name:
-                logging.info('Deleting pod %s...', kube_pod.name)
+                logging.info('Deleting pod %s/%s...', kube_pod.namespace, kube_pod.name)
                 kube_pod.delete()
                 kube_pods.append(kube_pod)
-        timeout = self._configuration.timeout.scale_down_node_timeout
+        timeout = self._get_eviction_timeout(kube_pods)
         while timeout > 0:
             time.sleep(self._configuration.timeout.scale_down_node_delay)
             timeout -= self._configuration.timeout.scale_down_node_delay
@@ -128,11 +163,23 @@ class KubeProvider(NodeProvider, PodProvider, DeploymentProvider):
                     kube_pods.remove(kube_pod)
             if not kube_pods:
                 break
-        if timeout <= 0:
-            logging.warning('Node %s has not been evicted after %s seconds.',
-                            node.name, self._configuration.timeout.scale_down_node_timeout)
+        if kube_pods:
+            logging.warning('Node %s has not been evicted after %s seconds. Pods left: %s.',
+                            node.name, self._get_eviction_timeout(kube_pods), [pod.name for pod in kube_pods])
             raise NodeEvictionTimeoutError(node.name)
         logging.info('Node %s has been evicted.', node.name)
+
+    def _get_eviction_timeout(self, kube_pods):
+        """
+        Returns the node eviction timeout: the configured one, but not less than the longest
+        termination grace period of the evicted pods (plus one polling delay), so that
+        a pod which finishes its work gracefully is not killed by the instance termination.
+        """
+        grace_periods = [kube_pod.obj.get('spec', {}).get('terminationGracePeriodSeconds') or 30
+                         for kube_pod in kube_pods]
+        longest_grace_period = max(grace_periods) if grace_periods else 0
+        return max(self._configuration.timeout.scale_down_node_timeout,
+                   longest_grace_period + self._configuration.timeout.scale_down_node_delay)
 
     def delete_node(self, node: Node):
         logging.info('Deleting node %s...', node.name)
@@ -142,7 +189,7 @@ class KubeProvider(NodeProvider, PodProvider, DeploymentProvider):
 
     def get_pods_by_nodes(self, nodes: [Node]) -> Iterator[Pod]:
         for node in nodes:
-            for kube_pod in pykube.Pod.objects(self._kube, namespace='kube-system'):
+            for kube_pod in pykube.Pod.objects(self._kube, namespace=self._daemon_set_pods_namespace):
                 if node.name and kube_pod.obj.get('spec', {}).get('nodeName', '') != node.name:
                     continue
                 yield self._get_pod(kube_pod)
@@ -152,9 +199,10 @@ class KubeProvider(NodeProvider, PodProvider, DeploymentProvider):
                                   for reserved_label in self._configuration.target.reserved_labels
                                   for deployment in deployments]
         reserved_by_label_pods = [leader_pod for leader_pod in reserved_by_label_pods if leader_pod]
-        replica_sets = [replica_set for replica_set in pykube.ReplicaSet.objects(self._kube)
+        replica_sets = [replica_set for replica_set
+                        in AppsV1ReplicaSet.objects(self._kube, namespace=self._target_namespace())
                         if self._is_owned_by_deployments(replica_set, *deployments)]
-        pods = [pod for pod in pykube.Pod.objects(self._kube) if self._is_owned_by_replica_sets(pod, *replica_sets)]
+        pods = [pod for pod in self._target_pods() if self._is_owned_by_replica_sets(pod, *replica_sets)]
         for pod in pods:
             yield self._get_pod(pod, reserved_by_label_pods)
 
@@ -195,13 +243,15 @@ class KubeProvider(NodeProvider, PodProvider, DeploymentProvider):
 
     def get_deployments(self, names: [str]) -> Iterator[Deployment]:
         for name in names:
-            kube_deployment = pykube.Deployment.objects(self._kube).get_by_name(name)
+            kube_deployment = AppsV1Deployment.objects(self._kube, namespace=self._target_namespace()) \
+                .get_by_name(name)
             yield Deployment(
                 name=kube_deployment.name,
                 replicas=kube_deployment.replicas,
                 labels=dict(kube_deployment.labels))
 
     def scale_deployment(self, deployment: Deployment, replicas: int):
-        kube_deployment = pykube.Deployment.objects(self._kube).get_by_name(deployment.name)
+        kube_deployment = AppsV1Deployment.objects(self._kube, namespace=self._target_namespace()) \
+            .get_by_name(deployment.name)
         kube_deployment.replicas = replicas
         kube_deployment.update()

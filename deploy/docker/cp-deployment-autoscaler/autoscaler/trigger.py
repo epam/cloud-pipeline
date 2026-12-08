@@ -1,4 +1,4 @@
-# Copyright 2017-2022 EPAM Systems, Inc. (https://www.epam.com/)
+# Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -138,6 +138,23 @@ class ClusterNodesPerTargetReplicasCoefficientTrigger(CoefficientTrigger):
         super().__init__('cluster nodes per target replicas coefficient', CoefficientTrigger.EntitiesType.REPLICAS,
                          configuration.trigger.cluster_nodes_per_target_replicas,
                          ClusterNodesPerTargetReplicasCoefficientTrigger._coefficient_func)
+        self._enabled = bool(configuration.trigger.cluster_nodes_per_target_replicas)
+        self._min_replicas_number = configuration.limit.min_replicas_number
+
+    def apply(self, deployments_container, nodes_container, instances_container,
+              nodes_number, required_nodes_number,
+              replicas_number, required_replicas_number) -> Tuple[int, int]:
+        if not self._enabled:
+            # The coefficient of 0 disables the trigger, for a deployment which load does not depend
+            # on the cluster size. The minimum replicas number is then the baseline: the threshold triggers
+            # (pressure, cpu and memory utilization) scale replicas above it, and when none of them fires
+            # replicas are scaled back down to it.
+            logging.info('Checking trigger %s is disabled. Minimum replicas number (%s) is required.',
+                         self._coefficient_name, self._min_replicas_number)
+            return required_nodes_number, self._min_replicas_number
+        return super().apply(deployments_container, nodes_container, instances_container,
+                             nodes_number, required_nodes_number,
+                             replicas_number, required_replicas_number)
 
     @staticmethod
     def _coefficient_func(deployments_container, nodes_container, instances_container,

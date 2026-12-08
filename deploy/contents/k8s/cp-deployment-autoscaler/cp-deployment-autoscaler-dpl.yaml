@@ -1,30 +1,42 @@
-apiVersion: extensions/v1beta1
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: ${CP_DEPLOYMENT_AUTOSCALER_DEPLOYMENT_NAME}
-  namespace: default
+  namespace: ${CP_DEPLOYMENT_AUTOSCALER_NAMESPACE}
 spec:
   replicas: 1
+  # Two autoscalers of the same deployment would scale it twice
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      cloud-pipeline/cp-deployment-autoscaler: "${CP_DEPLOYMENT_AUTOSCALER_DEPLOYMENT_NAME}"
   template:
     metadata:
       name: ${CP_DEPLOYMENT_AUTOSCALER_DEPLOYMENT_NAME}
-      namespace: default
+      namespace: ${CP_DEPLOYMENT_AUTOSCALER_NAMESPACE}
       labels:
-        cloud-pipeline/cp-deployment-autoscaler: "true"
+        cloud-pipeline/cp-deployment-autoscaler: "${CP_DEPLOYMENT_AUTOSCALER_DEPLOYMENT_NAME}"
         cloud-pipeline/core-component: "Deployment"
     spec:
+      serviceAccountName: ${CP_DEPLOYMENT_AUTOSCALER_DEPLOYMENT_NAME}
       nodeSelector:
         cloud-pipeline/cp-deployment-autoscaler: "true"
       tolerations:
         - key: node-role.kubernetes.io/master
+          effect: NoSchedule
+        - key: node-role.kubernetes.io/control-plane
           effect: NoSchedule
       containers:
         - name: cp-deployment-autoscaler
           image: ${CP_DOCKER_DIST_SRV}lifescience/cloud-pipeline:deployment-autoscaler-${CP_VERSION}
           imagePullPolicy: IfNotPresent
           envFrom:
+            # The global configuration exists in the default namespace only. In another namespace
+            # the heapster elasticsearch address defaults to cp-heapster-elk.default.svc.cluster.local:30094
             - configMapRef:
                 name: cp-config-global
+                optional: true
           env:
             - name: CP_LOGGING_LEVEL
               value: "DEBUG"
@@ -36,15 +48,25 @@ spec:
               value: "/etc/config/config.json"
             - name: CP_DEPLOYMENT_AUTOSCALE_POLLING_TIMEOUT
               value: "10"
+            # The cloud credentials secret, if it is there. Otherwise the node's instance profile is used
+            - name: AWS_SHARED_CREDENTIALS_FILE
+              value: "/root/.cloud/credentials"
           volumeMounts:
             - name: cp-deployment-autoscaler-config
               mountPath: /etc/config
               readOnly: true
+            # A custom instance init script, if the configuration's instance.instance_init_script
+            # is /etc/init-script/init_multicloud.sh. The image's own one is
+            # /opt/deployment-autoscaler/init_multicloud.sh
+            - name: cp-deployment-autoscaler-init-script
+              mountPath: /etc/init-script
+              readOnly: true
+            # The CA certificates of the docker registries, which node.docker_registry_certs refers to
+            - name: cp-deployment-autoscaler-docker-registry-certs
+              mountPath: /etc/docker-registry-certs
+              readOnly: true
             - name: cp-deployment-autoscaler-logs
               mountPath: /opt/deployment-autoscaler/logs
-            - mountPath: /root/.kube
-              name: kube-config
-              readOnly: true
             - name: cp-cloud-credentials
               mountPath: /root/.cloud
               readOnly: true
@@ -52,14 +74,20 @@ spec:
         - name: cp-deployment-autoscaler-config
           configMap:
             name: ${CP_DEPLOYMENT_AUTOSCALER_CONFIGMAP_NAME}
+        - name: cp-deployment-autoscaler-init-script
+          configMap:
+            name: ${CP_DEPLOYMENT_AUTOSCALER_CONFIGMAP_NAME}-init-script
+            optional: true
+        - name: cp-deployment-autoscaler-docker-registry-certs
+          configMap:
+            name: ${CP_DEPLOYMENT_AUTOSCALER_CONFIGMAP_NAME}-docker-registry-certs
+            optional: true
         - name: cp-deployment-autoscaler-logs
           hostPath:
             path: /opt/deployment-autoscaler/logs
-        - name: kube-config
-          hostPath:
-            path: /root/.kube
         - name: cp-cloud-credentials
           secret:
             secretName: cp-cloud-credentials
+            optional: true
       imagePullSecrets:
         - name: cp-distr-docker-registry-secret

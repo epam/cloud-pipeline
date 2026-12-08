@@ -223,6 +223,8 @@ jobs:
           - service: cp-deployment-autoscaler
             context: cp-deployment-autoscaler
             tag: deployment-autoscaler-$DOCKERS_VERSION
+            pre_build_commands: cp scripts/autoscaling/init_multicloud_install_docker.sh $DOCKERS_SOURCES_PATH/cp-deployment-autoscaler/
+            post_build_commands: rm -f $DOCKERS_SOURCES_PATH/cp-deployment-autoscaler/init_multicloud_install_docker.sh
 
           - service: cp-storage-lifecycle-service
             context: cp-storage-lifecycle-service

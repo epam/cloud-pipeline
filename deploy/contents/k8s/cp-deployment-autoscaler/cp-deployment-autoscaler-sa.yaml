@@ -1,0 +1,43 @@
+# What the autoscaler reads and changes through the Kubernetes API:
+# - nodes: lists them, cordons a node before scaling it down (patch) and deletes it;
+# - pods: lists them in all namespaces (a node with a non-target pod is reserved and not scaled down,
+#   draining a node deletes its pods) and reads the readiness of a new node's system pods;
+# - deployments and replica sets: reads the target deployments and their replica sets,
+#   and changes the target deployments' replicas (patch).
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ${CP_DEPLOYMENT_AUTOSCALER_DEPLOYMENT_NAME}
+  namespace: ${CP_DEPLOYMENT_AUTOSCALER_NAMESPACE}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ${CP_DEPLOYMENT_AUTOSCALER_DEPLOYMENT_NAME}
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ${CP_DEPLOYMENT_AUTOSCALER_DEPLOYMENT_NAME}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ${CP_DEPLOYMENT_AUTOSCALER_DEPLOYMENT_NAME}
+subjects:
+  - kind: ServiceAccount
+    name: ${CP_DEPLOYMENT_AUTOSCALER_DEPLOYMENT_NAME}
+    namespace: ${CP_DEPLOYMENT_AUTOSCALER_NAMESPACE}
