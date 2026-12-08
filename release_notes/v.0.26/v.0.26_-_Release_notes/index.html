@@ -74,6 +74,8 @@
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#service-endpoints-accept-the-authorization-bearer-header">Service endpoints accept the Authorization: Bearer header</a>
     </li>
+    <li class="toctree-l2"><a class="reference internal" href="#4906-kubelet-metrics-collector-in-place-of-heapster">#4906 Kubelet metrics collector in place of heapster</a>
+    </li>
     <li class="toctree-l2"><a class="reference internal" href="#fallback-node-types-are-not-offered-for-a-node-pool">Fallback node types are not offered for a node pool</a>
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#node-pools-are-shared-by-permission-and-configured-by-json">Node pools are shared by permission, and configured by JSON</a>
@@ -427,6 +429,8 @@
                   </li>
                   <li class="toctree-l1"><a class="reference internal" href="../../../operation/change_kube_certificates/">Change Kubernetes certificates</a>
                   </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../operation/migrate_heapster_to_metrics_collector/">Replace heapster with cp-metrics-collector</a>
+                  </li>
                   <li class="toctree-l1"><a class="reference internal" href="../../../operation/support_windows_runs/">Support Windows runs</a>
                   </li>
               </ul>
@@ -467,6 +471,7 @@
 <li><a href="#remove-a-file-from-the-upload-pop-up">Remove a file from the upload pop-up</a></li>
 <li><a href="#packer-node-images-the-instance-type-of-the-build">Packer node images: the instance type of the build</a></li>
 <li><a href="#service-endpoints-accept-the-authorization-bearer-header">Service endpoints accept the <code>Authorization: Bearer</code> header</a></li>
+<li><a href="#4906-kubelet-metrics-collector-in-place-of-heapster">#4906 Kubelet metrics collector in place of heapster</a></li>
 <li><a href="#node-pools-are-shared-by-permission-and-configured-by-json">Node pools are shared by permission, and configured by JSON</a></li>
 <li><a href="#notable-bug-fixes">Notable Bug fixes</a><ul>
 <li><a href="#5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</a></li>
@@ -512,6 +517,11 @@ For more details see <code>deploy/infra/aws/packer/README.md</code>.</p>
 <p>Now the edge also takes the token from <code>Authorization: Bearer &lt;token&gt;</code>, after the <code>bearer</code> cookie and the <code>bearer</code> header, which work as before. The token is checked the same way as the others: an invalid token, or the token of a user the run is not shared with, gets <code>401</code>. No <code>bearer</code> cookie is set from the header, and the header is passed on to the service as it is.<br />
 Also, in the maintenance mode, the edge no longer writes the token of an <code>Authorization: Bearer</code> header to its log.<br />
 For more details see <a href="../../../manual/15_Interactive_services/15.1._Starting_an_Interactive_application/#calling-a-service-from-a-script-or-an-api-client">15.1. Starting an Interactive application</a>.</p>
+<hr />
+<h2 id="4906-kubelet-metrics-collector-in-place-of-heapster">#4906 Kubelet metrics collector in place of heapster</h2>
+<p>The monitoring data behind the node and run charts, the idle, network and overload run notifications, the free disk check before a commit or a pause, and the deployment autoscaler come from heapster <strong>1.5.4</strong>. heapster is retired, and it reads kubelet endpoints that current Kubernetes releases no longer serve.</p>
+<p>In the current version, a new service, <code>cp-metrics-collector</code>, reads each kubelet's stats summary and cAdvisor metrics and writes documents of heapster's shape into the same <code>heapster-*</code> indices of <code>cp-heapster-elk</code>, so the platform reads them unchanged. Over 30 minutes side by side with heapster on a Kubernetes <strong>1.15.4</strong> deployment, the CPU, memory, network and disk averages that the platform's monitors, charts and autoscaler read agreed within 1% on the 5 nodes that ran the whole time. The collector's rates cover even 30-second steps: for the network series of 1 KB/s or more on those nodes, its averages match the traffic counters within 2%, where heapster's were off by up to 16%. A pod's memory is lower by its pause container's few hundred KB. The service's README lists where its documents still differ from heapster's. It works on Kubernetes <strong>1.15</strong> and on current releases (checked on <strong>1.15.4</strong> and <strong>1.37.0</strong>).</p>
+<p>Before heapster is removed, the collector can run beside it under another index name, and its compare tool shows, per node and pod, how the two differ. <code>pipectl</code> does not install it yet: see <a href="../../../operation/migrate_heapster_to_metrics_collector/">Replace heapster with cp-metrics-collector</a> for the steps, and <code>deploy/docker/cp-metrics-collector/README.md</code> for the service.</p>
 <hr />
 <h2 id="fallback-node-types-are-not-offered-for-a-node-pool">Fallback node types are not offered for a node pool</h2>
 <p><a href="https://github.com/epam/cloud-pipeline/issues/5024">#5024</a></p>
