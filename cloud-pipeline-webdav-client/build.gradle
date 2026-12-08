@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2020 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,7 +17,12 @@
 task clean(type: Delete) {
   delete("$rootDir/api/src/main/resources/static/cloud-data-linux.tar.gz")
   delete("$rootDir/api/src/main/resources/static/cloud-data-win64.zip")
+  delete("$rootDir/api/src/main/resources/static/cloud-data-macos-arm64.zip")
+  delete("$rootDir/api/src/main/resources/static/cloud-data-cli-linux")
+  delete("$rootDir/api/src/main/resources/static/cloud-data-cli-macos")
+  delete("$rootDir/api/src/main/resources/static/cloud-data-cli-win.exe")
   delete("$project.rootDir/cloud-pipeline-webdav-client/out/")
+  delete("$project.rootDir/cloud-pipeline-webdav-client/dist-cli/")
 }
 
 task buildLinux(type: Exec) {
@@ -47,6 +52,52 @@ task buildWin(type: Exec) {
   doLast {
     copy {
       from("$project.rootDir/cloud-pipeline-webdav-client/out/cloud-data-win64.zip")
+      into("$project.rootDir/api/src/main/resources/static/")
+    }
+  }
+}
+
+task buildCli(type: Exec) {
+  group = 'build'
+  doFirst {
+    delete("$rootDir/api/src/main/resources/static/cloud-data-cli-linux")
+    delete("$rootDir/api/src/main/resources/static/cloud-data-cli-macos")
+    delete("$rootDir/api/src/main/resources/static/cloud-data-cli-win.exe")
+  }
+  environment "CP_CLOUD_DATA_SOURCES_DIR": "$project.rootDir/cloud-pipeline-webdav-client/"
+  environment "CLOUD_DATA_APP_VERSION": "$version"
+  commandLine "bash", "$project.rootDir/cloud-pipeline-webdav-client/build_cli.sh"
+  doLast {
+    copy {
+      from("$project.rootDir/cloud-pipeline-webdav-client/dist-cli/")
+      include("cloud-data-cli-*")
+      into("$project.rootDir/api/src/main/resources/static/")
+    }
+  }
+}
+
+// Runs on a MacOS host (Apple silicon), as ":pipe-cli:buildMacArm" does: the CI builds it in the MacOS job,
+// and the distribution build takes the zip from there. Signs and notarizes the app with the same
+// MAC_SIGN_* settings as the pipe CLI, when CLOUD_DATA_REQUIRES_SIGNING is "true"
+task buildMacArm(type: Exec) {
+  group = 'build'
+  doFirst {
+    delete("$rootDir/api/src/main/resources/static/cloud-data-macos-arm64.zip")
+  }
+  environment "CP_CLOUD_DATA_SOURCES_DIR": "$project.rootDir/cloud-pipeline-webdav-client/"
+  environment "CLOUD_DATA_APP_VERSION": "$version"
+  // Code signing options
+  ["MAC_SIGN_IDENTITY", "MAC_SIGN_KEYCHAIN", "MAC_SIGN_KEYCHAIN_PASSWORD", "MAC_SIGN_P12", "MAC_SIGN_P12_PASSWORD",
+   "MAC_SIGN_P8", "MAC_SIGN_KEY_ID", "MAC_SIGN_ISSUER_ID", "MAC_SIGN_TEAM_ID", "CLOUD_DATA_REQUIRES_SIGNING"].each { name ->
+    def value = System.getenv(name)
+    if (value != null) {
+      environment name, value
+    }
+  }
+  commandLine "bash", "$project.rootDir/cloud-pipeline-webdav-client/build_macos.sh"
+  doLast {
+    copy {
+      from("$project.rootDir/cloud-pipeline-webdav-client/out/cloud-data-macos-arm64.zip")
       into("$project.rootDir/api/src/main/resources/static/")
     }
   }
