@@ -19,6 +19,7 @@ package com.epam.pipeline.manager.pipeline;
 import com.epam.pipeline.common.MessageHelper;
 import com.epam.pipeline.dao.tool.ToolDao;
 import com.epam.pipeline.dao.tool.ToolVulnerabilityDao;
+import com.epam.pipeline.entity.docker.ToolDescription;
 import com.epam.pipeline.entity.docker.ToolVersion;
 import com.epam.pipeline.entity.pipeline.DockerRegistry;
 import com.epam.pipeline.entity.pipeline.Tool;
@@ -53,6 +54,7 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
@@ -390,6 +392,52 @@ public class ToolManagerUnitTest {
         verify(toolVersionManager).updateOrCreateToolVersion(TOOL_ID, SOME_TAG, TOOL_IMAGE, registry, dockerClient);
         verify(toolVersionManager, times(2))
                 .updateOrCreateToolVersion(anyLong(), anyString(), anyString(), any(), any());
+    }
+
+    @Test
+    public void loadTagsShouldReturnNoTagsIfImageIsNotInRegistry() {
+        final Tool tool = getTool();
+        final DockerRegistry registry = getRegistry();
+        doReturn(registry).when(dockerRegistryManager).load(REGISTRY_ID);
+        doReturn(Collections.emptyList()).when(dockerRegistryManager).findImageTags(registry, TOOL_IMAGE);
+
+        assertThat(manager.loadTags(tool), is(Collections.emptyList()));
+        verify(dockerRegistryManager, never()).loadImageTags(any(DockerRegistry.class), anyString());
+    }
+
+    @Test
+    public void loadTagsShouldReturnTagsOfImage() {
+        final Tool tool = getTool();
+        final DockerRegistry registry = getRegistry();
+        doReturn(registry).when(dockerRegistryManager).load(REGISTRY_ID);
+        doReturn(Arrays.asList(LATEST_TAG, SOME_TAG)).when(dockerRegistryManager).findImageTags(registry, TOOL_IMAGE);
+
+        assertThat(manager.loadTags(tool), is(Arrays.asList(LATEST_TAG, SOME_TAG)));
+    }
+
+    @Test
+    public void loadTagsShouldFailIfRegistryIsNotAvailable() {
+        final Tool tool = getTool();
+        final DockerRegistry registry = getRegistry();
+        doReturn(registry).when(dockerRegistryManager).load(REGISTRY_ID);
+        doThrow(new DockerConnectionException(REGISTRY, REGISTRY_ERROR))
+                .when(dockerRegistryManager).findImageTags(registry, TOOL_IMAGE);
+
+        assertThrows(DockerConnectionException.class, () -> manager.loadTags(tool));
+    }
+
+    @Test
+    public void loadToolAttributesShouldReturnNoVersionsIfImageIsNotInRegistry() {
+        final Tool tool = getTool();
+        final DockerRegistry registry = getRegistry();
+        mockTool(tool);
+        doReturn(registry).when(dockerRegistryManager).load(REGISTRY_ID);
+        doReturn(Collections.emptyList()).when(dockerRegistryManager).findImageTags(registry, TOOL_IMAGE);
+
+        final ToolDescription description = manager.loadToolAttributes(TOOL_ID);
+
+        assertThat(description.getToolId(), is(TOOL_ID));
+        assertThat(description.getVersions(), is(Collections.emptyList()));
     }
 
     private Tool createToolForCreate() {

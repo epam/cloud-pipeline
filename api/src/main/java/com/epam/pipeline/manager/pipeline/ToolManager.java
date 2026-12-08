@@ -590,8 +590,12 @@ public class ToolManager implements SecuredEntityManager {
         return tool.isSymlink() ? loadTags(tool.getLink()) : loadTags(tool);
     }
 
+    /**
+     * Lists tags of a tool image. A tool whose repository is no longer in its registry, or has no tags
+     * left there, has no tags rather than failing the request.
+     */
     public List<String> loadTags(final Tool tool) {
-        return dockerRegistryManager.loadImageTags(dockerRegistryManager.load(tool.getRegistryId()), tool);
+        return dockerRegistryManager.findImageTags(dockerRegistryManager.load(tool.getRegistryId()), tool.getImage());
     }
 
     public ImageDescription loadToolDescription(Long id, String tag) {

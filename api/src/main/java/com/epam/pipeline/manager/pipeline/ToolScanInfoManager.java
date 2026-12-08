@@ -29,7 +29,6 @@ import org.apache.commons.collections4.MapUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
-import org.springframework.util.StringUtils;
 
 import java.util.Collections;
 import java.util.List;
@@ -71,7 +70,9 @@ public class ToolScanInfoManager {
     private ToolDescription loadToolInfo(final Tool tool) {
         final ToolDescription result = new ToolDescription(tool.getId());
         final List<String> activeVersions = toolManager.loadTags(tool);
-        if (StringUtils.isEmpty(activeVersions)) {
+        // an empty list as well: the versions are queried with `IN (...)`, which an empty list breaks
+        if (CollectionUtils.isEmpty(activeVersions)) {
+            result.setVersions(Collections.emptyList());
             return result;
         }
         final Map<String, ToolVersionScanResult> scanInfo = loadScanInfo(tool, activeVersions);

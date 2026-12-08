@@ -153,7 +153,7 @@ public class DockerRegistryManagerTest extends AbstractManagerTest {
                 .thenReturn(mockClient);
         List<String> expected = Arrays.asList("TAG1", "TAG2");
         when(mockClient.getImageTags(ANOTHER_PATH, TEST_IMAGE)).thenReturn(expected);
-        assertEquals(expected, dockerRegistryManager.loadImageTags(registry, tool));
+        assertEquals(expected, dockerRegistryManager.loadImageTags(registry, tool.getImage()));
     }
 
     @Test

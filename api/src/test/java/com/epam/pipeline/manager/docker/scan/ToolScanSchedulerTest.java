@@ -145,6 +145,8 @@ public class ToolScanSchedulerTest extends AbstractSpringTest {
             .thenReturn(mockClient);
         when(mockClient.getImageTags(nullable(String.class), nullable(String.class)))
             .thenReturn(Collections.singletonList(LATEST_VERSION));
+        when(mockClient.findImageTags(nullable(String.class), nullable(String.class)))
+            .thenReturn(Collections.singletonList(LATEST_VERSION));
 
         ToolVersion toolVersion = new ToolVersion();
         toolVersion.setDigest("test_digest");
@@ -213,6 +215,44 @@ public class ToolScanSchedulerTest extends AbstractSpringTest {
                 .map(ToolVersionScanResult::getLastLayerRef);
         assertTrue(loadedRef.isPresent());
         assertEquals(TEST_LAYER_REF, loadedRef.get());
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Throwable.class)
+    public void testScheduledToolScanSkipsToolWithoutTags() throws Exception {
+        PreferenceManager preferenceManager = mock(PreferenceManager.class);
+        ReflectionTestUtils.setField(toolScanScheduler, PREFERENCE_MANAGER, preferenceManager);
+        ReflectionTestUtils.setField(core, PREFERENCE_MANAGER, preferenceManager);
+        when(preferenceManager.getPreference(SystemPreferences.DOCKER_SECURITY_TOOL_SCAN_ENABLED)).thenReturn(true);
+        when(preferenceManager.getPreference(SystemPreferences.DOCKER_SECURITY_TOOL_SCAN_ALL_REGISTRIES))
+            .thenReturn(false);
+
+        registry.setPath(TEST_REPO);
+        registry.setOwner(TEST_USER);
+        registry.setSecurityScanEnabled(true);
+        dockerRegistryDao.createDockerRegistry(registry);
+
+        toolGroup.setName("testGroup");
+        toolGroup.setRegistryId(registry.getId());
+        toolGroup.setOwner(TEST_USER);
+        toolGroupDao.createToolGroup(toolGroup);
+
+        tool.setId(1L);
+        tool.setRegistryId(registry.getId());
+        tool.setToolGroupId(toolGroup.getId());
+        toolManager.create(tool, false);
+
+        // the image is then gone from the registry: it lists no tags of the tool any longer
+        when(mockClient.findImageTags(nullable(String.class), nullable(String.class)))
+            .thenReturn(Collections.emptyList());
+
+        toolScanScheduler.scheduledToolScan();
+
+        Mockito.verify(toolScanManager, Mockito.never())
+            .scanTool(Mockito.any(Tool.class), Mockito.anyString(), Mockito.anyBoolean());
+        final ToolVersionScanResult versionScanResult =
+            toolManager.loadToolVersionScan(tool.getId(), LATEST_VERSION).get();
+        assertEquals(ToolScanStatus.NOT_SCANNED, versionScanResult.getStatus());
     }
 
     @Test

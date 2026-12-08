@@ -589,6 +589,8 @@ public class ToolManagerTest extends AbstractManagerTest {
         Date scanDate = new Date();
 
         Mockito.doReturn(Arrays.asList(latestVersion, prevVersion)).when(dockerClient).getImageTags(any(), anyString());
+        Mockito.doReturn(Arrays.asList(latestVersion, prevVersion))
+                .when(dockerClient).findImageTags(any(), anyString());
 
         Tool tool = generateTool(TEST_GROUP_ID1);
 
@@ -622,6 +624,8 @@ public class ToolManagerTest extends AbstractManagerTest {
         Date scanDate = new Date();
 
         Mockito.doReturn(Arrays.asList(latestVersion, prevVersion)).when(dockerClient).getImageTags(any(), anyString());
+        Mockito.doReturn(Arrays.asList(latestVersion, prevVersion))
+                .when(dockerClient).findImageTags(any(), anyString());
 
         Tool tool = generateTool(TEST_GROUP_ID1);
 
