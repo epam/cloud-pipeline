@@ -8,6 +8,7 @@ const CliDialog = require('./utilities/cli-dialog');
 const Operations = require('../shared/operations');
 const printOperationContinueCommand = require('./utilities/print-operation-continue-command');
 const Operation = require('../shared/operations/base');
+const isDirectoryDestination = require('./utilities/is-directory-destination');
 
 function printHelp() {
   console.log('mv <path from> <path to> [--skip/-s] [--force/-f/-r]');
@@ -40,9 +41,10 @@ module.exports = async function move(args) {
     const source = await fromInfo.adapter.createInterface();
     const destination = await toInfo.adapter.createInterface();
     const isSourceDirectory = await source.isDirectory(fromInfo.path);
+    const toDirectory = await isDirectoryDestination(destination, toInfo.path);
     await operations.submit('move', {
       source,
-      sourceElements: !toInfo.path.endsWith('/') && !isSourceDirectory ? fromInfo.path : [fromInfo.path],
+      sourceElements: !toDirectory && !isSourceDirectory ? fromInfo.path : [fromInfo.path],
       destination,
       destinationPath: toInfo.path,
       saveOperationInfo: true,

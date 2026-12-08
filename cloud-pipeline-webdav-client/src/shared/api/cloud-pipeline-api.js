@@ -1,4 +1,8 @@
 const apiBaseRequest = require('./api-base-request');
+const logger = require('../shared-logger');
+
+// The default of the GUI, for the "storage.webdav.access.duration.seconds" preference
+const DEFAULT_STORAGE_ACCESS_DURATION_SECONDS = 86400;
 
 class CloudPipelineApi {
   /**
@@ -54,11 +58,16 @@ class CloudPipelineApi {
   }
 
   async getHiddenStorages() {
-    const uiHiddenObjects = await this.getPreference('ui.hidden.objects');
-    const { data_storage: hiddenStorages = [] } = JSON.parse(uiHiddenObjects || '{}');
-    return hiddenStorages
-      .map((o) => Number(o))
-      .filter((o) => !Number.isNaN(o));
+    try {
+      const uiHiddenObjects = await this.getPreference('ui.hidden.objects');
+      const { data_storage: hiddenStorages = [] } = JSON.parse(uiHiddenObjects || '{}') || {};
+      return hiddenStorages
+        .map((o) => Number(o))
+        .filter((o) => !Number.isNaN(o));
+    } catch (error) {
+      logger.error(`Error reading hidden storages: ${error.message}`);
+      return [];
+    }
   }
 
   async getStorages() {
@@ -103,11 +112,18 @@ class CloudPipelineApi {
   }
 
   async getStorageAccessDurationPreference() {
-    const preference = await this.getPreference('storage.webdav.access.duration.seconds');
-    if (preference && !Number.isNaN(Number(preference))) {
-      return Number(preference);
+    try {
+      const preference = await this.getPreference('storage.webdav.access.duration.seconds');
+      if (preference && !Number.isNaN(Number(preference))) {
+        return Number(preference);
+      }
+    } catch (error) {
+      // a non-admin user can read the preference only if it is visible.
+      // The default is not cached: the next access request reads the preference again
+      logger.error(`Error reading storage access duration: ${error.message}`);
+      this.getStorageAccessDurationPreferencePromise = undefined;
     }
-    return 0;
+    return DEFAULT_STORAGE_ACCESS_DURATION_SECONDS;
   }
 
   async requestDavAccess(identifier) {

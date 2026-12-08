@@ -75,11 +75,45 @@ jobs:
         env:
           CP_GITHUB_USER: ${{ secrets.CP_GITHUB_USER }}
           CP_GITHUB_TOKEN: ${{ secrets.CP_GITHUB_TOKEN }}
+  CloudData_MacOS_Arm:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v2
+      - uses: actions/setup-java@v2
+        with:
+          distribution: 'zulu'
+          java-version: '21'
+      - uses: actions/setup-python@v2
+        with:
+          python-version: '3.12'
+          architecture: 'arm64'
+      # Node 14, as in the Cloud Data Linux and Windows builds, has no Apple silicon build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_DEFAULT_REGION }}
+      - run: bash deploy/github_actions/gha_build_cloud_data_macos_arm.sh
+        env:
+          MAC_SIGN_IDENTITY: ${{ secrets.MAC_SIGN_IDENTITY }}
+          MAC_SIGN_KEYCHAIN_PASSWORD: ${{ secrets.MAC_SIGN_KEYCHAIN_PASSWORD }}
+          MAC_SIGN_P12: ${{ secrets.MAC_SIGN_P12 }}
+          MAC_SIGN_P12_PASSWORD: ${{ secrets.MAC_SIGN_P12_PASSWORD }}
+          # Signed when the pipe CLI is
+          CLOUD_DATA_REQUIRES_SIGNING: ${{ secrets.PIPE_CLI_REQUIRES_SIGNING }}
+          MAC_SIGN_P8: ${{ secrets.MAC_SIGN_P8 }}
+          MAC_SIGN_KEY_ID: ${{ secrets.MAC_SIGN_KEY_ID }}
+          MAC_SIGN_ISSUER_ID: ${{ secrets.MAC_SIGN_ISSUER_ID }}
+          MAC_SIGN_TEAM_ID: ${{ secrets.MAC_SIGN_TEAM_ID }}
   Build_All:
     runs-on: ubuntu-22.04
     needs:
     - CLI_MacOS_Arm
     - Publish_Docs
+    - CloudData_MacOS_Arm
     outputs:
       cp_dist_filename: ${{ steps.dist_filename.outputs.filename }}
     steps:

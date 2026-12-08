@@ -144,7 +144,7 @@ class WebDAVInterface extends WebBasedInterface {
     }
     let result = this.webdavApiExtraPath;
     if (result.endsWith('/')) {
-      result.slice(0, -1);
+      result = result.slice(0, -1);
     }
     if (relativePath.startsWith('/')) {
       result = result.concat(relativePath);
@@ -158,7 +158,8 @@ class WebDAVInterface extends WebBasedInterface {
     this.clearPermissionsRequestsTimeout();
     if (this.permissionsRequests.length > 0 && this.updatePermissions) {
       const send = async () => {
-        const path = this.permissionsRequests.slice().map(this.correctWebdavApiPath.bind(this));
+        const requests = this.permissionsRequests.slice();
+        const path = requests.map(this.correctWebdavApiPath.bind(this));
         const list = '\n\n'.concat(path.join('\n')).concat('\n');
         logger.log(`Sending ${path.length} permission${path.length === 1 ? '' : 's'} requests:${list}`);
         this.permissionsRequests = [];
@@ -172,7 +173,7 @@ class WebDAVInterface extends WebBasedInterface {
           } else {
             logger.error(`Network error sending permissions request: ${error.message}`);
             logger.log(`Retrying in ${Math.floor(PERMISSIONS_REQUESTS_RETRY_TIMEOUT_MS / 10000) * 10} seconds.`);
-            this.permissionsRequests.push(...path);
+            this.permissionsRequests.push(...requests);
             this.sendPermissionsRequest(PERMISSIONS_REQUESTS_RETRY_TIMEOUT_MS);
           }
         }
