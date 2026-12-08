@@ -36,6 +36,7 @@
     - [8.7. Create shared file system](08_Manage_Data_Storage/8.7._Create_shared_file_system.md)
     - [8.8. Data sharing](08_Manage_Data_Storage/8.8._Data_sharing.md)
     - [8.9. Omics storages](08_Manage_Data_Storage/8.14._Omics_storages.md)
+    - [8.10. Cloud Data application](08_Manage_Data_Storage/8.12._Cloud_Data_app.md)
 - [9. Manage Cluster nodes](09_Manage_Cluster_nodes/9._Manage_Cluster_nodes.md)
 - [10. Manage Tools](10_Manage_Tools/10._Manage_Tools.md)
     - [10.1. Add/Edit a Docker registry](10_Manage_Tools/10.1._Add_Edit_a_Docker_registry.md)

@@ -67,6 +67,7 @@
 - [EDGE moved to nginx 1.31](#edge-moved-to-nginx-131)
 - [Tool version deletion: the tag only or the whole image](#tool-version-deletion-the-tag-only-or-the-whole-image)
 - [Kubelet metrics collector in place of heapster](#kubelet-metrics-collector-in-place-of-heapster)
+- [Cloud Data application update and Cloud Data CLI](#cloud-data-application-update-and-cloud-data-cli)
 
 ***
 
@@ -1206,6 +1207,19 @@ The monitoring data behind the node and run charts, the idle, network and overlo
 In the current version, a new service, `cp-metrics-collector`, reads each kubelet's stats summary and cAdvisor metrics and writes documents of heapster's shape into the same `heapster-*` indices of `cp-heapster-elk`, so the platform reads them unchanged. Over 30 minutes side by side with heapster on a Kubernetes **1.15.4** deployment, the CPU, memory, network and disk averages that the platform's monitors, charts and autoscaler read agreed within 1% on the 5 nodes that ran the whole time. The collector's rates cover even 30-second steps: for the network series of 1 KB/s or more on those nodes, its averages match the traffic counters within 2%, where heapster's were off by up to 16%. A pod's memory is lower by its pause container's few hundred KB. The service's README lists where its documents still differ from heapster's. It works on Kubernetes **1.15** and on current releases (checked on **1.15.4** and **1.37.0**).
 
 Before heapster is removed, the collector can run beside it under another index name, and its compare tool shows, per node and pod, how the two differ. `pipectl` does not install it yet: see [Replace heapster with cp-metrics-collector](../../operation/migrate_heapster_to_metrics_collector.md) for the steps, and `deploy/docker/cp-metrics-collector/README.md` for the service.
+
+## Cloud Data application update and Cloud Data CLI
+
+The **Cloud Data** application - the file commander that copies and moves data between the local workstation and the Cloud data storages - is updated. In the current version:
+
+- an FTP, SFTP or FTPS server can be opened in a panel of the application, as a source or a destination of a copy or a move. The servers are added in the **Configuration** pop-up, where the **TEST** button checks each connection
+- a copy or a move that fails, e.g. on a network error, offers to retry
+
+The new **Cloud Data CLI** does the same from a command line: `ls`, `cp`, `mv`, `rm` and `mkdir` over local, Cloud data and FTP paths. A copy or a move that stops can be continued later. It is a single executable for Linux, macOS (Intel, or Rosetta 2 on Apple silicon) and Windows, which the API server provides at `/pipeline/cloud-data-cli-linux`, `/pipeline/cloud-data-cli-macos` and `/pipeline/cloud-data-cli-win.exe`. It uses the configuration of the application, or the one of the `pipe` CLI.
+
+The application compares the checksums of the source and the destination after each copy, and can set the owner of the files it creates in a FS mount, only with a WebDAV service that this version of the Platform does not deploy. So the copies are not compared, and the **Update destination file permissions after copy / create operation** setting shall stay off.
+
+For details see [Cloud Data application](../../manual/08_Manage_Data_Storage/8.12._Cloud_Data_app.md).
 
 ***
 
