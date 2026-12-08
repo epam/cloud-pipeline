@@ -333,8 +333,10 @@ expects an image with docker, kubeadm and kubelet (the cluster's version) instal
 platform's cluster node image, or installs them as the platform's node init script does: with
 `init_multicloud_install_docker.sh` (`scripts/autoscaling`, put beside the init script in the image and packed with it
 into the user data), which downloads docker and kubernetes from `node.global_distribution_url`
-(`https://cloud-pipeline-oss-builds.s3.us-east-1.amazonaws.com/` by default). It loads the system pods' images of `/opt/docker-system-images`, if the
-image has them, as the platform's node init script does. It mounts `node.aws_fs_url` to `node.fs_mount_point` with the lustre
+(`https://cloud-pipeline-oss-builds.s3.us-east-1.amazonaws.com/` by default). It loads the system pods' images as the platform's node init script does: the ones of
+`node.global_distribution_url` for the node's kubernetes version (for 1.15.4, flannel 0.26.4 among them, tagged as the
+0.11.0 which the canal daemon set runs), or, only if a download fails, the ones the image has in
+`/opt/docker-system-images`. It mounts `node.aws_fs_url` to `node.fs_mount_point` with the lustre
 client, which it installs on Amazon Linux 2 and 2023.
 
 A custom script is put into the `<configmap name>-init-script` configmap (see `CP_DEPLOYMENT_AUTOSCALER_INIT_SCRIPT_FILE`

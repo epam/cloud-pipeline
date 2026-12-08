@@ -77,3 +77,83 @@ ls -A /etc/docker > "{result}/docker"
     subprocess.run(['unshare', '-m', 'bash', '-c', command], check=True)
     assert (result / 'hosts').read_text() == '127.0.0.1 localhost\n'
     assert (result / 'docker').read_text() == ''
+
+
+PLATFORM_INIT_SCRIPT = os.path.join(os.path.dirname(__file__), '..', '..', '..', '..',
+                                    'scripts', 'autoscaling', 'init_multicloud_v1.15.4.ext.sh')
+
+
+def _system_images_of_init_script():
+    script = open(INIT_SCRIPT).read()
+    loop = script[script.index('for _DOCKER_SYS_IMG in calico-node'):]
+    loop = loop[:loop.index('; do')]
+    return sorted(name for name in loop.replace('\\', ' ').split()[3:])
+
+
+def _system_images_of_platform_init_script():
+    import re
+    return sorted(set(re.findall(r'_DOCKER_SYS_IMGS/([A-Za-z0-9._-]+)\.tar', open(PLATFORM_INIT_SCRIPT).read())))
+
+
+def test_system_images_are_the_platform_node_init_script_ones():
+    assert _system_images_of_init_script() == _system_images_of_platform_init_script()
+
+
+def test_flannel_is_the_platform_one_not_v0_11_0():
+    images = _system_images_of_init_script()
+    assert 'ghcr.io-flannel-io-flannel-v0.26.4' in images
+    assert 'quay.io-coreos-flannel-v0.11.0' not in images
+
+
+SYS_IMGS_BEGIN = "# The system pods' images, as the platform's node init script loads them"
+SYS_IMGS_END = 'rm -rf "${_SYS_IMGS_DOWNLOADED:?}"\n'
+
+
+def _system_images_block():
+    script = open(INIT_SCRIPT).read()
+    start = script.index(SYS_IMGS_BEGIN)
+    return script[start:script.index(SYS_IMGS_END, start) + len(SYS_IMGS_END)]
+
+
+def _run_system_images_block(tmp_path, failing_image=None, node_image_has_images=True):
+    """
+    Runs the init script's system images step with stubs of kubelet, wget and docker in a temporary directory.
+    Returns the image files docker loaded, in order.
+    """
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    (bin_dir / 'kubelet').write_text('#!/bin/bash\necho "Kubernetes v1.15.4"\n')
+    (bin_dir / 'wget').write_text('''#!/bin/bash
+while [ $# -gt 0 ]; do [ "$1" == "-O" ] && out="$2"; url="$1"; shift; done
+[ "$FAILING_IMAGE" ] && [[ "$out" == *"/$FAILING_IMAGE.tar" ]] && exit 4
+echo "downloaded" > "$out"
+''')
+    (bin_dir / 'docker').write_text('#!/bin/bash\n[ "$1" == "load" ] && echo "$3" >> "$DOCKER_LOG"\n')
+    for stub in bin_dir.iterdir():
+        stub.chmod(0o755)
+    node_image_dir = tmp_path / 'opt-docker-system-images'
+    if node_image_has_images:
+        node_image_dir.mkdir()
+        (node_image_dir / 'quay.io-coreos-flannel-v0.11.0.tar').write_text('flannel 0.11.0')
+    log = tmp_path / 'docker.log'
+    env = dict(os.environ, PATH=f'{bin_dir}:{os.environ["PATH"]}', DOCKER_LOG=str(log),
+               FAILING_IMAGE=failing_image or '', GLOBAL_DISTRIBUTION_URL='https://distr.example.com/',
+               _SYS_IMGS_DOWNLOADED=str(tmp_path / 'downloaded'), _SYS_IMGS_OF_IMAGE=str(node_image_dir))
+    subprocess.run(['bash', '-c', _system_images_block()], env=env, check=True, capture_output=True)
+    assert not (tmp_path / 'downloaded').exists()
+    return [os.path.basename(line) for line in log.read_text().split()] if log.exists() else []
+
+
+def test_downloaded_system_images_are_loaded_without_the_node_image_ones(tmp_path):
+    loaded = _run_system_images_block(tmp_path)
+    assert sorted(loaded) == sorted(f'{name}.tar' for name in _system_images_of_platform_init_script())
+    assert 'quay.io-coreos-flannel-v0.11.0.tar' not in loaded
+
+
+def test_node_image_system_images_are_loaded_if_a_download_fails(tmp_path):
+    loaded = _run_system_images_block(tmp_path, failing_image='calico-cni-v3.14.1')
+    assert loaded == ['quay.io-coreos-flannel-v0.11.0.tar']
+
+
+def test_nothing_is_loaded_if_a_download_fails_and_the_node_image_has_none(tmp_path):
+    assert _run_system_images_block(tmp_path, failing_image='calico-cni-v3.14.1', node_image_has_images=False) == []
