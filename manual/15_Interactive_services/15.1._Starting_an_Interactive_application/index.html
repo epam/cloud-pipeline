@@ -295,6 +295,8 @@
     <ul class="current">
     <li class="toctree-l3"><a class="reference internal" href="#starting-a-service">Starting a service</a>
     </li>
+    <li class="toctree-l3"><a class="reference internal" href="#calling-a-service-from-a-script-or-an-api-client">Calling a service from a script or an API client</a>
+    </li>
     <li class="toctree-l3"><a class="reference internal" href="#terminating-a-service">Terminating a service</a>
     </li>
     </ul>
@@ -426,6 +428,7 @@
                 <h1 id="151-starting-an-interactive-application">15.1. Starting an Interactive application</h1>
 <ul>
 <li><a href="#starting-a-service">Starting a service</a></li>
+<li><a href="#calling-a-service-from-a-script-or-an-api-client">Calling a service from a script or an API client</a></li>
 <li><a href="#terminating-a-service">Terminating a service</a></li>
 </ul>
 <blockquote>
@@ -464,6 +467,21 @@ Rstudio is a popular IDE for R language that:</p>
 </ul>
 </li>
 </ol>
+<h2 id="calling-a-service-from-a-script-or-an-api-client">Calling a service from a script or an API client</h2>
+<p>A browser signs in to a service once and then keeps the access token in the <code>bearer</code> cookie. A script, an SDK, an MCP client or a gateway can call the same link without a browser: it sends a Cloud Pipeline access token with each request. The token can be generated via the <strong>Generate access key</strong> button in <strong>Settings</strong> → <strong>CLI</strong> (see <a href="../../12_Manage_Settings/12._Manage_Settings/#cli-tab">12. Manage Settings</a>).</p>
+<p>The token is taken from the first of these that the request has:</p>
+<ol>
+<li>the <code>bearer</code> cookie;</li>
+<li>a header named <code>bearer</code>, e.g. <code>bearer: &lt;token&gt;</code>;</li>
+<li>the standard <code>Authorization</code> header with the <code>Bearer</code> scheme, e.g. <code>Authorization: Bearer &lt;token&gt;</code>. The scheme is case-insensitive.</li>
+</ol>
+<p>For example:</p>
+<pre><code class="language-bash">curl -H &quot;Authorization: Bearer $API_TOKEN&quot; https://&lt;edge address&gt;/&lt;service link path&gt;
+</code></pre>
+<p>A token is checked the same way wherever it comes from: it must be valid and not expired, and its user must be the owner of the run or one of the users or groups the run is shared with (see <a href="../../11_Manage_Runs/11.3._Sharing_with_other_users_or_groups_of_users/">11.3. Sharing with other users or groups of users</a>). Otherwise the answer is <strong><em>401 - Unauthorized error</em></strong>.<br />
+A request without a token is redirected to the sign-in page, as a browser is.<br />
+A token from a header is used for that request only - no <code>bearer</code> cookie is set from it.<br />
+The <code>Authorization</code> header is passed on to the service as it is, so a service that checks the token itself still receives it.</p>
 <h2 id="terminating-a-service">Terminating a service</h2>
 <p>Stopping a service is performed in the same manner as with a batch job.<br />
 <strong>Option 1</strong>. Load a list of "<strong>Active Runs</strong>" and click the <strong>STOP</strong> button.<br />

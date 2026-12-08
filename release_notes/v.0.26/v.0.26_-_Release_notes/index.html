@@ -72,6 +72,8 @@
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#packer-node-images-the-instance-type-of-the-build">Packer node images: the instance type of the build</a>
     </li>
+    <li class="toctree-l2"><a class="reference internal" href="#service-endpoints-accept-the-authorization-bearer-header">Service endpoints accept the Authorization: Bearer header</a>
+    </li>
     <li class="toctree-l2"><a class="reference internal" href="#fallback-node-types-are-not-offered-for-a-node-pool">Fallback node types are not offered for a node pool</a>
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#node-pools-are-shared-by-permission-and-configured-by-json">Node pools are shared by permission, and configured by JSON</a>
@@ -464,6 +466,7 @@
 <li><a href="#vs-code-extension-updates-and-version">VS Code extension: updates and version</a></li>
 <li><a href="#remove-a-file-from-the-upload-pop-up">Remove a file from the upload pop-up</a></li>
 <li><a href="#packer-node-images-the-instance-type-of-the-build">Packer node images: the instance type of the build</a></li>
+<li><a href="#service-endpoints-accept-the-authorization-bearer-header">Service endpoints accept the <code>Authorization: Bearer</code> header</a></li>
 <li><a href="#node-pools-are-shared-by-permission-and-configured-by-json">Node pools are shared by permission, and configured by JSON</a></li>
 <li><a href="#notable-bug-fixes">Notable Bug fixes</a><ul>
 <li><a href="#5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</a></li>
@@ -504,6 +507,11 @@ For more details see <a href="../../../manual/08_Manage_Data_Storage/8.2._Upload
 <h2 id="packer-node-images-the-instance-type-of-the-build">Packer node images: the instance type of the build</h2>
 <p>The <code>deploy/infra/aws/packer/build.sh</code> wrapper now takes <code>--instance-type</code>, the type of the temporary instance that builds the node image, in place of the <code>instance_type</code> of <code>$TYPE/ami.pkrvars.hcl</code> (<code>m6i.large</code> for <code>cpu</code>, <code>g5.xlarge</code> for <code>gpu</code>). Use it where the zone of the subnet does not offer the default type, e.g. <code>--type gpu --instance-type g4dn.xlarge</code> in <code>us-west-1</code>, which has no <code>g5</code>: there the build failed with an <code>Unsupported</code> error. The option needs a single <code>--type</code>, <code>cpu</code> or <code>gpu</code>.<br />
 For more details see <code>deploy/infra/aws/packer/README.md</code>.</p>
+<h2 id="service-endpoints-accept-the-authorization-bearer-header">Service endpoints accept the <code>Authorization: Bearer</code> header</h2>
+<p>Previously, the edge took the access token for a run's service endpoint only from the <code>bearer</code> cookie or from a header named <code>bearer</code>. A request with the standard <code>Authorization: Bearer &lt;token&gt;</code> header was treated as having no token and redirected to the sign-in page. So MCP clients, SDKs and gateways (e.g. AWS Bedrock AgentCore Gateway), which send the token that way, could not call an endpoint.</p>
+<p>Now the edge also takes the token from <code>Authorization: Bearer &lt;token&gt;</code>, after the <code>bearer</code> cookie and the <code>bearer</code> header, which work as before. The token is checked the same way as the others: an invalid token, or the token of a user the run is not shared with, gets <code>401</code>. No <code>bearer</code> cookie is set from the header, and the header is passed on to the service as it is.<br />
+Also, in the maintenance mode, the edge no longer writes the token of an <code>Authorization: Bearer</code> header to its log.<br />
+For more details see <a href="../../../manual/15_Interactive_services/15.1._Starting_an_Interactive_application/#calling-a-service-from-a-script-or-an-api-client">15.1. Starting an Interactive application</a>.</p>
 <hr />
 <h2 id="fallback-node-types-are-not-offered-for-a-node-pool">Fallback node types are not offered for a node pool</h2>
 <p><a href="https://github.com/epam/cloud-pipeline/issues/5024">#5024</a></p>
