@@ -1214,6 +1214,7 @@ The **Cloud Data** application - the file commander that copies and moves data b
 
 - an FTP, SFTP or FTPS server can be opened in a panel of the application, as a source or a destination of a copy or a move. The servers are added in the **Configuration** pop-up, where the **TEST** button checks each connection
 - a copy or a move that fails, e.g. on a network error, offers to retry
+- the application for macOS (Apple silicon) is built together with the `pipe` CLI for macOS, and signed and notarized the same way if that build signs. The API server provides it at `/pipeline/cloud-data-macos-arm64.zip`
 
 The new **Cloud Data CLI** does the same from a command line: `ls`, `cp`, `mv`, `rm` and `mkdir` over local, Cloud data and FTP paths. A copy or a move that stops can be continued later. It is a single executable for Linux, macOS (Intel, or Rosetta 2 on Apple silicon) and Windows, which the API server provides at `/pipeline/cloud-data-cli-linux`, `/pipeline/cloud-data-cli-macos` and `/pipeline/cloud-data-cli-win.exe`. It uses the configuration of the application, or the one of the `pipe` CLI.
 
