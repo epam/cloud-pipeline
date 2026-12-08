@@ -50,6 +50,12 @@
         </classes>
     </test>
 
+    <test name="ToolVersionDeletionModeTest">
+        <classes>
+            <class name="com.epam.pipeline.autotests.ToolVersionDeletionModeTest"/>
+        </classes>
+    </test>
+
     <!--<test name="RegistryAdditionDeletionTest">-->
         <!--<classes>-->
             <!--<class name="com.epam.pipeline.autotests.RegistryAdditionDeletionTest"/>-->

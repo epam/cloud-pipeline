@@ -1197,12 +1197,12 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Tools</b> (63 tests, 30 automated)</summary>
+<summary><b>Tools</b> (68 tests, 34 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
 | [**4664_1**](Tools/4664_default_version/4664_1.md) | The latest version is used until a default version is set |  |
-| [**4664_10**](Tools/4664_default_version/4664_10.md) | Deleting a version of the same image removes the default version |  |
+| [**4664_10**](Tools/4664_default_version/4664_10.md) | Deleting the image of a version removes the default version of the same image |  |
 | [**4664_11**](Tools/4664_default_version/4664_11.md) | A default version removed outside the platform |  |
 | [**4664_12**](Tools/4664_default_version/4664_12.md) | A commit into a tool with a default version doesn't create the latest version |  |
 | [**4664_13**](Tools/4664_default_version/4664_13.md) | Delete the default version of a tool without the latest version |  |
@@ -1214,6 +1214,11 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**4664_7**](Tools/4664_default_version/4664_7.md) | A docker image without a tag is launched with the default version |  |
 | [**4664_8**](Tools/4664_default_version/4664_8.md) | A version without own settings is launched with the settings of the default version |  |
 | [**4664_9**](Tools/4664_default_version/4664_9.md) | The security messages name the default version |  |
+| [**5038_1**](Tools/5038/5038_1.md) | A version that shares no image is deleted without a choice of the deletion mode | :white_check_mark: |
+| [**5038_2**](Tools/5038/5038_2.md) | The image every version points to cannot be selected for deletion | :white_check_mark: |
+| [**5038_3**](Tools/5038/5038_3.md) | Delete only the tag of a version that shares its image | :white_check_mark: |
+| [**5038_4**](Tools/5038/5038_4.md) | Delete the image of a version along with the versions that share it | :white_check_mark: |
+| [**5038_5**](Tools/5038/5038_5.md) | Delete only the tag of a version that shares its image with the default version |  |
 | [**EPMCMBIBPC-1296**](Tools/EPMCMBIBPC-1296.md) | Run tool with custom settings validation (EXECUTION DEFAULTS aren't filled) | :white_check_mark: |
 | [**EPMCMBIBPC-1404**](Tools/EPMCMBIBPC-1404.md) | Delete tool validation | :white_check_mark: |
 | [**EPMCMBIBPC-1407**](Tools/EPMCMBIBPC-1407.md) | Enable tool validation | :white_check_mark: |
