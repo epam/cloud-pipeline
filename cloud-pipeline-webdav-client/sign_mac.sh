@@ -19,15 +19,23 @@ echo "Starting cloud data signing for MacOS"
 
 # The certificate, the notarization key and the keychain are removed however the script ends
 _SIGN_WORK_DIR="$(mktemp -d)"
+# A keychain of its own, at a new path, rather than MAC_SIGN_KEYCHAIN: the pipe CLI signing, earlier in the
+# same CI job, creates and deletes MAC_SIGN_KEYCHAIN, and codesign does not find the identity in a keychain
+# created again at that path ("The specified item could not be found in the keychain")
+_KEYCHAIN="$_SIGN_WORK_DIR/cloud-data-signing.keychain-db"
 _KEYCHAIN_CREATED=""
-_DEFAULT_KEYCHAIN="$(security default-keychain -d user | sed -e 's/^ *"//' -e 's/" *$//')"
+_SEARCH_LIST=()
+while IFS= read -r _item; do
+  _item="$(echo "$_item" | sed -e 's/^ *"//' -e 's/" *$//')"
+  if [ -n "$_item" ]; then
+    _SEARCH_LIST+=("$_item")
+  fi
+done < <(security list-keychains -d user)
 function cleanup() {
   echo "Cleanup..."
   if [ -n "$_KEYCHAIN_CREATED" ]; then
-    if [ -n "$_DEFAULT_KEYCHAIN" ]; then
-      security default-keychain -d user -s "$_DEFAULT_KEYCHAIN" || true
-    fi
-    security delete-keychain "$MAC_SIGN_KEYCHAIN" || true
+    security list-keychains -d user -s "${_SEARCH_LIST[@]}" || true
+    security delete-keychain "$_KEYCHAIN" || true
   fi
   rm -rf "$_SIGN_WORK_DIR"
 }
@@ -35,16 +43,17 @@ trap cleanup EXIT
 cd "$_SIGN_WORK_DIR"
 
 echo "Creating keychain..."
-security create-keychain -p "$MAC_SIGN_KEYCHAIN_PASSWORD" "$MAC_SIGN_KEYCHAIN"
+security create-keychain -p "$MAC_SIGN_KEYCHAIN_PASSWORD" "$_KEYCHAIN"
 _KEYCHAIN_CREATED="true"
-security default-keychain -s "$MAC_SIGN_KEYCHAIN"
-security unlock-keychain -p "$MAC_SIGN_KEYCHAIN_PASSWORD" "$MAC_SIGN_KEYCHAIN"
-security set-keychain-settings -t 3600 -u "$MAC_SIGN_KEYCHAIN"
+security set-keychain-settings -t 3600 -u "$_KEYCHAIN"
+security unlock-keychain -p "$MAC_SIGN_KEYCHAIN_PASSWORD" "$_KEYCHAIN"
+# codesign looks for the identity in the keychains of the search list
+security list-keychains -d user -s "$_KEYCHAIN" "${_SEARCH_LIST[@]}"
 
 echo "Importing certificate..."
 echo "$MAC_SIGN_P12" | base64 --decode > cert.p12
-security import cert.p12 -k "$MAC_SIGN_KEYCHAIN" -P "$MAC_SIGN_P12_PASSWORD" -T /usr/bin/codesign
-security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$MAC_SIGN_KEYCHAIN_PASSWORD" "$MAC_SIGN_KEYCHAIN"
+security import cert.p12 -k "$_KEYCHAIN" -P "$MAC_SIGN_P12_PASSWORD" -T /usr/bin/codesign
+security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$MAC_SIGN_KEYCHAIN_PASSWORD" "$_KEYCHAIN"
 
 echo "Writing entitlements..."
 cat > entitlements.plist <<EOF
@@ -64,14 +73,17 @@ cat > entitlements.plist <<EOF
 EOF
 
 echo "Signing $CLOUD_DATA_PATH"
+# "{} +": find fails if codesign fails ("{} \;" would ignore it)
 find "$CLOUD_DATA_PATH" -type f \( -name "*.node" \) -exec \
   codesign --force --options runtime \
   --entitlements entitlements.plist \
-  --sign "$MAC_SIGN_IDENTITY" {} \;
+  --keychain "$_KEYCHAIN" \
+  --sign "$MAC_SIGN_IDENTITY" {} +
 
 codesign --deep --force --verify --verbose \
   --options runtime \
   --entitlements entitlements.plist \
+  --keychain "$_KEYCHAIN" \
   --sign "$MAC_SIGN_IDENTITY" \
   "$CLOUD_DATA_PATH"
 
