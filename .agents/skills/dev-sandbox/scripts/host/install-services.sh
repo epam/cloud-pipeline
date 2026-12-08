@@ -5,7 +5,8 @@
 #   - a Docker registry, with a self-signed certificate for the master's private address, which
 #     Docker here trusts, deletes enabled, a login for the platform's admin, which Docker here
 #     keeps, and, when asked, notifications to the API, as a deployment's registry has them;
-#   - one tool in it, built from a Dockerfile given;
+#   - the tools in it: each --dockerfile built here, and each --tool pulled as it is from the
+#     platform's published tool images. Both are pushed under the name the file or the tag gives;
 #   - the files a run's launch.sh downloads from the platform's distribution (pipe-common, pipe,
 #     gpustat and fsbrowser), taken from a published build of the platform and served over HTTP
 #     on the master's private address, which the platform's nodes reach; pipe-common from a
@@ -14,9 +15,13 @@
 # Runs as root on the master. Safe to run again: a step already done is skipped, and the
 # distribution is downloaded again only for another build.
 #
-# Usage: install-services.sh <private-ip> <tool-dockerfile> <distribution-archive-url>
-#          [--pipe-common <archive>] [--notify-url <url> --api-cert <certificate>]
+# Usage: install-services.sh <private-ip> <distribution-archive-url> [--dockerfile <path>]...
+#          [--tool <image>]... [--pipe-common <archive>]
+#          [--notify-url <url> --api-cert <certificate>]
 #   <distribution-archive-url>: a cloud-pipeline.<version>.tgz, as the platform's CI publishes it.
+#   --dockerfile: an <image>-<tag>.Dockerfile, built here and pushed as <group>/<image>:<tag>.
+#   --tool: one of the platform's published base tool images, pushed as the name its tag gives;
+#     without a registry of its own it comes from TOOLS_DEFAULT_SOURCE.
 #   --pipe-common: a pipe-common.tar.gz packed from a checkout, served in place of the build's.
 #   --notify-url: where the registry notifies the API of what is pushed and deleted, with the token
 #     copied to REGISTRY_NOTIFY_TOKEN first; --api-cert: the API's certificate there.
@@ -63,10 +68,17 @@ REGISTRY_NOTIFY_IGNORED_MEDIA_TYPES=(application/octet-stream
   application/vnd.docker.image.rootfs.diff.tar.gzip
   application/vnd.docker.image.rootfs.foreign.diff.tar.gzip
   application/vnd.docker.plugin.v1+json)
-TOOL_REPOSITORY=library/centos
-TOOL_TAG=7
-# The hash of the Dockerfile the pushed tool was built from: another one builds it again.
-TOOL_BUILT_FROM=/var/lib/cp-sandbox/tool.sha256
+# The platform's own tool group, which every tool here goes into, as a deployment's library tools
+# do: the API lists a tool as <group>/<image>.
+TOOL_GROUP=library
+# The hash of the Dockerfile each built tool came from, one file per tool, so that a Dockerfile
+# that changed builds its own tool again and leaves the others alone.
+TOOLS_STATE_DIR=/var/lib/cp-sandbox/tools
+# Where a --tool without a registry of its own comes from: the mirror of the platform's published
+# tool images, which deploy/docker/build-dockers.sh builds from deploy/docker/cp-tools/.
+TOOLS_DEFAULT_SOURCE=quay.io/lifescience
+# The prefix those images carry, before the name and the version: tools-base-rockylinux-8-0.25.
+TOOLS_TAG_PREFIX='tools-base-'
 DISTRIBUTION_PORT=8090
 DISTRIBUTION_DIR=/var/lib/cp-sandbox/distribution
 DISTRIBUTION_SERVICE=cp-sandbox-distribution
@@ -280,26 +292,84 @@ login for $REGISTRY_USER${url:+, and notifications to $url}."
     <"$REGISTRY_PASSWORD_FILE" >/dev/null
 }
 
+# tool_pushed <ip> <tool>: the registry lists the tool, <group>/<image>:<tag>.
 tool_pushed() {
-  registry_curl "https://$1:$REGISTRY_PORT/v2/$TOOL_REPOSITORY/tags/list" | grep -q "\"$TOOL_TAG\""
+  local repository=${2%:*} tag=${2##*:}
+  registry_curl "https://$1:$REGISTRY_PORT/v2/$repository/tags/list" | grep -qF "\"$tag\""
 }
 
-push_tool() {
-  local ip=$1 dockerfile=$2 image context hash
-  image=$ip:$REGISTRY_PORT/$TOOL_REPOSITORY:$TOOL_TAG
+# tool_of_name <name>: the tool a name like rockylinux-8 gives, library/rockylinux:8. A name
+# without a dash takes the tag latest, as the platform's own published nextflow image has it.
+tool_of_name() {
+  local name=$1
+  if [[ $name == *-* ]]; then
+    printf '%s/%s:%s\n' "$TOOL_GROUP" "${name%-*}" "${name##*-}"
+  else
+    printf '%s/%s:latest\n' "$TOOL_GROUP" "$name"
+  fi
+}
+
+# tool_of_image <image>: the tool one of the platform's published tool images gives. Its tag holds
+# TOOLS_TAG_PREFIX, then the name, then the platform's version, which goes with the prefix:
+# cloud-pipeline:tools-base-rockylinux-8-0.25 gives library/rockylinux:8.
+tool_of_image() {
+  local tag=${1##*:} name
+  [[ $tag != "$1" && $tag != */* ]] ||
+    die "no tag in the tool image $1: write it as <repository>:<tag>, as \
+cloud-pipeline:${TOOLS_TAG_PREFIX}rockylinux-8-0.25 is"
+  [[ $tag == "$TOOLS_TAG_PREFIX"* ]] ||
+    die "the tag of the tool image $1 does not start with $TOOLS_TAG_PREFIX: a listed tool is one of \
+the platform's published base tool images; anything else goes in as a Dockerfile instead"
+  name=${tag#"$TOOLS_TAG_PREFIX"}
+  [[ $name == *-* ]] ||
+    die "the tag of the tool image $1 holds nothing but $TOOLS_TAG_PREFIX and a name: the \
+platform's version comes last, as in ${TOOLS_TAG_PREFIX}rockylinux-8-0.25"
+  tool_of_name "${name%-*}"
+}
+
+# tool_marker <tool>: where the hash of the Dockerfile a tool was built from is kept.
+tool_marker() {
+  printf '%s/%s.sha256\n' "$TOOLS_STATE_DIR" "$(tr '/:' '--' <<<"$1")"
+}
+
+# build_tool <ip> <tool> <dockerfile>: the tool, built here from the Dockerfile and pushed to the
+# registry. One the registry holds already, from the same Dockerfile, is left alone.
+build_tool() {
+  local ip=$1 tool=$2 dockerfile=$3 image context hash marker
+  image=$ip:$REGISTRY_PORT/$tool
   hash=$(sha256sum "$dockerfile" | cut -d' ' -f1)
-  if tool_pushed "$ip" && [[ -f $TOOL_BUILT_FROM && $(<"$TOOL_BUILT_FROM") == "$hash" ]]; then
+  marker=$(tool_marker "$tool")
+  if tool_pushed "$ip" "$tool" && [[ -f $marker && $(<"$marker") == "$hash" ]]; then
     log "The tool $image is in the registry already."
     return 0
   fi
-  log "Building the tool $image, and pushing it to the registry."
+  log "Building the tool $image from $(basename "$dockerfile"), and pushing it to the registry."
   context=$(mktemp -d)
   docker build --quiet --tag "$image" --file "$dockerfile" "$context" >/dev/null
   rm -rf "$context"
   docker push "$image" >/dev/null
-  tool_pushed "$ip" || die "the registry does not list $image after the push"
-  mkdir -p "$(dirname "$TOOL_BUILT_FROM")"
-  printf '%s\n' "$hash" >"$TOOL_BUILT_FROM"
+  tool_pushed "$ip" "$tool" || die "the registry does not list $image after the push"
+  mkdir -p "$TOOLS_STATE_DIR"
+  printf '%s\n' "$hash" >"$marker"
+}
+
+# pull_tool <ip> <tool> <image>: one of the platform's published tool images, pulled as it is and
+# pushed to the registry as the tool. One the registry holds already is left alone: a published
+# image of a version does not change, and the version is part of its tag.
+pull_tool() {
+  local ip=$1 tool=$2 entry=$3 source target
+  source=$entry
+  [[ $source == */* ]] || source=$TOOLS_DEFAULT_SOURCE/$source
+  target=$ip:$REGISTRY_PORT/$tool
+  if tool_pushed "$ip" "$tool"; then
+    log "The tool $target is in the registry already."
+    return 0
+  fi
+  log "Pulling $source, and pushing it to the registry as $target."
+  docker pull --quiet "$source" >/dev/null || die "could not pull the tool image $source"
+  docker tag "$source" "$target"
+  docker push "$target" >/dev/null
+  tool_pushed "$ip" "$tool" || die "the registry does not list $target after the push"
 }
 
 # jar_extract <jar> <directory> <name>...: the files of the jar's static directory, with the names
@@ -413,14 +483,18 @@ WantedBy=multi-user.target"
 }
 
 main() {
-  local usage="usage: install-services.sh <private-ip> <tool-dockerfile> <distribution-archive-url> \
-[--pipe-common <archive>] [--notify-url <url> --api-cert <certificate>]"
-  (($# >= 3)) || die "$usage"
-  local ip=$1 dockerfile=$2 url=$3 pipe_common='' notify_url='' api_cert=''
-  shift 3
+  local usage="usage: install-services.sh <private-ip> <distribution-archive-url> \
+[--dockerfile <path>]... [--tool <image>]... [--pipe-common <archive>] \
+[--notify-url <url> --api-cert <certificate>]"
+  (($# >= 2)) || die "$usage"
+  local ip=$1 url=$2 pipe_common='' notify_url='' api_cert='' dockerfile tool index
+  local -a dockerfiles=() tools=() names=()
+  shift 2
   while (($#)); do
     (($# >= 2)) || die "$usage"
     case $1 in
+      --dockerfile) dockerfiles+=("$2") ;;
+      --tool) tools+=("$2") ;;
       --pipe-common) pipe_common=$2 ;;
       --notify-url) notify_url=$2 ;;
       --api-cert) api_cert=$2 ;;
@@ -429,7 +503,17 @@ main() {
     shift 2
   done
   [[ $ip =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "not an IPv4 address: $ip"
-  [[ -f $dockerfile ]] || die "no tool Dockerfile at $dockerfile"
+  for dockerfile in "${dockerfiles[@]}"; do
+    [[ -f $dockerfile ]] || die "no tool Dockerfile at $dockerfile"
+    [[ $dockerfile == *.Dockerfile ]] ||
+      die "not an <image>-<tag>.Dockerfile: $dockerfile"
+    names+=("$(tool_of_name "$(basename "$dockerfile" .Dockerfile)")")
+  done
+  # The names of the listed tools are worked out before anything is pulled, so that a malformed
+  # entry stops the command rather than the pull of the one after it.
+  for tool in "${tools[@]}"; do
+    names+=("$(tool_of_image "$tool")")
+  done
   [[ $url == http://* || $url == https://* ]] || die "not an HTTP URL: $url"
   [[ -z $pipe_common || -s $pipe_common ]] || die "no pipe-common archive at $pipe_common"
   [[ -z $notify_url && -z $api_cert || -n $notify_url && -n $api_cert ]] ||
@@ -447,11 +531,19 @@ sandbox.sh services copies it there"
     install -m 0644 "$api_cert" "$REGISTRY_API_CERT"
   fi
   start_registry "$ip" "$notify_url"
-  push_tool "$ip" "$dockerfile"
+  index=0
+  for dockerfile in "${dockerfiles[@]}"; do
+    build_tool "$ip" "${names[index]}" "$dockerfile"
+    index=$((index + 1))
+  done
+  for tool in "${tools[@]}"; do
+    pull_tool "$ip" "${names[index]}" "$tool"
+    index=$((index + 1))
+  done
   install_distribution "$url"
   serve_pipe_common "$pipe_common"
   serve_distribution "$ip"
-  log "The registry is https://$ip:$REGISTRY_PORT, with $TOOL_REPOSITORY:$TOOL_TAG, for \
+  log "The registry is https://$ip:$REGISTRY_PORT, with ${names[*]:-no tool}, for \
 $REGISTRY_USER; the distribution files are at http://$ip:$DISTRIBUTION_PORT/."
 }
 

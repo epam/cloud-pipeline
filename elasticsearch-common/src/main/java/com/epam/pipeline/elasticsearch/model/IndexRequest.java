@@ -69,6 +69,10 @@ public class IndexRequest implements DocWriteRequest {
         return inner.sourceAsMap();
     }
 
+    public long sourceSize() {
+        return inner.sourceSize();
+    }
+
     @Override
     public String id() {
         return inner.id();

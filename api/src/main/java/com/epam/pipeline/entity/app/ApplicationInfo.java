@@ -26,10 +26,15 @@ public class ApplicationInfo {
     private final String version;
     private final String prettyName;
     private final Map<String, String> components;
+    private final String vscodeExtensionUrlFull;
+    private final String vscodeExtensionUrlShort;
 
-    public ApplicationInfo(final Map<String, String> components, final String prettyName) {
+    public ApplicationInfo(final Map<String, String> components, final String prettyName,
+                           final String vscodeExtensionUrlFull, final String vscodeExtensionUrlShort) {
         this.version = getClass().getPackage().getImplementationVersion();
         this.prettyName = prettyName;
         this.components = components;
+        this.vscodeExtensionUrlFull = vscodeExtensionUrlFull;
+        this.vscodeExtensionUrlShort = vscodeExtensionUrlShort;
     }
 }

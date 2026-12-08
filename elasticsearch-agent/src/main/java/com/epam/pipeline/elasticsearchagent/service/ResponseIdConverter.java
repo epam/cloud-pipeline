@@ -21,7 +21,13 @@ import org.apache.commons.lang3.math.NumberUtils;
 public interface ResponseIdConverter {
 
     default Long getId(BulkItemResponse response) {
-        final String id = response.getId();
+        return getId(response.getIndex(), response.getId());
+    }
+
+    /**
+     * Returns the id of the entity whose events produced the document {@code id} of the index {@code index}.
+     */
+    default Long getId(String index, String id) {
         if (NumberUtils.isDigits(id)) {
             return Long.parseLong(id);
         }

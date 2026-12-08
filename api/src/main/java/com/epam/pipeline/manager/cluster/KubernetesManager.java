@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2021 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -97,8 +97,7 @@ public class KubernetesManager {
 
     private static final String SERVICE_ROLE_LABEL = KubernetesConstants.CP_LABEL_PREFIX + "role";
     private static final String DUMMY_EMAIL = "test@email.com";
-    private static final String DOCKER_PREFIX = "docker://";
-    private static final String EMPTY = "";
+    private static final String RUNTIME_PREFIX_SEPARATOR = "://";
     private static final int MILLIS_TO_SECONDS = 1000;
     private static final int CONNECTION_TIMEOUT_MS = 2 * MILLIS_TO_SECONDS;
     private static final int NODE_READY_POLLING_DELAY = 5000;
@@ -189,10 +188,21 @@ public class KubernetesManager {
                     .filter(containerStatus -> isRunContainer(containerStatus, dockerImage))
                     .findFirst();
             if (container.isPresent()) {
-                return container.get().getContainerID().replace(DOCKER_PREFIX, EMPTY);
+                return stripRuntimePrefix(container.get().getContainerID());
             }
         }
         return null;
+    }
+
+    // a kubernetes container id carries the runtime as a prefix - docker://, containerd://, and so on
+    private static String stripRuntimePrefix(final String containerId) {
+        if (StringUtils.isEmpty(containerId)) {
+            return containerId;
+        }
+        final int separator = containerId.indexOf(RUNTIME_PREFIX_SEPARATOR);
+        return separator >= 0
+                ? containerId.substring(separator + RUNTIME_PREFIX_SEPARATOR.length())
+                : containerId;
     }
 
     // a pod pinned to a digest reports no image tag, so a run container is matched by its name,
@@ -908,8 +918,9 @@ public class KubernetesManager {
             return false;
         }
         List<PodCondition> conditions = pod.getStatus().getConditions();
-        return !CollectionUtils.isEmpty(conditions) && KubernetesConstants.POD_UNSCHEDULABLE
-                .equals(conditions.get(0).getReason());
+        return !CollectionUtils.isEmpty(conditions) && conditions.stream()
+                .filter(condition -> KubernetesConstants.POD_SCHEDULED_CONDITION_TYPE.equals(condition.getType()))
+                .anyMatch(condition -> KubernetesConstants.POD_UNSCHEDULABLE.equals(condition.getReason()));
     }
 
     public void getOrCreatePodDnsService() {
@@ -980,51 +991,76 @@ public class KubernetesManager {
     }
 
     public boolean isNodeAvailable(final KubernetesClient client, final String nodeId) {
+        return findNotPausedNode(client, nodeId)
+                .filter(this::isNodeAvailable)
+                .isPresent();
+    }
+
+    /**
+     * Only a node with Ready condition True is reused for a new run: on a node which is not ready,
+     * the run cannot start until the node recovers.
+     */
+    public boolean isNodeReady(final KubernetesClient client, final String nodeId) {
+        return findNotPausedNode(client, nodeId)
+                .filter(this::isNodeReady)
+                .isPresent();
+    }
+
+    private Optional<Node> findNotPausedNode(final KubernetesClient client, final String nodeId) {
         return client.nodes()
                 .withLabel(KubernetesConstants.RUN_ID_LABEL, nodeId)
                 .withoutLabel(KubernetesConstants.PAUSED_NODE_LABEL)
                 .list().getItems()
                 .stream()
-                .findFirst()
-                .filter(this::isNodeAvailable)
-                .isPresent();
+                .findFirst();
     }
 
+    private boolean isNodeReady(final Node node) {
+        return getReadyCondition(node)
+                .map(condition -> KubernetesConstants.TRUE.equalsIgnoreCase(condition.getStatus()))
+                .orElse(false);
+    }
+
+    /**
+     * A node without a Ready condition yet (e.g. just registered) is neither available nor unavailable.
+     */
     public boolean isNodeAvailable(final Node node) {
-        return !isLastConditionUnavailable(node);
+        return getReadyCondition(node)
+                .map(condition -> !isOutOfOrder(node, condition))
+                .orElse(false);
     }
 
+    /**
+     * A node is unavailable when its Ready condition is Unknown, i.e. the kubelet stopped posting
+     * the node status or never posted it.
+     */
     public boolean isNodeUnavailable(final Node node) {
-        return isLastConditionUnavailable(node);
+        return getReadyCondition(node)
+                .map(condition -> isOutOfOrder(node, condition))
+                .orElse(false);
     }
 
-    private boolean isLastConditionUnavailable(final Node node) {
-        return getLastCondition(node)
-                .map(NodeCondition::getReason)
-                .map(lastReason -> {
-                    for (String reason : KubernetesConstants.NODE_OUT_OF_ORDER_REASONS) {
-                        if (lastReason.contains(reason)) {
-                            log.debug("Node is out of order: {}", node.getStatus().getConditions());
-                            return true;
-                        }
-                    }
-                    return false;
-                })
-                .orElse(true);
+    private boolean isOutOfOrder(final Node node, final NodeCondition readyCondition) {
+        if (KubernetesConstants.UNKNOWN.equalsIgnoreCase(readyCondition.getStatus())) {
+            log.debug("Node is out of order: {}", node.getStatus().getConditions());
+            return true;
+        }
+        return false;
     }
 
-    public Optional<LocalDateTime> getLastConditionDateTime(final Node node) {
-        return getLastCondition(node)
-                .map(NodeCondition::getLastHeartbeatTime)
+    public Optional<LocalDateTime> getReadyTransitionDateTime(final Node node) {
+        return getReadyCondition(node)
+                .map(NodeCondition::getLastTransitionTime)
                 .map(dateTime -> LocalDateTime.parse(dateTime, KubernetesConstants.KUBE_DATE_FORMATTER));
     }
 
-    private Optional<NodeCondition> getLastCondition(final Node node) {
+    private Optional<NodeCondition> getReadyCondition(final Node node) {
         return Optional.ofNullable(node)
                 .map(Node::getStatus)
                 .map(NodeStatus::getConditions)
                 .orElseGet(Collections::emptyList)
                 .stream()
+                .filter(condition -> KubernetesConstants.READY.equals(condition.getType()))
                 .findFirst();
     }
 

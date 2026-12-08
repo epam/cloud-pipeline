@@ -196,7 +196,13 @@ else
 
     # Fabric Manager for A100, H100, H200 and friends
     NVIDIA_PUBLIC_RPM_URL_PREFIX="https://developer.download.nvidia.com/compute/cuda/repos/amzn2023/x86_64"
-    for _nvidia_package in nvidia-fabricmanager libnvidia-cfg nvidia-persistenced; do
+    # nvidia-persistenced requires libnvidia-cfg, which Nvidia ships in nvidia-driver-common since the 610 drivers
+    if [ "${DRIVER_VERSION%%.*}" -ge 610 ]; then
+        NVIDIA_CFG_PACKAGE="nvidia-driver-common"
+    else
+        NVIDIA_CFG_PACKAGE="libnvidia-cfg"
+    fi
+    for _nvidia_package in nvidia-fabricmanager "$NVIDIA_CFG_PACKAGE" nvidia-persistenced; do
         _nvidia_rpm="${_nvidia_package}-${DRIVER_VERSION}-1.amzn2023.x86_64.rpm"
         curl -k -f -L -o "$NVIDIA_DIST_DIR/$_nvidia_rpm" "$NVIDIA_PUBLIC_RPM_URL_PREFIX/$_nvidia_rpm"
         yum install -y "$NVIDIA_DIST_DIR/$_nvidia_rpm"
@@ -208,3 +214,7 @@ fi
 
 systemctl enable nvidia-fabricmanager
 systemctl enable nvidia-persistenced
+# The preset of nvidia-driver-common (610+) enables Dynamic Boost, which is for notebook GPUs only
+if [ -f /usr/lib/systemd/system/nvidia-powerd.service ]; then
+    systemctl disable nvidia-powerd
+fi

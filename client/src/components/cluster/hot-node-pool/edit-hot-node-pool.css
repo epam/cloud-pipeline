@@ -25,7 +25,7 @@
   display: flex;
   flex-direction: row;
   align-items: center;
-  margin: 5px 0;
+  margin: 5px;
 }
 
 .label {
@@ -62,4 +62,151 @@
 .section-header {
   border-bottom: 1px solid transparent;
   padding: 5px 0;
+}
+
+.save-error {
+  margin: 5px 0;
+}
+
+.development-notice {
+  margin: 5px 0;
+}
+
+.ml-block-duration-suggestion {
+  margin-left: 8px;
+}
+
+/* The pane scrolls, not the modal body, so the tab bar stays in view. The cap is the body's
+   border-box one (80vh - 130px, set in index.js), less its 8px + 16px padding and the small
+   tab bar's 33px + 16px margin. */
+.tabs > :global(.ant-tabs-content) > :global(.ant-tabs-tabpane) {
+  max-height: calc(80vh - 203px);
+  overflow-y: auto;
+}
+
+.capacity-block-offering-card {
+  margin: 0 8px 0 0;
+}
+
+/* The compound selector beats antd's own single-class padding rule whatever the order. */
+.capacity-block-offering-card:global(.ant-alert) {
+  display: flex;
+  align-items: center;
+
+  /* Equalises width for the unwrapped no-offering alert; a found offering uses
+     `-card-clickable`. */
+  flex: 1;
+  padding: 2px 8px 2px 32px;
+  min-height: 28px;
+}
+
+/* antd fixes the icon at `top: 10px`, which this card's shorter padding no longer centres. */
+.capacity-block-offering-card:global(.ant-alert) :global(.ant-alert-icon) {
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+/* The icon's space stays reserved even when hidden, so this margin clears it in every state
+   without the text shifting between them. */
+.capacity-block-offering-card-message {
+  display: inline-flex;
+  align-items: baseline;
+  margin-left: 5px;
+}
+
+/* Only the icon is hidden; `showIcon` stays true so its padding never moves the text. */
+.capacity-block-offering-card-icon-hidden :global(.ant-alert-icon) {
+  visibility: hidden;
+}
+
+/* On the wrapper, not just the alert, so it claims its share of the offerings column. */
+.capacity-block-offering-card-clickable {
+  flex: 1;
+  cursor: pointer;
+}
+
+.capacity-block-offering-card-clickable.disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.capacity-block-offering-card-cell {
+  box-sizing: border-box;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.capacity-block-offering-card-cell + .capacity-block-offering-card-cell {
+  margin-left: 10px;
+}
+
+.capacity-block-candidate-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.capacity-block-candidate-inputs {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex: 0 0 auto;
+  margin-right: 8px;
+}
+
+.capacity-block-candidate-inputs > * {
+  margin-right: 5px;
+}
+
+/* An antd Select is as wide as the value it holds, so without a floor every row came out a
+   different width. The floor fits the longest catalogue label; a longer one still grows. */
+.capacity-block-candidate-type {
+  flex: 0 0 auto;
+  min-width: 250px;
+}
+
+/* Not `.label`: that class's fixed 150px width is built for a form row, not this flex line. */
+.capacity-block-candidate-count-label {
+  font-weight: bold;
+  white-space: nowrap;
+}
+
+.capacity-block-candidate-count {
+  flex: 0 0 90px;
+}
+
+.capacity-block-candidate-offerings {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+
+/* Matches `-offering-card`'s min-height, so a spinner-only row does not shift what is below. */
+.capacity-block-offering-pending {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+}
+
+/* Fixed height so the rows below never jump when the indicator appears or disappears. */
+.capacity-block-instance-types-row {
+  min-height: 24px;
+}
+
+/* Shared by the catalogue-fetch and offering-search indicators so both read the same. */
+.capacity-block-pending-indicator {
+  display: inline-flex;
+  align-items: center;
+}
+
+.capacity-block-pending-indicator-icon {
+  margin-left: 5px;
+}
+
+.capacity-block-retry-button {
+  margin-left: 8px;
 }

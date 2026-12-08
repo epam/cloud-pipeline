@@ -115,8 +115,24 @@ public class NodePoolSecuredEntityManagerTest {
                 .isInstanceOf(UnsupportedOperationException.class);
         assertThatThrownBy(() -> nodePoolManager.loadAllWithParents(1, 10))
                 .isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    public void shouldLoadWithParentsAsAPlainLoad() {
+        when(poolDao.find(POOL_ID)).thenReturn(Optional.of(pool));
+
+        final AbstractSecuredEntity loaded = nodePoolManager.loadWithParents(POOL_ID);
+
+        assertThat(loaded).isEqualTo(pool);
+        assertThat(loaded.getParent()).isNull();
+    }
+
+    @Test
+    public void shouldFailToLoadWithParentsAMissingPool() {
+        when(poolDao.find(POOL_ID)).thenReturn(Optional.empty());
+
         assertThatThrownBy(() -> nodePoolManager.loadWithParents(POOL_ID))
-                .isInstanceOf(UnsupportedOperationException.class);
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

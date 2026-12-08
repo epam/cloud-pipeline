@@ -154,11 +154,12 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Data_storages</b> (162 tests, 86 automated)</summary>
+<summary><b>Data_storages</b> (165 tests, 86 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
 | [**1469**](Data_storages/1469.md) | Check transfer between regions | :white_check_mark: |
+| [**4846**](Data_storages/4846.md) | Validation of the disabled "Select page" button |  |
 | [**EPMCMBIBPC-1017**](Data_storages/EPMCMBIBPC-1017.md) | Cross button validation if user delete bucket | :white_check_mark: |
 | [**EPMCMBIBPC-1035**](Data_storages/EPMCMBIBPC-1035.md) | Validation of navigation buttons in storage | :white_check_mark: |
 | [**EPMCMBIBPC-1178**](Data_storages/EPMCMBIBPC-1178.md) | [MANUAL] Validation of upload several files |  |
@@ -241,6 +242,8 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**4570_15**](Data_storages/4570/4570_15.md) | Remove deletes only the selected items the user may write to | |
 | [**4570_16**](Data_storages/4570/4570_16.md) | Generate URL creates URLs only for the files that can be downloaded | |
 | [**4570_17**](Data_storages/4570/4570_17.md) | Restore is not offered for a selected folder the user may only read | |
+| [**4865_1**](Data_storages/4865/4865_1.md) | Controls row and column header stay visible while scrolling the storage content |  |
+| [**4865_2**](Data_storages/4865/4865_2.md) | [MANUAL] An item focused by keyboard is not hidden under the sticky rows |  |
 | [**EPMCMBIBPC-2274**](Data_storages/NFS_mount/EPMCMBIBPC-2274.md) | Validation of NFS storage creation | :white_check_mark: |
 | [**EPMCMBIBPC-2275**](Data_storages/NFS_mount/EPMCMBIBPC-2275.md) | Create existing NFS mount (negative), validation | :white_check_mark: |
 | [**EPMCMBIBPC-2276**](Data_storages/NFS_mount/EPMCMBIBPC-2276.md) | Create folder/file in NFS mount, validation | :white_check_mark: |
@@ -497,7 +500,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Pipe_CLI</b> (5 tests, 0 automated)</summary>
+<summary><b>Pipe_CLI</b> (7 tests, 0 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
@@ -506,6 +509,8 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**1948_2_check_pipe_cli_user_run_as_user**](Pipe_CLI/1948_launch_run_as_different_user/1948_2_check_pipe_cli_user_run_as_user.md) | Check Pipe CLI User Run As User |  |
 | [**2115_1_check_pipe_cli_installation_content**](Pipe_CLI/2115_store_cli_config_in_install_dir/2115_1_check_pipe_cli_installation_content.md) | Check Pipe CLI Installation Content |  |
 | [**2115_2_check_pipe_cli_config_store**](Pipe_CLI/2115_store_cli_config_in_install_dir/2115_2_check_pipe_cli_config_store.md) | Check Pipe CLI Config Store |  |
+| [**5055_1**](Pipe_CLI/5055/5055_1.md) | VS Code extension install instructions link to the versioned and the current extension file |  |
+| [**5055_2**](Pipe_CLI/5055/5055_2.md) | [MANUAL] Both VS Code extension addresses serve the same package without sign-in |  |
 
 </details>
 

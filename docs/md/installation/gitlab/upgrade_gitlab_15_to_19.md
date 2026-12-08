@@ -183,12 +183,14 @@ git_stop() {
 }
 
 # Start cp-git on an image, and wait until reconfigure (and so the database migrations) has finished.
-# It refuses to run while a cp-git pod exists: two GitLab pods must never run on the same data
+# It refuses to run while a cp-git pod exists: two GitLab pods must never run on the same data.
+# grep -c reads the whole log: a grep that stops at the first match makes kubectl fail on a closed pipe, and with
+# pipefail the loop would then never end
 git_start() {
   [ -z "$(kubectl get po -l cloud-pipeline/cp-git=true -o name)" ] || { echo "cp-git runs: git_stop first"; return 1; }
   kubectl set image deployment/cp-git cp-git="$1"
   kubectl scale deployment cp-git --replicas=1
-  until kubectl logs "$(git_pod)" 2>/dev/null | grep "gitlab Reconfigured!" > /dev/null; do sleep 30; done
+  until [ "$(kubectl logs "$(git_pod)" 2>/dev/null | grep -c "gitlab Reconfigured!")" -gt 0 ] 2>/dev/null; do sleep 30; done
   kubectl exec "$(git_pod)" -- gitlab-ctl status
 }
 

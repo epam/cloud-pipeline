@@ -16,7 +16,6 @@
 
 package com.epam.pipeline.manager.cloud.aws.capacityreservation;
 
-import com.epam.pipeline.controller.vo.cluster.CapacitySpecification;
 import com.epam.pipeline.controller.vo.cluster.capacityreservation.CapacityBlockOfferingRequest;
 import com.epam.pipeline.entity.cluster.capacityreservation.CapacityBlockInstanceTypeInfo;
 import com.epam.pipeline.entity.cluster.capacityreservation.CapacityBlockOffering;
@@ -36,6 +35,7 @@ import com.epam.pipeline.manager.cluster.capacityreservation.cloud.CapacityReser
 import com.epam.pipeline.manager.preference.PreferenceManager;
 import com.epam.pipeline.manager.preference.SystemPreferences;
 import com.epam.pipeline.manager.region.CloudRegionManager;
+import com.epam.pipeline.vo.CapacitySpecification;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.ListUtils;
@@ -90,6 +90,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -153,6 +154,12 @@ public class AwsCapacityReservationService implements CapacityReservationCloudSe
     static final Duration UNKNOWN_RESERVATION_GRACE_PERIOD = Duration.ofMinutes(5);
     private static final Set<String> INSUFFICIENT_CAPACITY_ERROR_CODES = new HashSet<>(Arrays.asList(
             "InsufficientCapacity", "InsufficientInstanceCapacity", "InsufficientReservedInstanceCapacity"));
+    private static final String UNSUPPORTED_INSTANCE_TYPE_ERROR_CODE = "InvalidParameterValue";
+    private static final Pattern UNSUPPORTED_INSTANCE_TYPE_MESSAGE_PATTERN = Pattern.compile(
+            "^The instance type '[^']+' is not supported for Capacity Blocks in '[^']+'\\.");
+    private static final String UNSUPPORTED_ACTION_ERROR_CODE = "InvalidAction";
+    private static final Pattern UNSUPPORTED_CR_OFFERING_ACTION_MESSAGE_PATTERN = Pattern.compile(
+            "^The action DescribeCapacityBlockOfferings is not valid for this web service.*");
 
     private static final String SUPPORTED_USAGE_CLASS_FILTER = "supported-usage-class";
     private static final String CAPACITY_BLOCK_USAGE_CLASS = "capacity-block";
@@ -211,7 +218,7 @@ public class AwsCapacityReservationService implements CapacityReservationCloudSe
                                         .locationType(LocationType.AVAILABILITY_ZONE)
                                         .filters(Filter.builder()
                                                 .name("instance-type")
-                                                .values(reservation.getInstanceType())
+                                                .values(reservation.getCandidate().getInstanceType())
                                                 .build())
                                         .build())
                                 .instanceTypeOfferings()).stream()
@@ -230,9 +237,9 @@ public class AwsCapacityReservationService implements CapacityReservationCloudSe
     public CloudCapacityReservation createFutureDated(final CapacityReservation reservation) {
         final AwsRegion region = region(reservation);
         final CreateCapacityReservationRequest.Builder request = CreateCapacityReservationRequest.builder()
-                .instanceType(reservation.getInstanceType())
+                .instanceType(reservation.getCandidate().getInstanceType())
                 .instancePlatform(reservation.getInstancePlatform())
-                .instanceCount(reservation.getInstanceCount())
+                .instanceCount(reservation.getCandidate().getInstanceCount())
                 .instanceMatchCriteria(InstanceMatchCriteria.TARGETED)
                 .deliveryPreference(CapacityReservationDeliveryPreference.INCREMENTAL)
                 .startDate(toInstant(reservation.getStartDate()))
@@ -245,7 +252,7 @@ public class AwsCapacityReservationService implements CapacityReservationCloudSe
                 .ifPresent(request::availabilityZone);
 
         log.debug("Submitting future-dated capacity reservation {} to AWS in region {} for {} from {}",
-                reservation.getId(), region.getRegionCode(), reservation.getInstanceType(),
+                reservation.getId(), region.getRegionCode(), reservation.getCandidate().getInstanceType(),
                 reservation.getStartDate());
 
         return uncertainOnTransientFailure(reservation, () -> {
@@ -434,7 +441,10 @@ public class AwsCapacityReservationService implements CapacityReservationCloudSe
 
     /**
      * Searches the capacity block offerings AWS sells now. Nothing is paid for or committed to here, so a failed
-     * search is reported as it comes. It is not retried as uncertain, the way {@link #createFutureDated} is.
+     * search is reported as it comes. It is not retried as uncertain, the way {@link #createFutureDated} is. Two
+     * AWS errors are answered as no offerings instead of failing the search: {@code candidate}'s instance type
+     * rejected as unsupported for capacity blocks at all, and the region not supporting capacity blocks for ML in
+     * the first place - see {@link #emptyOnUnsupportedOffering}.
      */
     @Override
     public List<CapacityBlockOffering> listCapacityBlockOfferings(final AbstractCloudRegion region,
@@ -451,11 +461,44 @@ public class AwsCapacityReservationService implements CapacityReservationCloudSe
                 .startDateRange(toInstant(request.getStartDateRange()));
         Optional.ofNullable(request.getEndDateRange())
                 .ifPresent(end -> awsRequest.endDateRange(toInstant(end)));
-        try (Ec2Client client = clientProvider.client((AwsRegion) region)) {
-            return client.describeCapacityBlockOfferingsPaginator(awsRequest.build())
-                    .capacityBlockOfferings().stream()
-                    .map(AwsCapacityReservationService::toCapacityBlockOffering)
-                    .collect(Collectors.toList());
+        return emptyOnUnsupportedOffering(candidate, region, () -> {
+            try (Ec2Client client = clientProvider.client((AwsRegion) region)) {
+                return client.describeCapacityBlockOfferingsPaginator(awsRequest.build())
+                        .capacityBlockOfferings().stream()
+                        .map(AwsCapacityReservationService::toCapacityBlockOffering)
+                        .collect(Collectors.toList());
+            }
+        });
+    }
+
+    /**
+     * Runs a capacity block search, answering as an empty result - rather than letting it fail the search - the
+     * two AWS errors that mean there is nothing to find rather than something wrong with the request: this
+     * instance type has no capacity blocks at all, or this region does not support the capacity block action in
+     * the first place. Either way, a batch of fallback candidates still returns whatever offerings the other
+     * candidates have. AWS reports each of the two through its own error code, and each of those codes is also
+     * used for unrelated failures, so the error message is what tells a real match from an unrelated one; if AWS
+     * ever rewords either message, that match simply stops firing and the search goes back to failing on it,
+     * rather than risking a wrong match that swallows an unrelated error.
+     */
+    private static List<CapacityBlockOffering> emptyOnUnsupportedOffering(
+            final CapacitySpecification candidate,
+            final AbstractCloudRegion region,
+            final Supplier<List<CapacityBlockOffering>> call) {
+        try {
+            return call.get();
+        } catch (Ec2Exception e) {
+            if (isUnsupportedCapacityBlockInstanceType(e)) {
+                log.debug("No capacity block offerings: instance type {} is not supported for capacity blocks "
+                        + "in {}", candidate.getInstanceType(), region.getRegionCode(), e);
+                return Collections.emptyList();
+            }
+            if (isUnsupportedCapacityBlockAction(e)) {
+                log.debug("No capacity block offerings: capacity blocks are not supported in {}",
+                        region.getRegionCode(), e);
+                return Collections.emptyList();
+            }
+            throw e;
         }
     }
 
@@ -655,6 +698,31 @@ public class AwsCapacityReservationService implements CapacityReservationCloudSe
         return Optional.ofNullable(e.awsErrorDetails())
                 .map(AwsErrorDetails::errorCode)
                 .filter(UNKNOWN_RESERVATION_ERROR_CODES::contains)
+                .isPresent();
+    }
+
+    private static boolean isUnsupportedCapacityBlockInstanceType(final AwsServiceException e) {
+        return isErrorMatches(e, UNSUPPORTED_INSTANCE_TYPE_ERROR_CODE, UNSUPPORTED_INSTANCE_TYPE_MESSAGE_PATTERN);
+    }
+
+    /**
+     * Whether this is AWS refusing the capacity block action itself as unknown to the endpoint - what a region
+     * that has not rolled out capacity blocks for ML yet answers every request with, this one included.
+     */
+    private static boolean isUnsupportedCapacityBlockAction(final AwsServiceException e) {
+        return isErrorMatches(e, UNSUPPORTED_ACTION_ERROR_CODE, UNSUPPORTED_CR_OFFERING_ACTION_MESSAGE_PATTERN);
+    }
+
+    /**
+     * Both {@code errorCode} alone identifies a family of otherwise unrelated AWS failures, so a match also needs
+     * {@code messagePattern} against the one AWS sends for this particular failure - not the whole family.
+     */
+    private static boolean isErrorMatches(final AwsServiceException e, final String errorCode,
+                                          final Pattern messagePattern) {
+        return Optional.ofNullable(e.awsErrorDetails())
+                .filter(details -> errorCode.equals(details.errorCode()))
+                .map(AwsErrorDetails::errorMessage)
+                .filter(message -> messagePattern.matcher(message).find())
                 .isPresent();
     }
 
