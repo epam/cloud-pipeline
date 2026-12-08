@@ -1259,6 +1259,8 @@ In the current version:
 - the init script installs the lustre client on Amazon Linux 2 and 2023, mounts the shared file system to `node.fs_mount_point` (`/opt` by default), or skips it if `node.aws_fs_url` is empty. A custom init script can be given in a configmap. The root volume takes the image's own root device name
 - the utilization is read from the daily `heapster-*` indices that the monitoring period spans, named by UTC days, so a period across midnight reads both days
 - the autoscaler runs with its own service account and cluster role, instead of the master's kubeconfig
+- the autoscaler verifies the Kubernetes API server's certificate with the cluster CA. Previously it skipped the verification, and logged an `InsecureRequestWarning` for every request
+- the autoscaler image is based on Rocky Linux 9.8 with Python 3.12, as the other platform services, instead of Alpine Linux 3.13 with Python 3.8. It uses `pykube-ng` in place of `pykube`, which is no longer maintained, and the current `boto3`
 
 See `deploy/contents/k8s/cp-deployment-autoscaler/README.md` for the settings and an example of a deployment in its own namespace.
 
