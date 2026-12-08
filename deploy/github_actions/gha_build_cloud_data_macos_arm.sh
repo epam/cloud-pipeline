@@ -32,7 +32,7 @@ pip install awscli
 CLOUD_DATA_DIST_NAME="cloud-data-macos-arm64.${CLOUD_PIPELINE_BUILD_NUMBER}.zip"
 cp cloud-pipeline-webdav-client/out/cloud-data-macos-arm64.zip "$CLOUD_DATA_DIST_NAME"
 if [ "$GITHUB_REPOSITORY" == "epam/cloud-pipeline" ]; then
-    if [ "$GITHUB_REF_NAME" == "develop" ] || [ "$GITHUB_REF_NAME" == "master" ] || [[ "$GITHUB_REF_NAME" == "release/"* ]] || [[ "$GITHUB_REF_NAME" == "stage/"* ]] || [[ "$GITHUB_REF_NAME" == "vscode-ext" ]] ; then
+    if [ "$GITHUB_REF_NAME" == "develop" ] || [ "$GITHUB_REF_NAME" == "master" ] || [[ "$GITHUB_REF_NAME" == "release/"* ]] || [[ "$GITHUB_REF_NAME" == "stage/"* ]] || [[ "$GITHUB_REF_NAME" == "vscode-ext" ]] || [[ "$GITHUB_REF_NAME" == "java21_migration" ]] ; then
         aws s3 cp --no-progress "$CLOUD_DATA_DIST_NAME" s3://cloud-pipeline-oss-builds/temp/
     fi
 fi
