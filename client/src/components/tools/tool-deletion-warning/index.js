@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2020 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,12 +17,17 @@
 import React from 'react';
 import ReactDOM from 'react-dom';
 import PropTypes from 'prop-types';
-import {Button, Checkbox, Icon, Modal, message, Row} from 'antd';
+import {Button, Checkbox, Icon, Modal, message, Radio, Row} from 'antd';
 import LoadTool from '../../../models/tools/LoadTool';
 import dockerRegistries from '../../../models/tools/DockerRegistriesTree';
 import PipelineRunSingleFilter from '../../../models/pipelines/PipelineRunSingleFilter';
 import registryName from '../registryName';
-import {getToolDefaultVersion, LATEST_VERSION} from '../../../utils/tool-default-version';
+import {LATEST_VERSION} from '../../../utils/tool-default-version';
+import {
+  VersionDeletionModes,
+  getDeletedDefaultVersion,
+  imageDeletionRemovesAllVersions
+} from './version-deletion-modes';
 
 class ToolDeletionWarning extends React.Component {
   constructor (props) {
@@ -33,7 +38,10 @@ class ToolDeletionWarning extends React.Component {
       error: undefined,
       visible: false,
       resolve: undefined,
-      runs: []
+      runs: [],
+      sharingVersions: [],
+      versions: [],
+      deletionMode: VersionDeletionModes.tag
     };
   }
 
@@ -52,8 +60,9 @@ class ToolDeletionWarning extends React.Component {
       name,
       total,
       onNavigateToRuns,
-      deletedDefaultVersion,
-      replacementVersion
+      defaultVersion,
+      sharingVersions = [],
+      versions = []
     } = opts;
     this.displayPromise = new Promise((resolve) => {
       const resolveFn = async (...opts) => {
@@ -68,8 +77,10 @@ class ToolDeletionWarning extends React.Component {
           error: undefined,
           resolve: undefined,
           onNavigateToRuns: undefined,
-          deletedDefaultVersion: undefined,
-          replacementVersion: undefined
+          defaultVersion: undefined,
+          sharingVersions: [],
+          versions: [],
+          deletionMode: VersionDeletionModes.tag
         });
       };
       this.setState({
@@ -83,8 +94,10 @@ class ToolDeletionWarning extends React.Component {
         error,
         resolve: resolveFn,
         onNavigateToRuns,
-        deletedDefaultVersion,
-        replacementVersion
+        defaultVersion,
+        sharingVersions,
+        versions,
+        deletionMode: VersionDeletionModes.tag
       });
     });
     return this.displayPromise;
@@ -161,8 +174,85 @@ class ToolDeletionWarning extends React.Component {
     return null;
   };
 
+  /**
+   * The mode the deletion is confirmed with, or nothing for a version, that shares its image with
+   * no other version: the API deletes such a version by its image
+   */
+  get selectedDeletionMode () {
+    const {sharingVersions = [], deletionMode} = this.state;
+    return sharingVersions.length ? deletionMode : undefined;
+  }
+
+  renderVersionDeletionModes = () => {
+    const {
+      name,
+      sharingVersions = [],
+      versions = [],
+      deletionMode
+    } = this.state;
+    if (!sharingVersions.length) {
+      return null;
+    }
+    const onModeChanged = (e) => {
+      this.setState({deletionMode: e.target.value});
+    };
+    const imageDeletionDisabled = imageDeletionRemovesAllVersions(sharingVersions, versions.length);
+    const radioStyle = {display: 'block', lineHeight: '24px'};
+    return (
+      <Row style={{marginTop: 5, marginBottom: 10}}>
+        <Row style={{marginBottom: 5}}>
+          Version <b>{name}</b> points to the same image as
+          {sharingVersions.length > 1 ? ' versions ' : ' version '}
+          <b>{sharingVersions.join(', ')}</b>.
+        </Row>
+        <Radio.Group
+          value={deletionMode}
+          onChange={onModeChanged}
+        >
+          <Radio
+            style={radioStyle}
+            value={VersionDeletionModes.tag}
+          >
+            Delete tag only
+          </Radio>
+          <Radio
+            style={radioStyle}
+            value={VersionDeletionModes.digest}
+            disabled={imageDeletionDisabled}
+          >
+            Delete image (also removes tags: {sharingVersions.join(', ')})
+          </Radio>
+        </Radio.Group>
+        {
+          imageDeletionDisabled && (
+            <Row className="cp-text-not-important" style={{fontSize: 'smaller'}}>
+              Every version of the tool points to this image, it cannot be deleted.
+            </Row>
+          )
+        }
+      </Row>
+    );
+  };
+
+  onConfirm = () => {
+    const {resolve} = this.state;
+    if (resolve) {
+      resolve(this.selectedDeletionMode || true);
+    }
+  };
+
   renderDefaultVersionWarning = () => {
-    const {name, deletedDefaultVersion, replacementVersion} = this.state;
+    const {name, defaultVersion, sharingVersions, versions} = this.state;
+    const {
+      deletedDefaultVersion,
+      replacementVersion
+    } = getDeletedDefaultVersion({
+      version: name,
+      sharingVersions,
+      mode: this.selectedDeletionMode,
+      defaultVersion,
+      versions
+    }) || {};
     if (deletedDefaultVersion) {
       return (
         <Row style={{marginTop: 5, marginBottom: 5}}>
@@ -228,7 +318,7 @@ class ToolDeletionWarning extends React.Component {
               disabled={!groupAlertConfirmed}
               id="remove-button-delete"
               type="danger"
-              onClick={resolve ? () => resolve(true) : undefined}
+              onClick={resolve ? this.onConfirm : undefined}
               style={{marginLeft: 5}}
             >
               Delete
@@ -245,6 +335,7 @@ class ToolDeletionWarning extends React.Component {
           {title}
         </h2>
         {showGroupAlert && this.renderGroupAlert()}
+        {this.renderVersionDeletionModes()}
         {this.renderDefaultVersionWarning()}
         {this.renderActiveRunsWarning()}
         <Row>
@@ -308,6 +399,14 @@ async function fetchActiveRuns (dockerImages = []) {
 const STATUSES_SEARCH_STRING =
   'run.status=RUNNING or run.status=PAUSING or run.status=PAUSED or run.status=RESUMING';
 
+/**
+ * Asks to confirm a deletion of a tool registry, group, tool or tool version.
+ *
+ * If a deleted version shares its image with other versions (`aliases`), the dialog also asks
+ * whether to delete only the version tag or the whole image.
+ * @returns {Promise<boolean|string>} false if the deletion is cancelled; for a version, that shares
+ * its image, a selected deletion mode (see VersionDeletionModes); true otherwise
+ */
 function deleteToolConfirm (
   {registry, group, tool: toolId, version, aliases = [], versions = [], link},
   router
@@ -316,24 +415,16 @@ function deleteToolConfirm (
     const dockerImages = [];
     const hide = message.loading('Fetching active jobs info...', 0);
     let showGroupAlert = false;
-    let deletedDefaultVersion;
-    let replacementVersion;
+    let toolDefaultVersion;
     let advancedSearchString;
     if (toolId) {
       const toolInfo = new LoadTool(toolId);
       await toolInfo.fetch();
       if (toolInfo.loaded) {
         const {registry: toolRegistry, image, defaultVersion} = toolInfo.value;
-        // A registry deletes a version by its image, so the versions of the same image go too
-        const deletedVersions = version ? [version, ...aliases] : [];
-        if (defaultVersion && deletedVersions.includes(defaultVersion)) {
-          deletedDefaultVersion = defaultVersion;
-          // the version, which a user gets instead, if they do not choose one
-          replacementVersion = getToolDefaultVersion(
-            undefined,
-            versions.filter(v => !deletedVersions.includes(v))
-          );
-        }
+        // whether the deletion removes the default version depends on the selected deletion mode,
+        // so the dialog decides it
+        toolDefaultVersion = defaultVersion;
         dockerImages.push(`${toolRegistry}/${image}${version ? `:${version}` : ''}`);
         advancedSearchString = `docker.image="${toolRegistry}/${image}${version ? `:${version}` : '*'}"`;
       }
@@ -405,12 +496,14 @@ function deleteToolConfirm (
         name,
         total,
         onNavigateToRuns: navigate,
-        deletedDefaultVersion,
-        replacementVersion
+        defaultVersion: version ? toolDefaultVersion : undefined,
+        sharingVersions: version ? aliases : [],
+        versions: version ? versions : []
       }
     );
     resolve(success);
   });
 }
 
+export {ToolDeletionWarning};
 export default deleteToolConfirm;
