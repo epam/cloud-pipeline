@@ -25,6 +25,14 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 
+/**
+ * The authorization of {@code NodeScheduleController}, which a pool's schedule no longer goes through: it is written
+ * by the pool's own request, and so under the permissions of the pool following it rather than these roles.
+ *
+ * @deprecated use {@link NodePoolApiService#create} or {@link NodePoolApiService#update} with the pool's
+ * {@code schedule}.
+ */
+@Deprecated
 @Service
 @RequiredArgsConstructor
 public class NodeScheduleApiService {
