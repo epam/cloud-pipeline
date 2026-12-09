@@ -267,6 +267,8 @@
     </li>
     <li class="toctree-l4"><a class="reference internal" href="#example-seamless-authentication-in-aws">Example: seamless authentication in AWS</a>
     </li>
+    <li class="toctree-l4"><a class="reference internal" href="#process-monitoring-with-the-cloudwatch-agent">Process monitoring with the CloudWatch agent</a>
+    </li>
         </ul>
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#switching-of-cloud-regions-for-launched-jobs-in-case-of-insufficient-capacity">Switching of Cloud Regions for launched jobs in case of insufficient capacity</a>
@@ -756,6 +758,103 @@ How to allow their usage during the run?</p>
 <img alt="CP_AdvancedFeatures" src="../attachments/AdvancedFeatures_38.png" /></li>
 </ol>
 <hr />
+<h3 id="process-monitoring-with-the-cloudwatch-agent">Process monitoring with the CloudWatch agent</h3>
+<p>For <code>AWS</code> runs, administrator can configure the <code>launch.pre.common.commands</code> preference (see
+<a href="../12.10._Manage_system-level_settings/"><code>12.10. Manage system-level settings</code></a>) to install and start the
+<code>AWS</code> CloudWatch agent inside every run container, publishing <code>procstat</code> (per-process CPU/memory) metrics
+tagged with the run's <code>RunID</code>. The agent is installed and started by the <code>proc_monitor_setup</code> script, e.g.:</p>
+<pre><code>{
+  &quot;pre_exec&quot;: {
+    &quot;linux&quot;: {
+      &quot;ubuntu&quot;: { &quot;default&quot;: { &quot;proc_monitor&quot;: [
+        &quot;export CP_PROC_MONITOR_METRICS=\&quot;${CP_PROC_MONITOR_METRICS:-pattern=python:cpu_usage,memory_rss}\&quot;&quot;,
+        &quot;proc_monitor_setup&quot;
+      ] } }
+    }
+  }
+}
+</code></pre>
+<p>The script has to be added for each Linux distribution ID the preference should apply to - there is no
+fallback to a distribution family or to "all distributions".</p>
+<p>Once added, monitoring is attempted for every <code>AWS</code> run on that distribution, but it only actually starts
+metrics publishing if the run's owner (or their role) has an <code>AWS</code> <em>Cloud Credentials Profile</em> assigned -
+see <a href="#how-to-configure">How to configure</a> and <a href="#profiles-usage-during-the-run">Profiles usage during the run</a>
+above - whose region also has its "<strong>Mount Credentials Rule</strong>" set to <strong>Same cloud</strong> or <strong>All</strong>. With no
+matching profile available, the script exits silently and nothing is started; no error is shown in the run
+log.</p>
+<p>Both <code>cloudwatch:PutMetricData</code> and <code>ec2:DescribeTags</code> are needed. The profile's <em>Policy</em> field is an STS
+session policy - it can only narrow what the <em>Assumed Role</em>'s own IAM policy allows, never widen it. Set
+the JSON below on the role's own IAM policy, the profile's <em>Policy</em> field, or both, as long as the two
+agree on allowing both actions.</p>
+<p>Use the same JSON for both the role's own IAM policy and the profile's <em>Policy</em> field:</p>
+<pre><code class="language-json">{
+  &quot;Version&quot;: &quot;2012-10-17&quot;,
+  &quot;Statement&quot;: [
+    {
+      &quot;Effect&quot;: &quot;Allow&quot;,
+      &quot;Action&quot;: [&quot;cloudwatch:PutMetricData&quot;, &quot;ec2:DescribeTags&quot;],
+      &quot;Resource&quot;: &quot;*&quot;
+    }
+  ]
+}
+</code></pre>
+<ul>
+<li><strong><code>CP_PROC_MONITOR_DISABLED</code></strong> - set to <code>true</code> as a run parameter to turn monitoring off for that one run,
+  regardless of the preference</li>
+<li><strong><code>CP_PROC_MONITOR_PROFILE</code></strong> - name of the <em>Cloud Credentials Profile</em> the agent authenticates with,
+  default <code>proc-monitor</code>. A run with no profile by that name skips monitoring, the same as having no profile
+  at all</li>
+<li><strong><code>CP_PROC_MONITOR_METRICS</code></strong> - which processes and measurements to collect, as one or more
+  space-separated entries:</li>
+</ul>
+<p><code>&lt;kind&gt;=&lt;selector&gt;:&lt;measurement&gt;[,&lt;measurement&gt;...][:&lt;interval&gt;] [&lt;kind&gt;=&lt;selector&gt;:...]</code></p>
+<ul>
+<li><code>&lt;kind&gt;</code> is one of <code>pattern</code> (the default, so it can be omitted - <code>&lt;selector&gt;:&lt;measurement&gt;</code> alone also
+    works), <code>exe</code>, or <code>pidfile</code> - which of a process' command line, executable name, or PID file identifies
+    it</li>
+<li><code>&lt;measurement&gt;</code> is a full <code>procstat</code> measurement name, e.g. <code>cpu_usage</code> or <code>memory_rss</code> - see
+    <a href="https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-Agent-procstat-process-metrics.html"><code>CloudWatch agent procstat metrics</code></a>
+    for the complete list. An unrecognized entry, kind, or measurement name skips monitoring for that run
+    rather than publishing a partial configuration</li>
+<li><code>&lt;interval&gt;</code>, if given, is that one entry's own collection interval in seconds (a positive integer) -
+    each entry can be sampled on its own schedule, so one process can be watched more closely than another
+    without raising the rate for everything. Omitted entirely by default, so the agent's own default (60
+    seconds) applies</li>
+</ul>
+<p>For example, <code>pattern=python:cpu_usage,memory_rss:10 exe=myagent:cpu_time</code> collects CPU and memory usage
+  every 10 seconds for processes whose command line contains <code>python</code>, and CPU time (at the default 60
+  second interval) for processes named <code>myagent</code>.
+- <strong><code>CP_PROC_MONITOR_METRICS_CLOUD_NAMESPACE</code></strong> - the CloudWatch namespace metrics publish under, default
+  <code>CloudPipeline/Runs</code></p>
+<p>Metrics are published with a <code>RunID</code> dimension on every metric so
+that runs sharing one underlying instance can still be told apart.</p>
+<h4 id="preinstalling-the-agent-in-a-tool-image">Preinstalling the agent in a tool image</h4>
+<p><code>proc_monitor_setup</code> installs the CloudWatch agent on first use if it isn't already present, which adds
+that download and install to the run's startup time. A tool image can avoid that cost by installing the
+agent itself at build time, the same way the script does - without the package's own maintainer scripts,
+which call <code>systemctl</code> and have nothing to run against during a Docker build either:</p>
+<pre><code class="language-dockerfile"># Debian/Ubuntu
+RUN curl -fsSL -o /tmp/amazon-cloudwatch-agent.deb \
+      https://amazoncloudwatch-agent.s3.amazonaws.com/debian/amd64/latest/amazon-cloudwatch-agent.deb &amp;&amp; \
+    dpkg-deb -x /tmp/amazon-cloudwatch-agent.deb / &amp;&amp; \
+    rm -f /tmp/amazon-cloudwatch-agent.deb
+</code></pre>
+<pre><code class="language-dockerfile"># CentOS/Rocky Linux/RHEL
+RUN curl -fsSL -o /tmp/amazon-cloudwatch-agent.rpm \
+      https://amazoncloudwatch-agent.s3.amazonaws.com/redhat/amd64/latest/amazon-cloudwatch-agent.rpm &amp;&amp; \
+    rpm -U --noscripts /tmp/amazon-cloudwatch-agent.rpm &amp;&amp; \
+    rm -f /tmp/amazon-cloudwatch-agent.rpm
+</code></pre>
+<p><code>proc_monitor_setup</code> only checks that <code>/opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent</code> exists
+and is executable - either command above leaves it there, so the script skips straight to configuring and
+starting the agent for that run.</p>
+<p>If a run's container does need to install the agent itself, it looks under the platform's own
+distribution tree first - <code>${GLOBAL_DISTRIBUTION_URL}tools/amazon-cloudwatch-agent</code>, the same base
+<code>GLOBAL_DISTRIBUTION_URL</code> serves conda, Python3, <code>pip</code> and <code>jq</code> from - keeping the two packages above
+under their <code>&lt;os&gt;/amd64/latest/amazon-cloudwatch-agent.&lt;ext&gt;</code> layout. If nothing's mirrored there yet (or
+the lookup otherwise fails), it retries once against AWS's own bucket,
+<code>https://amazoncloudwatch-agent.s3.amazonaws.com</code>, directly. <strong><code>CP_PROC_MONITOR_AGENT_URL</code></strong> overrides
+the first location entirely, for a deployment that wants the agent served from somewhere else instead.</p>
 <h2 id="switching-of-cloud-regions-for-launched-jobs-in-case-of-insufficient-capacity">Switching of Cloud Regions for launched jobs in case of insufficient capacity</h2>
 <blockquote>
 <p>Please note this functionality is currently available only for <code>AWS</code></p>

@@ -1279,6 +1279,10 @@ Note: a run gets the <strong><code>git.token</code></strong> value when it start
 <td>List of mounts that shall be added to k8s pod for Docker in Docker</td>
 </tr>
 <tr>
+<td><strong><code>launch.pre.common.commands</code></strong></td>
+<td>Extra shell commands to run inside the run container before the user's task - a JSON object keyed first by <code>pre_init</code> (before the package manager is configured) or <code>pre_exec</code> (right before the task script), then by <code>linux</code>, then by the exact Linux distribution ID (e.g. <code>ubuntu</code>, <code>centos</code>, <code>rocky</code>) with no fallback to a distribution family, then by either <code>default</code> or a specific version string, each holding a list of shell command strings.<br>All commands for one <code>pre_init</code>/<code>pre_exec</code> run in a single shell, in order, so a variable exported by an earlier command is visible to a later one and to the task script itself. A non-zero exit from a command is only logged as a warning; it does not stop the run. See <a href="../12.11._Advanced_features/#process-monitoring-with-the-cloudwatch-agent">Process monitoring with the CloudWatch agent</a> for a worked example</td>
+</tr>
+<tr>
 <td><strong><code>launch.task.status.update.rate</code></strong></td>
 <td>Sets task status update rate, on which application will query kubernetes cluster for running task status, ms. Pod Monitor</td>
 </tr>
