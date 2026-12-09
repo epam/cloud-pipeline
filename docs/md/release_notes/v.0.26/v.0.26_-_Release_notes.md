@@ -152,7 +152,7 @@ Please note: a default does not replace a value that is already set, and a value
 
 The filesystem autoscaler (`fsautoscale.sh`) on a node shared by several runs needs to attach a new disk to the node itself, since there is no single run to attach it to. Previously, it decided this by checking the admin-maintained **`launch.reservation.parameters`** preference for a key matching the node's instance type - a mechanism that predates node pools becoming a first-class entity, and that the Capacity Reservation rework never populates, so the check could never reflect a `SHAREABLE_NODE` pool.
 Now, the node's pool id is recorded on it when it is provisioned, and the autoscaler asks the platform for that pool's current type each time it is about to attach a disk, rather than relying on the preference. Because the type is read fresh at that moment rather than decided once at startup, switching a pool between **Standard** and **Shareable node** takes effect on its nodes already running.
-This is wired up for AWS regions provisioned through `init_multicloud.sh`, `init_multicloud_v1.15.4.sh` or `init_multicloud_v1.15.4_al2023.sh`. A region provisioned through `init_aws_native.sh` (EKS-native) does not get it yet.
+This is wired up for AWS regions provisioned through `init_multicloud.sh`, `init_multicloud_v1.15.4.sh`, `init_multicloud_v1.15.4_al2023.sh` or `init_aws_native.sh` (EKS-native).
 See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#shareable-pool-runs-configuration).
 
 **`search.elastic.index.common.prefix`** can be deleted.
