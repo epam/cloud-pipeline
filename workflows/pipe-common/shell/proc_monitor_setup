@@ -15,13 +15,11 @@
 # limitations under the License.
 
 # Installs and starts the AWS CloudWatch agent inside the run container, publishing procstat (per-process
-# CPU/memory) metrics tagged with the run's RunID. Meant to be called from the "pre_exec" section of the
+# CPU/memory) metrics tagged with the run's RunID. Called from the "pre_exec" section of the
 # "launch.pre.common.commands" preference, after profiles_credentials_writer.py has written ~/.aws/config
-# (see launch.sh) - this script only reads a profile that is already there.
+# (see launch.sh).
 #
-# This script is intended to run on every AWS run, so any unfavorable condition is a silent `exit 0`,
-# never a non-zero exit: run_pre_common_commands only logs a [WARN] for either, and a [WARN] on every one
-# of the platform's runs would bury the warnings that mean something.
+# Any unfavorable condition is a silent `exit 0`, never a non-zero exit.
 #
 # Environment variables:
 #   CP_PROC_MONITOR_DISABLED  - set to "true" to skip this run entirely.
@@ -30,21 +28,12 @@
 #   CP_PROC_MONITOR_PROFILE   - name of the AWS cloud credentials profile to authenticate with, default
 #                               "proc-monitor". No matching profile in ~/.aws/config is a silent skip.
 #
-# The container has no systemd/init of any kind, so amazon-cloudwatch-agent-ctl (which requires one for
-# every action, even a plain fetch-config) is never used: config-translator and the agent binary are
-# driven directly instead.
+# config-translator and the agent binary are driven directly, not through amazon-cloudwatch-agent-ctl.
 #
-# Credentials: the agent's own common-config.toml [credentials] section (shared_credential_profile or
-# shared_credential_file) only ever works against a static-keys credentials file, never against a
-# credential_process-backed profile - which is what Cloud Pipeline's profiles_credentials_writer.py
-# writes. So common-config.toml here is always left empty, and the agent is instead pointed at the
-# profile through plain AWS SDK environment variables (AWS_PROFILE/AWS_CONFIG_FILE/AWS_SDK_LOAD_CONFIG),
-# which do support credential_process.
+# Credentials: common-config.toml is always left empty. The agent is pointed at the profile through
+# AWS_PROFILE/AWS_CONFIG_FILE/AWS_SDK_LOAD_CONFIG environment variables instead.
 
-# Disables pathname expansion: CP_PROC_MONITOR_METRICS entries are split into words below without
-# quoting (so that whitespace- and comma-separated lists work), and a selector/measurement containing a
-# glob character (e.g. a pidfile selector like "/var/run/myapp*.pid") must stay literal rather than being
-# silently replaced by whatever matches on the container's filesystem.
+# Disables pathname expansion for CP_PROC_MONITOR_METRICS entry parsing below.
 set -f
 
 CW_AGENT_HOME="/opt/aws/amazon-cloudwatch-agent"
@@ -69,24 +58,17 @@ function proc_monitor_skip() {
 }
 
 function proc_monitor_json_escape() {
-    # printf, not `echo -n`: echo treats an argument that is exactly "-n"/"-e"/"-E" (etc.) as an option
-    # rather than data, silently swallowing a selector or RunID equal to one of those strings.
+    # printf, not `echo -n` (echo treats -n/-e/-E as an option, not data).
     printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
 }
 
 # Validates and translates CP_PROC_MONITOR_METRICS into the "procstat" array of the agent JSON config,
-# into the PROC_MONITOR_PROCSTAT_JSON global - not a function return value, since this calls
-# proc_monitor_skip (which must exit the actual script, not a command-substitution subshell) on any
-# parse error.
+# into the PROC_MONITOR_PROCSTAT_JSON global.
 # Format: "<kind>=<selector>:<measurement>[,<measurement>...][:<interval>][ <kind>=<selector>:...]"
-# <kind> is one of pattern (default), exe, pidfile - explicit because procstat only honors one selector
-# per entry (pid_file, then exe, then pattern, in that preference order). <measurement> must be a full
-# procstat measurement name - a shorthand such as "hard,soft,stack,data" for the four rlimit_memory_*
-# names is not accepted, because that mapping cannot be reconstructed from the abbreviation alone.
-# <interval>, if given, is this one entry's own metrics_collection_interval in seconds - procstat
-# supports a different collection interval per entry, so one process can be sampled more often than
-# another without raising the rate for everything. Omitted entirely (not defaulted here) when absent,
-# so the agent's own default (60s) applies, matching every entry that doesn't ask for something else.
+# <kind> is one of pattern (default), exe, pidfile.
+# <measurement> must be a full procstat measurement name (no abbreviated forms).
+# <interval>, if given, is this entry's own metrics_collection_interval in seconds. Omitted when absent,
+# so the agent's default (60s) applies.
 function parse_proc_monitor_metrics() {
     local entries="$1"
     local run_id="$2"
@@ -144,17 +126,12 @@ function parse_proc_monitor_metrics() {
     PROC_MONITOR_PROCSTAT_JSON="${procstat_entries[*]}"
 }
 
-# Installs the agent package without running its maintainer scripts (they call systemctl, which does not
-# exist in this container). Returns non-zero, without printing anything of its own, if the install could
-# not be completed - the caller decides how to log that.
+# Installs the agent package without running its maintainer scripts. Returns non-zero if the install
+# could not be completed.
 #
 # AWS publishes the agent per distro at https://amazoncloudwatch-agent.s3.amazonaws.com/<pkg_os>/amd64/latest/
-# amazon-cloudwatch-agent.<pkg_ext> - "debian" and "rpm"/"redhat" are two of those path segments (confirmed
-# against AWS's own download-link table), and cover every CP_OS_FAMILY launch.sh's
-# define_distro_name_and_version ever produces for the base images actually registered under
-# deploy/docker/cp-tools/ (centos/rockylinux -> rhel, ubuntu -> debian). A CP_OS_FAMILY of anything else
-# (launch.sh's own "linux" fallback, for an unrecognized distro) has no package AWS ships at all, so
-# proc_monitor_pkg_os_and_ext below returns non-zero for it rather than guessing a URL that would 404.
+# amazon-cloudwatch-agent.<pkg_ext> - "debian" and "redhat" are the two path segments used here. Any
+# other CP_OS_FAMILY returns non-zero.
 function proc_monitor_pkg_os_and_ext() {
     case "$CP_OS_FAMILY" in
         debian) echo "debian deb" ;;
@@ -163,8 +140,7 @@ function proc_monitor_pkg_os_and_ext() {
     esac
 }
 
-# Defaults to the platform's own distribution tree, like launch.sh's other per-tool vars
-# (CP_CONDA_DISTRO_URL, ...) - still overridable to anywhere else.
+# Defaults to the platform's own distribution tree. Overridable to anywhere else.
 PROC_MONITOR_AWS_AGENT_URL="https://amazoncloudwatch-agent.s3.amazonaws.com"
 CP_PROC_MONITOR_AGENT_URL="${CP_PROC_MONITOR_AGENT_URL:-${GLOBAL_DISTRIBUTION_URL}tools/amazon-cloudwatch-agent}"
 
@@ -218,9 +194,7 @@ if [ ! -x "$CW_AGENT_HOME/bin/amazon-cloudwatch-agent" ]; then
     proc_monitor_install_agent || proc_monitor_skip "the CloudWatch agent binary is not installed and could not be installed"
 fi
 
-### 5. Generate the config fragment (append_dimensions lives on each procstat entry: the top-level
-### metrics.append_dimensions only accepts ${aws:ImageId|InstanceId|InstanceType|AutoScalingGroupName}
-### and silently drops anything else, such as RunID)
+### 5. Generate the config fragment (append_dimensions lives on each procstat entry, not at the top level)
 
 PROC_MONITOR_JSON_DIR="$CW_AGENT_HOME/etc/amazon-cloudwatch-agent.d"
 mkdir -p "$PROC_MONITOR_JSON_DIR" "$CW_AGENT_HOME/var"
@@ -238,15 +212,9 @@ cat > "$PROC_MONITOR_JSON_DIR/proc-monitor.json.tmp" <<EOF
 }
 EOF
 
-### 6. Translate and start, without systemd. common-config.toml is left empty on purpose - see the header
-### comment on why it can never carry a credential_process-backed profile.
-###
-### config-translator's own "-mode ec2" validation does an unconditional ec2:DescribeTags lookup,
-### regardless of whether the config references any ${aws:...} placeholder - so the profile named by
-### CP_PROC_MONITOR_PROFILE needs ec2:DescribeTags alongside cloudwatch:PutMetricData, or this step fails
-### (retrying for about a minute before giving up) rather than falling back to some other credential
-### source. Exported before config-translator runs, not just before the agent, so both steps are
-### consistently authenticated as the same profile.
+### 6. Translate and start, without systemd. common-config.toml is left empty.
+### config-translator's "-mode ec2" needs ec2:DescribeTags on the profile, alongside
+### cloudwatch:PutMetricData. Exported before config-translator runs, not just before the agent.
 
 : > "$CW_AGENT_HOME/etc/common-config.toml"
 export AWS_PROFILE="$CP_PROC_MONITOR_PROFILE"
