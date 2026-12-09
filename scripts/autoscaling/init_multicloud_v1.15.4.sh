@@ -3,6 +3,9 @@
 _API_URL="@API_URL@"
 _API_TOKEN="@API_TOKEN@"
 _POOL_ID="@POOL_ID@"
+if [[ "$_POOL_ID" == "@"*"@" ]]; then
+  _POOL_ID=""
+fi
 
 launch_token="/etc/user_data_launched"
 if [[ -f "$launch_token" ]]; then exit 0; fi
@@ -523,9 +526,6 @@ if [[ $FS_TYPE == "btrfs" ]]; then
   fi
   if [ $_FS_AUTOSCALE_PRESENT -eq 1 ]; then
     chmod +x /usr/bin/fsautoscale
-    if [[ "$_POOL_ID" == "@"*"@" ]]; then
-      _POOL_ID=""
-    fi
     _FS_POOL_ID_ARGS=$( [[ "$_POOL_ID" ]] && echo "--pool-id $_POOL_ID" )
 cat >/etc/systemd/system/fsautoscale.service <<EOL
 [Unit]
