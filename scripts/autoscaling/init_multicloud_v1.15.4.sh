@@ -2,6 +2,7 @@
 
 _API_URL="@API_URL@"
 _API_TOKEN="@API_TOKEN@"
+_POOL_ID="@POOL_ID@"
 
 launch_token="/etc/user_data_launched"
 if [[ -f "$launch_token" ]]; then exit 0; fi
@@ -522,7 +523,6 @@ if [[ $FS_TYPE == "btrfs" ]]; then
   fi
   if [ $_FS_AUTOSCALE_PRESENT -eq 1 ]; then
     chmod +x /usr/bin/fsautoscale
-    _POOL_ID="@POOL_ID@"
     if [[ "$_POOL_ID" == "@"*"@" ]]; then
       _POOL_ID=""
     fi

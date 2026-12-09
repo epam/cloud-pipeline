@@ -257,7 +257,7 @@ def run_instance(api_url, api_token, api_user, instance_name, instance_type, clo
     swap_size = get_swap_size(cloud_region, ins_type, is_spot)
     user_data_script = get_user_data_script(api_url, api_token, api_user, cloud_region, ins_type, ins_img, ins_platform, kube_ip,
                                             kubeadm_token, kubeadm_cert_hash, kube_node_token,
-                                            global_distribution_url, swap_size, pre_pull_images)
+                                            global_distribution_url, swap_size, pre_pull_images, pool_id)
     access_config = get_access_config(cloud_region)
     disable_external_access = False
     if access_config is not None:
@@ -982,7 +982,7 @@ def replace_docker_images(pre_pull_images, user_data_script):
 
 def get_user_data_script(api_url, api_token, api_user, cloud_region, ins_type, ins_img, ins_platform, kube_ip,
                          kubeadm_token, kubeadm_cert_hash, kube_node_token,
-                         global_distribution_url, swap_size, pre_pull_images):
+                         global_distribution_url, swap_size, pre_pull_images, pool_id):
     allowed_instance = get_allowed_instance_image(cloud_region, ins_type, ins_platform, ins_img)
     if allowed_instance and allowed_instance["init_script"]:
         init_script = open(allowed_instance["init_script"], 'r')
@@ -1010,7 +1010,8 @@ def get_user_data_script(api_url, api_token, api_user, cloud_region, ins_type, i
                                            .replace('@FS_TYPE@', fs_type) \
                                            .replace('@GLOBAL_DISTRIBUTION_URL@', global_distribution_url) \
                                            .replace('@KUBE_RESERVED_MEM@', os.getenv('KUBE_RESERVED_MEM', '')) \
-                                           .replace('@SYSTEM_RESERVED_MEM@', os.getenv('SYSTEM_RESERVED_MEM', ''))
+                                           .replace('@SYSTEM_RESERVED_MEM@', os.getenv('SYSTEM_RESERVED_MEM', '')) \
+                                           .replace('@POOL_ID@', pool_id or '')
         embedded_scripts = {}
         if allowed_instance["embedded_scripts"]:
             for embedded_name, embedded_path in allowed_instance["embedded_scripts"].items():

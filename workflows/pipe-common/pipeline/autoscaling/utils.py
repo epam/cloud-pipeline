@@ -313,7 +313,7 @@ def replace_docker_images(pre_pull_images, user_data_script):
 def get_user_data_script(cloud_region, ins_type, ins_img, ins_platform, kube_ip,
                          kubeadm_token, kubeadm_cert_hash, kube_node_token,
                          global_distribution_url, swap_size, pre_pull_images=[], docker_data_root='/ebs/docker',
-                         docker_storage_driver='', skip_system_images_load=''):
+                         docker_storage_driver='', skip_system_images_load='', pool_id=None):
     allowed_instance = get_allowed_instance_image(cloud_region, ins_type, ins_platform, ins_img)
     if allowed_instance and allowed_instance["init_script"]:
         init_script = open(allowed_instance["init_script"], 'r')
@@ -345,7 +345,8 @@ def get_user_data_script(cloud_region, ins_type, ins_img, ins_platform, kube_ip,
                                            .replace('@SKIP_SYSTEM_IMAGES_LOAD@', skip_system_images_load) \
                                            .replace('@GLOBAL_DISTRIBUTION_URL@', global_distribution_url) \
                                            .replace('@KUBE_RESERVED_MEM@', os.getenv('KUBE_RESERVED_MEM', '')) \
-                                           .replace('@SYSTEM_RESERVED_MEM@', os.getenv('SYSTEM_RESERVED_MEM', ''))
+                                           .replace('@SYSTEM_RESERVED_MEM@', os.getenv('SYSTEM_RESERVED_MEM', '')) \
+                                           .replace('@POOL_ID@', pool_id or '')
         embedded_scripts = {}
         if allowed_instance["embedded_scripts"]:
             for embedded_name, embedded_path in allowed_instance["embedded_scripts"].items():

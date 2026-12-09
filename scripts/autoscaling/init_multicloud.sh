@@ -321,6 +321,7 @@ update_nameserver "$nameserver_post_val" "infinity"
 if [[ $FS_TYPE == "btrfs" ]]; then
   _API_URL="@API_URL@"
   _API_TOKEN="@API_TOKEN@"
+  _POOL_ID="@POOL_ID@"
   _MOUNT_POINT="/ebs"
   _FS_AUTOSCALE_PRESENT=0
   _CURRENT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
@@ -339,7 +340,6 @@ if [[ $FS_TYPE == "btrfs" ]]; then
   fi
   if [ $_FS_AUTOSCALE_PRESENT -eq 1 ]; then
     chmod +x /usr/bin/fsautoscale
-    _POOL_ID="@POOL_ID@"
     if [[ "$_POOL_ID" == "@"*"@" ]]; then
       _POOL_ID=""
     fi
