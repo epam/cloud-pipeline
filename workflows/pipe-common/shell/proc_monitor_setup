@@ -27,7 +27,7 @@
 #                               below. Empty (the default) skips this run.
 #   CP_PROC_MONITOR_PROFILE   - name of the AWS cloud credentials profile to authenticate with, default
 #                               "proc-monitor". No matching profile in ~/.aws/config is a silent skip.
-#   CP_PROC_MONITOR_CLOUD_NAMESPACE - CloudWatch namespace metrics publish under, default
+#   CP_PROC_MONITOR_METRICS_CLOUD_NAMESPACE - CloudWatch namespace metrics publish under, default
 #                               "CloudPipeline/Runs".
 #
 # config-translator and the agent binary are driven directly, not through amazon-cloudwatch-agent-ctl.
@@ -198,7 +198,7 @@ fi
 
 ### 5. Generate the config fragment (append_dimensions lives on each procstat entry, not at the top level)
 
-CP_PROC_MONITOR_CLOUD_NAMESPACE="${CP_PROC_MONITOR_CLOUD_NAMESPACE:-CloudPipeline/Runs}"
+CP_PROC_MONITOR_METRICS_CLOUD_NAMESPACE="${CP_PROC_MONITOR_METRICS_CLOUD_NAMESPACE:-CloudPipeline/Runs}"
 PROC_MONITOR_JSON_DIR="$CW_AGENT_HOME/etc/amazon-cloudwatch-agent.d"
 mkdir -p "$PROC_MONITOR_JSON_DIR" "$CW_AGENT_HOME/var"
 cat > "$PROC_MONITOR_JSON_DIR/proc-monitor.json.tmp" <<EOF
@@ -207,7 +207,7 @@ cat > "$PROC_MONITOR_JSON_DIR/proc-monitor.json.tmp" <<EOF
     "run_as_user": "root"
   },
   "metrics": {
-    "namespace": "$(proc_monitor_json_escape "$CP_PROC_MONITOR_CLOUD_NAMESPACE")",
+    "namespace": "$(proc_monitor_json_escape "$CP_PROC_MONITOR_METRICS_CLOUD_NAMESPACE")",
     "metrics_collected": {
       "procstat": [$PROC_MONITOR_PROCSTAT_JSON]
     }
