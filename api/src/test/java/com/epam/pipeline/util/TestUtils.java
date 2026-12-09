@@ -85,6 +85,7 @@ public final class TestUtils {
         Mockito.doReturn(dockerClientMock).when(dockerClientFactoryMock).getDockerClient(any());
         Mockito.doReturn(dockerClientMock).when(dockerClientFactoryMock).getDockerClient(any(), any());
         Mockito.doReturn(Collections.singletonList(LATEST_TAG)).when(dockerClientMock).getImageTags(any(), anyString());
+        Mockito.doReturn(Collections.singletonList(LATEST_TAG)).when(dockerClientMock).findImageTags(any(), anyString());
         Mockito.doReturn(Optional.of(mockManifest)).when(dockerClientMock).deleteImage(any(), any(), any());
 
         ToolVersion toolVersion = new ToolVersion();

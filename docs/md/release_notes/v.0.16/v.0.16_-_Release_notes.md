@@ -151,6 +151,7 @@
     - [Search: the index preferences have no defaults, and a search without a type filter finds the documents of other services](#search-the-index-preferences-have-no-defaults-and-a-search-without-a-type-filter-finds-the-documents-of-other-services)
     - [VS Code extension: the remote window loses its connection when the window that opened it is closed](#vs-code-extension-the-remote-window-loses-its-connection-when-the-window-that-opened-it-is-closed)
     - [Search: an entity that fails to load, e.g. a tool whose owner was deleted, is never indexed](#search-an-entity-that-fails-to-load-eg-a-tool-whose-owner-was-deleted-is-never-indexed)
+    - [A tool whose image is no longer in its docker registry shows an error instead of no versions](#a-tool-whose-image-is-no-longer-in-its-docker-registry-shows-an-error-instead-of-no-versions)
 
 ***
 
@@ -1930,3 +1931,10 @@ Now:
 - if the image of a tool is no longer in its docker registry (404), the tool is indexed without versions
 - if the API fails for an entity in any other way - it answers with another error, or cannot be reached - the cycle counts as failed for that entity. The service removes the pending changes of the entity, and logs an error with its type and ID, once it has failed in 3 cycles in a row (`CP_SEARCH_ENTITY_MAX_FAILED_ATTEMPTS`) and for at least 60 minutes since the first failure (`CP_SEARCH_ENTITY_LOAD_FAILED_MINUTES`). The API also answers with errors for every entity while its database, GitLab or a docker registry is down, so such an outage that is shorter than that removes nothing. Only if the pending changes of one entity fill the whole cycle of its type (`CP_SEARCH_CHUNK_SIZE`), so that no other entity of the type is indexed, are they removed after the 3 cycles, without waiting. If the pending changes of several such entities fill it together, the other entities of the type wait until these are removed, at most for the 60 minutes. The entity is indexed again at its next change
 - if the API answers that a pipeline or a run configuration no longer exists, the service removes it from the search, with the code of a pipeline. Previously, it did not recognize this answer for them, so it failed for them at each cycle
+
+### A tool whose image is no longer in its docker registry shows an error instead of no versions
+
+[#5085](https://github.com/epam/cloud-pipeline/issues/5085)
+
+The versions of a tool are read from its docker registry. Previously, if the registry had no image of the tool any longer, e.g. it was deleted from the registry directly, the registry answered `404 Not Found`, and the API failed the request with "Failed to connect to docker registry". So the **Versions** tab of the tool showed this error, `pipe view-tools` showed the tool with an error in place of its versions, and the scheduled security scan marked the tool as failed at each run. The tool itself, its description, settings and permissions, still loaded.  
+Now, such a tool has no versions: the **Versions** tab is empty, and the scheduled scan skips the tool. Other errors of the registry, e.g. when it cannot be reached or denies the access, still fail the request.

@@ -326,10 +326,6 @@ public class DockerRegistryManager implements SecuredEntityManager {
         return dockerClientFactory.getDockerClient(registry, token).getImageHistory(registry, imageName, tag);
     }
 
-    public List<String> loadImageTags(DockerRegistry registry, Tool tool) {
-        return loadImageTags(registry, tool.getImage());
-    }
-
     public List<String> loadImageTags(DockerRegistry registry, String image) {
         String token = getImageToken(registry, image);
         return dockerClientFactory.getDockerClient(registry, token)
