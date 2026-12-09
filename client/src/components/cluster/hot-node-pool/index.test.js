@@ -25,7 +25,6 @@ import {
   waitFor,
   flushPromises,
   fn,
-  spyOn,
   stubApi
 } from '@test';
 import HotCluster from './index';
@@ -776,13 +775,16 @@ test(
   }
 );
 
+// Nothing in the client speaks to `/cluster/nodeSchedule` any more: the endpoint is the
+// administrator's, and a pool's schedule rides in the pool's own request.
+const noScheduleRequests = (api) => api.calls.every(c => !/nodeSchedule/.test(c.path));
+
 test(
-  'admin: a failed schedule delete still reloads the pools and closes the modal',
+  'admin: deleting a scheduled pool sends no schedule request of its own',
   async () => {
     const pool = {...myPool, id: 25, name: 'to-delete-scheduled', schedule: {id: 7}};
     const {api} = await renderClusterWithPool(pool);
     api.reply(/^\/cluster\/pool\/\d+\?force=/, pool);
-    api.fail('/cluster/nodeSchedule/7', 'Schedule is locked');
     const loads = (pattern) => api.calls.filter(c => pattern.test(c.path)).length;
     const poolLoadsBefore = loads(/^\/cluster\/pool\?/);
     const nodeLoadsBefore = loads(/^\/cluster\/node\/loadAll\?/);
@@ -792,14 +794,13 @@ test(
     await click(screen.getByText('DELETE').closest('button'));
     await flushPromises();
 
-    // The pool itself is gone, so a second DELETE would only fail with "not found".
+    // The pool's schedule goes with the pool: `NodePoolManager#delete` removes it.
     await waitFor(() => expect(
       screen.queryByText('Are you sure you want to delete "to-delete-scheduled" pool?')
     ).not.toBeInTheDocument());
+    expect(noScheduleRequests(api)).toBe(true);
     expect(loads(/^\/cluster\/pool\?/)).toBeGreaterThan(poolLoadsBefore);
     expect(loads(/^\/cluster\/node\/loadAll\?/)).toBeGreaterThan(nodeLoadsBefore);
-    expect(await screen.findByText(/Pool removed, but its schedule was not: Schedule is locked/))
-      .toBeInTheDocument();
   }
 );
 
@@ -923,17 +924,16 @@ async function fillNewPoolForm (api, name) {
   await fillScheduleEntry();
 }
 
-// The schedule is created before the pool, so a refused create leaves one behind. With
-// the modal now staying open, a retry has to reuse it rather than add another.
-test('admin: retrying a refused create updates the schedule it already created',
+// The schedule travels inside the pool request, so a refused create writes nothing at all, and
+// a retry is the same request again - there is no schedule left behind for it to reuse.
+test('admin: a create carries its schedule in the pool request, and a retry re-sends it',
   async () => {
     const {api} = await renderCluster(admin);
-    const scheduleBodies = [];
-    api.handle('/cluster/nodeSchedule', (call) => {
-      scheduleBodies.push(JSON.parse(call.body));
-      return {status: 'OK', payload: {id: 77}};
+    const poolBodies = [];
+    api.handle('/cluster/pool', (call) => {
+      poolBodies.push(JSON.parse(call.body));
+      return {status: 'ERROR', message: 'Pool name is taken'};
     });
-    api.fail('/cluster/pool', 'Pool name is taken');
 
     await click(screen.getByText('Create'));
     await waitFor(() => expect(screen.getByText('Pool name:')).toBeInTheDocument());
@@ -941,77 +941,32 @@ test('admin: retrying a refused create updates the schedule it already created',
 
     await click(screen.getByText('CREATE'));
     await flushPromises();
-    expect(scheduleBodies).toHaveLength(1);
-    expect(scheduleBodies[0].id).toBeUndefined();
+    expect(poolBodies).toHaveLength(1);
+    expect(poolBodies[0].schedule.name).toBe('new-pool');
+    expect(poolBodies[0].schedule.scheduleEntries).toHaveLength(1);
     expect((await screen.findAllByText('Error creating pool: Pool name is taken')).length)
       .toBeGreaterThan(0);
 
     await click(screen.getByText('CREATE'));
     await flushPromises();
 
-    expect(scheduleBodies).toHaveLength(2);
-    expect(scheduleBodies[1].id).toBe(77);
+    expect(poolBodies).toHaveLength(2);
+    expect(poolBodies[1].schedule).toEqual(poolBodies[0].schedule);
+    expect(noScheduleRequests(api)).toBe(true);
 
-    api.reply('/cluster/nodeSchedule/77', {id: 77});
+    // Left open, antd's Dialog leaks its portal node into whatever test runs next.
     await click(screen.getByText('CANCEL'));
     await flushPromises();
   });
 
-async function refuseCreateWithSchedule (api) {
-  api.reply('/cluster/nodeSchedule', {id: 77});
-  api.fail('/cluster/pool', 'Pool name is taken');
-  await click(screen.getByText('Create'));
-  await waitFor(() => expect(screen.getByText('Pool name:')).toBeInTheDocument());
-  await fillNewPoolForm(api, 'new-pool');
-  await click(screen.getByText('CREATE'));
-  await flushPromises();
-  expect((await screen.findAllByText('Error creating pool: Pool name is taken')).length)
-    .toBeGreaterThan(0);
-}
-
-const scheduleDeletes = (api) => api.calls
-  .filter(c => c.path === '/cluster/nodeSchedule/77' && c.method === 'DELETE');
-
-test('admin: CANCEL after a refused create removes the schedule that create left',
-  async () => {
-    const {api} = await renderCluster(admin);
-    api.reply('/cluster/nodeSchedule/77', {id: 77});
-    await refuseCreateWithSchedule(api);
-
-    await click(screen.getByText('CANCEL'));
-    await flushPromises();
-
-    expect(scheduleDeletes(api)).toHaveLength(1);
-    await waitFor(() => expect(screen.getByText('Pool name:')).not.toBeVisible());
-  });
-
-test('admin: a failed removal of that schedule only warns, and CANCEL still closes',
-  async () => {
-    const warn = spyOn(console, 'warn').mockImplementation(() => {});
-    const {api} = await renderCluster(admin);
-    api.fail('/cluster/nodeSchedule/77', 'Schedule is locked');
-    await refuseCreateWithSchedule(api);
-
-    await click(screen.getByText('CANCEL'));
-    await flushPromises();
-
-    expect(scheduleDeletes(api)).toHaveLength(1);
-    await waitFor(() => expect(screen.getByText('Pool name:')).not.toBeVisible());
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining('Schedule #77'),
-      'Schedule is locked'
-    );
-  });
-
-test('admin: a create accepted on retry keeps the schedule it created', async () => {
+test('admin: a create accepted on retry sends the schedule with that attempt too', async () => {
   const {api} = await renderCluster(admin);
-  api.reply('/cluster/nodeSchedule', {id: 77});
-  let attempts = 0;
-  api.handle('/cluster/pool', () => {
-    attempts += 1;
-    return attempts === 1
+  const poolBodies = [];
+  api.handle('/cluster/pool', (call) => {
+    poolBodies.push(JSON.parse(call.body));
+    return poolBodies.length === 1
       ? {status: 'ERROR', message: 'Pool name is taken'}
-      : {status: 'OK', payload: {id: 30, name: 'new-pool', scheduleId: 77}};
+      : {status: 'OK', payload: {id: 30, name: 'new-pool', schedule: {id: 77}}};
   });
   api.reply('/cluster/pool/filter', []);
   await click(screen.getByText('Create'));
@@ -1025,7 +980,112 @@ test('admin: a create accepted on retry keeps the schedule it created', async ()
   await click(screen.getByText('CREATE'));
   await flushPromises();
 
-  expect(attempts).toBe(2);
+  expect(poolBodies).toHaveLength(2);
+  expect(poolBodies[1].schedule.scheduleEntries).toHaveLength(1);
   await waitFor(() => expect(screen.getByText('Pool name:')).not.toBeVisible());
-  expect(scheduleDeletes(api)).toHaveLength(0);
+});
+
+test('admin: editing a scheduled pool sends the schedule back inside the pool request',
+  async () => {
+    const pool = {
+      ...myPool,
+      id: 31,
+      name: 'scheduled-pool',
+      schedule: {
+        id: 7,
+        name: 'scheduled-pool',
+        scheduleEntries: [
+          {from: 'MONDAY', fromTime: '09:00:00', to: 'FRIDAY', toTime: '18:00:00'}
+        ]
+      }
+    };
+    const {api} = await renderClusterWithPool(pool);
+    const poolBodies = [];
+    api.handle('/cluster/pool', (call) => {
+      poolBodies.push(JSON.parse(call.body));
+      return {status: 'OK', payload: pool};
+    });
+    api.reply('/cluster/pool/filter', []);
+
+    await click(editButton());
+    await waitFor(() => expect(screen.getByText('Pool name:')).toBeInTheDocument());
+    await click(screen.getByText('SAVE'));
+    await flushPromises();
+
+    expect(poolBodies).toHaveLength(1);
+    expect(poolBodies[0].id).toBe(31);
+    expect(poolBodies[0].schedule.scheduleEntries).toEqual(pool.schedule.scheduleEntries);
+  });
+
+test('admin: removing the pool\'s only schedule row sends a pool request with no schedule',
+  async () => {
+    const pool = {
+      ...myPool,
+      id: 32,
+      name: 'unscheduled-pool',
+      schedule: {
+        id: 7,
+        name: 'unscheduled-pool',
+        scheduleEntries: [
+          {from: 'MONDAY', fromTime: '09:00:00', to: 'FRIDAY', toTime: '18:00:00'}
+        ]
+      }
+    };
+    const {api} = await renderClusterWithPool(pool);
+    const poolBodies = [];
+    api.handle('/cluster/pool', (call) => {
+      poolBodies.push(JSON.parse(call.body));
+      return {status: 'OK', payload: {...pool, schedule: undefined}};
+    });
+    api.reply('/cluster/pool/filter', []);
+
+    await click(editButton());
+    await waitFor(() => expect(screen.getByText('Pool name:')).toBeInTheDocument());
+    // The schedule row's own remove button, the only button inside that row.
+    await click(within(row('Starts on:').parentNode).getByRole('button'));
+    await waitFor(() => expect(screen.queryByText('Starts on:')).not.toBeInTheDocument());
+    await click(screen.getByText('SAVE'));
+    await flushPromises();
+
+    // A request carrying no schedule is what drops the schedule the pool had.
+    expect(poolBodies).toHaveLength(1);
+    expect(poolBodies[0].schedule).toBeUndefined();
+  });
+
+// Issue #5098: the schedule used to go to `/cluster/nodeSchedule` first, which is an
+// administrator's endpoint, so this save was refused before the pool request was ever made.
+// Like every test here that saves, it belongs after the permission tests: a successful save
+// refetches the `pools` singleton, and `invalidateCache()` leaves that value on screen until
+// the next fetch lands, so a later test asserting on a card would see this pool's grant.
+test('a WRITE grant is enough to save a pool that carries a schedule', async () => {
+  const scheduled = {
+    ...myPool,
+    owner: 'SOMEONE_ELSE',
+    mask: 2,
+    schedule: {
+      id: 7,
+      name: 'my-pool',
+      scheduleEntries: [
+        {from: 'MONDAY', fromTime: '09:00:00', to: 'FRIDAY', toTime: '18:00:00'}
+      ]
+    }
+  };
+  const {api} = await renderCluster(nonAdmin, {}, scheduled);
+  const poolBodies = [];
+  api.handle('/cluster/pool', (call) => {
+    poolBodies.push(JSON.parse(call.body));
+    return {status: 'OK', payload: scheduled};
+  });
+  api.reply('/cluster/pool/filter', []);
+
+  const card = screen.getByText('my-pool').closest('.cp-hot-node-pool');
+  await click(card.querySelector('.anticon-edit').closest('button'));
+  await waitFor(() => expect(screen.getByText('Pool name:')).toBeInTheDocument());
+  await click(screen.getByText('SAVE'));
+  await flushPromises();
+
+  expect(poolBodies).toHaveLength(1);
+  expect(poolBodies[0].schedule.scheduleEntries).toEqual(scheduled.schedule.scheduleEntries);
+  expect(noScheduleRequests(api)).toBe(true);
+  await waitFor(() => expect(screen.queryByText('Pool name:')).not.toBeVisible());
 });

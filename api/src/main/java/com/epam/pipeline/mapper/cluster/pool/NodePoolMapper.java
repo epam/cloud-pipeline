@@ -17,16 +17,12 @@ package com.epam.pipeline.mapper.cluster.pool;
 
 import com.epam.pipeline.config.JsonMapper;
 import com.epam.pipeline.controller.vo.cluster.pool.NodePoolVO;
-import com.epam.pipeline.entity.cluster.pool.NodeSchedule;
 import com.epam.pipeline.entity.cluster.pool.NodePool;
 import com.fasterxml.jackson.core.type.TypeReference;
-import org.mapstruct.AfterMapping;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
-import org.mapstruct.MappingTarget;
 
 import java.util.Map;
-import java.util.Optional;
 
 @Mapper(componentModel = "spring")
 public interface NodePoolMapper {
@@ -40,25 +36,9 @@ public interface NodePoolMapper {
     @Mapping(target = "endDate", ignore = true)
     NodePool toEntity(NodePoolVO vo);
 
-    @Mapping(target = "scheduleId", ignore = true)
+
     @Mapping(target = "capacityReservationRequest", ignore = true)
     NodePoolVO toVO(NodePool entity);
-
-    @AfterMapping
-    default void fillSchedule(final NodePoolVO vo, final @MappingTarget NodePool entity) {
-        Optional.ofNullable(vo.getScheduleId())
-                .ifPresent(scheduleId -> {
-                    final NodeSchedule schedule = new NodeSchedule();
-                    schedule.setId(scheduleId);
-                    entity.setSchedule(schedule);
-                });
-    }
-
-    @AfterMapping
-    default void fillSchedule(final NodePool entity, final @MappingTarget NodePoolVO vo) {
-        Optional.ofNullable(entity.getSchedule())
-                .ifPresent(schedule -> vo.setScheduleId(schedule.getId()));
-    }
 
     static Map<String, Object> map(final NodePool pool, final JsonMapper mapper) {
         return mapper.convertValue(pool, new TypeReference<Map<String, Object>>() {});

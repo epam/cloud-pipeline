@@ -677,11 +677,12 @@ test('Default-mode edit: payload carries poolType but never mode/commitment*/' +
   ]);
 });
 
-// antd 2.13.14's DatePickers cannot be driven through the UI, so this checks only that no
-// `/cluster/nodeSchedule` call is made in future-dated mode, however far CREATE got.
-test('no schedule request is made while the form is in future-dated mode', async () => {
+// antd 2.13.14's DatePickers cannot be driven through the UI, so CREATE stays blocked here and
+// this checks only that. That future-dated mode hands no schedule over is `buildSchedulePayload`'s
+// own, in helpers.test.js.
+test('future-dated CREATE stays blocked while its dates cannot be filled', async () => {
   const onSave = fn();
-  const {api} = await renderPool({onSave});
+  await renderPool({onSave});
 
   await click(within(row('Mode:')).getByRole('combobox'));
   await click(screen.getByText('Future dated'));
@@ -696,10 +697,9 @@ test('no schedule request is made while the form is in future-dated mode', async
   await click(screen.getByText('CREATE'));
   await flushPromises();
 
-  // CREATE being blocked by those fields is fine; the point is that nothing reaches
-  // /cluster/nodeSchedule from future-dated mode.
+  // CREATE being blocked by those fields is fine; the point is that future-dated mode never
+  // gets as far as handing a schedule to `onSave`.
   expect(onSave).not.toHaveBeenCalled();
-  expect(api.calls.every(c => !/nodeSchedule/.test(c.path))).toBe(true);
 });
 
 test('readOnly (!isNew): Region and Disk are disabled with a pool, AMI Configuration is not',
@@ -1093,7 +1093,7 @@ test(
  'with count and priceType unchanged',
   async () => {
     const onSave = fn();
-    const {api} = await renderPool({pool: reservationPool(), onSave});
+    await renderPool({pool: reservationPool(), onSave});
 
     await click(screen.getByText('SAVE'));
 
@@ -1104,7 +1104,6 @@ test(
     expect(payload.count).toBe(2);
     expect(payload.priceType).toBe('ON_DEMAND');
     expect(schedulePayload).toBeUndefined();
-    expect(api.calls.every(c => !/nodeSchedule/.test(c.path))).toBe(true);
   }
 );
 
@@ -1174,7 +1173,7 @@ test(
   'a reservation pool keeps its priceType unchanged even when the region no longer offers it',
   async () => {
     const onSave = fn();
-    const {api} = await renderPool(
+    await renderPool(
       {pool: reservationPool(), onSave},
       () => ({
         'cluster.allowed.instance.types': [
@@ -1188,9 +1187,9 @@ test(
     await click(screen.getByText('SAVE'));
 
     expect(onSave).toHaveBeenCalledTimes(1);
-    const [payload] = onSave.mock.calls[0];
+    const [payload, schedulePayload] = onSave.mock.calls[0];
     expect(payload.priceType).toBe('ON_DEMAND');
-    expect(api.calls.every(c => !/nodeSchedule/.test(c.path))).toBe(true);
+    expect(schedulePayload).toBeUndefined();
   }
 );
 

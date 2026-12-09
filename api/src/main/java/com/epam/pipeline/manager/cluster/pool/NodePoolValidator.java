@@ -87,7 +87,6 @@ public class NodePoolValidator {
     private final MessageHelper messageHelper;
     private final CloudRegionManager regionManager;
     private final InstanceOfferManager instanceOfferManager;
-    private final NodeScheduleManager scheduleManager;
     private final ToolManager toolManager;
     private final CloudFacade cloudFacade;
     private final PreferenceManager preferenceManager;
@@ -126,9 +125,6 @@ public class NodePoolValidator {
         Assert.isTrue(vo.getCount() >= 0,
                 messageHelper.getMessage(MessageConstants.ERROR_NODE_POOL_INVALID_COUNT));
 
-        Optional.ofNullable(vo.getScheduleId())
-                .ifPresent(scheduleManager::load);
-
         Optional.ofNullable(vo.getDockerImages())
                 .ifPresent(images -> images.forEach(this::validatePoolImage));
 
@@ -147,8 +143,7 @@ public class NodePoolValidator {
         validateUnchanged(existing, "price type", existing.getPriceType(), vo.getPriceType());
         Assert.isTrue(!vo.isAutoscaled(),
                 messageHelper.getMessage(MessageConstants.ERROR_CAPACITY_RESERVATION_AUTOSCALING_NOT_SUPPORTED));
-        Assert.isNull(vo.getScheduleId(),
-                messageHelper.getMessage(MessageConstants.ERROR_CAPACITY_RESERVATION_SCHEDULE_NOT_SUPPORTED));
+        validateNoSchedule(vo);
         if (StringUtils.isNotBlank(vo.getInstanceImage())) {
             validateUnchanged(existing, "instance image", existing.getInstanceImage(), vo.getInstanceImage());
         }
@@ -156,6 +151,14 @@ public class NodePoolValidator {
             validateUnchanged(existing, "launch configuration", existing.getAmiConfiguration(),
                     vo.getAmiConfiguration());
         }
+    }
+
+    /**
+     * A pool backed by a capacity reservation follows the reservation's own window, so it takes no schedule.
+     */
+    private void validateNoSchedule(final NodePoolVO vo) {
+        Assert.isNull(vo.getSchedule(),
+                messageHelper.getMessage(MessageConstants.ERROR_CAPACITY_RESERVATION_SCHEDULE_NOT_SUPPORTED));
     }
 
     private void validateUnchanged(final NodePool pool, final String field, final Object current,
@@ -174,8 +177,7 @@ public class NodePoolValidator {
                 messageHelper.getMessage(MessageConstants.ERROR_CAPACITY_RESERVATION_SPOT_NOT_SUPPORTED));
         Assert.isTrue(!vo.isAutoscaled(),
                 messageHelper.getMessage(MessageConstants.ERROR_CAPACITY_RESERVATION_AUTOSCALING_NOT_SUPPORTED));
-        Assert.isNull(vo.getScheduleId(),
-                messageHelper.getMessage(MessageConstants.ERROR_CAPACITY_RESERVATION_SCHEDULE_NOT_SUPPORTED));
+        validateNoSchedule(vo);
 
         final CapacityReservationType type = request.getReservationType();
         Assert.notNull(type,

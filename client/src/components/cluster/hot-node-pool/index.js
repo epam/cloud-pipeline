@@ -31,8 +31,6 @@ import reservations from '../../../models/cluster/CapacityReservations';
 import capacityBlocks from '../../../models/cluster/capacity-blocks';
 import HotNodePoolUpdate from '../../../models/cluster/HotNodePoolUpdate';
 import HotNodePoolDelete from '../../../models/cluster/HotNodePoolDelete';
-import HotNodePoolScheduleUpdate from '../../../models/cluster/HotNodePoolScheduleUpdate';
-import HotNodePoolScheduleDelete from '../../../models/cluster/HotNodePoolScheduleDelete';
 import PoolCard from './pool-card';
 import DeletePoolModal from './delete-pool-modal';
 import styles from './hot-node-pool.css';
@@ -47,24 +45,6 @@ import {
 } from './permissions';
 import {MODE_DEFAULT, MODE_FUTURE_DATED, MODE_ML_BLOCK} from './edit-hot-node-pool/constants';
 
-async function updateSchedule (payload, scheduleId) {
-  const scheduleRequest = new HotNodePoolScheduleUpdate();
-  await scheduleRequest.send({...(payload || {}), id: scheduleId});
-  if (scheduleRequest.error || !scheduleRequest.loaded) {
-    throw new Error(scheduleRequest.error || 'Error creating schedule');
-  }
-  const {id} = scheduleRequest.value;
-  return id;
-}
-
-async function removeSchedule (scheduleId) {
-  const scheduleDeleteRequest = new HotNodePoolScheduleDelete(scheduleId);
-  await scheduleDeleteRequest.send();
-  if (scheduleDeleteRequest.error || !scheduleDeleteRequest.loaded) {
-    throw new Error(scheduleDeleteRequest.error || 'Error removing schedule');
-  }
-}
-
 @roleModel.authenticationInfo
 @inject(() => ({
   pools,
@@ -77,8 +57,6 @@ class HotCluster extends React.Component {
     createNewPool: false,
     editablePool: undefined,
     poolToRemove: undefined,
-    // The schedule created for a pool whose own create was then refused.
-    createdScheduleId: undefined,
     pending: false
   };
 
@@ -165,84 +143,44 @@ class HotCluster extends React.Component {
       message.error(request.error, 5);
       return;
     }
-    // The pool is already gone, so a failed schedule delete still reloads and closes the modal:
-    // a second DELETE would only fail with "not found".
-    let scheduleError;
-    if (poolToRemove.schedule && poolToRemove.schedule.id) {
-      const scheduleRequest = new HotNodePoolScheduleDelete(poolToRemove.schedule.id);
-      await scheduleRequest.fetch();
-      scheduleError = scheduleRequest.error;
-    }
+    // The pool's schedule goes with the pool itself - `NodePoolManager#delete` removes it.
     await Promise.all([pools.fetch(), nodes.fetch(), capacityBlocks.refresh()]);
     hide();
     this.closeRemovePoolModal();
-    if (scheduleError) {
-      message.error(`Pool removed, but its schedule was not: ${scheduleError}`, 5);
-    }
-  };
-
-  // A refused create leaves its schedule behind. Its removal is best effort and does not hold
-  // the modal open.
-  cancelEditPoolModal = () => {
-    const {createdScheduleId} = this.state;
-    this.closeEditPoolModal();
-    if (createdScheduleId) {
-      removeSchedule(createdScheduleId)
-        .catch(error => console.warn(
-          `Schedule #${createdScheduleId} of a pool that was not created is not removed:`,
-          error.message
-        ));
-    }
   };
 
   closeEditPoolModal = () => {
     this.setState({
       createNewPool: false,
-      editablePool: undefined,
-      createdScheduleId: undefined
+      editablePool: undefined
     });
   };
 
   // The error text on a refusal, nothing on success - the modal shows it and stays open, so
   // the form the user filled in is not lost. Closing on success is this method's own job.
   onSaveEditablePool = async (pool, schedule) => {
-    const {createNewPool, editablePool, createdScheduleId} = this.state;
+    const {createNewPool, editablePool} = this.state;
     const {pools, clusterNodes: nodes, reservations: res} = this.props;
     const loadingTitle = createNewPool ? 'Creating new pool...' : 'Update pool...';
     const hide = message.loading(loadingTitle, -1);
     try {
-      const {id, schedule: currentSchedule} = editablePool || {};
-      const currentPoolId = createNewPool ? undefined : id;
-      // The schedule is created before the pool, so a refused create has one already.
-      // Retrying updates that one instead of leaving another behind per attempt.
-      const currentScheduleId = createNewPool
-        ? createdScheduleId
-        : (currentSchedule || {}).id;
-      let scheduleId = currentScheduleId;
+      const {id} = editablePool || {};
+      // The schedule travels with the pool: `NodePoolManager` writes the pool's own schedule from
+      // it, and removes the schedule the pool had when the request carries none. So one request
+      // saves both, and a refused one leaves neither half-applied.
       const hasSchedule = schedule &&
         schedule.scheduleEntries &&
         schedule.scheduleEntries.length > 0;
-      if (hasSchedule) {
-        scheduleId = await updateSchedule(schedule, scheduleId);
-        if (createNewPool) {
-          this.setState({createdScheduleId: scheduleId});
-        }
-      } else {
-        scheduleId = undefined;
-      }
       const request = new HotNodePoolUpdate();
       await request.send({
-        id: currentPoolId,
-        scheduleId,
+        id: createNewPool ? undefined : id,
+        schedule: hasSchedule ? schedule : undefined,
         ...pool
       });
       if (request.error) {
         const errorTitle = createNewPool ? 'Error creating pool' : 'Error updating pool';
         const message = `${errorTitle}: ${request.error}`;
         throw new Error(message);
-      }
-      if (currentScheduleId && !hasSchedule) {
-        await removeSchedule(currentScheduleId);
       }
       await Promise.all([pools.fetch(), nodes.fetch(), res.fetch(), capacityBlocks.refresh()]);
     } catch (error) {
@@ -391,7 +329,7 @@ class HotCluster extends React.Component {
             ? [MODE_DEFAULT, MODE_FUTURE_DATED, MODE_ML_BLOCK]
             : [MODE_FUTURE_DATED, MODE_ML_BLOCK]}
           reservations={reservationsList}
-          onCancel={this.cancelEditPoolModal}
+          onCancel={this.closeEditPoolModal}
           onSave={this.operationWrapper(this.onSaveEditablePool)}
         />
         <DeletePoolModal
