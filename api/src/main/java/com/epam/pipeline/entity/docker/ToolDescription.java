@@ -16,8 +16,10 @@
 
 package com.epam.pipeline.entity.docker;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import org.apache.commons.collections4.ListUtils;
 
 import java.util.List;
 
@@ -25,9 +27,19 @@ import java.util.List;
 @NoArgsConstructor
 public class ToolDescription {
     private Long toolId;
+
+    /**
+     * Sent even when empty: the API skips empty properties by default, and a client lists the versions of a tool
+     * without checking whether they are present.
+     */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
     private List<ToolVersionAttributes> versions;
 
     public ToolDescription(final long toolId) {
         this.toolId = toolId;
+    }
+
+    public List<ToolVersionAttributes> getVersions() {
+        return ListUtils.emptyIfNull(versions);
     }
 }
