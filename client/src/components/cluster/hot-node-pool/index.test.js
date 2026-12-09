@@ -21,9 +21,11 @@ import {
   screen,
   within,
   click,
+  change,
   waitFor,
   flushPromises,
   fn,
+  spyOn,
   stubApi
 } from '@test';
 import HotCluster from './index';
@@ -51,6 +53,8 @@ function stores (authenticatedUserInfo) {
   return {
     authenticatedUserInfo,
     awsRegions: awsRegionsStore(),
+    // The getter's value as a non-admin sees it: the preference is not visible to them.
+    preferences: observable({capacityBlockOfferingCandidatesMaxCount: 5}),
     cloudRegionsInfo: loaded(regionsList),
     allInstanceTypes: loaded([]),
     dockerRegistries: observable({
@@ -97,6 +101,12 @@ const nodePoolManager = {
   // `userName` matches the `users` fixture, so the seeded Run owner criterion has an
   // option to render.
   value: {admin: false, userName: 'USER1', roles: [{name: 'ROLE_NODE_POOL_MANAGER'}]}
+};
+// Ownership is what the client can trust, so a plain user owning the pool is its own case.
+const plainOwner = {
+  loaded: true,
+  pending: false,
+  value: {admin: false, userName: 'USER1', roles: []}
 };
 const unloaded = {loaded: false, pending: false, value: undefined};
 
@@ -201,21 +211,77 @@ test('admin: Create is present, the pool card shows edit and remove buttons', as
 });
 
 test(
-  'plain non-admin: no Create button, no edit/remove on the card, click does nothing',
+  'plain non-admin: no Create button, no edit/remove on the card, but the node list opens',
   async () => {
     const router = {push: fn()};
     await renderCluster(nonAdmin, {router});
 
     expect(screen.queryByText('Create')).not.toBeInTheDocument();
     const card = screen.getByText('my-pool').closest('.cp-hot-node-pool');
-    // Edit and remove need ADMIN/RUN_ADMIN or a grant on the pool; usage needs
-    // ADMIN_OR_CLUSTER_READER.
-    expect(card.querySelectorAll('button').length).toBe(0);
+    // Only the view (eye) button: this user owns nothing on `myPool`, and the usage
+    // (area-chart) button needs ADMIN_OR_CLUSTER_READER besides.
+    expect(card.querySelectorAll('.anticon-eye-o').length).toBe(1);
+    expect(card.querySelectorAll('button').length).toBe(1);
 
     await click(card);
 
-    expect(router.push).not.toHaveBeenCalled();
+    expect(router.push).toHaveBeenCalledWith('/cluster?pool_id=1');
   });
+
+test('a viewer gets the view button, and the form opens disabled', async () => {
+  await renderCluster(nonAdmin, {}, myPool);
+
+  const card = screen.getByText('my-pool').closest('.cp-hot-node-pool');
+  expect(card.querySelectorAll('.anticon-eye-o').length).toBe(1);
+  expect(card.querySelectorAll('.anticon-edit').length).toBe(0);
+  expect(card.querySelectorAll('.anticon-delete').length).toBe(0);
+
+  await click(card.querySelector('.anticon-eye-o').closest('button'));
+
+  await waitFor(() => expect(screen.getByText('Pool name:')).toBeInTheDocument());
+  expect(within(row('Pool name:')).getByRole('textbox')).toBeDisabled();
+  expect(screen.queryByText('SAVE')).not.toBeInTheDocument();
+  expect(screen.getByText('CLOSE')).toBeInTheDocument();
+
+  await click(screen.getByText('CLOSE'));
+});
+
+// `NODE_POOL_ID_WRITE` accepts a per-pool WRITE grant, while `NODE_POOL_ID_OWNER` behind the
+// delete does not.
+test('a WRITE grant earns the edit button, and an editable form, but no delete', async () => {
+  await renderCluster(nonAdmin, {}, {...myPool, owner: 'SOMEONE_ELSE', mask: 2});
+
+  const card = screen.getByText('my-pool').closest('.cp-hot-node-pool');
+  expect(card.querySelectorAll('.anticon-edit').length).toBe(1);
+  expect(card.querySelectorAll('.anticon-eye-o').length).toBe(0);
+  expect(card.querySelectorAll('.anticon-delete').length).toBe(0);
+
+  await click(card.querySelector('.anticon-edit').closest('button'));
+
+  await waitFor(() => expect(screen.getByText('Pool name:')).toBeInTheDocument());
+  expect(within(row('Pool name:')).getByRole('textbox')).not.toBeDisabled();
+  expect(screen.getByText('SAVE')).toBeInTheDocument();
+
+  await click(screen.getByText('CANCEL'));
+});
+
+test('a READ grant alone earns the view button only', async () => {
+  await renderCluster(nonAdmin, {}, {...myPool, owner: 'SOMEONE_ELSE', mask: 1});
+
+  const card = screen.getByText('my-pool').closest('.cp-hot-node-pool');
+  expect(card.querySelectorAll('.anticon-eye-o').length).toBe(1);
+  expect(card.querySelectorAll('.anticon-edit').length).toBe(0);
+  expect(card.querySelectorAll('.anticon-delete').length).toBe(0);
+});
+
+test('the pool owner gets the edit and delete buttons, with no mask at all', async () => {
+  await renderCluster(plainOwner, {}, {...myPool, owner: 'USER1'});
+
+  const card = screen.getByText('my-pool').closest('.cp-hot-node-pool');
+  expect(card.querySelectorAll('.anticon-edit').length).toBe(1);
+  expect(card.querySelectorAll('.anticon-eye-o').length).toBe(0);
+  expect(card.querySelectorAll('.anticon-delete').length).toBe(1);
+});
 
 test('unloaded: no Create button', async () => {
   await renderCluster(unloaded);
@@ -223,19 +289,21 @@ test('unloaded: no Create button', async () => {
   expect(screen.queryByText('Create')).not.toBeInTheDocument();
 });
 
-test('NODE_POOL_MANAGER: Create is present, no action on a pool it does not own',
+test('NODE_POOL_MANAGER: Create is present, view only on a pool it does not own',
   async () => {
     const router = {push: fn()};
     await renderCluster(nodePoolManager, {router});
 
     expect(screen.getByText('Create')).toBeInTheDocument();
     const card = screen.getByText('my-pool').closest('.cp-hot-node-pool');
-    // `myPool` has no owner, so this manager gets no write; usage has no manager exception.
-    expect(card.querySelectorAll('button').length).toBe(0);
+    // `myPool` carries no owner, so this manager holds nothing on it: the role itself
+    // grants no write. The usage button needs ADMIN_OR_CLUSTER_READER besides.
+    expect(card.querySelectorAll('.anticon-eye-o').length).toBe(1);
+    expect(card.querySelectorAll('button').length).toBe(1);
 
     await click(card);
 
-    expect(router.push).not.toHaveBeenCalled();
+    expect(router.push).toHaveBeenCalledWith('/cluster?pool_id=1');
   });
 
 test('NODE_POOL_MANAGER: a pool it owns is editable from the card', async () => {
@@ -249,7 +317,6 @@ test('NODE_POOL_MANAGER: a pool it owns is editable from the card', async () => 
   expect(card.querySelectorAll('.anticon-area-chart').length).toBe(0);
   expect(card.querySelectorAll('.anticon-delete').length).toBe(1);
 
-  // The card is clickable only where editing is allowed.
   await click(card);
 
   expect(router.push).toHaveBeenCalledWith('/cluster?pool_id=1');
@@ -765,4 +832,200 @@ test('deleting a pool also reloads the capacity-block pools', async () => {
   await flushPromises();
 
   await waitFor(() => expect(capacityBlockLoads(api)).toBeGreaterThan(loadsBefore));
+});
+
+// The error comes back to the modal, which keeps it on screen and stays open.
+test('admin: a refused SAVE reports the error in the form and keeps the modal open',
+  async () => {
+    const pool = {...myPool, id: 28, name: 'refused-pool'};
+    const {api} = await renderClusterWithPool(pool);
+    api.fail('/cluster/pool', 'Pool name is taken');
+
+    const card = screen.getByText('refused-pool').closest('.cp-hot-node-pool');
+    await click(card.querySelector('.anticon-edit').closest('button'));
+    await waitFor(() => expect(screen.getByText('Pool name:')).toBeInTheDocument());
+
+    await click(screen.getByText('SAVE'));
+    await flushPromises();
+
+    // Two channels carry it: the form's own alert, and the toast - the alert sits in the
+    // modal's scrollable body and can be out of view when the footer button is clicked.
+    expect(await screen.findAllByText('Error updating pool: Pool name is taken'))
+      .toHaveLength(2);
+    expect(screen.getByText('Pool name:')).toBeInTheDocument();
+    // `operationWrapper`'s `finally` still clears `pending`, so the form is usable again.
+    expect(screen.getByText('SAVE').closest('button')).not.toBeDisabled();
+
+    await click(screen.getByText('CANCEL'));
+  });
+
+test('admin: an accepted SAVE closes the modal', async () => {
+  const pool = {...myPool, id: 29, name: 'accepted-pool'};
+  const {api} = await renderClusterWithPool(pool);
+  api.reply('/cluster/pool', pool);
+  api.reply('/cluster/pool/filter', []);
+
+  const card = screen.getByText('accepted-pool').closest('.cp-hot-node-pool');
+  await click(card.querySelector('.anticon-edit').closest('button'));
+  await waitFor(() => expect(screen.getByText('Pool name:')).toBeInTheDocument());
+
+  await click(screen.getByText('SAVE'));
+  await flushPromises();
+
+  await waitFor(() => expect(screen.queryByText('SAVE')).not.toBeInTheDocument());
+});
+
+// Fills one weekly schedule entry. rc-time-picker ignores a change to the closed input,
+// so each time goes through the panel the input opens.
+async function fillScheduleEntry () {
+  await click(screen.getByRole('button', {name: 'Add schedule'}));
+  const days = within(row('Starts on:')).getAllByRole('combobox');
+  await selectOption(days[0], 'Monday');
+  await selectOption(days[1], 'Friday');
+  for (let i = 0; i < 2; i += 1) {
+    const input = document.querySelectorAll('.ant-time-picker-input')[i];
+    await click(input);
+    // Each picker keeps its own panel in the body once opened, so the one to type into
+    // is the panel that is currently not hidden.
+    const panels = [...document.querySelectorAll('.ant-time-picker-panel')]
+      .filter(panel => !panel.classList.contains('ant-time-picker-panel-hidden'));
+    await change(panels[panels.length - 1].querySelector('input'), '09:00');
+    await click(input);
+  }
+}
+
+// A Select that has been opened keeps its dropdown in the body, hidden, so an option
+// has to be picked from the dropdown that is open - and by its own node rather than by
+// text, since the pool card behind the modal carries the same instance type.
+function openDropdownOption (optionText) {
+  const items = document.querySelectorAll(
+    '.ant-select-dropdown:not(.ant-select-dropdown-hidden) [role="menuitem"]'
+  );
+  return [...items].find(item => item.textContent.trim() === optionText);
+}
+
+async function selectOption (combobox, optionText) {
+  await click(combobox);
+  await click(openDropdownOption(optionText));
+}
+
+async function fillNewPoolForm (api, name) {
+  await change(within(row('Pool name:')).getByRole('textbox'), name);
+  const allowedCalls = () => api.calls
+    .filter(c => /cluster\/instance\/allowed/.test(c.path)).length;
+  const before = allowedCalls();
+  await selectOption(within(row('Region:')).getByRole('combobox'), 'eu-central-1');
+  await waitFor(() => expect(allowedCalls()).toBeGreaterThan(before));
+  await flushPromises();
+  await selectOption(within(row('Instance Type:')).getByRole('combobox'), 'm5.xlarge');
+  await change(within(row('Disk:')).getByRole('textbox'), '50');
+  await change(within(row('Nodes count:')).getByRole('textbox'), '1');
+  await fillScheduleEntry();
+}
+
+// The schedule is created before the pool, so a refused create leaves one behind. With
+// the modal now staying open, a retry has to reuse it rather than add another.
+test('admin: retrying a refused create updates the schedule it already created',
+  async () => {
+    const {api} = await renderCluster(admin);
+    const scheduleBodies = [];
+    api.handle('/cluster/nodeSchedule', (call) => {
+      scheduleBodies.push(JSON.parse(call.body));
+      return {status: 'OK', payload: {id: 77}};
+    });
+    api.fail('/cluster/pool', 'Pool name is taken');
+
+    await click(screen.getByText('Create'));
+    await waitFor(() => expect(screen.getByText('Pool name:')).toBeInTheDocument());
+    await fillNewPoolForm(api, 'new-pool');
+
+    await click(screen.getByText('CREATE'));
+    await flushPromises();
+    expect(scheduleBodies).toHaveLength(1);
+    expect(scheduleBodies[0].id).toBeUndefined();
+    expect((await screen.findAllByText('Error creating pool: Pool name is taken')).length)
+      .toBeGreaterThan(0);
+
+    await click(screen.getByText('CREATE'));
+    await flushPromises();
+
+    expect(scheduleBodies).toHaveLength(2);
+    expect(scheduleBodies[1].id).toBe(77);
+
+    api.reply('/cluster/nodeSchedule/77', {id: 77});
+    await click(screen.getByText('CANCEL'));
+    await flushPromises();
+  });
+
+async function refuseCreateWithSchedule (api) {
+  api.reply('/cluster/nodeSchedule', {id: 77});
+  api.fail('/cluster/pool', 'Pool name is taken');
+  await click(screen.getByText('Create'));
+  await waitFor(() => expect(screen.getByText('Pool name:')).toBeInTheDocument());
+  await fillNewPoolForm(api, 'new-pool');
+  await click(screen.getByText('CREATE'));
+  await flushPromises();
+  expect((await screen.findAllByText('Error creating pool: Pool name is taken')).length)
+    .toBeGreaterThan(0);
+}
+
+const scheduleDeletes = (api) => api.calls
+  .filter(c => c.path === '/cluster/nodeSchedule/77' && c.method === 'DELETE');
+
+test('admin: CANCEL after a refused create removes the schedule that create left',
+  async () => {
+    const {api} = await renderCluster(admin);
+    api.reply('/cluster/nodeSchedule/77', {id: 77});
+    await refuseCreateWithSchedule(api);
+
+    await click(screen.getByText('CANCEL'));
+    await flushPromises();
+
+    expect(scheduleDeletes(api)).toHaveLength(1);
+    await waitFor(() => expect(screen.getByText('Pool name:')).not.toBeVisible());
+  });
+
+test('admin: a failed removal of that schedule only warns, and CANCEL still closes',
+  async () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    const {api} = await renderCluster(admin);
+    api.fail('/cluster/nodeSchedule/77', 'Schedule is locked');
+    await refuseCreateWithSchedule(api);
+
+    await click(screen.getByText('CANCEL'));
+    await flushPromises();
+
+    expect(scheduleDeletes(api)).toHaveLength(1);
+    await waitFor(() => expect(screen.getByText('Pool name:')).not.toBeVisible());
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('Schedule #77'),
+      'Schedule is locked'
+    );
+  });
+
+test('admin: a create accepted on retry keeps the schedule it created', async () => {
+  const {api} = await renderCluster(admin);
+  api.reply('/cluster/nodeSchedule', {id: 77});
+  let attempts = 0;
+  api.handle('/cluster/pool', () => {
+    attempts += 1;
+    return attempts === 1
+      ? {status: 'ERROR', message: 'Pool name is taken'}
+      : {status: 'OK', payload: {id: 30, name: 'new-pool', scheduleId: 77}};
+  });
+  api.reply('/cluster/pool/filter', []);
+  await click(screen.getByText('Create'));
+  await waitFor(() => expect(screen.getByText('Pool name:')).toBeInTheDocument());
+  await fillNewPoolForm(api, 'new-pool');
+
+  await click(screen.getByText('CREATE'));
+  await flushPromises();
+  expect((await screen.findAllByText('Error creating pool: Pool name is taken')).length)
+    .toBeGreaterThan(0);
+  await click(screen.getByText('CREATE'));
+  await flushPromises();
+
+  expect(attempts).toBe(2);
+  await waitFor(() => expect(screen.getByText('Pool name:')).not.toBeVisible());
+  expect(scheduleDeletes(api)).toHaveLength(0);
 });

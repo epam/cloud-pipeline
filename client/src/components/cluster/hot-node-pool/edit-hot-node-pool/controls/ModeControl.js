@@ -26,8 +26,8 @@ const MODE_NAMES = {
   [MODE_ML_BLOCK]: 'ML Block'
 };
 
-// `mode` is client-only, with no backend field behind it. The caller decides whether `modes`
-// leaves a real choice; this component does not guard on that itself.
+// `mode` is client-only, with no backend field behind it. Where `modes` leaves a single
+// choice, the form renders this disabled rather than hiding it, so the user sees that mode.
 function ModeControl ({value, disabled, hint, modes, onChange}) {
   return (
     <SelectInput
@@ -57,7 +57,7 @@ ModeControl.propTypes = {
 };
 
 ModeControl.defaultProps = {
-  modes: [MODE_DEFAULT, MODE_FUTURE_DATED]
+  modes: [MODE_DEFAULT, MODE_FUTURE_DATED, MODE_ML_BLOCK]
 };
 
 export {MODE_NAMES};

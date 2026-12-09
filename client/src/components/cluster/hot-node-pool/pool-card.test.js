@@ -83,6 +83,14 @@ describe('PoolCard actions', () => {
     expect(screen.getAllByRole('button').filter(b => !b.disabled)).toHaveLength(1);
   });
 
+  // The view button opens the same dialog, which reads a reservation pool's mode from the
+  // reservations list, so it waits for that list exactly as the edit button does.
+  it('editDisabled disables the view button too', () => {
+    const {container} = renderCard({canEdit: false, canView: true, editDisabled: true});
+    expect(icons(container, 'eye-o')).toHaveLength(1);
+    expect(screen.getAllByRole('button').filter(b => !b.disabled)).toHaveLength(0);
+  });
+
   // The usage page is gated on ADMIN_OR_CLUSTER_READER, which a node pool manager who may
   // edit its own pool does not necessarily hold - so the two buttons move independently.
   it('hides the usage button while still showing the edit one', () => {

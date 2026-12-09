@@ -28,7 +28,11 @@ import {
   getReservationDisplayInstanceCount,
   humanizeReservationStatus,
   needsForceToDeletePool,
+  formatJson,
+  parseJsonObject,
   getCompleteMlBlockCandidates,
+  getAllowedMlBlockInstanceTypes,
+  isMlBlockInstanceTypeAllowed,
   buildCapacityBlockOfferingRequest,
   canSearchCapacityBlockOfferings,
   getOfferingsForCandidate,
@@ -36,13 +40,23 @@ import {
   offeringBelongsToCandidate,
   getSelectedOffering,
   formatCapacityBlockInstanceType,
-  formatCloudCommitmentDate
+  formatCloudCommitmentDate,
+  sortByCoreCount,
+  sortByInstanceTypeName,
+  isCommitmentStartDayAllowed,
+  isCommitmentEndDayAllowed,
+  getReservationMinNodeCount,
+  isValidMlBlockDurationDays,
+  getMlBlockDurationSuggestions,
+  getMlBlockDurationError
 } from './helpers';
 import {
   COMMITMENT_DATE_TIME_FORMAT,
   COMMITMENT_DATE_ONLY_FORMAT,
   RESERVATION_STATUS_PENDING,
-  RESERVATION_STATUS_APPROVED
+  RESERVATION_STATUS_APPROVED,
+  MODE_FUTURE_DATED,
+  MODE_ML_BLOCK
 } from './constants';
 
 const validSchedule = {from: 'MONDAY', fromTime: '09:00:00', to: 'FRIDAY', toTime: '18:00:00'};
@@ -113,7 +127,6 @@ const mlBlockValues = (overrides = {}) => {
     instanceType: offering.instanceType,
     count: offering.instanceCount,
     commitmentStart: inDays(1),
-    commitmentEnd: inDays(10),
     commitmentDurationDays: 1,
     mlBlockCandidates: [{id: 1, instanceType: offering.instanceType, instanceCount: 4}],
     mlBlockOfferingsByCandidate: offeringsByCandidate(1, [offering]),
@@ -138,9 +151,15 @@ describe('getCompleteMlBlockCandidates', () => {
     ['missing type', {id: 1, instanceType: undefined, instanceCount: 4}],
     ['missing count', {id: 1, instanceType: 'p5.48xlarge', instanceCount: undefined}],
     ['zero count', {id: 1, instanceType: 'p5.48xlarge', instanceCount: 0}],
-    ['fractional count', {id: 1, instanceType: 'p5.48xlarge', instanceCount: 1.5}]
+    ['fractional count', {id: 1, instanceType: 'p5.48xlarge', instanceCount: 1.5}],
+    ['count above 64', {id: 1, instanceType: 'p5.48xlarge', instanceCount: 65}]
   ])('drops an incomplete row (%s)', (name, candidate) => {
     expect(getCompleteMlBlockCandidates([candidate])).toEqual([]);
+  });
+
+  it('keeps a count of exactly 64, the most a capacity block holds', () => {
+    const candidates = [{id: 1, instanceType: 'p5.48xlarge', instanceCount: 64}];
+    expect(getCompleteMlBlockCandidates(candidates)).toEqual(candidates);
   });
 
   it('accepts a count given as a numeric string', () => {
@@ -185,7 +204,6 @@ describe('buildCapacityBlockOfferingRequest', () => {
     return {
       region: 2,
       commitmentStart: inDays(1),
-      commitmentEnd: inDays(10),
       commitmentDurationDays: 1,
       mlBlockCandidates: [{id: 1, instanceType: 'p5.48xlarge', instanceCount: 4}],
       ...overrides
@@ -213,51 +231,38 @@ describe('buildCapacityBlockOfferingRequest', () => {
     expect(request.capacityDurationHours).toBe(72);
   });
 
-  it('sends the chosen start day at its start of day and the end day at its end of day',
-    () => {
-      const request = buildCapacityBlockOfferingRequest(values({
-        commitmentStart: '2026-11-26',
-        commitmentEnd: '2026-11-30'
-      }));
-      expect(request.startDateRange).toBe('2026-11-26 00:00:00.000');
-      expect(request.endDateRange).toBe('2026-11-30 23:59:59.999');
-    });
-
-  it('omits endDateRange when commitmentEnd is empty', () => {
-    const request = buildCapacityBlockOfferingRequest(values({commitmentEnd: undefined}));
-    expect(Object.keys(request)).not.toContain('endDateRange');
+  it('sends the chosen start day at its start of day', () => {
+    const request = buildCapacityBlockOfferingRequest(values({commitmentStart: '2026-11-26'}));
+    expect(request.startDateRange).toBe('2026-11-26 00:00:00.000');
   });
 
-  it('omits endDateRange when commitmentEnd does not parse', () => {
-    const request = buildCapacityBlockOfferingRequest(values({commitmentEnd: 'not-a-date'}));
+  // An end limit finds no extra capacity, so the request never carries one.
+  it('never sends endDateRange, even when the values carry a commitmentEnd', () => {
+    const request = buildCapacityBlockOfferingRequest(values({commitmentEnd: inDays(10)}));
     expect(Object.keys(request)).not.toContain('endDateRange');
   });
 
   // The harness pins the zone to UTC, where the viewer's day and its UTC instant coincide,
-  // so these set a real offset.
+  // so this sets a real offset.
   describe('the picked day converts to its true UTC instant, not a literal UTC reading', () => {
     afterEach(() => {
       moment.tz.setDefault('UTC');
     });
 
-    it('sends a viewer-at-UTC+3 day as that day\'s own UTC-shifted start and end', () => {
+    it('sends a viewer-at-UTC+3 day as that day\'s own UTC-shifted start', () => {
       moment.tz.setDefault('Etc/GMT-3');
       const request = buildCapacityBlockOfferingRequest(values({
-        commitmentStart: '2026-12-21',
-        commitmentEnd: '2026-12-21'
+        commitmentStart: '2026-12-21'
       }));
       expect(request.startDateRange).toBe('2026-12-20 21:00:00.000');
-      expect(request.endDateRange).toBe('2026-12-21 20:59:59.999');
     });
 
-    it('sends a viewer-at-UTC-8 day as that day\'s own UTC-shifted start and end', () => {
+    it('sends a viewer-at-UTC-8 day as that day\'s own UTC-shifted start', () => {
       moment.tz.setDefault('Etc/GMT+8');
       const request = buildCapacityBlockOfferingRequest(values({
-        commitmentStart: '2026-12-21',
-        commitmentEnd: '2026-12-21'
+        commitmentStart: '2026-12-21'
       }));
       expect(request.startDateRange).toBe('2026-12-21 08:00:00.000');
-      expect(request.endDateRange).toBe('2026-12-22 07:59:59.999');
     });
   });
 });
@@ -311,30 +316,57 @@ describe('canSearchCapacityBlockOfferings', () => {
     expect(canSearchCapacityBlockOfferings(values({mlBlockCandidates: []}))).toBe(false);
   });
 
-  it('is true with Search until after Search from', () => {
-    expect(canSearchCapacityBlockOfferings(values({commitmentEnd: inDays(5)}))).toBe(true);
-  });
-
-  it('is false with Search until before Search from', () => {
-    expect(canSearchCapacityBlockOfferings(values({
-      commitmentStart: inDays(5),
-      commitmentEnd: inDays(2)
-    }))).toBe(false);
-  });
-
-  it('is false with an invalid Search until', () => {
-    expect(canSearchCapacityBlockOfferings(values({commitmentEnd: 'not-a-date'}))).toBe(false);
-  });
+  // The form no longer carries a Search until field for ML Block; a leftover value in the
+  // state must not affect whether a search is allowed.
+  it.each([inDays(5), inDays(-5), 'not-a-date'])(
+    'ignores commitmentEnd entirely (%s)',
+    (commitmentEnd) => {
+      expect(canSearchCapacityBlockOfferings(values({commitmentEnd}))).toBe(true);
+    }
+  );
 
   // The backend owns these limits and reports them on each candidate row.
   it.each([
     ['a 20-day duration', {commitmentDurationDays: 20}],
-    ['a start 10 weeks away', {commitmentStart: inDays(70)}],
-    ['a nodes count of 100', {
-      mlBlockCandidates: [{id: 1, instanceType: 'p5.48xlarge', instanceCount: 100}]
-    }]
+    ['a start 10 weeks away', {commitmentStart: inDays(70)}]
   ])('leaves %s to the backend', (_, overrides) => {
     expect(canSearchCapacityBlockOfferings(values(overrides))).toBe(true);
+  });
+
+  it('does not search a nodes count above 64, which AWS refuses', () => {
+    expect(canSearchCapacityBlockOfferings(values({
+      mlBlockCandidates: [{id: 1, instanceType: 'p5.48xlarge', instanceCount: 100}]
+    }))).toBe(false);
+  });
+});
+
+describe('isMlBlockInstanceTypeAllowed', () => {
+  const allowed = [{name: 'p5.48xlarge'}];
+
+  it('matches a type on the list, case-insensitively', () => {
+    expect(isMlBlockInstanceTypeAllowed('P5.48XLARGE', allowed)).toBe(true);
+  });
+
+  it('refuses a type missing from the list, and anything against no list', () => {
+    expect(isMlBlockInstanceTypeAllowed('p4d.24xlarge', allowed)).toBe(false);
+    expect(isMlBlockInstanceTypeAllowed('p5.48xlarge', undefined)).toBe(false);
+  });
+});
+
+describe('getAllowedMlBlockInstanceTypes', () => {
+  it('keeps only the catalogue entries on the allowed list', () => {
+    const catalogue = [{instanceType: 'p5.48xlarge'}, {instanceType: 'p4d.24xlarge'}];
+    expect(getAllowedMlBlockInstanceTypes(catalogue, [{name: 'p5.48xlarge'}]))
+      .toEqual([{instanceType: 'p5.48xlarge'}]);
+  });
+
+  it('is empty for no catalogue', () => {
+    expect(getAllowedMlBlockInstanceTypes(undefined, [{name: 'p5.48xlarge'}])).toEqual([]);
+  });
+
+  it('returns the catalogue whole while no allowed list has loaded', () => {
+    const catalogue = [{instanceType: 'p5.48xlarge'}, {instanceType: 'p4d.24xlarge'}];
+    expect(getAllowedMlBlockInstanceTypes(catalogue, undefined)).toEqual(catalogue);
   });
 });
 
@@ -436,6 +468,91 @@ describe('getSelectedOffering', () => {
   });
 });
 
+describe('sortByInstanceTypeName', () => {
+  const nameOf = (i) => i.instanceType;
+  const names = (items) => sortByInstanceTypeName(items, nameOf).map(nameOf);
+
+  it('keeps a family together and in generation order', () => {
+    expect(names([
+      {instanceType: 'trn1.32xlarge'},
+      {instanceType: 'p5en.48xlarge'},
+      {instanceType: 'p4d.24xlarge'},
+      {instanceType: 'p5.48xlarge'},
+      {instanceType: 'p4de.24xlarge'},
+      {instanceType: 'p5e.48xlarge'}
+    ])).toEqual([
+      'p4d.24xlarge',
+      'p4de.24xlarge',
+      'p5.48xlarge',
+      'p5e.48xlarge',
+      'p5en.48xlarge',
+      'trn1.32xlarge'
+    ]);
+  });
+
+  it('compares a size as a number, not as text', () => {
+    expect(names([
+      {instanceType: 'p5.12xlarge'},
+      {instanceType: 'p5.2xlarge'},
+      {instanceType: 'p5.48xlarge'}
+    ])).toEqual(['p5.2xlarge', 'p5.12xlarge', 'p5.48xlarge']);
+  });
+
+  it('treats a missing name as empty rather than throwing', () => {
+    expect(names([{instanceType: 'p5.48xlarge'}, {}])).toEqual([undefined, 'p5.48xlarge']);
+  });
+
+  it('does not mutate the array it is given', () => {
+    const items = [{instanceType: 'p5.48xlarge'}, {instanceType: 'p4d.24xlarge'}];
+    sortByInstanceTypeName(items, nameOf);
+    expect(items.map(nameOf)).toEqual(['p5.48xlarge', 'p4d.24xlarge']);
+  });
+});
+
+describe('sortByCoreCount', () => {
+  const coresOf = (i) => i.cores;
+  const nameOf = (i) => i.name;
+
+  it('sorts ascending by core count', () => {
+    const items = [{name: 'c', cores: 8}, {name: 'a', cores: 2}, {name: 'b', cores: 4}];
+    expect(sortByCoreCount(items, coresOf, nameOf).map(nameOf)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('breaks a tie in core count by name', () => {
+    const items = [{name: 'b', cores: 4}, {name: 'a', cores: 4}];
+    expect(sortByCoreCount(items, coresOf, nameOf).map(nameOf)).toEqual(['a', 'b']);
+  });
+
+  it('compares a tie-break name\'s size as a number, not character by character', () => {
+    const items = [{name: 'm5.12xlarge', cores: 4}, {name: 'm5.2xlarge', cores: 4}];
+    expect(sortByCoreCount(items, coresOf, nameOf).map(nameOf))
+      .toEqual(['m5.2xlarge', 'm5.12xlarge']);
+  });
+
+  it('tie-breaks an item with no name, rather than throwing on it', () => {
+    const items = [{name: 'a', cores: 4}, {cores: 4}];
+    expect(sortByCoreCount(items, coresOf, nameOf).map(nameOf))
+      .toEqual([undefined, 'a']);
+  });
+
+  it('puts an item with no positive core count last, ahead of nothing', () => {
+    const items = [
+      {name: 'b', cores: 4}, {name: 'zero', cores: 0}, {name: 'a', cores: 2},
+      {name: 'missing', cores: undefined}
+    ];
+    expect(sortByCoreCount(items, coresOf, nameOf).map(nameOf)).toEqual([
+      'a', 'b', 'missing', 'zero'
+    ]);
+  });
+
+  it('does not mutate the array passed in', () => {
+    const items = [{name: 'b', cores: 4}, {name: 'a', cores: 2}];
+    const copy = items.slice();
+    sortByCoreCount(items, coresOf, nameOf);
+    expect(items).toEqual(copy);
+  });
+});
+
 describe('formatCapacityBlockInstanceType', () => {
   it('renders the type, GPU, vCPU and memory (in GB) when every field is present', () => {
     expect(formatCapacityBlockInstanceType({
@@ -472,6 +589,77 @@ describe('formatCapacityBlockInstanceType', () => {
 
   it('does not throw for an absent entry', () => {
     expect(formatCapacityBlockInstanceType(undefined)).toBe('');
+  });
+});
+
+describe('getReservationMinNodeCount', () => {
+  it.each([
+    [2, 16],
+    [16, 2],
+    [32, 1],
+    [64, 1]
+  ])('rounds up to the 32-vCPU floor for %i vCPU (%i nodes)', (vcpu, expected) => {
+    const allowedInstanceTypes = [{name: 'm5.large', vcpu}];
+    expect(getReservationMinNodeCount('m5.large', allowedInstanceTypes)).toBe(expected);
+  });
+
+  it('is 1 with no catalogue entry for the type', () => {
+    expect(getReservationMinNodeCount('m5.large', [])).toBe(1);
+  });
+
+  it('is 1 with no instance type chosen', () => {
+    expect(getReservationMinNodeCount(undefined, [{name: 'm5.large', vcpu: 2}])).toBe(1);
+  });
+
+  it('is 1 when the catalogue entry has no positive vcpu', () => {
+    expect(getReservationMinNodeCount('m5.large', [{name: 'm5.large', vcpu: 0}])).toBe(1);
+  });
+});
+
+describe('isValidMlBlockDurationDays', () => {
+  it.each([
+    [1, true],
+    [14, true],
+    [15, false],
+    [16, false],
+    [21, true],
+    [100, false],
+    [182, true],
+    [183, false],
+    [0, false],
+    [-1, false],
+    [1.5, false]
+  ])('%i is valid: %s', (days, expected) => {
+    expect(isValidMlBlockDurationDays(days)).toBe(expected);
+  });
+});
+
+describe('getMlBlockDurationSuggestions', () => {
+  it('offers the step below and above a value that fits neither', () => {
+    expect(getMlBlockDurationSuggestions(16)).toEqual({previous: 14, next: 21});
+  });
+
+  it('offers no next past the 182-day cap', () => {
+    expect(getMlBlockDurationSuggestions(183)).toEqual({previous: 182, next: undefined});
+  });
+
+  it('keeps the whole days either side of a fractional value', () => {
+    expect(getMlBlockDurationSuggestions(2.5)).toEqual({previous: 2, next: 3});
+  });
+
+  it('offers 1 as the next value for a fraction below it', () => {
+    expect(getMlBlockDurationSuggestions(0.5)).toEqual({previous: undefined, next: 1});
+  });
+
+  it('offers no previous below the 1-day floor', () => {
+    expect(getMlBlockDurationSuggestions(0)).toEqual({previous: undefined, next: 1});
+  });
+});
+
+describe('getMlBlockDurationError', () => {
+  it('names both steps and the 182-day cap', () => {
+    expect(getMlBlockDurationError())
+      .toBe('Duration must be 1 to 14 days, or a 7-day step up to 182 days.');
   });
 });
 
@@ -829,6 +1017,77 @@ describe('getValidationErrors', () => {
     });
   });
 
+  describe('the vCPU floor, reported on the count field', () => {
+    it('reports the error, in its agreed shape, when count is below the floor', () => {
+      const {valid, errors} = getValidationErrors(futureDatedValues({
+        instanceType: 'm5.large',
+        count: 2,
+        allowedInstanceTypes: [{name: 'm5.large', vcpu: 2}]
+      }));
+      expect(valid).toBe(false);
+      expect(errors.count).toBe(
+        '2 nodes of m5.large (2 vCPU) reserve 4 vCPU; at least 32 are required. ' +
+        'Minimum node count is 16.'
+      );
+    });
+
+    it('is absent once count meets the minimum', () => {
+      const {valid, errors} = getValidationErrors(futureDatedValues({
+        instanceType: 'm5.large',
+        count: 16,
+        allowedInstanceTypes: [{name: 'm5.large', vcpu: 2}]
+      }));
+      expect(errors.count).toBeUndefined();
+      expect(valid).toBe(true);
+    });
+
+    it('is absent above the minimum', () => {
+      const {errors} = getValidationErrors(futureDatedValues({
+        instanceType: 'm5.large',
+        count: 20,
+        allowedInstanceTypes: [{name: 'm5.large', vcpu: 2}]
+      }));
+      expect(errors.count).toBeUndefined();
+    });
+
+    it('is absent with no instance type chosen', () => {
+      const {errors} = getValidationErrors(futureDatedValues({
+        instanceType: undefined,
+        count: 1,
+        allowedInstanceTypes: [{name: 'm5.large', vcpu: 2}]
+      }));
+      expect(errors.count).toBeUndefined();
+    });
+
+    it('is absent for an existing reservation, even below the floor', () => {
+      const {errors} = getValidationErrors(futureDatedValues({
+        instanceType: 'm5.large',
+        count: 1,
+        isExistingReservation: true,
+        allowedInstanceTypes: [{name: 'm5.large', vcpu: 2}]
+      }));
+      expect(errors.count).toBeUndefined();
+    });
+
+    it('is absent with no catalogue entry for the chosen type', () => {
+      const {errors} = getValidationErrors(futureDatedValues({
+        instanceType: 'unknown.type',
+        count: 1,
+        allowedInstanceTypes: []
+      }));
+      expect(errors.count).toBeUndefined();
+    });
+
+    it('leaves the empty-count message in place rather than replacing it', () => {
+      const {errors} = getValidationErrors(futureDatedValues({
+        instanceType: 'm5.large',
+        count: 0,
+        allowedInstanceTypes: [{name: 'm5.large', vcpu: 2}]
+      }));
+      expect(errors.count).toBe('Count should be at least 1 for a Future dated pool');
+    });
+  });
+
   describe('ML Block commitment window, candidates and offering', () => {
     it('ignores an invalid schedule entry left from Default mode', () => {
       const {valid, errors} = getValidationErrors(mlBlockValues({schedule: [invalidSchedule]}));
@@ -912,9 +1171,10 @@ describe('getValidationErrors', () => {
         });
       });
 
-    // The search never needs an end of window, and the purchase carries the offering's own.
-    it('Search until is optional: the form is valid and the search omits endDateRange', () => {
-      const values = mlBlockValues({commitmentEnd: undefined});
+    // The form carries no Search until field for ML Block; the search never needs an end
+    // of window, and the purchase carries the offering's own.
+    it('never reports a commitmentEnd error, and the search omits endDateRange', () => {
+      const values = mlBlockValues({commitmentEnd: inDays(5)});
       const {valid, errors} = getValidationErrors(values);
       expect(errors.commitmentEnd).toBeUndefined();
       expect(valid).toBe(true);
@@ -922,14 +1182,15 @@ describe('getValidationErrors', () => {
       expect(Object.keys(request)).not.toContain('endDateRange');
     });
 
-    it('when given, still requires the end date to be after the start date', () => {
-      const {errors} = getValidationErrors(mlBlockValues({
-        commitmentStart: inDays(10),
-        commitmentEnd: inDays(5)
-      }));
-      expect(errors.commitmentEnd)
-        .toBe('Search until date should be after the search from date');
-    });
+    // A leftover value from Future dated must not resurrect the end-after-start rule.
+    it('never reports a commitmentEnd error even where the leftover end is before the start',
+      () => {
+        const {errors} = getValidationErrors(mlBlockValues({
+          commitmentStart: inDays(10),
+          commitmentEnd: inDays(5)
+        }));
+        expect(errors.commitmentEnd).toBeUndefined();
+      });
 
     it('accepts the 1-day duration floor', () => {
       expect(getValidationErrors(mlBlockValues({commitmentDurationDays: 1}))
@@ -946,15 +1207,30 @@ describe('getValidationErrors', () => {
         .errors.commitmentDurationDays).toBe('Duration should be a whole number of days');
     });
 
-    it('rejects a duration that does not fit between the search-from and search-until dates',
+    it('rejects a positive integer that fits neither step, with the rule message', () => {
+      expect(getValidationErrors(mlBlockValues({commitmentDurationDays: 16}))
+        .errors.commitmentDurationDays).toBe(getMlBlockDurationError());
+    });
+
+    it('accepts a 7-day step above 14', () => {
+      expect(getValidationErrors(mlBlockValues({commitmentDurationDays: 21}))
+        .errors.commitmentDurationDays).toBeUndefined();
+    });
+
+    it('rejects a duration above the 182-day cap, even on a 7-day step', () => {
+      expect(getValidationErrors(mlBlockValues({commitmentDurationDays: 189}))
+        .errors.commitmentDurationDays).toBe(getMlBlockDurationError());
+    });
+
+    // The window-fit rule belongs to future-dated's own end date; ML Block has none to fit.
+    it('never applies the window-fit rule, even with a leftover end shorter than the duration',
       () => {
         const {errors} = getValidationErrors(mlBlockValues({
           commitmentStart: inDays(1),
           commitmentEnd: inDays(2),
           commitmentDurationDays: 5
         }));
-        expect(errors.commitmentDurationDays)
-          .toBe('Duration should fit between "Search from" and "Search until"');
+        expect(errors.commitmentDurationDays).toBeUndefined();
       });
 
     it('requires at least one complete candidate', () => {
@@ -968,6 +1244,54 @@ describe('getValidationErrors', () => {
         mlBlockCandidates: [{id: 1, instanceType: 'p5.48xlarge', instanceCount: undefined}]
       }));
       expect(errors.mlBlockCandidates).toBe('Specify the nodes count for every instance type');
+    });
+
+    it('flags a nodes count above 64', () => {
+      const {errors, valid} = getValidationErrors(mlBlockValues({
+        mlBlockCandidates: [{id: 1, instanceType: 'p5.48xlarge', instanceCount: 65}]
+      }));
+      expect(errors.mlBlockCandidates).toBe('A capacity block holds at most 64 nodes');
+      expect(valid).toBe(false);
+    });
+
+    it('flags more rows than the candidates limit', () => {
+      const {errors, valid} = getValidationErrors(mlBlockValues({
+        mlBlockCandidatesMaxCount: 1,
+        mlBlockCandidates: [
+          {id: 1, instanceType: 'p5.48xlarge', instanceCount: 4},
+          {id: 2, instanceType: 'p4d.24xlarge', instanceCount: 4}
+        ]
+      }));
+      expect(errors.mlBlockCandidates).toBe('Specify at most 1 instance type');
+      expect(valid).toBe(false);
+    });
+
+    it('accepts rows up to the candidates limit', () => {
+      const {errors} = getValidationErrors(mlBlockValues({mlBlockCandidatesMaxCount: 1}));
+      expect(errors.mlBlockCandidates).toBeUndefined();
+    });
+
+    it('flags a row whose type is not on the allowed list', () => {
+      const {errors, valid} = getValidationErrors(mlBlockValues({
+        allowedToolInstanceTypes: [{name: 'p4d.24xlarge'}]
+      }));
+      expect(errors.mlBlockCandidates).toBe('Instance type p5.48xlarge is not allowed');
+      expect(valid).toBe(false);
+    });
+
+    it('accepts a row whose type is on the allowed list', () => {
+      const {errors} = getValidationErrors(mlBlockValues({
+        allowedToolInstanceTypes: [{name: 'p5.48xlarge'}]
+      }));
+      expect(errors.mlBlockCandidates).toBeUndefined();
+    });
+
+    it('does not judge a row against an allowed list still loading', () => {
+      const {errors} = getValidationErrors(mlBlockValues({
+        allowedToolInstanceTypes: [],
+        allowedInstanceTypesPending: true
+      }));
+      expect(errors.mlBlockCandidates).toBeUndefined();
     });
 
     it('is invalid with candidates but no offering selected', () => {
@@ -1073,9 +1397,82 @@ describe('getValidationErrors', () => {
   });
 });
 
+describe('isCommitmentStartDayAllowed', () => {
+  afterEach(() => {
+    useRealTimers();
+  });
+
+  it('refuses the day exactly 5 calendar days out and allows the day 6 days out, future dated',
+    () => {
+      useFakeTimers();
+      setSystemTime(new Date(FIXED_NOW));
+      expect(isCommitmentStartDayAllowed(dayAt(5), MODE_FUTURE_DATED)).toBe(false);
+      expect(isCommitmentStartDayAllowed(dayAt(6), MODE_FUTURE_DATED)).toBe(true);
+    });
+
+  it('allows the day 121 calendar days out and refuses the day 122 days out, future dated',
+    () => {
+      useFakeTimers();
+      setSystemTime(new Date(FIXED_NOW));
+      expect(isCommitmentStartDayAllowed(dayAt(121), MODE_FUTURE_DATED)).toBe(true);
+      expect(isCommitmentStartDayAllowed(dayAt(122), MODE_FUTURE_DATED)).toBe(false);
+    });
+
+  it('refuses today and allows tomorrow, ML Block', () => {
+    useFakeTimers();
+    setSystemTime(new Date(FIXED_NOW));
+    expect(isCommitmentStartDayAllowed(dayAt(0), MODE_ML_BLOCK)).toBe(false);
+    expect(isCommitmentStartDayAllowed(dayAt(1), MODE_ML_BLOCK)).toBe(true);
+  });
+
+  it('allows the last day inside 8 weeks and refuses the first day past it, ML Block', () => {
+    useFakeTimers();
+    setSystemTime(new Date(FIXED_NOW));
+    expect(isCommitmentStartDayAllowed(dayAt(56), MODE_ML_BLOCK)).toBe(true);
+    expect(isCommitmentStartDayAllowed(dayAt(57), MODE_ML_BLOCK)).toBe(false);
+  });
+
+  it('raises the 8-week cap as a real commitmentStartError on the ML Block branch', () => {
+    useFakeTimers();
+    setSystemTime(new Date(FIXED_NOW));
+    const {errors} = getValidationErrors(mlBlockValues({commitmentStart: dayAt(57)}));
+    expect(errors.commitmentStart).toBe('Search from date should be within 8 weeks from now');
+  });
+});
+
+describe('isCommitmentEndDayAllowed', () => {
+  afterEach(() => {
+    useRealTimers();
+  });
+
+  it('refuses a day before the start, and allows the start day itself, with no duration given',
+    () => {
+      useFakeTimers();
+      setSystemTime(new Date(FIXED_NOW));
+      expect(isCommitmentEndDayAllowed(dayAt(29), dayAt(30))).toBe(false);
+      expect(isCommitmentEndDayAllowed(dayAt(30), dayAt(30))).toBe(true);
+    });
+
+  it('with no start day picked, only "after now" applies', () => {
+    useFakeTimers();
+    setSystemTime(new Date(FIXED_NOW));
+    expect(isCommitmentEndDayAllowed(dayAt(-1), undefined)).toBe(false);
+    expect(isCommitmentEndDayAllowed(dayAt(1), undefined)).toBe(true);
+  });
+
+  it('refuses a duration that exactly spans the window, and allows one day more', () => {
+    useFakeTimers();
+    setSystemTime(new Date(FIXED_NOW));
+    expect(isCommitmentEndDayAllowed(dayAt(43), dayAt(30), 14)).toBe(false);
+    expect(isCommitmentEndDayAllowed(dayAt(44), dayAt(30), 14)).toBe(true);
+  });
+});
+
 describe('isModified', () => {
   function unmodified (overrides = {}) {
     return {
+      poolType: 'STANDARD',
+      initialPoolType: 'STANDARD',
       disk: 50,
       initialDisk: 50,
       instanceType: 'm5.xlarge',
@@ -1088,8 +1485,10 @@ describe('isModified', () => {
       initialCount: 1,
       spot: 'SPOT',
       initialSpot: 'SPOT',
-      instanceImage: undefined,
-      initialInstanceImage: undefined,
+      amiConfiguration: undefined,
+      initialAmiConfiguration: undefined,
+      launchConfig: undefined,
+      initialLaunchConfig: undefined,
       name: 'pool',
       initialName: 'pool',
       region: 1,
@@ -1121,9 +1520,11 @@ describe('isModified', () => {
     ['count', 2],
     ['instanceType', 'm5.2xlarge'],
     ['spot', 'ON_DEMAND'],
-    ['instanceImage', 'ami-1'],
+    ['amiConfiguration', '{"ami": "ami-1"}'],
+    ['launchConfig', '{"cpuRequestsEnabled": true}'],
     ['name', 'renamed'],
-    ['region', 2]
+    ['region', 2],
+    ['poolType', 'SHAREABLE_NODE']
   ])('is true when %s changes', (field, value) => {
     expect(isModified(unmodified({[field]: value}))).toBe(true);
   });
@@ -1285,7 +1686,6 @@ describe('buildPoolPayload', () => {
       name: 'pool',
       spot: 'SPOT',
       region: 1,
-      instanceImage: 'ami-1',
       filters: {operator: 'AND', filters: []},
       autoscaled: false,
       minSize: 2,
@@ -1389,6 +1789,69 @@ describe('buildPoolPayload', () => {
       });
   });
 
+  // `validateReservationPoolUpdate` refuses an `amiConfiguration` that differs from the
+  // pool's own, so a field the form only displays must not reach the payload. Omitting it
+  // keeps the stored value either way - `resolveAmiConfiguration` does that for an absent
+  // key.
+  describe('the JSON fields are sent only when they changed', () => {
+    it('omits both when the text equals what was loaded', () => {
+      const payload = buildPoolPayload(values({
+        amiConfiguration: '{"ami": "ami-1"}',
+        initialAmiConfiguration: '{"ami": "ami-1"}',
+        launchConfig: '{"cpuRequestsEnabled": true}',
+        initialLaunchConfig: '{"cpuRequestsEnabled": true}'
+      }));
+      expect(Object.keys(payload)).not.toContain('amiConfiguration');
+      expect(Object.keys(payload)).not.toContain('launchConfig');
+    });
+
+    it('sends each one once its text differs', () => {
+      const payload = buildPoolPayload(values({
+        poolType: 'SHAREABLE_NODE',
+        amiConfiguration: '{"ami": "ami-2"}',
+        initialAmiConfiguration: '{"ami": "ami-1"}',
+        launchConfig: '{"cpuRequestsEnabled": false}',
+        initialLaunchConfig: '{"cpuRequestsEnabled": true}'
+      }));
+      expect(payload.amiConfiguration).toEqual({ami: 'ami-2'});
+      expect(payload.launchConfig).toEqual({cpuRequestsEnabled: false});
+    });
+
+    // `resolveLaunchConfig` answers every other type with null, so a changed text that the
+    // form no longer shows must not be sent either.
+    it('omits a changed launchConfig when the pool type is not shareable', () => {
+      const payload = buildPoolPayload(values({
+        poolType: 'STANDARD',
+        launchConfig: '{"cpuRequestsEnabled": false}',
+        initialLaunchConfig: '{"cpuRequestsEnabled": true}'
+      }));
+      expect(Object.keys(payload)).not.toContain('launchConfig');
+    });
+
+    it('sends what a create typed, there being nothing loaded to match', () => {
+      const payload = buildPoolPayload(values({amiConfiguration: '{"ami": "ami-3"}'}));
+      expect(payload.amiConfiguration).toEqual({ami: 'ami-3'});
+    });
+
+    // A legacy pool prefills the field from `instanceImage` and reports it as the loaded
+    // text, so nothing is sent and `validateReservationPoolUpdate` has nothing to refuse.
+    it('omits the prefilled image of a pool that stores none', () => {
+      const payload = buildPoolPayload(values({
+        amiConfiguration: '{\n  "ami": "ami-legacy"\n}',
+        initialAmiConfiguration: '{\n  "ami": "ami-legacy"\n}'
+      }));
+      expect(Object.keys(payload)).not.toContain('amiConfiguration');
+    });
+
+    it('omits an emptied field rather than sending null', () => {
+      const payload = buildPoolPayload(values({
+        amiConfiguration: '',
+        initialAmiConfiguration: '{"ami": "ami-1"}'
+      }));
+      expect(Object.keys(payload)).not.toContain('amiConfiguration');
+    });
+  });
+
   describe('ML Block mode', () => {
     function mlBlockPayloadValues (overrides = {}) {
       const offering = sampleOffering();
@@ -1438,6 +1901,17 @@ describe('buildPoolPayload', () => {
     it('sends no capacityReservationRequest on an existing reservation pool', () => {
       const payload = buildPoolPayload(mlBlockPayloadValues({isExistingReservation: true}));
       expect(Object.keys(payload)).not.toContain('capacityReservationRequest');
+    });
+
+    // The form hides these four fields for a new ML Block pool, but they still ship: the
+    // payload reads straight off `values`, not off what is on screen.
+    it('still carries count, instanceType, regionId and priceType', () => {
+      const offering = sampleOffering();
+      const payload = buildPoolPayload(mlBlockPayloadValues());
+      expect(payload.count).toBe(offering.instanceCount);
+      expect(payload.instanceType).toBe(offering.instanceType);
+      expect(payload.regionId).toBe(1);
+      expect(payload.priceType).toBe('SPOT');
     });
   });
 
@@ -1688,5 +2162,139 @@ describe('needsForceToDeletePool', () => {
     'FINALIZING'
   ])('is true while the reservation still holds, or may hold, capacity (%s)', (status) => {
     expect(needsForceToDeletePool(futureDatedPool, {status})).toBe(true);
+  });
+});
+
+describe('formatJson', () => {
+  it('pretty-prints an object for the textarea', () => {
+    expect(formatJson({ami: 'ami-1'})).toBe('{\n  "ami": "ami-1"\n}');
+  });
+
+  // An empty textarea rather than the text "null" or "undefined".
+  it('leaves a missing configuration undefined', () => {
+    expect(formatJson(undefined)).toBeUndefined();
+    expect(formatJson(null)).toBeUndefined();
+  });
+});
+
+describe('parseJsonObject', () => {
+  it('parses an object', () => {
+    expect(parseJsonObject('{"ami": "ami-1"}')).toEqual({value: {ami: 'ami-1'}});
+  });
+
+  it('treats blank text and whitespace as nothing to send', () => {
+    expect(parseJsonObject(undefined)).toEqual({value: undefined});
+    expect(parseJsonObject('')).toEqual({value: undefined});
+    expect(parseJsonObject('   \n ')).toEqual({value: undefined});
+  });
+
+  it('reports malformed JSON', () => {
+    expect(parseJsonObject('{"ami":').error).toBe('Invalid JSON');
+    expect(parseJsonObject('not json').error).toBe('Invalid JSON');
+  });
+
+  // The API's field is an object, so these would be refused there.
+  it('rejects valid JSON that is not an object', () => {
+    expect(parseJsonObject('[1, 2]').error).toBe('A JSON object is expected');
+    expect(parseJsonObject('"text"').error).toBe('A JSON object is expected');
+    expect(parseJsonObject('42').error).toBe('A JSON object is expected');
+    expect(parseJsonObject('null').error).toBe('A JSON object is expected');
+  });
+});
+
+describe('getValidationErrors: the two JSON fields', () => {
+  function base (overrides = {}) {
+    return {
+      disk: 50,
+      instanceType: 'm5.xlarge',
+      dockerImages: [],
+      schedule: [],
+      count: 1,
+      name: 'pool',
+      region: 1,
+      labels: [],
+      mode: 'DEFAULT',
+      ...overrides
+    };
+  }
+
+  it('accepts both blank', () => {
+    const {valid, errors} = getValidationErrors(base());
+    expect(errors.amiConfiguration).toBeUndefined();
+    expect(errors.launchConfig).toBeUndefined();
+    expect(valid).toBe(true);
+  });
+
+  it('blocks SAVE on malformed amiConfiguration', () => {
+    const {valid, errors} = getValidationErrors(base({amiConfiguration: '{'}));
+    expect(errors.amiConfiguration).toBe('Invalid JSON');
+    expect(valid).toBe(false);
+  });
+
+  it('blocks SAVE on malformed launchConfig', () => {
+    const {valid, errors} = getValidationErrors(base({
+      poolType: 'SHAREABLE_NODE',
+      launchConfig: '{'
+    }));
+    expect(errors.launchConfig).toBe('Invalid JSON');
+    expect(valid).toBe(false);
+  });
+
+  // The field is hidden for any other type, so an error on it would refuse SAVE with
+  // nothing on screen to explain why.
+  it('ignores launchConfig entirely when the pool type is not shareable', () => {
+    const {valid, errors} = getValidationErrors(base({
+      poolType: 'STANDARD',
+      launchConfig: '{',
+      initialLaunchConfig: '{"cpuRequestsEnabled": true}'
+    }));
+    expect(errors.launchConfig).toBeUndefined();
+    expect(valid).toBe(true);
+  });
+
+  // The API keeps the stored configuration when the field is absent, so the form must not
+  // let a user believe emptying the textarea removed it.
+  it('refuses a field emptied on a pool that carries a configuration', () => {
+    const {valid, errors} = getValidationErrors(base({
+      amiConfiguration: '',
+      initialAmiConfiguration: '{"ami": "ami-1"}'
+    }));
+    expect(errors.amiConfiguration)
+      .toBe('Cannot be emptied - the stored configuration would be kept. Replace it instead');
+    expect(valid).toBe(false);
+  });
+
+  it('refuses an emptied launchConfig the same way', () => {
+    const {errors} = getValidationErrors(base({
+      poolType: 'SHAREABLE_NODE',
+      launchConfig: '   ',
+      initialLaunchConfig: '{"cpuRequestsEnabled": true}'
+    }));
+    expect(errors.launchConfig)
+      .toBe('Cannot be emptied - the stored configuration would be kept. Replace it instead');
+  });
+
+  it('accepts a blank field on a pool that carries no configuration', () => {
+    const {valid, errors} = getValidationErrors(base({amiConfiguration: ''}));
+    expect(errors.amiConfiguration).toBeUndefined();
+    expect(valid).toBe(true);
+  });
+
+  it('accepts a replacement for a configuration the pool already carries', () => {
+    const {valid} = getValidationErrors(base({
+      amiConfiguration: '{"ami": "ami-2"}',
+      initialAmiConfiguration: '{"ami": "ami-1"}'
+    }));
+    expect(valid).toBe(true);
+  });
+
+  it('accepts any object, whatever keys it holds', () => {
+    const {valid, errors} = getValidationErrors(base({
+      amiConfiguration: '{"anything": {"nested": true}}',
+      launchConfig: '{"whatever": 1}'
+    }));
+    expect(errors.amiConfiguration).toBeUndefined();
+    expect(errors.launchConfig).toBeUndefined();
+    expect(valid).toBe(true);
   });
 });

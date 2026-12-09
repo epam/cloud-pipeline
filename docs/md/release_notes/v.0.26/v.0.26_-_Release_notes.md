@@ -5,9 +5,14 @@
 ***
 
 - [ML Block mode for a hot node pool](#ml-block-mode-for-a-hot-node-pool)
+- [Hot node pool form: calendar limits, a minimum node count and the ML Block duration rule](#hot-node-pool-form-calendar-limits-a-minimum-node-count-and-the-ml-block-duration-rule)
 - [Capacity reservation policies may also apply to an administrator's own request](#capacity-reservation-policies-may-also-apply-to-an-administrators-own-request)
 - [VS Code extension: updates and version](#vs-code-extension-updates-and-version)
 - [Remove a file from the upload pop-up](#remove-a-file-from-the-upload-pop-up)
+- [Packer node images: the instance type of the build](#packer-node-images-the-instance-type-of-the-build)
+- [Service endpoints accept the `Authorization: Bearer` header](#service-endpoints-accept-the-authorization-bearer-header)
+- [#4906 Kubelet metrics collector in place of heapster](#4906-kubelet-metrics-collector-in-place-of-heapster)
+- [Node pools are shared by permission, and configured by JSON](#node-pools-are-shared-by-permission-and-configured-by-json)
 - [Notable Bug fixes](#notable-bug-fixes)
     - [#5025 A node pool's permission mask was always "all permissions"](#5025-a-node-pools-permission-mask-was-always-all-permissions)
     - [SSH to a run accepts a key from a group-writable home folder](#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder)
@@ -15,6 +20,8 @@
     - [Searching capacity block offerings in a region that does not support them failed the whole search](#searching-capacity-block-offerings-in-a-region-that-does-not-support-them-failed-the-whole-search)
     - [#5039 Search: a run that cannot be indexed stops the indexing of all the new runs](#5039-search-a-run-that-cannot-be-indexed-stops-the-indexing-of-all-the-new-runs)
     - [#5049 Search: the index preferences have no defaults, and the Azure blob files are not found](#5049-search-the-index-preferences-have-no-defaults-and-the-azure-blob-files-are-not-found)
+    - [Packer GPU node images for Amazon Linux 2023: the 610 and later Nvidia drivers fail to install](#packer-gpu-node-images-for-amazon-linux-2023-the-610-and-later-nvidia-drivers-fail-to-install)
+    - [#5067 Search: an entity that fails to load, e.g. a tool whose owner was deleted, is never indexed](#5067-search-an-entity-that-fails-to-load-eg-a-tool-whose-owner-was-deleted-is-never-indexed)
     - [#5054 Disk autoscaling could never attach a disk by node name for a shareable node pool](#5054-disk-autoscaling-could-never-attach-a-disk-by-node-name-for-a-shareable-node-pool)
 
 ***
@@ -23,13 +30,17 @@
 
 Creating a hot node pool now offers a third **Mode**, **ML Block**, beside **Default** and **Future dated**: a pool backed by an AWS Capacity Block for ML, bought whole for a fixed window AWS currently has for sale, rather than searched for over a date range the way a **Future dated** reservation is.
 
-In this mode, the **Search from** / **Search until** / **Duration (days)** fields (the last with a 1-day minimum, rather than 14, and **Search until** optional, unlike a **Future dated** reservation's) are joined by a **Search in region** field and one or more candidate instance types, each with a nodes count - the region moves into this section because it is itself a search criterion, and the pool's own **Region** field becomes read-only. As the candidates, the window, the duration or the region change, the platform searches AWS for offerings matching each candidate and shows them as cards, each listing the offering's availability zone, instance type, window and up-front price, in that order - or **No offerings** once a search has settled and found none. Each offering is its own card to pick, whether a row shows one or several. Picking one fills the pool's **Instance type** and **Nodes count** read-only from that exact offering, and **CREATE** is refused until one is picked. Changing **Search in region** clears the candidates, the search results and the pick.
+In this mode, the **Search from** field (with a 1-day minimum **Duration (days)**, rather than 14 - a capacity-block search needs no **Search until**, since an end to the window finds nothing extra) is joined by a **Search in region** field and one or more candidate instance types, each with a nodes count - the region moves into this section because it is itself a search criterion. As the candidates, the window, the duration or the region change, the platform searches AWS for offerings matching each candidate and shows them as cards, each listing the offering's availability zone, instance type, window and up-front price, in that order - or **No offerings** once a search has settled and found none. Each offering is its own card to pick, whether a row shows one or several. Picking one is what fills the pool's **Region**, **Price type**, **Instance type** and **Nodes count** - none of the four has anything of its own to show before then - and **CREATE** is refused until one is picked. Changing **Search in region** clears the candidates, the search results and the pick.
 
 An offering's window, and a purchased block's own granted window, are now shown converted to the viewer's own local time - an earlier release rendered the backend's UTC wall-clock values as if they were already local, understating a window's start and end by the viewer's own offset from UTC.
 
-Picking a day for **Search from** / **Search until** - in either a **Future dated** or an **ML Block** reservation - now sends that day's true start and end instant, computed in the viewer's own zone, rather than the day's wall-clock boundary sent as if the viewer were already in UTC; a viewer elsewhere could otherwise search, or request, a window off by their own offset from the day they actually picked.
+Picking a day for **Search from** - in either a **Future dated** or an **ML Block** reservation - or for **Search until**, in a **Future dated** one, now sends that day's true start and end instant, computed in the viewer's own zone, rather than the day's wall-clock boundary sent as if the viewer were already in UTC; a viewer elsewhere could otherwise search, or request, a window off by their own offset from the day they actually picked.
 
 The up-front fee is non-refundable, and a purchased block cannot be cancelled - it simply ends at its fixed time. See [ML Block node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#ml-block-node-pools).
+
+## Hot node pool form: calendar limits, a minimum node count and the ML Block duration rule
+
+For **Future dated** and **ML Block** pools, the calendars now disable the days the platform would reject, and the form checks more limits before **CREATE**: at least 32 vCPU for a **Future dated** pool, and for an **ML Block** pool a valid **Duration (days)**, at most 64 nodes per candidate, a limited number of candidates (`cluster.capacity.block.offering.candidates.max.count`) and only the instance types you may launch. A new **ML Block** pool takes its **Region**, **Price type**, **Instance type** and **Nodes count** from the chosen offering only. See [Future dated node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#future-dated-node-pools) and [ML Block node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#ml-block-node-pools).
 
 ## Capacity reservation policies may also apply to an administrator's own request
 
@@ -54,6 +65,29 @@ For more details see [here](../../manual/15_Interactive_services/15.5._VSCode_in
 The pop-up that opens when you upload an archive now has a cross on each file row, to drop that file from the upload. So a batch with more archives than your archive-task allowance can be cut down without picking the files again.  
 For more details see [here](../../manual/08_Manage_Data_Storage/8.2._Upload_Download_data.md#upload-data).
 
+## Packer node images: the instance type of the build
+
+The `deploy/infra/aws/packer/build.sh` wrapper now takes `--instance-type`, the type of the temporary instance that builds the node image, in place of the `instance_type` of `$TYPE/ami.pkrvars.hcl` (`m6i.large` for `cpu`, `g5.xlarge` for `gpu`). Use it where the zone of the subnet does not offer the default type, e.g. `--type gpu --instance-type g4dn.xlarge` in `us-west-1`, which has no `g5`: there the build failed with an `Unsupported` error. The option needs a single `--type`, `cpu` or `gpu`.  
+For more details see `deploy/infra/aws/packer/README.md`.
+
+## Service endpoints accept the `Authorization: Bearer` header
+
+Previously, the edge took the access token for a run's service endpoint only from the `bearer` cookie or from a header named `bearer`. A request with the standard `Authorization: Bearer <token>` header was treated as having no token and redirected to the sign-in page. So MCP clients, SDKs and gateways (e.g. AWS Bedrock AgentCore Gateway), which send the token that way, could not call an endpoint.
+
+Now the edge also takes the token from `Authorization: Bearer <token>`, after the `bearer` cookie and the `bearer` header, which work as before. The token is checked the same way as the others: an invalid token, or the token of a user the run is not shared with, gets `401`. No `bearer` cookie is set from the header, and the header is passed on to the service as it is.  
+Also, in the maintenance mode, the edge no longer writes the token of an `Authorization: Bearer` header to its log.  
+For more details see [15.1. Starting an Interactive application](../../manual/15_Interactive_services/15.1._Starting_an_Interactive_application.md#calling-a-service-from-a-script-or-an-api-client).
+
+***
+
+## #4906 Kubelet metrics collector in place of heapster
+
+The monitoring data behind the node and run charts, the idle, network and overload run notifications, the free disk check before a commit or a pause, and the deployment autoscaler come from heapster **1.5.4**. heapster is retired, and it reads kubelet endpoints that current Kubernetes releases no longer serve.
+
+In the current version, a new service, `cp-metrics-collector`, reads each kubelet's stats summary and cAdvisor metrics and writes documents of heapster's shape into the same `heapster-*` indices of `cp-heapster-elk`, so the platform reads them unchanged. Over 30 minutes side by side with heapster on a Kubernetes **1.15.4** deployment, the CPU, memory, network and disk averages that the platform's monitors, charts and autoscaler read agreed within 1% on the 5 nodes that ran the whole time. The collector's rates cover even 30-second steps: for the network series of 1 KB/s or more on those nodes, its averages match the traffic counters within 2%, where heapster's were off by up to 16%. A pod's memory is lower by its pause container's few hundred KB. The service's README lists where its documents still differ from heapster's. It works on Kubernetes **1.15** and on current releases (checked on **1.15.4** and **1.37.0**).
+
+Before heapster is removed, the collector can run beside it under another index name, and its compare tool shows, per node and pod, how the two differ. `pipectl` does not install it yet: see [Replace heapster with cp-metrics-collector](../../operation/migrate_heapster_to_metrics_collector.md) for the steps, and `deploy/docker/cp-metrics-collector/README.md` for the service.
+
 ***
 
 ## Fallback node types are not offered for a node pool
@@ -61,6 +95,18 @@ For more details see [here](../../manual/08_Manage_Data_Storage/8.2._Upload_Down
 [#5024](https://github.com/epam/cloud-pipeline/issues/5024)
 
 Picking a node pool on the **Launch** page now hides the **Fallback node types** control, since a run on a pool takes the pool's own instance type. The resume-run dialog of a run on a pool hides it too. See [Manage Pipeline](../../manual/06_Manage_Pipeline/6._Manage_Pipeline.md#configuration).
+
+***
+
+## Node pools are shared by permission, and configured by JSON
+
+The **HOT NODE POOLS** tab is now open to every user. A **READ** permission lists a pool read-only, and **WRITE** also allows editing it. Admins and pool owners manage the permissions on a new **Permissions** tab of the pool. See [Pool permissions](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pool-permissions).
+
+The **AMI** field is replaced by the **AMI Configuration** JSON field, and a **Launch configuration** JSON field is added for a **Shareable node** pool. Each has its own tab. See [Pool creation](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pool-creation).
+
+**Pool type** can now be changed on an existing pool, and a refused **CREATE** or **SAVE** no longer closes the form. See [Edit existing pool](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#edit-existing-pool).
+
+***
 
 ## Notable Bug fixes
 
@@ -72,7 +118,7 @@ Previously, `GET /cluster/pool`, `GET /cluster/pool/{id}` and `POST /cluster/poo
 Now, those four report the permissions their caller actually holds on each pool. **ROLE_ADMIN** and **ROLE_RUN_ADMIN** hold every permission on every pool, **ROLE_CLUSTER_READER** holds read on every pool, a pool's owner holds every permission on that pool, and anybody else holds what has been granted on the pool itself.
 Reading a pool's grant list back also works now. `GET /permissions?aclClass=NODE_POOL` used to fail with a server error for every caller, the administrator included, because the pool manager declared the operation unsupported - so a pool could be shared but the sharing could never be reviewed. It now answers, to whoever may read that pool, as it does for any other platform object.
 
-Please note, the roles scoped to every pool also reach what reading or writing a pool allows elsewhere: a **ROLE_RUN_ADMIN** may now manage a pool's permissions, change its owner and edit a pool's metadata, as it could already edit and remove the pool itself, and both **ROLE_RUN_ADMIN** and **ROLE_CLUSTER_READER** may now read a pool's metadata, its grant list and the capacity reservation that backs it.
+Please note, the roles scoped to every pool also reach what reading or writing a pool allows elsewhere: a **ROLE_RUN_ADMIN** may now manage a pool's permissions and change its owner through the API (in the GUI, the **Permissions** tab is shown to admins and the pool's owner only), and edit a pool's metadata, as it could already edit and remove the pool itself, and both **ROLE_RUN_ADMIN** and **ROLE_CLUSTER_READER** may now read a pool's metadata, its grant list and the capacity reservation that backs it.
 See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#node-pools-management).
 
 ### SSH to a run accepts a key from a group-writable home folder
@@ -156,3 +202,30 @@ This is wired up for AWS regions provisioned through `init_multicloud.sh`, `init
 See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#shareable-pool-runs-configuration).
 
 **`search.elastic.index.common.prefix`** can be deleted.
+
+### Packer GPU node images for Amazon Linux 2023: the 610 and later Nvidia drivers fail to install
+
+Previously, the `gpu` image of the `deploy/infra/aws/packer` scripts always downloaded the `libnvidia-cfg` package of the Nvidia driver version, which `nvidia-persistenced` requires. Nvidia ships no such package for the 610 and later drivers, so the download failed, and with such a `nvidia_driver_version` (`--nvidia-driver-version`) no image was created.  
+Now, for the 610 and later drivers, the `nvidia-driver-common` package is downloaded instead, which holds `libnvidia-cfg` since then. The drivers before 610, including the default `595.58.03`, get `libnvidia-cfg` as before.  
+`deploy/infra/aws/packer/README.md` now also shows how to create the archive for `nvidia_driver_url_prefix` (`--nvidia-driver-url-prefix`), e.g. an internal mirror. The 610 and later `nvidia-driver-common` packages enable `nvidia-powerd`, which is for notebook GPUs only, so the build disables it.  
+Please note: the image needs Fabric Manager, and the scripts install only the `nvidia-fabricmanager` package of the driver version. For the 620 drivers, Nvidia ships Fabric Manager as other packages (`nvidia-fabricmanager-direct` and `libnvidia-fmdrv`), so the 620 drivers are not supported.
+
+### #5067 Search: an entity that fails to load, e.g. a tool whose owner was deleted, is never indexed
+
+[#5067](https://github.com/epam/cloud-pipeline/issues/5067)
+
+To index an entity, the search service (`cp-search`) loads it from the API, with its owner, metadata and permissions. Previously, if the API answered with an error, the service left the entity out, and kept its pending changes for the next cycle, where it failed again. So such an entity was never indexed, and its changes were never removed. This happened with:
+
+- the tools and tool groups, and other entities, whose owner was deleted: the owner could not be loaded
+- the tools whose image is no longer in the docker registry: the versions of the tool could not be loaded
+- the runs of a deleted pipeline: the permissions of the pipeline could not be loaded
+- the entities whose owner has a user name of digits only, e.g. `50082197`: the API reads such a name as a user ID, so the owner could not be loaded
+
+The same happened if the service could not reach the API.  
+Now:
+
+- if the owner of an entity does not exist, the entity is indexed with the name of the owner only. This also covers an owner whose user name has digits only
+- if the pipeline of a run was deleted, the run is indexed as visible to its owner only, as a run without a pipeline is
+- if the image of a tool is no longer in its docker registry (404), the tool is indexed without versions
+- if the API fails for an entity in any other way - it answers with another error, or cannot be reached - the cycle counts as failed for that entity. The service removes the pending changes of the entity, and logs an error with its type and ID, once it has failed in 3 cycles in a row (`CP_SEARCH_ENTITY_MAX_FAILED_ATTEMPTS`) and for at least 60 minutes since the first failure (`CP_SEARCH_ENTITY_LOAD_FAILED_MINUTES`). The API also answers with errors for every entity while its database, GitLab or a docker registry is down, so such an outage that is shorter than that removes nothing. Only if the pending changes of one entity fill the whole cycle of its type (`CP_SEARCH_CHUNK_SIZE`), so that no other entity of the type is indexed, are they removed after the 3 cycles, without waiting. If the pending changes of several such entities fill it together, the other entities of the type wait until these are removed, at most for the 60 minutes. The entity is indexed again at its next change
+- if the API answers that a pipeline or a run configuration no longer exists, the service removes it from the search, with the code of a pipeline. Previously, it did not recognize this answer for them, so it failed for them at each cycle

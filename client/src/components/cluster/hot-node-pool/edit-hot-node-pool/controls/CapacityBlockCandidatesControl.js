@@ -19,8 +19,15 @@ import PropTypes from 'prop-types';
 import {Alert, Button, Icon, InputNumber, Select} from 'antd';
 import classNames from 'classnames';
 import CapacityBlockOfferingCard from './CapacityBlockOfferingCard';
-import {getCompleteMlBlockCandidates, formatCapacityBlockInstanceType} from '../helpers';
-import {ML_BLOCK_OFFERINGS_ERROR_MESSAGE} from '../constants';
+import {
+  getCompleteMlBlockCandidates,
+  formatCapacityBlockInstanceType,
+  sortByInstanceTypeName
+} from '../helpers';
+import {
+  ML_BLOCK_MAX_INSTANCE_COUNT,
+  ML_BLOCK_OFFERINGS_ERROR_MESSAGE
+} from '../constants';
 import styles from '../../edit-hot-node-pool.css';
 
 // Each row renders from its own `offeringsByCandidate` entry, so one row's search never touches
@@ -30,6 +37,8 @@ function CapacityBlockCandidatesControl ({
   instanceTypes,
   instanceTypesPending,
   instanceTypesError,
+  noAllowedInstanceTypes,
+  maxCandidates,
   offeringsByCandidate,
   fullRefetchPending,
   selectedOfferingId,
@@ -45,7 +54,8 @@ function CapacityBlockCandidatesControl ({
 }) {
   const rows = candidates || [];
   const completeIds = getCompleteMlBlockCandidates(rows).map(row => row.id);
-  const addDisabled = disabled || instanceTypesPending || Boolean(instanceTypesError);
+  const addDisabled = disabled || instanceTypesPending || Boolean(instanceTypesError) ||
+    noAllowedInstanceTypes || rows.length >= maxCandidates;
 
   const renderRowOfferings = (row) => {
     if (!completeIds.includes(row.id) || fullRefetchPending) {
@@ -107,11 +117,15 @@ function CapacityBlockCandidatesControl ({
       .map(candidate => (candidate.instanceType || '').toLowerCase())
       .filter(Boolean);
     // Sorted because AWS returns the catalogue in no stable order, which would otherwise
-    // move an option between opens and land the same click on a different type.
-    const availableTypes = (instanceTypes || [])
-      .filter(info => !usedTypes.includes((info.instanceType || '').toLowerCase()))
-      .slice()
-      .sort((a, b) => (a.instanceType || '').localeCompare(b.instanceType || ''));
+    // move an option between opens and land the same click on a different type. By name, not by
+    // cores: this list is flat, and these accelerator families tie on vCPU, which would split
+    // a family apart.
+    const availableTypes = sortByInstanceTypeName(
+      (instanceTypes || []).filter(
+        info => !usedTypes.includes((info.instanceType || '').toLowerCase())
+      ),
+      i => i.instanceType
+    );
     return (
       <div key={row.id} className={styles.capacityBlockCandidateRow}>
         <div className={styles.capacityBlockCandidateInputs}>
@@ -131,9 +145,13 @@ function CapacityBlockCandidatesControl ({
               ))
             }
           </Select>
+          <span className={styles.capacityBlockCandidateCountLabel}>
+            Node count:
+          </span>
           <InputNumber
             disabled={disabled || readOnly}
             min={1}
+            max={ML_BLOCK_MAX_INSTANCE_COUNT}
             className={styles.capacityBlockCandidateCount}
             placeholder="Nodes count"
             value={row.instanceCount}
@@ -166,8 +184,8 @@ function CapacityBlockCandidatesControl ({
           Instance types:
         </span>
         {
-          // No candidate can be complete before the catalogue arrives, so this indicator wins
-          // if both flags are somehow set.
+          // Covers the catalogue and the allowed list, both loaded before a row can be added, so
+          // this indicator wins if both flags are somehow set.
           instanceTypesPending ? (
             <span className={styles.capacityBlockPendingIndicator}>
               Fetching instance types...
@@ -212,6 +230,17 @@ function CapacityBlockCandidatesControl ({
           </div>
         )
       }
+      {
+        noAllowedInstanceTypes && !instanceTypesPending && (
+          <div className={styles.formRow}>
+            <Alert
+              type="warning"
+              showIcon
+              message="No capacity block instance type in this region is allowed for you"
+            />
+          </div>
+        )
+      }
       {rows.map(renderRow)}
       {
         !readOnly && (
@@ -244,6 +273,8 @@ CapacityBlockCandidatesControl.propTypes = {
   instanceTypes: PropTypes.oneOfType([PropTypes.array, PropTypes.object]),
   instanceTypesPending: PropTypes.bool,
   instanceTypesError: PropTypes.string,
+  noAllowedInstanceTypes: PropTypes.bool,
+  maxCandidates: PropTypes.number,
   offeringsByCandidate: PropTypes.object,
   fullRefetchPending: PropTypes.bool,
   selectedOfferingId: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
@@ -261,6 +292,7 @@ CapacityBlockCandidatesControl.propTypes = {
 CapacityBlockCandidatesControl.defaultProps = {
   candidates: [],
   instanceTypes: [],
+  maxCandidates: Infinity,
   offeringsByCandidate: {},
   onAdd: () => {},
   onRemove: () => {},

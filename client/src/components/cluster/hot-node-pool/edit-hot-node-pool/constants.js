@@ -36,7 +36,11 @@ export const SECONDS_PER_DAY = 24 * 60 * 60;
 export const MIN_COMMITMENT_DURATION_DAYS = 14;
 export const MIN_RESERVATION_LEAD_DAYS = 5; // NodePoolValidator.MINIMUM_LEAD_DAYS
 export const MAX_RESERVATION_LEAD_DAYS = 120; // NodePoolValidator.MAX_RESERVATION_LEAD_DAYS
+// AwsCapacityReservationService.MAX_CAPACITY_BLOCK_START_DATE_LEAD_WEEKS
+export const MAX_ML_BLOCK_START_LEAD_WEEKS = 8;
+export const DAYS_PER_WEEK = 7;
 export const RESERVATION_TYPE_FUTURE_DATED = 'FUTURE_DATED'; // the only type the backend accepts
+export const MIN_RESERVATION_VCPUS = 32; // NodePoolValidator.MIN_RESERVATION_VCPUS
 
 // Client-only label, with no backend enum behind it: inferred from whether
 // `startDate`/`endDate` have been granted yet.
@@ -73,6 +77,14 @@ export const CAPACITY_BLOCK_RESOURCE_TYPE_INSTANCE = 'INSTANCE';
 export const MIN_ML_BLOCK_DURATION_DAYS = 1;
 export const HOURS_PER_DAY = 24;
 export const SECONDS_PER_HOUR = 60 * 60;
+// AwsCapacityReservationService.ONE_DAY_STEP_MAX_DAYS
+export const ML_BLOCK_ONE_DAY_STEP_MAX_DAYS = 14;
+// AwsCapacityReservationService.SEVEN_DAY_STEP_DAYS
+export const ML_BLOCK_SEVEN_DAY_STEP_DAYS = 7;
+// AwsCapacityReservationService.SEVEN_DAY_STEP_MAX_DAYS
+export const ML_BLOCK_MAX_DURATION_DAYS = 182;
+// AwsCapacityReservationService.MAX_CAPACITY_BLOCK_INSTANCE_COUNT
+export const ML_BLOCK_MAX_INSTANCE_COUNT = 64;
 // A nodes count is typed digit by digit, so the search waits for the typing to settle.
 export const ML_BLOCK_OFFERINGS_FETCH_DELAY_MS = 500;
 // Shared by `index.js` and the candidates control so both report the same failure text.

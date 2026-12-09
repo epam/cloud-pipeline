@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import roleModel from '../../../utils/roleModel';
 import {
   isAdmin,
   isClusterReader,
@@ -26,37 +27,14 @@ function hasBlanketManageRights (user) {
   return Boolean(isAdmin(user) || isRunAdmin(user));
 }
 
-// `NODE_POOL_CREATE`: ADMIN, RUN_ADMIN, or a NODE_POOL_MANAGER whose request carries a
-// capacity reservation (`#vo.capacityReservationRequest != null`).
+// `NODE_POOL_CREATE`: ADMIN, RUN_ADMIN, or a NODE_POOL_MANAGER whose request carries a capacity
+// reservation (`#vo.capacityReservationRequest != null`) - hence `canCreateAnyMode` below.
 function canCreatePools (user) {
   return hasBlanketManageRights(user) || isNodePoolManager(user);
 }
 
-// Two distinct capabilities, not one: a blanket manager handles every pool outright, while a
-// NODE_POOL_MANAGER can create but only owns what it created (`canEditPool`/`canDeletePool`).
-export function getPoolPermissions (authenticatedUserInfo) {
-  const loaded = !!authenticatedUserInfo &&
-    !!authenticatedUserInfo.loaded &&
-    !!authenticatedUserInfo.value;
-  if (!loaded) {
-    return {
-      canManagePools: false,
-      canCreateAnyMode: false,
-      canCreate: false,
-      readOnly: true
-    };
-  }
-  const user = authenticatedUserInfo.value;
-  const blanketManager = hasBlanketManageRights(user);
-  const create = canCreatePools(user);
-  return {
-    canManagePools: blanketManager, // open / edit / remove any pool outright
-    canCreateAnyMode: blanketManager, // choose among Default, future-dated and ML Block
-    canCreate: create,
-    readOnly: !blanketManager
-  };
-}
-
+// `PermissionGrantingStrategyImpl.isGranted` passes any permission whose ACL owner sid is the
+// caller, so ownership is a capability of its own here, not a role's privilege.
 function isPoolOwner (pool, user) {
   const {owner} = pool || {};
   const {userName} = user || {};
@@ -66,32 +44,65 @@ function isPoolOwner (pool, user) {
   return `${owner}`.toLowerCase() === `${userName}`.toLowerCase();
 }
 
-// `NODE_POOL_ID_WRITE`: ADMIN or RUN_ADMIN outright, or a per-pool WRITE grant. A
-// NODE_POOL_MANAGER has none, so ownership of the pool it created is what decides.
-//
-// `owner` rather than `mask`: `GET /cluster/pool` sends every pool's `mask` as the
-// all-permissions default whatever the viewer's grant, so the mask cannot be trusted.
+function currentUser (authenticatedUserInfo) {
+  return authenticatedUserInfo && authenticatedUserInfo.value;
+}
+
+// Capabilities that belong to the user rather than to a pool. Creating is one: there is
+// no pool to hold a grant yet.
+export function getPoolPermissions (authenticatedUserInfo) {
+  const loaded = !!authenticatedUserInfo &&
+    !!authenticatedUserInfo.loaded &&
+    !!authenticatedUserInfo.value;
+  if (!loaded) {
+    return {
+      canCreateAnyMode: false,
+      canCreate: false
+    };
+  }
+  const user = authenticatedUserInfo.value;
+  return {
+    // Without it, only the reservation-backed modes: the API requires a reservation in a
+    // NODE_POOL_MANAGER's create request.
+    canCreateAnyMode: hasBlanketManageRights(user),
+    canCreate: canCreatePools(user)
+  };
+}
+
+// `NODE_POOL_READ_FILTER` has already dropped the pools the user may not read, so reaching
+// the client is itself the READ answer.
+export function canReadPool (pool, authenticatedUserInfo) {
+  return !!pool && !!currentUser(authenticatedUserInfo);
+}
+
+// `NODE_POOL_ID_WRITE`. A pool with no ACL row answers only through `owner`.
 export function canEditPool (pool, authenticatedUserInfo) {
-  const user = authenticatedUserInfo && authenticatedUserInfo.value;
-  if (hasBlanketManageRights(user)) {
-    return true;
+  const user = currentUser(authenticatedUserInfo);
+  if (!user) {
+    return false;
   }
-  return isNodePoolManager(user) && isPoolOwner(pool, user);
+  return hasBlanketManageRights(user) ||
+    roleModel.writeAllowed(pool) ||
+    isPoolOwner(pool, user);
 }
 
-// `/report/pools` requires `ADMIN_OR_CLUSTER_READER`: ADMIN, RUN_ADMIN or ROLE_CLUSTER_READER,
-// with no node-pool-manager exception. `cluster/index.js`'s tab check misses RUN_ADMIN.
-export function canViewPoolUsage (authenticatedUserInfo) {
-  const user = authenticatedUserInfo && authenticatedUserInfo.value;
-  return isClusterReader(user) || isRunAdmin(user);
-}
-
-// `NODE_POOL_ID_OWNER`: the backend sends no separate OWNER flag, so this reads the same
-// ownership `canEditPool` does.
+// `NODE_POOL_ID_OWNER`, read through `owner` rather than the mask's OWNER bit: the
+// all-permissions default a maskless pool arrives with sets that bit too.
 export function canDeletePool (pool, authenticatedUserInfo) {
-  const user = authenticatedUserInfo && authenticatedUserInfo.value;
-  if (hasBlanketManageRights(user)) {
-    return true;
-  }
-  return isNodePoolManager(user) && isPoolOwner(pool, user);
+  const user = currentUser(authenticatedUserInfo);
+  return hasBlanketManageRights(user) || isPoolOwner(pool, user);
+}
+
+// The GUI offers permission changes to an admin and the pool's owner only, read through
+// `owner` rather than the mask.
+export function canChangePoolPermissions (pool, authenticatedUserInfo) {
+  const user = currentUser(authenticatedUserInfo);
+  return Boolean(isAdmin(user)) || isPoolOwner(pool, user);
+}
+
+// The pool card's chart button opens `/cluster/usage`, which reads `POST /report/pools` -
+// ADMIN, RUN_ADMIN or ROLE_CLUSTER_READER, with no node-pool-manager exception.
+export function canViewPoolUsage (authenticatedUserInfo) {
+  const user = currentUser(authenticatedUserInfo);
+  return isClusterReader(user) || isRunAdmin(user);
 }

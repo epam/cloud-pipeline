@@ -62,6 +62,8 @@ const instanceAllowedPayload = {
 function stores () {
   return {
     awsRegions: awsRegionsStore(),
+    // The getter's value as a non-admin sees it: the preference is not visible to them.
+    preferences: observable({capacityBlockOfferingCandidatesMaxCount: 5}),
     allInstanceTypes: loaded([]),
     dockerRegistries: observable({
       loaded: true,
@@ -88,7 +90,6 @@ function fullPool (overrides = {}) {
     },
     count: 2,
     priceType: 'SPOT',
-    instanceImage: 'ami-1',
     name: 'my-pool',
     regionId: 1,
     filter: undefined,
@@ -132,6 +133,8 @@ function baseValues (overrides = {}) {
   };
 }
 
+// Waits for the mount's AllowedInstanceTypes request: a `.then()` resolving after `stubApi()`
+// is torn down leaks a network-access rejection into the next test.
 async function renderPool (props = {}, instanceTypesForCall = () => instanceAllowedPayload) {
   const api = stubApi();
   // `stubApi` matches only the first-registered handler for a pattern, so a second `reply()`
@@ -156,8 +159,8 @@ function row (labelText) {
 }
 
 describe('payload shape is closed (Default mode)', () => {
-  it('buildPoolPayload exposes exactly the 16 pre-existing backend keys plus poolType, ' +
- 'now sent in Default mode too', () => {
+  it('buildPoolPayload exposes exactly the backend keys, poolType included and ' +
+ 'instanceImage gone', () => {
     const payload = buildPoolPayload(baseValues({
       mode: 'DEFAULT',
       poolType: 'SHAREABLE_NODE',
@@ -170,7 +173,6 @@ describe('payload shape is closed (Default mode)', () => {
       'dockerImages',
       'filter',
       'instanceDisk',
-      'instanceImage',
       'instanceType',
       'kubeLabels',
       'maxSize',
@@ -201,7 +203,6 @@ describe('payload shape is closed (Default mode)', () => {
       'dockerImages',
       'filter',
       'instanceDisk',
-      'instanceImage',
       'instanceType',
       'kubeLabels',
       'maxSize',
@@ -230,13 +231,12 @@ describe('payload shape is closed (Default mode)', () => {
         commitmentDurationDays: 14
       }));
 
-      const seventeenKeys = [
+      const baseKeys = [
         'autoscaled',
         'count',
         'dockerImages',
         'filter',
         'instanceDisk',
-        'instanceImage',
         'instanceType',
         'kubeLabels',
         'maxSize',
@@ -250,9 +250,9 @@ describe('payload shape is closed (Default mode)', () => {
         'scaleUpThreshold'
       ].sort();
 
-      expect(Object.keys(defaultPayload).sort()).toEqual(seventeenKeys);
+      expect(Object.keys(defaultPayload).sort()).toEqual(baseKeys);
       expect(Object.keys(futureDatedPayload).sort()).toEqual(
-        [...seventeenKeys, 'capacityReservationRequest'].sort()
+        [...baseKeys, 'capacityReservationRequest'].sort()
       );
       expect(futureDatedPayload.capacityReservationRequest.reservationType).toBe('FUTURE_DATED');
       ['mode', 'commitmentStart', 'commitmentEnd', 'commitmentDurationDays'].forEach((key) => {
@@ -260,6 +260,20 @@ describe('payload shape is closed (Default mode)', () => {
       });
     }
   );
+
+  it('the two JSON fields are added only when they hold something', () => {
+    const blank = buildPoolPayload(baseValues());
+    expect(Object.keys(blank)).not.toContain('amiConfiguration');
+    expect(Object.keys(blank)).not.toContain('launchConfig');
+
+    const filled = buildPoolPayload(baseValues({
+      poolType: 'SHAREABLE_NODE',
+      amiConfiguration: '{"ami": "ami-1"}',
+      launchConfig: '{"cpuRequestsEnabled": true}'
+    }));
+    expect(filled.amiConfiguration).toEqual({ami: 'ami-1'});
+    expect(filled.launchConfig).toEqual({cpuRequestsEnabled: true});
+  });
 
   it('buildSchedulePayload exposes exactly scheduleEntries and name', () => {
     const payload = buildSchedulePayload(baseValues({
@@ -333,7 +347,6 @@ describe('rendered Default-mode control set is unchanged', () => {
       'Region:',
       'Price type:',
       'Instance Type:',
-      'AMI:',
       'Disk:',
       'Add schedule',
       'Condition:',
@@ -358,10 +371,13 @@ describe('rendered Default-mode control set is unchanged', () => {
 });
 
 describe('edit-mode round trip is byte-identical', () => {
-  it('SAVE produces the exact pre-existing pool payload plus poolType, and the exact ' +
- 'pre-existing schedule payload', async () => {
+  it('SAVE produces the exact pool payload plus poolType, without the untouched ' +
+ 'amiConfiguration, and the exact pre-existing schedule payload', async () => {
     const onSave = fn();
-    await renderPool({pool: fullPool(), onSave});
+    await renderPool({
+      pool: fullPool({amiConfiguration: {ami: 'ami-1'}}),
+      onSave
+    });
 
     await click(screen.getByText('SAVE'));
 
@@ -377,7 +393,8 @@ describe('edit-mode round trip is byte-identical', () => {
       poolType: 'STANDARD',
       priceType: 'SPOT',
       regionId: 1,
-      instanceImage: 'ami-1',
+      // Not sent: the field was not touched, and `resolveAmiConfiguration` keeps the
+      // stored value for an absent key.
       filter: {},
       autoscaled: false,
       minSize: undefined,

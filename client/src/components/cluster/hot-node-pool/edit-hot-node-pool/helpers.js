@@ -23,6 +23,7 @@ import {
   COUNT_MIN_SIZE,
   MODE_FUTURE_DATED,
   MODE_ML_BLOCK,
+  POOL_TYPE_SHAREABLE,
   COMMITMENT_DATE_TIME_FORMAT,
   COMMITMENT_DATE_ONLY_FORMAT,
   RESERVATION_COUNT_MIN_SIZE,
@@ -30,10 +31,17 @@ import {
   MIN_COMMITMENT_DURATION_DAYS,
   MIN_RESERVATION_LEAD_DAYS,
   MAX_RESERVATION_LEAD_DAYS,
+  MAX_ML_BLOCK_START_LEAD_WEEKS,
+  DAYS_PER_WEEK,
   RESERVATION_TYPE_FUTURE_DATED,
+  MIN_RESERVATION_VCPUS,
   RESERVATION_TYPE_CAPACITY_BLOCK,
   CAPACITY_BLOCK_RESOURCE_TYPE_INSTANCE,
   MIN_ML_BLOCK_DURATION_DAYS,
+  ML_BLOCK_ONE_DAY_STEP_MAX_DAYS,
+  ML_BLOCK_SEVEN_DAY_STEP_DAYS,
+  ML_BLOCK_MAX_DURATION_DAYS,
+  ML_BLOCK_MAX_INSTANCE_COUNT,
   HOURS_PER_DAY,
   SECONDS_PER_HOUR,
   RESERVATION_STATUS_PENDING,
@@ -42,12 +50,40 @@ import {
   RESERVATION_TERMINAL_STATUSES
 } from './constants';
 
-// An editable default for a new reservation pool; the backend already supports RUN_OWNER/EQUAL.
+// The backend's own RUN_OWNER/EQUAL criterion, sent like a hand-made filter - a default
+// the user may edit or remove, not an enforced value.
 export function buildRunOwnerFilter (userName) {
   return {
     operator: 'AND',
     filters: [{type: 'RUN_OWNER', operator: 'EQUAL', value: userName}]
   };
+}
+
+// Ascending by name, sizes compared as numbers so `2xlarge` precedes `12xlarge`. The locale is
+// pinned: a small-ICU Node has only `en`, and the order must not differ between it and a browser.
+export function sortByInstanceTypeName (items, nameOf) {
+  return (items || []).slice().sort((a, b) => `${nameOf(a) || ''}`
+    .localeCompare(`${nameOf(b) || ''}`, 'en', {numeric: true}));
+}
+
+// Ascending by core count, the name as tie-break; an item with no positive core count sorts last.
+// The tie-break collates as `sortByInstanceTypeName` does, locale pinned for the same reason.
+export function sortByCoreCount (items, coresOf, nameOf) {
+  const hasCores = (item) => {
+    const cores = Number(coresOf(item));
+    return Number.isFinite(cores) && cores > 0;
+  };
+  return (items || []).slice().sort((a, b) => {
+    const aHasCores = hasCores(a);
+    const bHasCores = hasCores(b);
+    if (aHasCores !== bHasCores) {
+      return aHasCores ? -1 : 1;
+    }
+    if (aHasCores && Number(coresOf(a)) !== Number(coresOf(b))) {
+      return Number(coresOf(a)) - Number(coresOf(b));
+    }
+    return `${nameOf(a) || ''}`.localeCompare(`${nameOf(b) || ''}`, 'en', {numeric: true});
+  });
 }
 
 export function arraysAreEqual (a, b) {
@@ -68,6 +104,42 @@ export function arraysAreEqual (a, b) {
     }
   }
   return true;
+}
+
+// Re-serialized for the textarea so an object from the API arrives readable, and a pool
+// with no configuration gets an empty field rather than the text "null".
+export function formatJson (value) {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  return JSON.stringify(value, null, 2);
+}
+
+// `{value}` for a blank or well-formed object, `{error}` otherwise. The API's field is a
+// JSON object, so an array or a scalar is refused here rather than sent.
+export function parseJsonObject (text) {
+  if (!text || !`${text}`.trim()) {
+    return {value: undefined};
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (e) {
+    return {error: 'Invalid JSON'};
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return {error: 'A JSON object is expected'};
+  }
+  return {value: parsed};
+}
+
+// `NodePoolManager.resolveAmiConfiguration`/`resolveLaunchConfig` keep the current value when the
+// field is absent, so emptying the textarea cannot remove a configuration - refuse it here.
+function removedConfigurationError (value, stored) {
+  const blank = !value || !`${value}`.trim();
+  return blank && stored
+    ? 'Cannot be emptied - the stored configuration would be kept. Replace it instead'
+    : undefined;
 }
 
 // The one place a picked day becomes the UTC instant the backend receives. Plain `moment()`,
@@ -104,7 +176,24 @@ function isCompleteMlBlockCandidate (candidate) {
   const {instanceType, instanceCount} = candidate || {};
   return Boolean((instanceType || '').trim()) &&
     Number.isInteger(Number(instanceCount)) &&
-    Number(instanceCount) >= 1;
+    Number(instanceCount) >= 1 &&
+    Number(instanceCount) <= ML_BLOCK_MAX_INSTANCE_COUNT;
+}
+
+// `allowedToolInstanceTypes` is `cluster.allowed.instance.types.docker`, the list
+// `NodePoolValidator` checks a pool's instance type against.
+export function isMlBlockInstanceTypeAllowed (instanceType, allowedToolInstanceTypes) {
+  const type = (instanceType || '').toLowerCase();
+  return (allowedToolInstanceTypes || []).some(i => (i.name || '').toLowerCase() === type);
+}
+
+// With no list loaded, the catalogue is returned whole and CREATE's own check decides.
+export function getAllowedMlBlockInstanceTypes (catalogue, allowedToolInstanceTypes) {
+  if (!allowedToolInstanceTypes) {
+    return catalogue || [];
+  }
+  return (catalogue || [])
+    .filter(info => isMlBlockInstanceTypeAllowed(info.instanceType, allowedToolInstanceTypes));
 }
 
 export function getCompleteMlBlockCandidates (candidates) {
@@ -117,11 +206,10 @@ export function buildCapacityBlockOfferingRequest (values) {
   const {
     region,
     commitmentStart,
-    commitmentEnd,
     commitmentDurationDays,
     mlBlockCandidates
   } = values;
-  const request = {
+  return {
     regionId: Number(region),
     resourceType: CAPACITY_BLOCK_RESOURCE_TYPE_INSTANCE,
     candidates: getCompleteMlBlockCandidates(mlBlockCandidates)
@@ -132,11 +220,6 @@ export function buildCapacityBlockOfferingRequest (values) {
     startDateRange: getCommitmentDayStart(commitmentStart).format(COMMITMENT_DATE_TIME_FORMAT),
     capacityDurationHours: Number(commitmentDurationDays) * HOURS_PER_DAY
   };
-  const end = getCommitmentDayEnd(commitmentEnd);
-  if (commitmentEnd && end.isValid()) {
-    request.endDateRange = end.format(COMMITMENT_DATE_TIME_FORMAT);
-  }
-  return request;
 }
 
 // Only what the request needs to be built; the backend checks the rest and its message is
@@ -145,7 +228,6 @@ export function canSearchCapacityBlockOfferings (values) {
   const {
     region,
     commitmentStart,
-    commitmentEnd,
     commitmentDurationDays,
     mlBlockCandidates
   } = values;
@@ -155,12 +237,6 @@ export function canSearchCapacityBlockOfferings (values) {
   const start = getCommitmentDayStart(commitmentStart);
   if (!commitmentStart || !start.isValid()) {
     return false;
-  }
-  if (commitmentEnd) {
-    const end = getCommitmentDayEnd(commitmentEnd);
-    if (!end.isValid() || !end.isAfter(start)) {
-      return false;
-    }
   }
   const durationDays = Number(commitmentDurationDays);
   if (!Number.isInteger(durationDays) || durationDays < MIN_ML_BLOCK_DURATION_DAYS) {
@@ -218,9 +294,118 @@ export function formatCapacityBlockInstanceType (info) {
   return parts.filter(Boolean).join(', ');
 }
 
-// Shared by the future-dated and ML Block rules, which differ only in these three arguments.
-function getCommitmentWindowErrors (values, minDurationDays, leadTime, endRequired = true) {
-  const {commitmentStart, commitmentEnd, commitmentDurationDays} = values;
+// The calendar and `getCommitmentWindowErrors` share this one predicate for `mode`'s own
+// start-date rule, so a day one allows can never be the day the other refuses.
+export function isCommitmentStartDayAllowed (day, mode) {
+  const start = getCommitmentDayStart(day);
+  if (!day || !start.isValid()) {
+    return false;
+  }
+  const now = moment.utc();
+  if (!start.isAfter(now)) {
+    return false;
+  }
+  if (mode === MODE_ML_BLOCK) {
+    const maxStart = moment.utc(now).add(MAX_ML_BLOCK_START_LEAD_WEEKS * DAYS_PER_WEEK, 'days');
+    return !start.isAfter(maxStart);
+  }
+  // Matches the backend's `ChronoUnit.DAYS.between`: floor of the fractional diff, not
+  // `diff(now, 'days')`, which truncates toward zero.
+  const leadDays = Math.floor(start.diff(now, 'days', true));
+  return leadDays >= MIN_RESERVATION_LEAD_DAYS && leadDays <= MAX_RESERVATION_LEAD_DAYS;
+}
+
+// Future-dated only. With no start day picked yet, only "after now" applies - the calendar
+// still needs to grey out the past before a start exists to measure against.
+export function isCommitmentEndDayAllowed (day, startDay, durationDays) {
+  const end = getCommitmentDayEnd(day);
+  if (!day || !end.isValid()) {
+    return false;
+  }
+  const start = getCommitmentDayStart(startDay);
+  const reference = start.isValid() ? start : moment.utc();
+  if (!end.isAfter(reference)) {
+    return false;
+  }
+  const duration = Number(durationDays);
+  if (start.isValid() && Number.isInteger(duration) && duration > 0) {
+    return end.diff(start, 'seconds') >= duration * SECONDS_PER_DAY;
+  }
+  return true;
+}
+
+// Matched on `name`, the same catalogue key `instance-details.js` uses.
+function findAllowedInstanceType (instanceType, allowedInstanceTypes) {
+  return (allowedInstanceTypes || []).find(i => i.name === instanceType);
+}
+
+// `NodePoolValidator.MIN_RESERVATION_VCPUS`: a future-dated pool must reserve at least this
+// many vCPU in total, so a low-vCPU type needs more nodes to clear it.
+export function getReservationMinNodeCount (instanceType, allowedInstanceTypes) {
+  const entry = findAllowedInstanceType(instanceType, allowedInstanceTypes);
+  const vcpu = entry ? Number(entry.vcpu) : NaN;
+  if (!entry || !Number.isFinite(vcpu) || vcpu <= 0) {
+    return RESERVATION_COUNT_MIN_SIZE;
+  }
+  return Math.max(RESERVATION_COUNT_MIN_SIZE, Math.ceil(MIN_RESERVATION_VCPUS / vcpu));
+}
+
+// `AwsCapacityReservationService.isValidCapacityBlockDurationDays`: AWS sells a capacity block
+// in 1-day steps up to 14 days, and in 7-day steps above that, up to 182.
+export function isValidMlBlockDurationDays (days) {
+  const value = Number(days);
+  if (!Number.isInteger(value) || value < 1) {
+    return false;
+  }
+  if (value <= ML_BLOCK_ONE_DAY_STEP_MAX_DAYS) {
+    return true;
+  }
+  return value <= ML_BLOCK_MAX_DURATION_DAYS && value % ML_BLOCK_SEVEN_DAY_STEP_DAYS === 0;
+}
+
+// The nearest valid duration below and above `days`, either `undefined` where none exists.
+// `ceil - 1` and `floor + 1` so a fraction keeps the whole days either side of it: 2.5 gives 2
+// and 3.
+export function getMlBlockDurationSuggestions (days) {
+  const value = Number(days);
+  if (!Number.isFinite(value)) {
+    return {previous: undefined, next: undefined};
+  }
+  let previous;
+  for (
+    let candidate = Math.min(Math.ceil(value) - 1, ML_BLOCK_MAX_DURATION_DAYS);
+    candidate >= 1;
+    candidate -= 1
+  ) {
+    if (isValidMlBlockDurationDays(candidate)) {
+      previous = candidate;
+      break;
+    }
+  }
+  let next;
+  for (
+    let candidate = Math.max(Math.floor(value) + 1, 1);
+    candidate <= ML_BLOCK_MAX_DURATION_DAYS;
+    candidate += 1
+  ) {
+    if (isValidMlBlockDurationDays(candidate)) {
+      next = candidate;
+      break;
+    }
+  }
+  return {previous, next};
+}
+
+// The one message for every non-conforming positive integer; a blank or fractional value
+// keeps the shared "positive"/"whole number" message instead.
+export function getMlBlockDurationError (days) {
+  return `Duration must be 1 to ${ML_BLOCK_ONE_DAY_STEP_MAX_DAYS} days, or a ` +
+    `${ML_BLOCK_SEVEN_DAY_STEP_DAYS}-day step up to ${ML_BLOCK_MAX_DURATION_DAYS} days.`;
+}
+
+// Shared by the future-dated and ML Block rules, which differ only in these options.
+function getCommitmentWindowErrors (values, {minDurationDays, leadTime, endUsed = true} = {}) {
+  const {mode, commitmentStart, commitmentEnd, commitmentDurationDays} = values;
   // Checked on the true instants the payload carries, as the backend re-checks them
   // against `DateUtils.nowUTC()`.
   const start = getCommitmentDayStart(commitmentStart);
@@ -232,25 +417,25 @@ function getCommitmentWindowErrors (values, minDurationDays, leadTime, endRequir
     commitmentStartError = 'Search from date is required';
   } else if (!start.isAfter(now)) {
     commitmentStartError = 'Search from date should be in the future';
-  } else if (leadTime) {
-    // Matches the backend's `ChronoUnit.DAYS.between`: floor of the fractional diff, not
-    // `diff(now, 'days')`, which truncates toward zero.
-    const leadDays = Math.floor(start.diff(now, 'days', true));
-    if (leadDays < leadTime.min || leadDays > leadTime.max) {
-      // `leadDays` floors against a start pinned to 00:00, so the calendar boundary a user
-      // hits is one day later than `leadTime`'s own min/max.
-      commitmentStartError = 'Search from date should be between ' +
-        `${leadTime.min + 1} and ${leadTime.max + 1} days from now`;
+  } else if (mode === MODE_ML_BLOCK) {
+    if (!isCommitmentStartDayAllowed(commitmentStart, mode)) {
+      commitmentStartError = 'Search from date should be within ' +
+        `${MAX_ML_BLOCK_START_LEAD_WEEKS} weeks from now`;
     }
+  } else if (leadTime && !isCommitmentStartDayAllowed(commitmentStart, mode)) {
+    // The calendar boundary a user hits is one day later than `leadTime`'s own min/max:
+    // `isCommitmentStartDayAllowed` floors the lead time against a start pinned to 00:00.
+    commitmentStartError = 'Search from date should be between ' +
+      `${leadTime.min + 1} and ${leadTime.max + 1} days from now`;
   }
-  if (!commitmentEnd) {
-    if (endRequired) {
+  if (endUsed) {
+    if (!commitmentEnd) {
       commitmentEndError = 'Search until date is required';
+    } else if (!end.isValid()) {
+      commitmentEndError = 'Search until date is required';
+    } else if (start.isValid() && !isCommitmentEndDayAllowed(commitmentEnd, commitmentStart)) {
+      commitmentEndError = 'Search until date should be after the search from date';
     }
-  } else if (!end.isValid()) {
-    commitmentEndError = 'Search until date is required';
-  } else if (start.isValid() && !end.isAfter(start)) {
-    commitmentEndError = 'Search until date should be after the search from date';
   }
   if (
     commitmentDurationDays === undefined ||
@@ -262,10 +447,15 @@ function getCommitmentWindowErrors (values, minDurationDays, leadTime, endRequir
     commitmentDurationError = 'Duration should be a positive number of days';
   } else if (!Number.isInteger(Number(commitmentDurationDays))) {
     commitmentDurationError = 'Duration should be a whole number of days';
+  } else if (mode === MODE_ML_BLOCK) {
+    if (!isValidMlBlockDurationDays(commitmentDurationDays)) {
+      commitmentDurationError = getMlBlockDurationError(commitmentDurationDays);
+    }
   } else if (Number(commitmentDurationDays) < minDurationDays) {
     commitmentDurationError = 'Duration should be at least ' +
       `${minDurationDays} day${minDurationDays === 1 ? '' : 's'}`;
   } else if (
+    endUsed &&
     start.isValid() &&
     end.isValid() &&
     end.isAfter(start) &&
@@ -286,6 +476,10 @@ export function getValidationErrors (values) {
     name,
     region,
     filters,
+    amiConfiguration,
+    initialAmiConfiguration,
+    launchConfig,
+    initialLaunchConfig,
     autoscaled,
     minSize,
     maxSize,
@@ -294,8 +488,13 @@ export function getValidationErrors (values) {
     scaleStep,
     labels = [],
     mode,
+    poolType,
     mlBlockCandidates,
-    isExistingReservation
+    mlBlockCandidatesMaxCount = Infinity,
+    isExistingReservation,
+    allowedInstanceTypes,
+    allowedToolInstanceTypes,
+    allowedInstanceTypesPending
   } = values;
   let diskError,
     instanceTypeError,
@@ -316,6 +515,14 @@ export function getValidationErrors (values) {
     commitmentDurationError,
     mlBlockCandidatesError,
     mlBlockOfferingError;
+  const amiConfigurationError = parseJsonObject(amiConfiguration).error ||
+    removedConfigurationError(amiConfiguration, initialAmiConfiguration);
+  // The field is shown for a shareable pool alone, so any other type must carry no error on
+  // it: nothing on screen would explain why SAVE is refused.
+  const launchConfigError = poolType === POOL_TYPE_SHAREABLE
+    ? parseJsonObject(launchConfig).error ||
+      removedConfigurationError(launchConfig, initialLaunchConfig)
+    : undefined;
   if (
     Number.isNaN(Number(disk)) ||
     Number(disk) < DISK_MIN_SIZE ||
@@ -412,16 +619,19 @@ export function getValidationErrors (values) {
       countError = `Count should be a positive value or zero (pool is disabled)`;
     }
   }
-  // Pre-validates `NodePoolValidator`'s window rules. Its min-vCPU and allowed-family rules
-  // are left to the backend - they need lookups this form does not have.
+  // Pre-validates `NodePoolValidator`'s window and vCPU-floor rules. Its allowed-family rule
+  // is left to the backend - it needs a lookup this form does not have.
   if (mode === MODE_FUTURE_DATED) {
     // This endpoint cannot change an existing reservation's window, so SAVE must not be
     // blocked by fields the form leaves empty (the duration GET never echoes).
     if (!isExistingReservation) {
       ({commitmentStartError, commitmentEndError, commitmentDurationError} =
-        getCommitmentWindowErrors(values, MIN_COMMITMENT_DURATION_DAYS, {
-          min: MIN_RESERVATION_LEAD_DAYS,
-          max: MAX_RESERVATION_LEAD_DAYS
+        getCommitmentWindowErrors(values, {
+          minDurationDays: MIN_COMMITMENT_DURATION_DAYS,
+          leadTime: {
+            min: MIN_RESERVATION_LEAD_DAYS,
+            max: MAX_RESERVATION_LEAD_DAYS
+          }
         }));
     }
     // The backend stores a reservation pool with count 0 until activated, so an existing
@@ -430,16 +640,50 @@ export function getValidationErrors (values) {
         Number(count) < RESERVATION_COUNT_MIN_SIZE)) {
       countError = 'Count should be at least 1 for a Future dated pool';
     }
+    // Only once a type is picked: with none chosen there is no vCPU to floor against, and the
+    // plain `instanceType` error above already explains the refusal. `countError` wins where it
+    // is already set - an empty count has no vCPU total to report.
+    if (!isExistingReservation && instanceType && !countError) {
+      const entry = findAllowedInstanceType(instanceType, allowedInstanceTypes);
+      const vcpu = entry ? Number(entry.vcpu) : NaN;
+      if (entry && Number.isFinite(vcpu) && vcpu > 0) {
+        const minNodeCount = getReservationMinNodeCount(instanceType, allowedInstanceTypes);
+        const countValue = Number(count);
+        if (Number.isFinite(countValue) && countValue < minNodeCount) {
+          countError = `${countValue} node${countValue === 1 ? '' : 's'} of ` +
+            `${instanceType} (${vcpu} vCPU) reserve ${countValue * vcpu} vCPU; at least ` +
+            `${MIN_RESERVATION_VCPUS} are required. Minimum node count is ${minNodeCount}.`;
+        }
+      }
+    }
   }
   // Nothing about a purchased block is editable.
   if (mode === MODE_ML_BLOCK && !isExistingReservation) {
     ({commitmentStartError, commitmentEndError, commitmentDurationError} =
-      getCommitmentWindowErrors(values, MIN_ML_BLOCK_DURATION_DAYS, undefined, false));
+      getCommitmentWindowErrors(values, {
+        minDurationDays: MIN_ML_BLOCK_DURATION_DAYS,
+        endUsed: false
+      }));
     const candidates = mlBlockCandidates || [];
     const hasIncompleteTypedRow = candidates.some(c =>
       (c.instanceType || '').trim() && !isCompleteMlBlockCandidate(c)
     );
-    if (hasIncompleteTypedRow) {
+    // Checked only against a loaded list, so a row is not flagged while it is on its way.
+    const notAllowed = allowedInstanceTypesPending || !allowedToolInstanceTypes
+      ? undefined
+      : candidates.find(c =>
+        (c.instanceType || '').trim() &&
+        !isMlBlockInstanceTypeAllowed(c.instanceType, allowedToolInstanceTypes)
+      );
+    if (candidates.length > mlBlockCandidatesMaxCount) {
+      mlBlockCandidatesError = `Specify at most ${mlBlockCandidatesMaxCount} instance ` +
+        `type${mlBlockCandidatesMaxCount === 1 ? '' : 's'}`;
+    } else if (candidates.some(c => Number(c.instanceCount) > ML_BLOCK_MAX_INSTANCE_COUNT)) {
+      mlBlockCandidatesError = 'A capacity block holds at most ' +
+        `${ML_BLOCK_MAX_INSTANCE_COUNT} nodes`;
+    } else if (notAllowed) {
+      mlBlockCandidatesError = `Instance type ${notAllowed.instanceType} is not allowed`;
+    } else if (hasIncompleteTypedRow) {
       mlBlockCandidatesError = 'Specify the nodes count for every instance type';
     } else if (getCompleteMlBlockCandidates(candidates).length === 0) {
       mlBlockCandidatesError = 'Add at least one instance type';
@@ -460,6 +704,8 @@ export function getValidationErrors (values) {
     labelsError = 'There are duplicate node labels';
   }
   const valid = !diskError &&
+    !amiConfigurationError &&
+    !launchConfigError &&
     !instanceTypeError &&
     !dockerImagesError &&
     !scheduleError &&
@@ -482,6 +728,8 @@ export function getValidationErrors (values) {
     valid,
     errors: {
       disk: diskError,
+      amiConfiguration: amiConfigurationError,
+      launchConfig: launchConfigError,
       instanceType: instanceTypeError,
       dockerImages: dockerImagesError,
       schedule: scheduleError,
@@ -506,6 +754,8 @@ export function getValidationErrors (values) {
 
 export function isModified (values) {
   const {
+    poolType,
+    initialPoolType,
     disk,
     initialDisk,
     instanceType,
@@ -518,8 +768,10 @@ export function isModified (values) {
     initialCount,
     spot,
     initialSpot,
-    instanceImage,
-    initialInstanceImage,
+    amiConfiguration,
+    initialAmiConfiguration,
+    launchConfig,
+    initialLaunchConfig,
     name,
     initialName,
     region,
@@ -539,7 +791,8 @@ export function isModified (values) {
     scaleStep,
     initialScaleStep
   } = values;
-  return Number(disk) !== Number(initialDisk) ||
+  return poolType !== initialPoolType ||
+    Number(disk) !== Number(initialDisk) ||
     Number(count) !== Number(initialCount) ||
     instanceType !== initialInstanceType ||
     !arraysAreEqual(
@@ -548,7 +801,8 @@ export function isModified (values) {
     ) ||
     !compareSchedulesArray(schedule, initialSchedule) ||
     spot !== initialSpot ||
-    instanceImage !== initialInstanceImage ||
+    amiConfiguration !== initialAmiConfiguration ||
+    launchConfig !== initialLaunchConfig ||
     name !== initialName ||
     region !== initialRegion ||
     !filtersAreEqual(filters, initialFilters) ||
@@ -560,8 +814,8 @@ export function isModified (values) {
     (autoscaled && Number(scaleStep) !== Number(initialScaleStep));
 }
 
-// `instancePlatform`/`originId` are deliberately omitted - the backend defaults
-// `instancePlatform` to `Linux/UNIX`.
+// The form's duration is whole days and the backend's `commitmentDuration` is seconds, so this
+// is the single conversion point. `instancePlatform` is omitted: it defaults to `Linux/UNIX`.
 export function buildCapacityReservationRequest (values) {
   const {mode} = values;
   if (mode === MODE_ML_BLOCK) {
@@ -601,7 +855,10 @@ export function buildPoolPayload (values) {
     name,
     spot: priceType,
     region: regionId,
-    instanceImage,
+    amiConfiguration,
+    initialAmiConfiguration,
+    launchConfig,
+    initialLaunchConfig,
     filters,
     autoscaled,
     minSize,
@@ -621,7 +878,6 @@ export function buildPoolPayload (values) {
     name,
     priceType,
     regionId,
-    instanceImage,
     filter: filters,
     autoscaled,
     minSize: autoscaled ? minSize : undefined,
@@ -637,12 +893,26 @@ export function buildPoolPayload (values) {
       }
     }), {})
   };
-  // The backend reads `poolType` on create only (its UPDATE omits the column), so sending it
-  // unconditionally cannot overwrite an existing pool's type.
+  // Only a changed field is sent: sending an untouched one would make
+  // `validateReservationPoolUpdate` refuse a reservation pool the form merely displays.
+  const ami = amiConfiguration !== initialAmiConfiguration
+    ? parseJsonObject(amiConfiguration).value
+    : undefined;
+  if (ami) {
+    payload.amiConfiguration = ami;
+  }
+  const launch = poolType === POOL_TYPE_SHAREABLE && launchConfig !== initialLaunchConfig
+    ? parseJsonObject(launchConfig).value
+    : undefined;
+  if (launch) {
+    payload.launchConfig = launch;
+  }
+  // The backend's UPDATE sets `pool_type`, so an edit that left this out would reset the
+  // pool's type to the VO's default.
   payload.poolType = poolType;
   if (mode === MODE_FUTURE_DATED || mode === MODE_ML_BLOCK) {
-    // `NodePoolManager.update()` never reads `capacityReservationRequest`, so it goes on
-    // create only.
+    // `NodePoolManager.update()` never reads `capacityReservationRequest`: the window is
+    // changed through a separate "extend" flow, so this is only ever sent on create.
     if (!isExistingReservation) {
       payload.capacityReservationRequest = buildCapacityReservationRequest(values);
     }
@@ -674,7 +944,8 @@ export function getCapacityReservationStatus (pool, reservation) {
     : RESERVATION_STATUS_PENDING;
 }
 
-// An unknown status must still read as something: `SOME_NEW_STATUS` -> "Some new status".
+// An older client against a newer backend meets statuses its presentation maps lack, so an
+// unknown one reads as its humanised enum value: `SOME_NEW_STATUS` -> "Some new status".
 export function humanizeReservationStatus (status) {
   const words = `${status}`.toLowerCase().split('_').filter(Boolean);
   if (!words.length) {
@@ -694,6 +965,7 @@ export function getReservationDisplayInstanceCount (reservation) {
 }
 
 // Backend `CapacityReservationService#onPoolDeletion`: deleting a pool gives up its reservation.
+// A terminal status has nothing left to give up, `REQUIRED_APPROVE` nothing committed yet.
 const RESERVATION_SAFE_TO_DELETE_STATUSES = [
   ...RESERVATION_TERMINAL_STATUSES,
   RESERVATION_STATUS_REQUIRED_APPROVE

@@ -18,6 +18,11 @@ while [[ $# -gt 0 ]]; do
         shift
         shift
         ;;
+        --instance-type)
+        _INSTANCE_TYPE="$2"
+        shift
+        shift
+        ;;
         --nvidia-driver-version)
         _NVIDIA_DRIVER_VERSION="$2"
         shift
@@ -75,7 +80,7 @@ _SSH_INTERFACE="${_SSH_INTERFACE:-session_manager}"
 
 if [ -z "$_REGION" ] || \
     [ -z "$_SUBNET_ID" ]; then
-    echo "Usage: build.sh --region us-east-1 --instance-profile SSM_Role --subnet-id subnet-xxxxxxx --type cpu [--source-ami ami-xxxxxxx] [--nvidia-driver-version VERSION] [--nvidia-driver-url-prefix URL] [--ssh-interface session_manager|private_ip] [--security-group-ids sg-xxxxxxx[,sg-yyyyyyy]] [--temporary-sg-source-cidrs CIDR[,CIDR]] [--ssh-keypair-name NAME --ssh-private-key-file PATH]"
+    echo "Usage: build.sh --region us-east-1 --instance-profile SSM_Role --subnet-id subnet-xxxxxxx --type cpu [--source-ami ami-xxxxxxx] [--instance-type TYPE] [--nvidia-driver-version VERSION] [--nvidia-driver-url-prefix URL] [--ssh-interface session_manager|private_ip] [--security-group-ids sg-xxxxxxx[,sg-yyyyyyy]] [--temporary-sg-source-cidrs CIDR[,CIDR]] [--ssh-keypair-name NAME --ssh-private-key-file PATH]"
     exit 1
 fi
 
@@ -103,6 +108,12 @@ else
     _types_list=($_TYPE)
 fi
 
+# A single instance type cannot suit both the cpu and the gpu builds
+if [ "$_INSTANCE_TYPE" ] && [ "${#_types_list[@]}" -gt 1 ]; then
+    echo "[ERROR] --instance-type requires a single --type, either \"cpu\" or \"gpu\""
+    exit 1
+fi
+
 # A failed build of one type does not stop the build of the next one, but the script exits non-zero at the end
 _failed_types=()
 for _type_to_build in ${_types_list[@]}; do
@@ -123,6 +134,12 @@ for _type_to_build in ${_types_list[@]}; do
     if [ "$_SOURCE_AMI" ]; then
         sed -i '/^source_ami[[:space:]]*=/d' $_config
         echo "source_ami = \"$_SOURCE_AMI\"" >> $_config
+    fi
+
+    # If not set - the instance type of "$TYPE/ami.pkrvars.hcl" is used
+    if [ "$_INSTANCE_TYPE" ]; then
+        sed -i '/^instance_type[[:space:]]*=/d' $_config
+        echo "instance_type = \"$_INSTANCE_TYPE\"" >> $_config
     fi
 
     # If not set - a temporary security group and a temporary key pair are created by packer

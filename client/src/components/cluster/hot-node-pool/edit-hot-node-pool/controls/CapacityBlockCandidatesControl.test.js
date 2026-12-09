@@ -15,7 +15,7 @@
  */
 
 import React from 'react';
-import {render, screen, within, click, change, keyDown, fn} from '@test';
+import {render, screen, within, click, change, focus, blur, keyDown, fn} from '@test';
 import CapacityBlockCandidatesControl from './CapacityBlockCandidatesControl';
 import {formatCapacityBlockInstanceType} from '../helpers';
 
@@ -71,6 +71,16 @@ test('a row renders its type and count', () => {
   expect(screen.getByRole('textbox')).toHaveValue('4');
 });
 
+test('the nodes-count input carries its own "Node count:" label', () => {
+  render(
+    <CapacityBlockCandidatesControl
+      candidates={[{id: 1, instanceType: 'p5.48xlarge', instanceCount: 4}]}
+      instanceTypes={instanceTypes}
+    />
+  );
+  expect(screen.getByText('Node count:')).toBeInTheDocument();
+});
+
 test('remove calls onRemove with the row id', async () => {
   const onRemove = fn();
   render(
@@ -101,6 +111,68 @@ test('changing the count calls onChange', async () => {
   expect(onChange).toHaveBeenLastCalledWith(3, 'instanceCount', 5);
 });
 
+test('a count above 64 is clamped to 64 when the input loses focus', async () => {
+  const onChange = fn();
+  render(
+    <CapacityBlockCandidatesControl
+      candidates={[{id: 3, instanceType: 'p5.48xlarge', instanceCount: 2}]}
+      instanceTypes={instanceTypes}
+      onChange={onChange}
+    />
+  );
+  const input = screen.getByRole('textbox');
+
+  await focus(input);
+  await change(input, '100');
+  await blur(input);
+
+  expect(onChange).toHaveBeenLastCalledWith(3, 'instanceCount', 64);
+});
+
+test('Add instance type is disabled once the rows reach maxCandidates', () => {
+  render(
+    <CapacityBlockCandidatesControl
+      candidates={[{id: 1, instanceType: 'p5.48xlarge', instanceCount: 2}]}
+      instanceTypes={instanceTypes}
+      maxCandidates={1}
+    />
+  );
+  expect(screen.getByRole('button', {name: 'Add instance type'})).toBeDisabled();
+});
+
+test('Add instance type stays enabled below maxCandidates', () => {
+  render(
+    <CapacityBlockCandidatesControl
+      candidates={[{id: 1, instanceType: 'p5.48xlarge', instanceCount: 2}]}
+      instanceTypes={instanceTypes}
+      maxCandidates={2}
+    />
+  );
+  expect(screen.getByRole('button', {name: 'Add instance type'})).not.toBeDisabled();
+});
+
+test('noAllowedInstanceTypes shows a warning and disables Add instance type', () => {
+  render(
+    <CapacityBlockCandidatesControl candidates={[]} instanceTypes={[]} noAllowedInstanceTypes />
+  );
+  expect(screen.getByText('No capacity block instance type in this region is allowed for you'))
+    .toBeInTheDocument();
+  expect(screen.getByRole('button', {name: 'Add instance type'})).toBeDisabled();
+});
+
+test('the no-allowed-types warning waits for a pending load', () => {
+  render(
+    <CapacityBlockCandidatesControl
+      candidates={[]}
+      instanceTypes={[]}
+      noAllowedInstanceTypes
+      instanceTypesPending
+    />
+  );
+  expect(screen.queryByText('No capacity block instance type in this region is allowed for you'))
+    .not.toBeInTheDocument();
+});
+
 test('a type held by one row is absent from another row\'s options', async () => {
   render(
     <CapacityBlockCandidatesControl
@@ -120,11 +192,34 @@ test('a type held by one row is absent from another row\'s options', async () =>
   expect(screen.getByText(formatCapacityBlockInstanceType(p4d))).toBeInTheDocument();
 });
 
-test('the type options are sorted by name, whatever order the catalogue arrives in', async () => {
+test('the type options are sorted by name, whatever order the catalogue arrives in',
+  async () => {
+    render(
+      <CapacityBlockCandidatesControl
+        candidates={[{id: 1, instanceType: undefined, instanceCount: undefined}]}
+        instanceTypes={instanceTypes}
+      />
+    );
+
+    await click(screen.getByRole('combobox'));
+
+    const options = screen.getAllByRole('menuitem').map(option => option.textContent);
+    expect(options).toEqual([
+      formatCapacityBlockInstanceType(p4d),
+      formatCapacityBlockInstanceType(p5)
+    ]);
+  });
+
+test('the sort keeps a family together rather than splitting it on vCPU', async () => {
+  // p5, p5e and p5en tie on vCPU in the real catalogue, and trn1 sits between p4de and them
+  // if cores decide the order.
+  const p4de = {instanceType: 'p4de.24xlarge', vCPU: 96};
+  const p5e = {instanceType: 'p5e.48xlarge', vCPU: 192};
+  const trn1 = {instanceType: 'trn1.32xlarge', vCPU: 128};
   render(
     <CapacityBlockCandidatesControl
       candidates={[{id: 1, instanceType: undefined, instanceCount: undefined}]}
-      instanceTypes={instanceTypes}
+      instanceTypes={[trn1, p5e, p4de, p5]}
     />
   );
 
@@ -132,8 +227,29 @@ test('the type options are sorted by name, whatever order the catalogue arrives 
 
   const options = screen.getAllByRole('menuitem').map(option => option.textContent);
   expect(options).toEqual([
-    formatCapacityBlockInstanceType(p4d),
-    formatCapacityBlockInstanceType(p5)
+    formatCapacityBlockInstanceType(p4de),
+    formatCapacityBlockInstanceType(p5),
+    formatCapacityBlockInstanceType(p5e),
+    formatCapacityBlockInstanceType(trn1)
+  ]);
+});
+
+test('a size is ordered as a number, so 2xlarge precedes 12xlarge', async () => {
+  const small = {instanceType: 'p5.2xlarge', vCPU: 8};
+  const medium = {instanceType: 'p5.12xlarge', vCPU: 48};
+  render(
+    <CapacityBlockCandidatesControl
+      candidates={[{id: 1, instanceType: undefined, instanceCount: undefined}]}
+      instanceTypes={[medium, small]}
+    />
+  );
+
+  await click(screen.getByRole('combobox'));
+
+  const options = screen.getAllByRole('menuitem').map(option => option.textContent);
+  expect(options).toEqual([
+    formatCapacityBlockInstanceType(small),
+    formatCapacityBlockInstanceType(medium)
   ]);
 });
 
