@@ -1938,3 +1938,10 @@ Now:
 
 The versions of a tool are read from its docker registry. Previously, if the registry had no image of the tool any longer, e.g. it was deleted from the registry directly, the registry answered `404 Not Found`, and the API failed the request with "Failed to connect to docker registry". So the **Versions** tab of the tool showed this error, `pipe view-tools` showed the tool with an error in place of its versions, and the scheduled security scan marked the tool as failed at each run. The tool itself, its description, settings and permissions, still loaded. If the registry still had the repository of the tool, but no tags in it, e.g. after the last version of the tool was deleted via the API, the page of the tool did not open at all: it failed with `Cannot read properties of undefined (reading 'forEach')`.  
 Now, such a tool has no versions in both cases: the **Versions** tab is empty, and the scheduled scan skips the tool. Other errors of the registry, e.g. when it cannot be reached or denies the access, still fail the request.
+
+Where a version of such a tool is chosen, it is reported as having no versions:
+
+- the Docker image selector of a launch form shows **No versions** for the tool, in place of an empty list of versions
+- the launch of a versioned storage shows "No versions found" for the tool. Previously, it showed `Cannot read properties of undefined (reading 'length')`. If the versions could not be loaded, it showed nothing at all, and now it shows the error
+- `pipe view-tools` prints `No versions found.`
+- `pipe run` warns that the Docker image has no versions in its registry, and continues the launch
