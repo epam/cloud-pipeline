@@ -810,7 +810,8 @@ export default class PermissionsForm extends React.Component {
       originalOwner,
       fetchedUsers = []
     } = this.state;
-    if (!pending && !error && originalOwner && this.props.showOwner) {
+    // Not hidden while `pending`: an APPLY in flight would otherwise collapse the row.
+    if (!error && originalOwner && this.props.showOwner) {
       const isAdminOrOwner = this.props.editOwnerAvailable ||
         this.isAdmin() ||
         originalOwner === this.props.authenticatedUserInfo.value.userName;
@@ -829,6 +830,7 @@ export default class PermissionsForm extends React.Component {
           >
             <span style={{marginRight: 5}}>Owner: </span>
             <AutoComplete
+              disabled={pending}
               size="small"
               style={{flex: 1}}
               placeholder="Change owner"
