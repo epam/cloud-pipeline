@@ -59,6 +59,27 @@ class Localization {
     }
     return key;
   };
+
+  /**
+   * Returns a customized value for the key as is (no case transformations applied,
+   * e.g. to keep product / brand names), or the default value if there is no customization.
+   * `{name}` placeholders of the resulting string are replaced with the `parameters` values.
+   * @param {string} key
+   * @param {string} defaultValue
+   * @param {Object<string, *>} [parameters]
+   * @returns {string}
+   */
+  localizedTemplate = (key, defaultValue, parameters = {}) => {
+    const dictionaryElement = this.getDictionaryElement(key);
+    const template = dictionaryElement && dictionaryElement.value
+      ? dictionaryElement.value
+      : defaultValue;
+    return Object.entries(parameters || {})
+      .reduce(
+        (result, [name, value]) => result.split(`{${name}}`).join(`${value}`),
+        template || ''
+      );
+  };
 }
 
 const localizedComponent = (...opts) => inject('localization')(...opts);

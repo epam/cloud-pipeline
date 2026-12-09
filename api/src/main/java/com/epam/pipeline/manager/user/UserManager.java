@@ -434,7 +434,7 @@ public class UserManager implements SecuredEntityManager {
         Set<String> authorities = currentUser.getAuthorities();
         return settings.stream()
             .map(entry -> {
-                Map<String, String> userSettings = entry.getUserSettings().entrySet().stream()
+                Map<String, String> userSettings = MapUtils.emptyIfNull(entry.getUserSettings()).entrySet().stream()
                     .filter(authEntry -> authorities.contains(authEntry.getKey()))
                     .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
                 // if no setting found or settings are ambiguous (more than one are present)

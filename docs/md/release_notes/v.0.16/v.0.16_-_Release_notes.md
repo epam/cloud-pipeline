@@ -70,6 +70,7 @@
 - [Kubelet metrics collector in place of heapster](#kubelet-metrics-collector-in-place-of-heapster)
 - [Cloud Data application update and Cloud Data CLI](#cloud-data-application-update-and-cloud-data-cli)
 - [Deployment autoscaler for a deployment in any namespace](#deployment-autoscaler-for-a-deployment-in-any-namespace)
+- [Configurable wording of the storage "file system access"](#configurable-wording-of-the-storage-file-system-access)
 
 ***
 
@@ -1264,6 +1265,16 @@ In the current version:
 - the autoscaler image is based on Rocky Linux 9.8 with Python 3.12, as the other platform services, instead of Alpine Linux 3.13 with Python 3.8. It uses `pykube-ng` in place of `pykube`, which is no longer maintained, and the current `boto3`
 
 See `deploy/contents/k8s/cp-deployment-autoscaler/README.md` for the settings and an example of a deployment in its own namespace.
+
+## Configurable wording of the storage "file system access"
+
+[#5084](https://github.com/epam/cloud-pipeline/issues/5084)
+
+The **Attributes** panel of an object storage shows whether its "file system access" is enabled, e.g. "File system access enabled till 1 Jan 2027, 00:00". Some users read the date as the date the storage will be removed.
+
+In the current version, an administrator can change these labels with the **`ui.controls.settings`** System Preference, for all users or for a user, a role or a group - e.g. to "Data accessible through Cloud Data till {date}". The new keys are `dav.access.request`, `dav.access.disabled`, `dav.access.enabled`, `dav.access.enabled.till`, `dav.access.enabling` and `dav.access.disabling`. Their values are shown as written, keeping the letter case, and `{date}` is replaced with the date and time the access ends. Without these keys, the labels stay as before.  
+Also, an entry of **`ui.controls.settings`** without `userSettings` no longer breaks the loading of all the GUI wordings, so a wording can be set for all users with `key` and `defaultValue` only.  
+For details see [Customize the GUI wording](../../manual/12_Manage_Settings/12.10._Manage_system-level_settings.md#customize-the-gui-wording).
 
 ***
 

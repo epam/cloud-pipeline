@@ -33,9 +33,11 @@ import com.epam.pipeline.entity.pipeline.Folder;
 import com.epam.pipeline.entity.preference.Preference;
 import com.epam.pipeline.entity.region.AbstractCloudRegion;
 import com.epam.pipeline.entity.region.CloudProvider;
+import com.epam.pipeline.entity.user.CustomControl;
 import com.epam.pipeline.entity.user.GroupStatus;
 import com.epam.pipeline.entity.user.PipelineUser;
 import com.epam.pipeline.entity.user.Role;
+import com.epam.pipeline.entity.utils.ControlEntry;
 import com.epam.pipeline.entity.utils.DateUtils;
 import com.epam.pipeline.manager.ObjectCreatorUtils;
 import com.epam.pipeline.manager.datastorage.DataStorageManager;
@@ -51,6 +53,7 @@ import com.epam.pipeline.manager.pipeline.ToolGroupManager;
 import com.epam.pipeline.manager.preference.PreferenceManager;
 import com.epam.pipeline.manager.preference.SystemPreferences;
 import com.epam.pipeline.manager.region.CloudRegionManager;
+import com.epam.pipeline.manager.security.AuthManager;
 import com.epam.pipeline.manager.security.GrantPermissionManager;
 import com.epam.pipeline.security.acl.JdbcMutableAclServiceImpl;
 import com.epam.pipeline.util.TestUtils;
@@ -61,12 +64,14 @@ import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.mock.mockito.SpyBean;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -101,6 +106,9 @@ public class UserManagerTest extends AbstractSpringTest {
     private static final String REGION_CODE = "eu-central-1";
     private static final String REGION_NAME = "aws_region";
     private static final String PARENT_FOLDER_NAME = "parentFolder";
+    private static final String CONTROL_KEY = "dav.access.enabled.till";
+    private static final String CONTROL_DEFAULT_VALUE = "Data accessible through App till {date}";
+    private static final String CONTROL_GROUP_VALUE = "Group wording till {date}";
     private static final String STORAGE_TEMPLATE = "{ \n"
                                            + "    \"datastorage\": {\n"
                                            + "        \"parentFolderId\": <folder_id>,\n"
@@ -133,6 +141,9 @@ public class UserManagerTest extends AbstractSpringTest {
 
     @Autowired
     private GrantPermissionManager grantPermissionManager;
+
+    @Autowired
+    private AuthManager authManager;
 
     @MockBean
     private DockerClientFactory dockerClientFactory;
@@ -459,6 +470,28 @@ public class UserManagerTest extends AbstractSpringTest {
         assertTrue(CollectionUtils.isEmpty(folderManager.loadAllProjects().getChildFolders()));
     }
 
+    @Test
+    public void getUserControlsShouldReturnDefaultValueForEntryWithoutUserSettings() {
+        final List<CustomControl> controls = getUserControls(controlEntry(null));
+        assertEquals(Collections.singletonList(new CustomControl(CONTROL_KEY, CONTROL_DEFAULT_VALUE)), controls);
+    }
+
+    @Test
+    public void getUserControlsShouldReturnValueOfUserGroup() {
+        final List<CustomControl> controls = getUserControls(
+                controlEntry(Collections.singletonMap(TEST_GROUP_NAME_1, CONTROL_GROUP_VALUE)));
+        assertEquals(Collections.singletonList(new CustomControl(CONTROL_KEY, CONTROL_GROUP_VALUE)), controls);
+    }
+
+    @Test
+    public void getUserControlsShouldReturnDefaultValueIfSeveralUserSettingsMatch() {
+        final Map<String, String> userSettings = new HashMap<>();
+        userSettings.put(TEST_GROUP_NAME_1, CONTROL_GROUP_VALUE);
+        userSettings.put(ROLE_USER, CONTROL_GROUP_VALUE);
+        final List<CustomControl> controls = getUserControls(controlEntry(userSettings));
+        assertEquals(Collections.singletonList(new CustomControl(CONTROL_KEY, CONTROL_DEFAULT_VALUE)), controls);
+    }
+
     private void prepareContextForDefaultUserStorage() {
         Mockito.when(preferenceManager.getPreference(SystemPreferences.DEFAULT_USER_DATA_STORAGE_ENABLED))
             .thenReturn(true);
@@ -532,6 +565,28 @@ public class UserManagerTest extends AbstractSpringTest {
                 DEFAULT_USER_GROUPS,
                 DEFAULT_USER_ATTRIBUTE,
                 ds.getEntity().getId());
+    }
+
+    private List<CustomControl> getUserControls(final ControlEntry entry) {
+        doReturn(Collections.singletonList(entry))
+                .when(preferenceManager).getPreference(SystemPreferences.UI_CONTROLS_SETTINGS);
+        final PipelineUser user = new PipelineUser(TEST_USER);
+        user.setRoles(Collections.singletonList(new Role(ROLE_USER)));
+        user.setGroups(DEFAULT_USER_GROUPS);
+        authManager.setCurrentUser(user);
+        try {
+            return userManager.getUserControls();
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private ControlEntry controlEntry(final Map<String, String> userSettings) {
+        final ControlEntry entry = new ControlEntry();
+        entry.setKey(CONTROL_KEY);
+        entry.setDefaultValue(CONTROL_DEFAULT_VALUE);
+        entry.setUserSettings(userSettings);
+        return entry;
     }
 
     private AbstractCloudRegion createAwsRegion(final String regionName, final String regionCode) {
