@@ -163,14 +163,35 @@ function proc_monitor_pkg_os_and_ext() {
     esac
 }
 
+# Overridable the same way launch.sh's own per-tool distribution vars are (CP_CONDA_DISTRO_URL,
+# CP_PYTHON3_DISTRO_URL, ...): defaults to AWS's own bucket, but a deployment with restricted internet
+# access can mirror the agent packages (keeping AWS's own <pkg_os>/amd64/latest/amazon-cloudwatch-
+# agent.<pkg_ext> layout under the mirror) and point this at it instead - e.g. at
+# "${GLOBAL_DISTRIBUTION_URL}tools/amazon-cloudwatch-agent", if that's where they choose to host it.
+PROC_MONITOR_AWS_AGENT_URL="https://amazoncloudwatch-agent.s3.amazonaws.com"
+CP_PROC_MONITOR_AGENT_URL="${CP_PROC_MONITOR_AGENT_URL:-$PROC_MONITOR_AWS_AGENT_URL}"
+
+# Tries CP_PROC_MONITOR_AGENT_URL first, then falls back to AWS's own bucket if that is a different
+# URL (no point trying the same URL twice when CP_PROC_MONITOR_AGENT_URL is left at its default) - a
+# custom mirror being temporarily stale or unreachable shouldn't be the only thing standing between a
+# run and the agent, when the official source is also reachable.
+function proc_monitor_download_agent_package() {
+    local pkg_os="$1" pkg_ext="$2" pkg_path="$3"
+    local url
+    for url in "$CP_PROC_MONITOR_AGENT_URL" "$PROC_MONITOR_AWS_AGENT_URL"; do
+        curl -fsSL -o "$pkg_path" "$url/$pkg_os/amd64/latest/amazon-cloudwatch-agent.$pkg_ext" && return 0
+        [ "$CP_PROC_MONITOR_AGENT_URL" == "$PROC_MONITOR_AWS_AGENT_URL" ] && break
+    done
+    return 1
+}
+
 function proc_monitor_install_agent() {
     command -v curl >/dev/null 2>&1 || return 1
     local pkg_os pkg_ext
     read -r pkg_os pkg_ext < <(proc_monitor_pkg_os_and_ext) || return 1
-    local pkg_url="https://amazoncloudwatch-agent.s3.amazonaws.com/$pkg_os/amd64/latest/amazon-cloudwatch-agent.$pkg_ext"
     local pkg_path
     pkg_path="$(mktemp --suffix=".$pkg_ext")" || return 1
-    curl -fsSL -o "$pkg_path" "$pkg_url" || return 1
+    proc_monitor_download_agent_package "$pkg_os" "$pkg_ext" "$pkg_path" || return 1
     if [ "$pkg_ext" == deb ]; then
         dpkg-deb -x "$pkg_path" / || return 1
     else

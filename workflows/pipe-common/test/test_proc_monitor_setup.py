@@ -45,6 +45,19 @@ TRANSLATOR_STUB = '#!/bin/bash\necho "config-translator $*" >> "$STUB_LOG"\n'
 # the binaries anyway, or by the one test that wants curl to fail
 CURL_OK_STUB = '#!/bin/bash\nexit 0\n'
 CURL_FAIL_STUB = '#!/bin/bash\nexit 1\n'
+CURL_FAIL_LOG_STUB = '#!/bin/bash\necho "curl $*" >> "$STUB_LOG"\nexit 1\n'
+CURL_LOG_STUB = '#!/bin/bash\necho "curl $*" >> "$STUB_LOG"\nexit 0\n'
+# Logs every call, but fails for a URL naming the custom mirror and succeeds for anything else -
+# simulates a stale/unreachable custom CP_PROC_MONITOR_AGENT_URL with AWS's own bucket still reachable
+CURL_FAIL_CUSTOM_MIRROR_STUB = '''#!/bin/bash
+echo "curl $*" >> "$STUB_LOG"
+for arg in "$@"; do
+    case "$arg" in
+        *example.internal*) exit 1 ;;
+    esac
+done
+exit 0
+'''
 
 
 def _read(path):
@@ -101,6 +114,15 @@ class Run(object):
 
     def fail_curl(self):
         _stub(os.path.join(self.stub_bin, 'curl'), CURL_FAIL_STUB)
+
+    def fail_curl_logging_calls(self):
+        _stub(os.path.join(self.stub_bin, 'curl'), CURL_FAIL_LOG_STUB)
+
+    def log_curl(self):
+        _stub(os.path.join(self.stub_bin, 'curl'), CURL_LOG_STUB)
+
+    def fail_curl_for_custom_mirror_only(self):
+        _stub(os.path.join(self.stub_bin, 'curl'), CURL_FAIL_CUSTOM_MIRROR_STUB)
 
     def calls(self):
         return _read(self.log).splitlines() if os.path.exists(self.log) else []
@@ -305,9 +327,50 @@ def test_binary_already_present_is_not_reinstalled(run):
 def test_binary_missing_and_install_failing_skips_silently(run):
     run.write_aws_config(AWS_CONFIG_WITH_PROFILE)
     run.fail_curl()
-    stdout = run()
+    stdout = run(CP_OS_FAMILY='debian')
     assert 'could not be installed' in stdout
     _assert_nothing_happened(run)
+
+
+def test_unsupported_os_family_skips_silently(run):
+    run.write_aws_config(AWS_CONFIG_WITH_PROFILE)
+    stdout = run(CP_OS_FAMILY='suse')
+    assert 'could not be installed' in stdout
+    _assert_nothing_happened(run)
+
+
+def test_agent_distribution_url_can_be_overridden(run):
+    run.write_aws_config(AWS_CONFIG_WITH_PROFILE)
+    run.log_curl()
+    run(CP_OS_FAMILY='debian', CP_PROC_MONITOR_AGENT_URL='https://example.internal/mirror')
+    curl_call = next(call for call in run.calls() if call.startswith('curl '))
+    assert 'https://example.internal/mirror/debian/amd64/latest/amazon-cloudwatch-agent.deb' in curl_call
+
+
+def test_agent_distribution_url_defaults_to_aws(run):
+    run.write_aws_config(AWS_CONFIG_WITH_PROFILE)
+    run.log_curl()
+    run(CP_OS_FAMILY='rhel')
+    curl_call = next(call for call in run.calls() if call.startswith('curl '))
+    assert 'https://amazoncloudwatch-agent.s3.amazonaws.com/redhat/amd64/latest/amazon-cloudwatch-agent.rpm' in curl_call
+
+
+def test_falls_back_to_aws_when_the_custom_mirror_fails(run):
+    run.write_aws_config(AWS_CONFIG_WITH_PROFILE)
+    run.fail_curl_for_custom_mirror_only()
+    run(CP_OS_FAMILY='debian', CP_PROC_MONITOR_AGENT_URL='https://example.internal/mirror')
+    calls = [call for call in run.calls() if call.startswith('curl ')]
+    assert len(calls) == 2
+    assert 'https://example.internal/mirror/debian/amd64/latest/amazon-cloudwatch-agent.deb' in calls[0]
+    assert 'https://amazoncloudwatch-agent.s3.amazonaws.com/debian/amd64/latest/amazon-cloudwatch-agent.deb' in calls[1]
+
+
+def test_does_not_retry_aws_twice_when_the_default_url_fails(run):
+    run.write_aws_config(AWS_CONFIG_WITH_PROFILE)
+    run.fail_curl_logging_calls()
+    stdout = run(CP_OS_FAMILY='debian')
+    assert 'could not be installed' in stdout
+    assert len(run.calls()) == 1
 
 
 # --- 3.7 Start without systemd / credentials mechanism ---
