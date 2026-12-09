@@ -126,8 +126,9 @@ public class AsyncTaskManager {
         final AsyncTaskEntity source = find(parentId);
         Assert.isTrue(AsyncTaskStatus.RUNNING.equals(source.getStatus()), messageHelper.getMessage(
                 MessageConstants.ERROR_ASYNC_TASK_NOT_RUNNING, parentId, source.getStatus()));
-        final AsyncTaskParams params = source.getParams();
-        Assert.notNull(params, messageHelper.getMessage(MessageConstants.ERROR_ASYNC_TASK_PARAMS_REQUIRED));
+        final AsyncTaskParams sourceParams = source.getParams();
+        Assert.notNull(sourceParams, messageHelper.getMessage(MessageConstants.ERROR_ASYNC_TASK_PARAMS_REQUIRED));
+        final AsyncTaskParams params = sourceParams.copy();
         final int retryCount = source.getRetryCount() + 1;
         if (retryCount > maxRetries) {
             updateStatus(parentId, AsyncTaskStatus.FAILED, null, messageHelper.getMessage(
