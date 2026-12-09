@@ -124,12 +124,11 @@ class ToolOperations(object):
         click.echo()
         tags = Tool().load_tags(tool_model.id)
         if tags:
-            if len(tags) > 0:
-                echo_title('Versions:')
-                for tag in tags:
-                    click.echo(tag)
-            else:
-                click.echo('No versions found.')
+            echo_title('Versions:')
+            for tag in tags:
+                click.echo(tag)
+        else:
+            click.echo('No versions found.')
 
     @classmethod
     def view_version(cls, group, tool, version, registry=None):

@@ -473,7 +473,8 @@ class PipelineAPI:
         result = requests.get(url, headers=self.header, verify=False)
         if hasattr(result.json(), 'error') or result.json()['status'] != self.RESPONSE_STATUS_OK:
             raise RuntimeError('Failed to load tool versions {}. API response: {}'.format(tool_id, result.json()['message']))
-        return result.json()['payload']
+        # the API sends no payload for a tool without versions
+        return result.json().get('payload') or []
 
     def enable_tool(self, tool):
         url = self.normalize_url(str(self.api_url) + self.ENABLE_TOOL_URL)

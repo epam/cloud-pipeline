@@ -42,6 +42,39 @@ def test_view_version_shows_the_size_in_whole_megabytes(capsys):
     assert '5.0' not in size_rows[0]
 
 
+@contextmanager
+def _viewed_tool(tags):
+    tool = SimpleNamespace(id=1, image='library/tool', owner='owner', created='2026-12-09',
+                           short_description='description')
+    with patch.object(tool_operations.DockerRegistry, 'load_tree', return_value=[]), \
+            patch.object(ToolOperations, 'find_registry', return_value=SimpleNamespace()), \
+            patch.object(ToolOperations, 'find_tool_group', return_value=SimpleNamespace()), \
+            patch.object(ToolOperations, 'find_tool', return_value=tool), \
+            patch.object(tool_operations, 'Tool') as tool_api:
+        tool_api.return_value.load_tags.return_value = tags
+        yield
+
+
+def test_view_tool_lists_the_versions(capsys):
+    with _viewed_tool(['latest', '1.0']):
+        ToolOperations.view_tool('library', 'tool')
+
+    out = capsys.readouterr().out
+    assert 'Versions:' in out
+    assert '1.0' in out
+    assert 'No versions found.' not in out
+
+
+@pytest.mark.parametrize('tags', [[], None])
+def test_view_tool_reports_a_tool_without_versions(capsys, tags):
+    with _viewed_tool(tags):
+        ToolOperations.view_tool('library', 'tool')
+
+    out = capsys.readouterr().out
+    assert 'No versions found.' in out
+    assert 'Versions:' not in out
+
+
 def test_view_version_shows_the_digest(capsys):
     with _view_version_context(settings=[{'size': 1, 'digest': 'sha256:abc'}]):
         ToolOperations.view_version('library', 'tool', 'latest')

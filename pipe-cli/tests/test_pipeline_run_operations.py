@@ -77,11 +77,22 @@ class TestCheckDockerImageTag:
             PipelineRunOperations._check_docker_image_tag(IMAGE + ':latet', True)
         assert exc_info.value.code == 1
 
-    def test_empty_tags_are_not_checked(self, tool_mock):
+    def test_tool_without_versions_warns_and_continues(self, tool_mock, capsys):
         find_mock, tags_mock = self._mocks(tool_mock)
         find_mock.return_value = {'id': TOOL_ID}
         tags_mock.return_value = []
         PipelineRunOperations._check_docker_image_tag(IMAGE + ':latet', False)
+        _, err = capsys.readouterr()
+        assert 'has no versions' in err
+        assert IMAGE in err
+
+    def test_tool_without_versions_is_silent_in_quiet_mode(self, tool_mock, capsys):
+        find_mock, tags_mock = self._mocks(tool_mock)
+        find_mock.return_value = {'id': TOOL_ID}
+        tags_mock.return_value = []
+        PipelineRunOperations._check_docker_image_tag(IMAGE + ':latet', True)
+        _, err = capsys.readouterr()
+        assert err == ''
 
     def test_tool_without_id_is_not_checked(self, tool_mock):
         find_mock, tags_mock = self._mocks(tool_mock)
