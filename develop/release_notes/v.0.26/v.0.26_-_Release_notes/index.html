@@ -94,6 +94,8 @@
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#5049-search-the-index-preferences-have-no-defaults-and-the-azure-blob-files-are-not-found">#5049 Search: the index preferences have no defaults, and the Azure blob files are not found</a>
     </li>
+    <li class="toctree-l3"><a class="reference internal" href="#5054-disk-autoscaling-could-never-attach-a-disk-by-node-name-for-a-shareable-node-pool">#5054 Disk autoscaling could never attach a disk by node name for a shareable node pool</a>
+    </li>
     <li class="toctree-l3"><a class="reference internal" href="#packer-gpu-node-images-for-amazon-linux-2023-the-610-and-later-nvidia-drivers-fail-to-install">Packer GPU node images for Amazon Linux 2023: the 610 and later Nvidia drivers fail to install</a>
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#5067-search-an-entity-that-fails-to-load-eg-a-tool-whose-owner-was-deleted-is-never-indexed">#5067 Search: an entity that fails to load, e.g. a tool whose owner was deleted, is never indexed</a>
@@ -484,6 +486,7 @@
 <li><a href="#5049-search-the-index-preferences-have-no-defaults-and-the-azure-blob-files-are-not-found">#5049 Search: the index preferences have no defaults, and the Azure blob files are not found</a></li>
 <li><a href="#packer-gpu-node-images-for-amazon-linux-2023-the-610-and-later-nvidia-drivers-fail-to-install">Packer GPU node images for Amazon Linux 2023: the 610 and later Nvidia drivers fail to install</a></li>
 <li><a href="#5067-search-an-entity-that-fails-to-load-eg-a-tool-whose-owner-was-deleted-is-never-indexed">#5067 Search: an entity that fails to load, e.g. a tool whose owner was deleted, is never indexed</a></li>
+<li><a href="#5054-disk-autoscaling-could-never-attach-a-disk-by-node-name-for-a-shareable-node-pool">#5054 Disk autoscaling could never attach a disk by node name for a shareable node pool</a></li>
 </ul>
 </li>
 </ul>
@@ -599,6 +602,12 @@ Now:</p>
     &quot;PIPELINE_CODE&quot;: &quot;cp-pipeline-code*&quot;
 }
 </code></pre>
+<h3 id="5054-disk-autoscaling-could-never-attach-a-disk-by-node-name-for-a-shareable-node-pool">#5054 Disk autoscaling could never attach a disk by node name for a shareable node pool</h3>
+<p><a href="https://github.com/epam/cloud-pipeline/issues/5054">#5054</a></p>
+<p>The filesystem autoscaler (<code>fsautoscale.sh</code>) on a node shared by several runs needs to attach a new disk to the node itself, since there is no single run to attach it to. Previously, it decided this by checking the admin-maintained <strong><code>launch.reservation.parameters</code></strong> preference for a key matching the node's instance type - a mechanism that predates node pools becoming a first-class entity, and that the Capacity Reservation rework never populates, so the check could never reflect a <code>SHAREABLE_NODE</code> pool.
+Now, the node's pool id is recorded on it when it is provisioned, and the autoscaler asks the platform for that pool's current type each time it is about to attach a disk, rather than relying on the preference. Because the type is read fresh at that moment rather than decided once at startup, switching a pool between <strong>Standard</strong> and <strong>Shareable node</strong> takes effect on its nodes already running.
+This is wired up for AWS regions provisioned through <code>init_multicloud.sh</code>, <code>init_multicloud_v1.15.4.sh</code>, <code>init_multicloud_v1.15.4_al2023.sh</code> or <code>init_aws_native.sh</code> (EKS-native).
+See details in <a href="../../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools/#shareable-pool-runs-configuration">9.1. Hot node pools</a>.</p>
 <p><strong><code>search.elastic.index.common.prefix</code></strong> can be deleted.</p>
 <h3 id="packer-gpu-node-images-for-amazon-linux-2023-the-610-and-later-nvidia-drivers-fail-to-install">Packer GPU node images for Amazon Linux 2023: the 610 and later Nvidia drivers fail to install</h3>
 <p>Previously, the <code>gpu</code> image of the <code>deploy/infra/aws/packer</code> scripts always downloaded the <code>libnvidia-cfg</code> package of the Nvidia driver version, which <code>nvidia-persistenced</code> requires. Nvidia ships no such package for the 610 and later drivers, so the download failed, and with such a <code>nvidia_driver_version</code> (<code>--nvidia-driver-version</code>) no image was created.<br />
