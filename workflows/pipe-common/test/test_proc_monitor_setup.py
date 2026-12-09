@@ -261,6 +261,14 @@ def test_multiple_entries_and_explicit_kinds_are_all_translated(run):
     assert config['metrics']['namespace'] == 'CloudPipeline/Runs'
 
 
+def test_cloud_namespace_can_be_overridden(run):
+    run.write_aws_config(AWS_CONFIG_WITH_PROFILE)
+    run.install_binaries()
+    run(CP_PROC_MONITOR_CLOUD_NAMESPACE='Custom/Namespace')
+    config = json.loads(_read(run.config_fragment_path()))
+    assert config['metrics']['namespace'] == 'Custom/Namespace'
+
+
 def test_per_entry_collection_interval_is_honored(run):
     run.write_aws_config(AWS_CONFIG_WITH_PROFILE)
     run.install_binaries()
