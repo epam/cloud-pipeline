@@ -95,7 +95,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Cluster_nodes</b> (27 tests, 15 automated)</summary>
+<summary><b>Cluster_nodes</b> (30 tests, 15 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
@@ -126,6 +126,9 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**841_5_pool_usage_non_admin**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_5_pool_usage_non_admin.md) | Checking hot node pool usage by non-admin user | |
 | [**841_6_pool_autoscaled**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_6_pool_autoscaled.md) | Checking the autoscaling of the hot node pool | |
 | [**1489**](Cluster_nodes/Lustre_mount/1489.md) | Check the Lustre FS mount options | :white_check_mark: |
+| [**5066_1**](Cluster_nodes/5066/5066_1.md) | The node monitor shows the CPU and memory usage of a workload in the run | |
+| [**5066_2**](Cluster_nodes/5066/5066_2.md) | The node monitor shows the file system and network usage of a workload in the run | |
+| [**5066_3**](Cluster_nodes/5066/5066_3.md) | The date and time range of the node monitor can be changed | |
 
 </details>
 
