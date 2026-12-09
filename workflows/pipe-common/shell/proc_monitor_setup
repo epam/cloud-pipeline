@@ -1,0 +1,256 @@
+#!/usr/bin/env bash
+
+# Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#    http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Installs and starts the AWS CloudWatch agent inside the run container, publishing procstat (per-process
+# CPU/memory) metrics tagged with the run's RunID. Meant to be called from the "pre_exec" section of the
+# "launch.pre.common.commands" preference, after profiles_credentials_writer.py has written ~/.aws/config
+# (see launch.sh) - this script only reads a profile that is already there.
+#
+# This script is intended to run on every AWS run, so any unfavorable condition is a silent `exit 0`,
+# never a non-zero exit: run_pre_common_commands only logs a [WARN] for either, and a [WARN] on every one
+# of the platform's runs would bury the warnings that mean something.
+#
+# Environment variables:
+#   CP_PROC_MONITOR_DISABLED  - set to "true" to skip this run entirely.
+#   CP_PROC_MONITOR_METRICS   - which processes/measurements to collect, see parse_proc_monitor_metrics
+#                               below. Empty (the default) skips this run.
+#   CP_PROC_MONITOR_PROFILE   - name of the AWS cloud credentials profile to authenticate with, default
+#                               "proc-monitor". No matching profile in ~/.aws/config is a silent skip.
+#
+# The container has no systemd/init of any kind, so amazon-cloudwatch-agent-ctl (which requires one for
+# every action, even a plain fetch-config) is never used: config-translator and the agent binary are
+# driven directly instead.
+#
+# Credentials: the agent's own common-config.toml [credentials] section (shared_credential_profile or
+# shared_credential_file) only ever works against a static-keys credentials file, never against a
+# credential_process-backed profile - which is what Cloud Pipeline's profiles_credentials_writer.py
+# writes. So common-config.toml here is always left empty, and the agent is instead pointed at the
+# profile through plain AWS SDK environment variables (AWS_PROFILE/AWS_CONFIG_FILE/AWS_SDK_LOAD_CONFIG),
+# which do support credential_process.
+
+# Disables pathname expansion: CP_PROC_MONITOR_METRICS entries are split into words below without
+# quoting (so that whitespace- and comma-separated lists work), and a selector/measurement containing a
+# glob character (e.g. a pidfile selector like "/var/run/myapp*.pid") must stay literal rather than being
+# silently replaced by whatever matches on the container's filesystem.
+set -f
+
+CW_AGENT_HOME="/opt/aws/amazon-cloudwatch-agent"
+
+# The full list of procstat measurement names (Linux), from
+# https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-Agent-procstat-process-metrics.html
+PROC_MONITOR_KNOWN_MEASUREMENTS=" cpu_time cpu_time_guest cpu_time_guest_nice cpu_time_idle cpu_time_iowait \
+cpu_time_irq cpu_time_nice cpu_time_soft_irq cpu_time_steal cpu_time_stolen cpu_time_system cpu_time_user \
+cpu_usage memory_data memory_locked memory_rss memory_stack memory_swap memory_vms num_fds num_threads pid \
+pid_count read_bytes write_bytes read_count write_count rlimit_realtime_priority_hard \
+rlimit_realtime_priority_soft rlimit_signals_pending_hard rlimit_signals_pending_soft rlimit_nice_priority_hard \
+rlimit_nice_priority_soft rlimit_num_fds_hard rlimit_num_fds_soft involuntary_context_switches \
+voluntary_context_switches realtime_priority nice_priority signals_pending rlimit_cpu_time_hard \
+rlimit_cpu_time_soft rlimit_file_locks_hard rlimit_file_locks_soft rlimit_memory_data_hard \
+rlimit_memory_data_soft rlimit_memory_locked_hard rlimit_memory_locked_soft rlimit_memory_rss_hard \
+rlimit_memory_rss_soft rlimit_memory_stack_hard rlimit_memory_stack_soft rlimit_memory_vms_hard \
+rlimit_memory_vms_soft "
+
+function proc_monitor_skip() {
+    echo "[INFO] proc_monitor_setup: $1, skipping."
+    exit 0
+}
+
+function proc_monitor_json_escape() {
+    # printf, not `echo -n`: echo treats an argument that is exactly "-n"/"-e"/"-E" (etc.) as an option
+    # rather than data, silently swallowing a selector or RunID equal to one of those strings.
+    printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+
+# Validates and translates CP_PROC_MONITOR_METRICS into the "procstat" array of the agent JSON config,
+# into the PROC_MONITOR_PROCSTAT_JSON global - not a function return value, since this calls
+# proc_monitor_skip (which must exit the actual script, not a command-substitution subshell) on any
+# parse error.
+# Format: "<kind>=<selector>:<measurement>[,<measurement>...][:<interval>][ <kind>=<selector>:...]"
+# <kind> is one of pattern (default), exe, pidfile - explicit because procstat only honors one selector
+# per entry (pid_file, then exe, then pattern, in that preference order). <measurement> must be a full
+# procstat measurement name - a shorthand such as "hard,soft,stack,data" for the four rlimit_memory_*
+# names is not accepted, because that mapping cannot be reconstructed from the abbreviation alone.
+# <interval>, if given, is this one entry's own metrics_collection_interval in seconds - procstat
+# supports a different collection interval per entry, so one process can be sampled more often than
+# another without raising the rate for everything. Omitted entirely (not defaulted here) when absent,
+# so the agent's own default (60s) applies, matching every entry that doesn't ask for something else.
+function parse_proc_monitor_metrics() {
+    local entries="$1"
+    local run_id="$2"
+    PROC_MONITOR_PROCSTAT_JSON=""
+    local procstat_entries=()
+    local entry kind rest json_key selector after_selector measurements_csv interval measurement
+    for entry in $entries; do
+        if [[ "$entry" == *"="* ]]; then
+            kind="${entry%%=*}"
+            rest="${entry#*=}"
+        else
+            kind="pattern"
+            rest="$entry"
+        fi
+        if [[ "$rest" != *":"* ]]; then
+            proc_monitor_skip "malformed CP_PROC_MONITOR_METRICS entry '$entry' (missing ':')"
+        fi
+        selector="${rest%%:*}"
+        after_selector="${rest#*:}"
+        if [[ "$after_selector" == *:* ]]; then
+            measurements_csv="${after_selector%:*}"
+            interval="${after_selector##*:}"
+            if ! [[ "$interval" =~ ^[1-9][0-9]*$ ]]; then
+                proc_monitor_skip "malformed CP_PROC_MONITOR_METRICS entry '$entry' (interval '$interval' is not a positive integer)"
+            fi
+        else
+            measurements_csv="$after_selector"
+            interval=""
+        fi
+        if [ -z "$selector" ] || [ -z "$measurements_csv" ]; then
+            proc_monitor_skip "malformed CP_PROC_MONITOR_METRICS entry '$entry' (empty selector or measurement)"
+        fi
+        case "$kind" in
+            pattern) json_key="pattern" ;;
+            exe) json_key="exe" ;;
+            pidfile) json_key="pid_file" ;;
+            *) proc_monitor_skip "unknown CP_PROC_MONITOR_METRICS kind '$kind' in entry '$entry'" ;;
+        esac
+        local measurement_list=()
+        local IFS=','
+        for measurement in $measurements_csv; do
+            if [[ "$PROC_MONITOR_KNOWN_MEASUREMENTS" != *" $measurement "* ]]; then
+                proc_monitor_skip "unknown procstat measurement '$measurement' in entry '$entry'"
+            fi
+            measurement_list+=("\"$(proc_monitor_json_escape "$measurement")\"")
+        done
+        unset IFS
+        local measurement_json
+        measurement_json=$(IFS=,; echo "${measurement_list[*]}")
+        local interval_json=""
+        [ -n "$interval" ] && interval_json="\"metrics_collection_interval\": $interval, "
+        procstat_entries+=("{\"$json_key\": \"$(proc_monitor_json_escape "$selector")\", ${interval_json}\"measurement\": [$measurement_json], \"append_dimensions\": {\"RunID\": \"$(proc_monitor_json_escape "$run_id")\"}}")
+    done
+    local IFS=,
+    PROC_MONITOR_PROCSTAT_JSON="${procstat_entries[*]}"
+}
+
+# Installs the agent package without running its maintainer scripts (they call systemctl, which does not
+# exist in this container). Returns non-zero, without printing anything of its own, if the install could
+# not be completed - the caller decides how to log that.
+#
+# AWS publishes the agent per distro at https://amazoncloudwatch-agent.s3.amazonaws.com/<pkg_os>/amd64/latest/
+# amazon-cloudwatch-agent.<pkg_ext> - "debian" and "rpm"/"redhat" are two of those path segments (confirmed
+# against AWS's own download-link table), and cover every CP_OS_FAMILY launch.sh's
+# define_distro_name_and_version ever produces for the base images actually registered under
+# deploy/docker/cp-tools/ (centos/rockylinux -> rhel, ubuntu -> debian). A CP_OS_FAMILY of anything else
+# (launch.sh's own "linux" fallback, for an unrecognized distro) has no package AWS ships at all, so
+# proc_monitor_pkg_os_and_ext below returns non-zero for it rather than guessing a URL that would 404.
+function proc_monitor_pkg_os_and_ext() {
+    case "$CP_OS_FAMILY" in
+        debian) echo "debian deb" ;;
+        rhel) echo "redhat rpm" ;;
+        *) return 1 ;;
+    esac
+}
+
+function proc_monitor_install_agent() {
+    command -v curl >/dev/null 2>&1 || return 1
+    local pkg_os pkg_ext
+    read -r pkg_os pkg_ext < <(proc_monitor_pkg_os_and_ext) || return 1
+    local pkg_url="https://amazoncloudwatch-agent.s3.amazonaws.com/$pkg_os/amd64/latest/amazon-cloudwatch-agent.$pkg_ext"
+    local pkg_path
+    pkg_path="$(mktemp --suffix=".$pkg_ext")" || return 1
+    curl -fsSL -o "$pkg_path" "$pkg_url" || return 1
+    if [ "$pkg_ext" == deb ]; then
+        dpkg-deb -x "$pkg_path" / || return 1
+    else
+        rpm -U --noscripts "$pkg_path" || return 1
+    fi
+    [ -x "$CW_AGENT_HOME/bin/amazon-cloudwatch-agent" ]
+}
+
+### 1. Guard
+
+[ "$CP_PROC_MONITOR_DISABLED" == "true" ] && proc_monitor_skip "CP_PROC_MONITOR_DISABLED is set"
+[ "$CLOUD_PROVIDER" == "AWS" ] || proc_monitor_skip "cloud provider is '$CLOUD_PROVIDER', not AWS"
+[ -n "$CP_PROC_MONITOR_METRICS" ] || proc_monitor_skip "CP_PROC_MONITOR_METRICS is empty"
+
+### 2. Profile - silent skip if the run has none assigned
+
+CP_PROC_MONITOR_PROFILE="${CP_PROC_MONITOR_PROFILE:-proc-monitor}"
+PROC_MONITOR_AWS_CONFIG_FILE="$HOME/.aws/config"
+if [ ! -f "$PROC_MONITOR_AWS_CONFIG_FILE" ] || ! grep -Fxq "[profile $CP_PROC_MONITOR_PROFILE]" "$PROC_MONITOR_AWS_CONFIG_FILE"; then
+    proc_monitor_skip "AWS profile '$CP_PROC_MONITOR_PROFILE' was not found in $PROC_MONITOR_AWS_CONFIG_FILE"
+fi
+
+### 3. Parse CP_PROC_MONITOR_METRICS before touching the agent install
+
+parse_proc_monitor_metrics "$CP_PROC_MONITOR_METRICS" "$RUN_ID"
+
+### 4. Install the agent binary if it is not already present
+
+if [ ! -x "$CW_AGENT_HOME/bin/amazon-cloudwatch-agent" ]; then
+    proc_monitor_install_agent || proc_monitor_skip "the CloudWatch agent binary is not installed and could not be installed"
+fi
+
+### 5. Generate the config fragment (append_dimensions lives on each procstat entry: the top-level
+### metrics.append_dimensions only accepts ${aws:ImageId|InstanceId|InstanceType|AutoScalingGroupName}
+### and silently drops anything else, such as RunID)
+
+PROC_MONITOR_JSON_DIR="$CW_AGENT_HOME/etc/amazon-cloudwatch-agent.d"
+mkdir -p "$PROC_MONITOR_JSON_DIR" "$CW_AGENT_HOME/var"
+cat > "$PROC_MONITOR_JSON_DIR/proc-monitor.json.tmp" <<EOF
+{
+  "agent": {
+    "run_as_user": "root"
+  },
+  "metrics": {
+    "namespace": "CloudPipeline/Runs",
+    "metrics_collected": {
+      "procstat": [$PROC_MONITOR_PROCSTAT_JSON]
+    }
+  }
+}
+EOF
+
+### 6. Translate and start, without systemd. common-config.toml is left empty on purpose - see the header
+### comment on why it can never carry a credential_process-backed profile.
+###
+### config-translator's own "-mode ec2" validation does an unconditional ec2:DescribeTags lookup,
+### regardless of whether the config references any ${aws:...} placeholder - so the profile named by
+### CP_PROC_MONITOR_PROFILE needs ec2:DescribeTags alongside cloudwatch:PutMetricData, or this step fails
+### (retrying for about a minute before giving up) rather than falling back to some other credential
+### source. Exported before config-translator runs, not just before the agent, so both steps are
+### consistently authenticated as the same profile.
+
+: > "$CW_AGENT_HOME/etc/common-config.toml"
+export AWS_PROFILE="$CP_PROC_MONITOR_PROFILE"
+export AWS_CONFIG_FILE="$PROC_MONITOR_AWS_CONFIG_FILE"
+export AWS_SDK_LOAD_CONFIG=1
+"$CW_AGENT_HOME/bin/config-translator" \
+    -input "$CW_AGENT_HOME/etc/amazon-cloudwatch-agent.json" \
+    -input-dir "$PROC_MONITOR_JSON_DIR" \
+    -output "$CW_AGENT_HOME/etc/amazon-cloudwatch-agent.toml" \
+    -mode ec2 \
+    -config "$CW_AGENT_HOME/etc/common-config.toml" \
+    -multi-config default \
+    || proc_monitor_skip "config-translator failed"
+
+nohup "$CW_AGENT_HOME/bin/amazon-cloudwatch-agent" \
+    -config "$CW_AGENT_HOME/etc/amazon-cloudwatch-agent.toml" \
+    -pidfile "$CW_AGENT_HOME/var/amazon-cloudwatch-agent.pid" \
+    > "${LOG_DIR:-/var/log}/proc_monitor_setup.cwagent.log" 2>&1 &
+
+echo "[INFO] proc_monitor_setup: CloudWatch agent started (PID $!) for RunID=$RUN_ID"
+
+# No cleanup on exit: the agent dies together with the run's container.
