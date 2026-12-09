@@ -30,6 +30,7 @@ import roleModel from '../../../../../utils/roleModel';
 import highlightText from '../../../../special/highlightText';
 import ToolImage from '../../../../../models/tools/ToolImage';
 import LoadToolTags from '../../../../../models/tools/LoadToolTags';
+import getToolVersions from './get-tool-versions';
 import styles from './launch-vs-form.css';
 
 const findGroupByNameSelector = (name) => (group) => {
@@ -170,21 +171,14 @@ class LaunchVSForm extends React.Component {
         request
           .fetch()
           .then(() => {
-            if (request.error) {
-              throw new Error(request.message);
-            } else if (!request.loaded) {
-              throw new Error('Error fetching tool versions');
-            } else if (!request.value.length) {
-              throw new Error('No versions found');
-            } else {
-              const defaultTag = request.value.find(t => t === 'latest');
-              this.setState({
-                tags: request.value,
-                tagsError: undefined,
-                tagsPending: false,
-                tag: defaultTag || request.value[0]
-              });
-            }
+            const versions = getToolVersions(request);
+            const defaultTag = versions.find(t => t === 'latest');
+            this.setState({
+              tags: versions,
+              tagsError: undefined,
+              tagsPending: false,
+              tag: defaultTag || versions[0]
+            });
           })
           .catch(e => {
             this.setState({

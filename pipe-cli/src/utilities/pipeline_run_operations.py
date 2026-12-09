@@ -35,6 +35,7 @@ ROLE_ADMIN = 'ROLE_ADMIN'
 DELAY = 30
 GPU_WITHOUT_CUDA_WARN_MSG = 'WARN: Requested GPU instance type but cuda is not available for specified configuration!'
 DOCKER_IMAGE_TAG_CHECK_WARN_MSG = 'WARN: Unable to check that docker image {} tag exists: {}'
+DOCKER_IMAGE_NO_VERSIONS_WARN_MSG = 'WARN: Docker image {} has no versions in its registry'
 DEFAULT_IMAGE_TAG = 'latest'
 
 
@@ -439,7 +440,11 @@ class PipelineRunOperations(object):
             if not quiet:
                 click.echo(DOCKER_IMAGE_TAG_CHECK_WARN_MSG.format(docker_image, str(e)), err=True)
             return
-        if tags and image_tag not in tags:
+        if not tags:
+            if not quiet:
+                click.echo(DOCKER_IMAGE_NO_VERSIONS_WARN_MSG.format(docker_image), err=True)
+            return
+        if image_tag not in tags:
             click.echo('Docker image {} has no tag "{}". Available tags: {}'
                        .format(docker_image, image_tag, ', '.join(sorted(tags))), err=True)
             sys.exit(1)

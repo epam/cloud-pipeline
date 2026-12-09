@@ -18,10 +18,11 @@ import React from 'react';
 import {observer} from 'mobx-react';
 import {computed} from 'mobx';
 import PropTypes from 'prop-types';
-import {Modal, Row, Button, Dropdown, Icon, Table, Input, Select} from 'antd';
+import {Modal, Row, Button, Dropdown, Icon, Table, Input} from 'antd';
 import LoadToolTags from '../../../../models/tools/LoadToolTags';
 import styles from './Browser.css';
 import registryName from '../../../tools/registryName';
+import DockerImageVersionSelect from './docker-image-version-select';
 
 @observer
 export default class DockerImageBrowser extends React.Component {
@@ -401,26 +402,14 @@ export default class DockerImageBrowser extends React.Component {
         render: (tool) => {
           if (toolIsSelected(tool)) {
             const {tagsPending, tagsError, tags = []} = this.state;
-            if (tagsPending) {
-              return <Icon type="loading" />;
-            }
-            if (tagsError) {
-              return <i>Error loading tags</i>;
-            }
             return (
-              <Select
-                onSelect={onSelectTag(tool)}
+              <DockerImageVersionSelect
+                pending={tagsPending}
+                error={tagsError}
+                tags={tags}
                 value={this.state.version}
-                style={{width: '100%'}}
-                size="small">
-                {
-                  tags.map(tag => {
-                    return (
-                      <Select.Option key={tag} data={tag}>{tag}</Select.Option>
-                    );
-                  })
-                }
-              </Select>
+                onSelect={onSelectTag(tool)}
+              />
             );
           }
           return null;
