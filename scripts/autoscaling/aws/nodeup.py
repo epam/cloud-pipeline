@@ -557,7 +557,7 @@ def run_instance(api_url, api_token, api_user, bid_price, ec2, aws_region, ins_h
     user_data_script = get_user_data_script(api_url, api_token, api_user, aws_region, ins_type, launch_configuration, ins_platform, kube_ip,
                                             kubeadm_token, kubeadm_cert_hash, kube_node_token, kube_cluster_name,
                                             global_distribution_url, swap_size, pre_pull_images, node_ssh_port,
-                                            run_id, docker_data_root, docker_storage_driver, skip_system_images_load)
+                                            run_id, docker_data_root, docker_storage_driver, skip_system_images_load, pool_id)
     if is_spot:
         instance_additional_spec = without_capacity_reservation_target(instance_additional_spec)
         ins_id, ins_ip = find_spot_instance(ec2, aws_region, bid_price, run_id, pool_id, ins_img, ins_type, ins_key, ins_hdd, kms_encyr_key_id,
@@ -937,7 +937,7 @@ def replace_docker_images(pre_pull_images, user_data_script):
 def get_user_data_script(api_url, api_token, api_user, aws_region, ins_type, launch_configuration, ins_platform, kube_ip,
                          kubeadm_token, kubeadm_cert_hash, kube_node_token, kube_cluster_name,
                          global_distribution_url, swap_size, pre_pull_images, node_ssh_port, run_id, docker_data_root, docker_storage_driver,
-                         skip_system_images_load):
+                         skip_system_images_load, pool_id):
     if launch_configuration["init_script"]:
         init_script = open(launch_configuration["init_script"], 'r')
         user_data_script = init_script.read()
@@ -970,7 +970,8 @@ def get_user_data_script(api_url, api_token, api_user, aws_region, ins_type, lau
                                            .replace('@SKIP_SYSTEM_IMAGES_LOAD@', skip_system_images_load) \
                                            .replace('@GLOBAL_DISTRIBUTION_URL@', global_distribution_url) \
                                            .replace('@KUBE_RESERVED_MEM@', os.getenv('KUBE_RESERVED_MEM', '')) \
-                                           .replace('@SYSTEM_RESERVED_MEM@', os.getenv('SYSTEM_RESERVED_MEM', ''))
+                                           .replace('@SYSTEM_RESERVED_MEM@', os.getenv('SYSTEM_RESERVED_MEM', '')) \
+                                           .replace('@POOL_ID@', pool_id or '')
         embedded_scripts = {}
         if launch_configuration["embedded_scripts"]:
             for embedded_name, embedded_path in launch_configuration["embedded_scripts"].items():

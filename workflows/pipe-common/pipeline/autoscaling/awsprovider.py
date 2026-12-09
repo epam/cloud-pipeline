@@ -83,7 +83,7 @@ class AWSInstanceProvider(AbstractInstanceProvider):
         user_data_script = utils.get_user_data_script(self.cloud_region, ins_type, ins_img, ins_platform, kube_ip,
                                                       kubeadm_token, kubeadm_cert_hash, kube_node_token,
                                                       global_distribution_url, swap_size, pre_pull_images, docker_data_root, docker_storage_driver,
-                                                      skip_system_images_load)
+                                                      skip_system_images_load, pool_id)
         if is_spot:
             ins_id, ins_ip = self.__find_spot_instance(bid_price, run_id, pool_id, ins_img, ins_type, ins_key, ins_hdd,
                                                        kms_encyr_key_id, user_data_script, num_rep, time_rep, swap_size, is_dedicated)

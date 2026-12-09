@@ -2,6 +2,10 @@
 
 _API_URL="@API_URL@"
 _API_TOKEN="@API_TOKEN@"
+_POOL_ID="@POOL_ID@"
+if [[ "$_POOL_ID" == "@"*"@" ]]; then
+  _POOL_ID=""
+fi
 
 launch_token="/etc/user_data_launched"
 if [[ -f "$launch_token" ]]; then exit 0; fi
@@ -522,7 +526,7 @@ if [[ $FS_TYPE == "btrfs" ]]; then
   fi
   if [ $_FS_AUTOSCALE_PRESENT -eq 1 ]; then
     chmod +x /usr/bin/fsautoscale
-    _FS_INSTANCE_TYPE_ARGS=$( [[ $cloud == *"EC2"* ]] && echo "--instance-type $_CLOUD_INSTANCE_TYPE" )
+    _FS_POOL_ID_ARGS=$( [[ "$_POOL_ID" ]] && echo "--pool-id $_POOL_ID" )
 cat >/etc/systemd/system/fsautoscale.service <<EOL
 [Unit]
 Description=Cloud Pipeline Filesystem Autoscaling Daemon
@@ -533,7 +537,7 @@ Restart=always
 StartLimitInterval=0
 RestartSec=10
 Environment="API_ARGS=--api-url $_API_URL --api-token $_API_TOKEN"
-Environment="NODE_ARGS=--node-name $_KUBE_NODE_NAME $_FS_INSTANCE_TYPE_ARGS"
+Environment="NODE_ARGS=--node-name $_KUBE_NODE_NAME $_FS_POOL_ID_ARGS"
 Environment="MOUNT_POINT_ARGS=--mount-point $_MOUNT_POINT"
 ExecStart=/usr/bin/fsautoscale \$API_ARGS \$NODE_ARGS \$MOUNT_POINT_ARGS
 
