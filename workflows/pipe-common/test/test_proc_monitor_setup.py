@@ -46,6 +46,16 @@ TRANSLATOR_STUB = '#!/bin/bash\necho "config-translator $*" >> "$STUB_LOG"\n'
 CURL_OK_STUB = '#!/bin/bash\nexit 0\n'
 CURL_FAIL_STUB = '#!/bin/bash\nexit 1\n'
 CURL_FAIL_LOG_STUB = '#!/bin/bash\necho "curl $*" >> "$STUB_LOG"\nexit 1\n'
+# Only "succeeds" for a URL naming AWS's own bucket - simulates the mirror not having the package yet
+CURL_SUCCEED_ONLY_FOR_AWS_STUB = '''#!/bin/bash
+echo "curl $*" >> "$STUB_LOG"
+for arg in "$@"; do
+    case "$arg" in
+        *amazoncloudwatch-agent.s3.amazonaws.com*) exit 0 ;;
+    esac
+done
+exit 1
+'''
 CURL_LOG_STUB = '#!/bin/bash\necho "curl $*" >> "$STUB_LOG"\nexit 0\n'
 # Logs every call, but fails for a URL naming the custom mirror and succeeds for anything else -
 # simulates a stale/unreachable custom CP_PROC_MONITOR_AGENT_URL with AWS's own bucket still reachable
@@ -123,6 +133,9 @@ class Run(object):
 
     def fail_curl_for_custom_mirror_only(self):
         _stub(os.path.join(self.stub_bin, 'curl'), CURL_FAIL_CUSTOM_MIRROR_STUB)
+
+    def succeed_curl_only_for_aws(self):
+        _stub(os.path.join(self.stub_bin, 'curl'), CURL_SUCCEED_ONLY_FOR_AWS_STUB)
 
     def calls(self):
         return _read(self.log).splitlines() if os.path.exists(self.log) else []
@@ -347,12 +360,23 @@ def test_agent_distribution_url_can_be_overridden(run):
     assert 'https://example.internal/mirror/debian/amd64/latest/amazon-cloudwatch-agent.deb' in curl_call
 
 
-def test_agent_distribution_url_defaults_to_aws(run):
+def test_agent_distribution_url_defaults_to_the_platform_distribution_tree(run):
     run.write_aws_config(AWS_CONFIG_WITH_PROFILE)
     run.log_curl()
-    run(CP_OS_FAMILY='rhel')
+    run(CP_OS_FAMILY='rhel', GLOBAL_DISTRIBUTION_URL='https://cloud-pipeline-oss-builds.s3.amazonaws.com/')
     curl_call = next(call for call in run.calls() if call.startswith('curl '))
-    assert 'https://amazoncloudwatch-agent.s3.amazonaws.com/redhat/amd64/latest/amazon-cloudwatch-agent.rpm' in curl_call
+    assert ('https://cloud-pipeline-oss-builds.s3.amazonaws.com/tools/amazon-cloudwatch-agent'
+            '/redhat/amd64/latest/amazon-cloudwatch-agent.rpm') in curl_call
+
+
+def test_falls_back_to_aws_by_default_when_the_distribution_tree_has_no_package(run):
+    run.write_aws_config(AWS_CONFIG_WITH_PROFILE)
+    run.succeed_curl_only_for_aws()
+    run(CP_OS_FAMILY='debian', GLOBAL_DISTRIBUTION_URL='https://cloud-pipeline-oss-builds.s3.amazonaws.com/')
+    calls = [call for call in run.calls() if call.startswith('curl ')]
+    assert len(calls) == 2
+    assert 'cloud-pipeline-oss-builds.s3.amazonaws.com/tools/amazon-cloudwatch-agent' in calls[0]
+    assert 'https://amazoncloudwatch-agent.s3.amazonaws.com/debian/amd64/latest/amazon-cloudwatch-agent.deb' in calls[1]
 
 
 def test_falls_back_to_aws_when_the_custom_mirror_fails(run):
@@ -365,10 +389,10 @@ def test_falls_back_to_aws_when_the_custom_mirror_fails(run):
     assert 'https://amazoncloudwatch-agent.s3.amazonaws.com/debian/amd64/latest/amazon-cloudwatch-agent.deb' in calls[1]
 
 
-def test_does_not_retry_aws_twice_when_the_default_url_fails(run):
+def test_does_not_retry_aws_twice_when_agent_url_is_already_aws(run):
     run.write_aws_config(AWS_CONFIG_WITH_PROFILE)
     run.fail_curl_logging_calls()
-    stdout = run(CP_OS_FAMILY='debian')
+    stdout = run(CP_OS_FAMILY='debian', CP_PROC_MONITOR_AGENT_URL='https://amazoncloudwatch-agent.s3.amazonaws.com')
     assert 'could not be installed' in stdout
     assert len(run.calls()) == 1
 
