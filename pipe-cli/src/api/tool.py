@@ -48,6 +48,35 @@ class Tool(API):
         else:
             return []
 
+    def load_tool(self, registry, image):
+        response_data = self.call('/tool/load?registry=%s&image=%s' % (quote(registry), quote(image)), None)
+        if 'payload' in response_data:
+            return response_data['payload']
+        if 'message' in response_data:
+            raise RuntimeError(response_data['message'])
+        else:
+            raise RuntimeError('Failed to load tool %s' % image)
+
+    def load_attributes(self, tool_id):
+        response_data = self.call('/tool/%d/attributes' % tool_id, None)
+        if 'payload' in response_data:
+            return response_data['payload'] or {}
+        if 'message' in response_data:
+            raise RuntimeError(response_data['message'])
+        else:
+            return {}
+
+    def delete_version(self, registry, image, version, mode):
+        url = '/tool/delete?registry=%s&image=%s&version=%s&mode=%s' \
+              % (quote(registry), quote(image), quote(version), quote(mode))
+        response_data = self.call(url, None, http_method='DELETE')
+        if 'payload' in response_data:
+            return response_data['payload']
+        if 'message' in response_data:
+            raise RuntimeError(response_data['message'])
+        else:
+            raise RuntimeError('Failed to delete version %s of tool %s' % (version, image))
+
     def load_vulnerabilities(self, registry, group, tool):
         tool_path = group + '/' + tool
         url = '/tool/scan?registry=%s&tool=%s' % (quote(registry), quote(tool_path))

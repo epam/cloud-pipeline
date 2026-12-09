@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2019 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,7 +18,15 @@ import Remote from '../basic/Remote';
 
 export default class ToolDelete extends Remote {
 
-  constructor (image, registry, version) {
+  /**
+   * @param {string|number} image
+   * @param {string} [registry]
+   * @param {string} [version]
+   * @param {string} [mode] what a version deletion removes from a registry:
+   * 'TAG' - only the version tag, 'DIGEST' - the image, and with it every version
+   * that points to it. The API deletes by 'DIGEST' if omitted
+   */
+  constructor (image, registry, version, mode) {
     super();
     this.constructor.fetchOptions = {
       headers: {
@@ -42,6 +50,12 @@ export default class ToolDelete extends Remote {
       queryParameters.push({
         key: 'version',
         value: version
+      });
+    }
+    if (version && mode) {
+      queryParameters.push({
+        key: 'mode',
+        value: mode
       });
     }
     this.url = `/tool/delete?${queryParameters.map(p => `${p.key}=${p.value}`).join('&')}`;

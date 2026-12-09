@@ -152,6 +152,7 @@ class PrettyTableToolPrintService(ToolPrintService):
         tool_info_table.add_row(['Group:', group])
         tool_info_table.add_row(['Registry:', registry_path])
         tool_info_table.add_row(['Image:', registry_path + '/' + tool_model.image + ':' + version])
+        tool_info_table.add_row(['Digest:', tool_settings.get('digest', None)])
         tool_info_table.add_row(['Size:', (str(int(size) / MB) + ' MB') if size else size])
 
         click.echo(tool_info_table)
@@ -320,6 +321,7 @@ class JsonToolPrintService(ToolPrintService):
             'group': group,
             'registry': registry_path,
             'image': registry_path + '/' + tool_model.image + ':' + version,
+            'digest': tool_settings.get('digest', None),
             'size': int(size) / MB if size else None,
             'sizeUnit': 'MB' if size else None
         }

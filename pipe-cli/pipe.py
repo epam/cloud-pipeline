@@ -38,7 +38,7 @@ from src.utilities.hidden_object_manager import HiddenObjectManager
 from src.utilities.lock_operations_manager import LockOperationsManager
 from src.utilities.pipeline_run_share_manager import PipelineRunShareManager
 from src.utilities.tokenless_access_manger import TokenlessAccessManager
-from src.utilities.tool_operations import ToolOperations
+from src.utilities.tool_operations import ToolOperations, TAG_DELETION_MODE, DIGEST_DELETION_MODE
 from src.utilities import date_utilities, time_zone_param_type, state_utilities
 from src.utilities.acl_operations import ACLOperations
 from src.utilities.datastorage_operations import DataStorageOperations
@@ -1907,6 +1907,59 @@ def view_tools(tool_path,
     else:
         print_service.print_error('Specify either registry, group, tool or version parameters')
         sys.exit(1)
+
+
+@cli.command(name='delete-tool')
+@click.argument('tool-path', required=False)
+@click.option('-r', '--registry', help='Docker registry of the tool.')
+@click.option('-g', '--group', help='Tool group of the tool.')
+@click.option('-t', '--tool', help='Tool name.')
+@click.option('-v', '--version', help='Tool version to delete.')
+@click.option('--mode', type=click.Choice([TAG_DELETION_MODE, DIGEST_DELETION_MODE]),
+              default=TAG_DELETION_MODE, show_default=True,
+              help='tag deletes only the version tag, other versions that point to the same image are kept. '
+                   'digest deletes the image the version points to, and with it every other version '
+                   'that points to the same image.')
+@click.option('-y', '--yes', is_flag=True, help='Do not ask confirmation')
+@common_options
+def delete_tool(tool_path, registry, group, tool, version, mode, yes):
+    """
+    Deletes a tool version.
+
+    Notice that docker registry should be specified explicitly if there is more than one
+    allowed docker registry registered in cloud pipeline.
+
+    Several versions (tags) of a tool may point to the same image (digest). Before the deletion
+    the command shows the other versions, that share the image with the deleted one.
+
+    \b
+    Delete a single tool version tag:
+      pipe delete-tool docker-registry:port/library/ubuntu:18.04
+      pipe delete-tool --group library --tool ubuntu --version 18.04
+      pipe delete-tool --registry docker-registry:port --group library --tool ubuntu --version 18.04
+
+    \b
+    Delete the image of a tool version along with every version, that points to it:
+      pipe delete-tool docker-registry:port/library/ubuntu:18.04 --mode digest
+    """
+    print_service = create_tool_print_service(None)
+    if tool_path and (registry or group or tool or version):
+        print_service.print_error('Tool path positional argument cannot be specified along with the named parameters.')
+        sys.exit(1)
+    if tool_path:
+        registry, group, tool, version = split_tool_path(tool_path, registry, group, tool, version, strict=True)
+    elif tool and not registry and not group and not version:
+        registry, group, tool, version = split_tool_path(tool, registry, group, None, version, strict=True)
+    elif tool and not group:
+        print_service.print_error('Please specify tool group.')
+        sys.exit(1)
+    if not group or not tool:
+        print_service.print_error('Please specify tool to delete version of.')
+        sys.exit(1)
+    if not version:
+        print_service.print_error('Please specify tool version.')
+        sys.exit(1)
+    ToolOperations.delete_version(group, tool, version, registry, print_service, mode=mode, yes=yes)
 
 
 def split_tool_path(tool_path, registry, group, tool, version, output_format=None, strict=False):
