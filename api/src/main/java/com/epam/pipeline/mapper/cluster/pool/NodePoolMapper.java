@@ -36,7 +36,6 @@ public interface NodePoolMapper {
     @Mapping(target = "endDate", ignore = true)
     NodePool toEntity(NodePoolVO vo);
 
-
     @Mapping(target = "capacityReservationRequest", ignore = true)
     NodePoolVO toVO(NodePool entity);
 
