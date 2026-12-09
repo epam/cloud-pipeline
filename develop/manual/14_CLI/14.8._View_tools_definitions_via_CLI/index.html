@@ -291,6 +291,8 @@
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#using-the-path-to-view-the-object">Using the "path" to view the object</a>
     </li>
+    <li class="toctree-l3"><a class="reference internal" href="#delete-a-tool-version">Delete a tool version</a>
+    </li>
     </ul>
                 </li>
                 <li class="toctree-l2"><a class="reference internal" href="../14.9._User_management_via_CLI/">14.9. User management</a>
@@ -438,6 +440,7 @@
 <li><a href="#view-a-tool-definition">View a tool definition</a></li>
 <li><a href="#view-tool-versions-details">View tool version's details</a></li>
 <li><a href="#using-the-path-to-view-the-object">Using the "path" to view the object</a></li>
+<li><a href="#delete-a-tool-version">Delete a tool version</a></li>
 </ul>
 <blockquote>
 <p>Cloud Pipeline CLI has to be installed. See <a href="../14._Command-line_interface/">14. Command-line interface (CLI)</a>.</p>
@@ -515,7 +518,7 @@ E.g.:</p>
 </code></pre>
 <p>Details of a specific tool version contain:</p>
 <ul>
-<li>tool definition</li>
+<li>tool definition, including the <strong>Digest</strong> of the image the version points to. Versions with the same digest point to the same image</li>
 <li>list of the tool version execution settings (if specified)</li>
 <li>list of the tool version vulnerabilities</li>
 <li>list of the tool version packages</li>
@@ -530,6 +533,71 @@ So:</p>
 <li><code>pipe view-tools &lt;registry_name&gt;:&lt;port&gt;/&lt;group_name&gt;/&lt;tool_name&gt;</code> will show a definition of the specified tool</li>
 <li><code>pipe view-tools &lt;registry_name&gt;:&lt;port&gt;/&lt;group_name&gt;/&lt;tool_name&gt;:&lt;verion_name&gt;</code> will show details of the specified tool version</li>
 </ul>
+<h2 id="delete-a-tool-version">Delete a tool version</h2>
+<p>To delete a tool version use the <code>pipe delete-tool</code> command:</p>
+<pre><code class="language-bash">pipe delete-tool [TOOL_PATH] [OPTIONS]
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Options</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Required options</strong></td>
+<td></td>
+</tr>
+<tr>
+<td><code>-v</code> / <code>--version</code></td>
+<td>Defines a version of a tool to delete. It may be specified in the <code>TOOL_PATH</code> instead</td>
+</tr>
+<tr>
+<td><strong>Non-required options</strong></td>
+<td></td>
+</tr>
+<tr>
+<td><code>-r</code> / <code>--registry</code></td>
+<td>Defines a specific Docker registry</td>
+</tr>
+<tr>
+<td><code>-g</code> / <code>--group</code></td>
+<td>Defines a tool group in a registry</td>
+</tr>
+<tr>
+<td><code>-t</code> / <code>--tool</code></td>
+<td>Defines a tool in a tool group</td>
+</tr>
+<tr>
+<td><code>--mode</code></td>
+<td>Defines what is deleted: <code>tag</code> (default) or <code>digest</code>, see below</td>
+</tr>
+<tr>
+<td><code>-y</code> / <code>--yes</code></td>
+<td>Do not ask confirmation</td>
+</tr>
+</tbody>
+</table>
+<p>The tool version is specified the same way as for <code>pipe view-tools</code>: either via the options, or via the "full path" <code>&lt;registry_name&gt;:&lt;port&gt;/&lt;group_name&gt;/&lt;tool_name&gt;:&lt;version_name&gt;</code>.
+<strong><em>Note</em></strong>: If more than one registry exists in the current Cloud Pipeline deployment - Docker registry shall be also specified.</p>
+<p>Several versions (tags) of a tool may point to the same image (the same <strong>Digest</strong>). The <code>--mode</code> option defines what happens to them:</p>
+<ul>
+<li><code>tag</code> - only the specified version is deleted. The image and the other versions that point to it are kept. The image stays in the registry even when no version points to it any longer, until the registry garbage collection removes the untagged images</li>
+<li><code>digest</code> - the image the version points to is deleted. The Docker registry removes every version that points to this image, so these versions are deleted from the tool as well</li>
+</ul>
+<p>Before the deletion, the command prints the other versions that point to the same image, and asks for a confirmation. In the <code>digest</code> mode the confirmation names the versions that will be deleted as well. If the deletion removes the default version of the tool, the confirmation says so: the tool then has no default version. Specify <code>-y</code> to skip the confirmation.</p>
+<p>The command does not delete:</p>
+<ul>
+<li>the only version of a tool</li>
+<li>in the <code>digest</code> mode, an image that every version of the tool points to. Use the <code>tag</code> mode to delete such a version</li>
+</ul>
+<p>E.g. to delete only the <code>1.0</code> version of the <code>ubuntu</code> tool, while the <code>latest</code> version points to the same image:</p>
+<pre><code class="language-bash">pipe delete-tool &lt;registry_name&gt;:&lt;port&gt;/library/ubuntu:1.0
+</code></pre>
+<p>To delete the image of the <code>1.0</code> version, and with it the <code>latest</code> version, without a confirmation:</p>
+<pre><code class="language-bash">pipe delete-tool --group library --tool ubuntu --version 1.0 --mode digest -y
+</code></pre>
               
             </div>
           </div><footer>

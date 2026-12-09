@@ -80,6 +80,8 @@
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#node-pools-are-shared-by-permission-and-configured-by-json">Node pools are shared by permission, and configured by JSON</a>
     </li>
+    <li class="toctree-l2"><a class="reference internal" href="#tool-version-deletion-the-tag-only-or-the-whole-image">Tool version deletion: the tag only or the whole image</a>
+    </li>
     <li class="toctree-l2"><a class="reference internal" href="#notable-bug-fixes">Notable Bug fixes</a>
         <ul>
     <li class="toctree-l3"><a class="reference internal" href="#5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</a>
@@ -477,6 +479,7 @@
 <li><a href="#service-endpoints-accept-the-authorization-bearer-header">Service endpoints accept the <code>Authorization: Bearer</code> header</a></li>
 <li><a href="#4906-kubelet-metrics-collector-in-place-of-heapster">#4906 Kubelet metrics collector in place of heapster</a></li>
 <li><a href="#node-pools-are-shared-by-permission-and-configured-by-json">Node pools are shared by permission, and configured by JSON</a></li>
+<li><a href="#tool-version-deletion-the-tag-only-or-the-whole-image">Tool version deletion: the tag only or the whole image</a></li>
 <li><a href="#notable-bug-fixes">Notable Bug fixes</a><ul>
 <li><a href="#5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</a></li>
 <li><a href="#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder">SSH to a run accepts a key from a group-writable home folder</a></li>
@@ -537,6 +540,18 @@ For more details see <a href="../../../manual/15_Interactive_services/15.1._Star
 <p>The <strong>HOT NODE POOLS</strong> tab is now open to every user. A <strong>READ</strong> permission lists a pool read-only, and <strong>WRITE</strong> also allows editing it. Admins and pool owners manage the permissions on a new <strong>Permissions</strong> tab of the pool. See <a href="../../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools/#pool-permissions">Pool permissions</a>.</p>
 <p>The <strong>AMI</strong> field is replaced by the <strong>AMI Configuration</strong> JSON field, and a <strong>Launch configuration</strong> JSON field is added for a <strong>Shareable node</strong> pool. Each has its own tab. See <a href="../../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools/#pool-creation">Pool creation</a>.</p>
 <p><strong>Pool type</strong> can now be changed on an existing pool, and a refused <strong>CREATE</strong> or <strong>SAVE</strong> no longer closes the form. See <a href="../../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools/#edit-existing-pool">Edit existing pool</a>.</p>
+<hr />
+<h2 id="tool-version-deletion-the-tag-only-or-the-whole-image">Tool version deletion: the tag only or the whole image</h2>
+<p><a href="https://github.com/epam/cloud-pipeline/issues/5038">#5038</a></p>
+<p>Several versions (tags) of a tool often point to the same image, e.g. <code>latest</code> and a version tag. Previously, the deletion of a version always deleted its image from the Docker registry. The registry then removed every other version that pointed to this image as well, but the GUI still listed such versions, and they could not be run.</p>
+<p>In the current version, a version is deleted in one of two modes:</p>
+<ul>
+<li><strong>tag</strong> - only the selected version is deleted. The image and the other versions that point to it are kept</li>
+<li><strong>digest</strong> - the image is deleted, together with every version that points to it. These versions are now deleted from the tool as well, with their settings and scan results</li>
+</ul>
+<p>When a version shares its image with other versions, the GUI confirmation dialog names them and lets you select <strong>Delete tag only</strong> (the default) or <strong>Delete image</strong>. The default version warning follows the selection: <strong>Delete tag only</strong> keeps a default version that points to the same image. A version that shares its image with no other version is deleted as before. For more details see <a href="../../../manual/10_Manage_Tools/10.4._Edit_a_Tool/#versions-that-share-an-image">here</a>.</p>
+<p>The new <code>pipe delete-tool</code> command deletes a tool version from the CLI. It deletes only the tag by default, and the image with <code>--mode digest</code>. Also, <code>pipe view-tools</code> now shows the digest of a tool version. For more details see <a href="../../../manual/14_CLI/14.8._View_tools_definitions_via_CLI/#delete-a-tool-version">here</a>.</p>
+<p>The <code>DELETE /tool/delete</code> API method has a new <code>mode</code> parameter: <code>TAG</code> or <code>DIGEST</code>. Without it, a version is deleted by <code>DIGEST</code>, as before.</p>
 <hr />
 <h2 id="notable-bug-fixes">Notable Bug fixes</h2>
 <h3 id="5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</h3>

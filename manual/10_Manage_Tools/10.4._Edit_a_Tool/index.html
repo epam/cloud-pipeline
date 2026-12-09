@@ -441,7 +441,10 @@
 <ul>
 <li><a href="#edit-a-tool-description">Edit a Tool description</a></li>
 <li><a href="#edit-a-tool-version">Edit a Tool version</a><ul>
-<li><a href="#rundelete-a-tool-version">Run/Delete a Tool version</a></li>
+<li><a href="#rundelete-a-tool-version">Run/Delete a Tool version</a><ul>
+<li><a href="#versions-that-share-an-image">Versions that share an image</a></li>
+</ul>
+</li>
 <li><a href="#set-a-default-version">Set a default version</a></li>
 <li><a href="#commit-a-tool">Commit a Tool</a><ul>
 <li><a href="#committing-features">Committing features</a><ul>
@@ -472,6 +475,20 @@
 <li>If you want to delete a Tool version, click the <strong>Delete</strong> button.</li>
 </ol>
 <p><img alt="CP_EditTool" src="../attachments/EditTool_02.png" /></p>
+<h4 id="versions-that-share-an-image">Versions that share an image</h4>
+<p>Several versions (tags) of a Tool may point to the same image, e.g. <code>latest</code> and a version tag. Such versions have the same <strong>Digest</strong> in the <strong>Versions</strong> tab, and the digest cell lists the other versions.</p>
+<p>When you delete such a version, the confirmation dialog names the other versions and lets you select what to delete:</p>
+<ul>
+<li><strong>Delete tag only</strong> (the default) - only the selected version is deleted. The image and the other versions that point to it are kept.</li>
+<li><strong>Delete image (also removes tags: ...)</strong> - the image is deleted. The Docker registry then removes every version that points to it, so these versions are deleted from the Tool as well.</li>
+</ul>
+<p>If every version of the Tool points to the same image, <strong>Delete image</strong> is not available, because it would delete all the versions. The only version of a Tool cannot be deleted at all.</p>
+<p>If the selected option deletes the <a href="#set-a-default-version">default version</a>, the dialog warns about it, and the warning follows the option: <strong>Delete image</strong> deletes a default version that points to the same image, while <strong>Delete tag only</strong> keeps it.</p>
+<blockquote>
+<p><strong><em>Note</em></strong>: <strong>Delete tag only</strong> does not free the registry storage. The image stays in the registry even when no version points to it any longer, until the registry garbage collection removes the untagged images.</p>
+</blockquote>
+<p>If no other version points to the same image, the dialog offers no choice: the version and its image are deleted.</p>
+<p>To delete a version via the CLI see <a href="../../14_CLI/14.8._View_tools_definitions_via_CLI/#delete-a-tool-version">14.8. View tools definitions via CLI</a>.</p>
 <h3 id="set-a-default-version">Set a default version</h3>
 <p>The default version of a Tool is the version, which is used if a version is not specified:</p>
 <ul>
@@ -488,7 +505,7 @@
 <li>To use the <strong>latest</strong> version again, click the "filled check" button (<strong>Unset default</strong>) opposite the default version, and confirm it.</li>
 </ol>
 <blockquote>
-<p><strong><em>Note</em></strong>: if the default version is deleted, the Tool has no default version anymore, and the <strong>latest</strong> version (or the only one left) is used again, if the Tool has it. A Docker registry deletes all the versions of the same image together, so deleting another version, which has the same digest as the default one, removes the default version as well. In both cases, the deletion confirmation warns about it.</p>
+<p><strong><em>Note</em></strong>: if the default version is deleted, the Tool has no default version anymore, and the <strong>latest</strong> version (or the only one left) is used again, if the Tool has it. A Docker registry deletes all the versions of the same image together, so deleting the image of another version, which has the same digest as the default one (<strong>Delete image</strong>, see <a href="#versions-that-share-an-image">Versions that share an image</a>), removes the default version as well, while <strong>Delete tag only</strong> keeps it. In both cases, the deletion confirmation warns about it.</p>
 <p><strong><em>Note</em></strong>: if the default version is removed from the Docker registry outside of Cloud Pipeline, the <strong>Versions</strong> tab warns that it does not exist. Until it is unset by the <strong>Unset</strong> button of the warning, or another version is set as the default one, a Tool image specified without a version is launched with the missing version, which cannot be pulled.</p>
 <p><strong><em>Note</em></strong>: a "symlinked" Tool uses the default version of the original Tool, it can be changed only for the original Tool (see <a href="../10.8._Symlinks_between_tools/">10.8. Symlinks between tools</a>).</p>
 </blockquote>
