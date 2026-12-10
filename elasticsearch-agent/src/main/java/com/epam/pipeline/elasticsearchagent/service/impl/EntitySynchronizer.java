@@ -18,13 +18,18 @@ package com.epam.pipeline.elasticsearchagent.service.impl;
 import com.epam.pipeline.elasticsearchagent.utils.SyncTypes;
 import com.epam.pipeline.elasticsearchagent.dao.PipelineEventDao;
 import com.epam.pipeline.elasticsearchagent.model.PipelineEvent;
+import com.epam.pipeline.elasticsearchagent.model.status.IndexSyncStatus;
+import com.epam.pipeline.elasticsearchagent.model.status.SyncTypeStatus;
 import com.epam.pipeline.elasticsearchagent.service.ElasticsearchSynchronizer;
 import com.epam.pipeline.elasticsearchagent.service.EventToRequestConverter;
+import com.epam.pipeline.elasticsearchagent.service.IndexStatusRecorder;
 import com.epam.pipeline.elasticsearchagent.utils.EventProcessorUtils;
+import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 import org.elasticsearch.action.DocWriteRequest;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import java.time.LocalDateTime;
 import java.util.Collections;
@@ -42,6 +47,7 @@ public class EntitySynchronizer implements ElasticsearchSynchronizer {
     private final BulkRequestSender bulkRequestSender;
     private final int chunkSize;
     private final int sendRequestChunkSize;
+    private IndexStatusRecorder indexStatusRecorder = IndexStatusRecorder.NOOP;
 
     public EntitySynchronizer(final PipelineEventDao pipelineEventDao, final PipelineEvent.ObjectType objectType,
                               final String indexMappingFile, final EventToRequestConverter converter,
@@ -56,17 +62,26 @@ public class EntitySynchronizer implements ElasticsearchSynchronizer {
         return SyncTypes.of(objectType);
     }
 
+    @Autowired(required = false)
+    public void setIndexStatusRecorder(final IndexStatusRecorder indexStatusRecorder) {
+        this.indexStatusRecorder = indexStatusRecorder;
+    }
+
     @Override
     @SuppressWarnings("PMD.AvoidCatchingGenericException")
     public void synchronize(final LocalDateTime lastSyncTime, final LocalDateTime syncStart) {
+        final LocalDateTime started = IndexStatusUtils.now();
+        long eventsLoaded = 0;
         try {
             log.debug("Starting to synchronize {} entities", objectType);
             final List<PipelineEvent> pipelineEvents = pipelineEventDao
                 .loadPipelineEventsByObjectType(objectType, syncStart, chunkSize);
+            eventsLoaded = pipelineEvents.size();
             log.debug("Loaded {} events for {}", pipelineEvents.size(), objectType);
             final List<PipelineEvent> mergeEvents = EventProcessorUtils.mergeEvents(pipelineEvents);
             if (mergeEvents.isEmpty()) {
                 log.debug("{} entities for synchronization were not found.", objectType);
+                recordPass(started, IndexSyncStatus.SUCCESS, eventsLoaded, 0, 0, null);
                 return;
             }
 
@@ -80,6 +95,7 @@ public class EntitySynchronizer implements ElasticsearchSynchronizer {
                         error, fillsChunk(pipelineEvents, id)));
             if (CollectionUtils.isEmpty(documentRequests)) {
                 log.debug("No index requests created for {}", objectType);
+                recordPass(started, IndexSyncStatus.SUCCESS, eventsLoaded, 0, 0, null);
                 return;
             }
             log.debug("Creating {} requests for {} entity.", documentRequests.size(), objectType);
@@ -88,13 +104,30 @@ public class EntitySynchronizer implements ElasticsearchSynchronizer {
             if (failed > 0) {
                 log.warn("Finished {} synchronization with errors: {} of {} documents are not indexed.",
                         objectType, failed, documentRequests.size());
+                recordPass(started, IndexSyncStatus.FAILED, eventsLoaded, documentRequests.size() - failed, failed,
+                        String.format("%d of %d documents are not indexed", failed, documentRequests.size()));
                 return;
             }
             log.debug("Successfully finished {} synchronization.", objectType);
+            recordPass(started, IndexSyncStatus.SUCCESS, eventsLoaded, documentRequests.size(), 0, null);
         } catch (Exception e) {
             log.error("An error during {} synchronization: {}", objectType, e.getMessage());
             log.error(e.getMessage(), e);
+            recordPass(started, IndexSyncStatus.FAILED, eventsLoaded, 0, 0, IndexStatusUtils.errorMessage(e));
         }
+    }
+
+    private void recordPass(final LocalDateTime started, final IndexSyncStatus status, final long eventsLoaded,
+                            final long documents, final long failed, final String error) {
+        indexStatusRecorder.typeFinished(SyncTypeStatus.builder()
+                .syncType(getSyncType())
+                .status(status)
+                .started(started)
+                .eventsLoaded(eventsLoaded)
+                .documents(documents)
+                .failed(failed)
+                .error(error)
+                .build());
     }
 
     /**

@@ -48,6 +48,7 @@ class IndexStatusDaoTest extends AbstractSpringApplicationTest {
     private static final long DOCUMENTS = 42L;
     private static final long DELAY = 30_000L;
     private static final long EVENTS = 1000L;
+    private static final long TWO_SECONDS_MS = 2000L;
 
     @Autowired
     private IndexStatusDao indexStatusDao;
@@ -106,7 +107,7 @@ class IndexStatusDaoTest extends AbstractSpringApplicationTest {
         assertEquals(IndexSyncStatus.FAILED.name(), row.get("status"));
         assertEquals(2, ((Number) row.get("consecutive_failures")).intValue());
         assertEquals("Expired token", row.get("last_error"));
-        assertEquals(2000L, ((Number) row.get("duration_ms")).longValue());
+        assertEquals(TWO_SECONDS_MS, ((Number) row.get("duration_ms")).longValue());
         assertNull(row.get("last_success"));
 
         indexStatusDao.finishStorage(STORAGE_ID, S3_FILE, SERVICE, TIME, TIME.plusSeconds(3), DOCUMENTS);

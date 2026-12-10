@@ -19,9 +19,13 @@ package com.epam.pipeline.elasticsearchagent.service.impl;
 import com.epam.pipeline.elasticsearchagent.model.PermissionsContainer;
 import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
 import com.epam.pipeline.elasticsearchagent.service.ObjectStorageFileManager;
+import com.epam.pipeline.elasticsearchagent.model.status.IndexSyncStatus;
+import com.epam.pipeline.elasticsearchagent.model.status.SyncTypeStatus;
+import com.epam.pipeline.elasticsearchagent.service.IndexStatusRecorder;
 import com.epam.pipeline.elasticsearchagent.service.ObjectStorageIndex;
 import com.epam.pipeline.elasticsearchagent.service.impl.converter.storage.StorageFileMapper;
 import com.epam.pipeline.elasticsearchagent.utils.ESConstants;
+import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorage;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorageItem;
 import com.epam.pipeline.entity.datastorage.DataStorageAction;
@@ -49,6 +53,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.ImmutablePair;
 import org.apache.commons.lang3.tuple.Pair;
 import org.elasticsearch.action.index.IndexRequest;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -60,6 +65,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -95,6 +101,12 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
     private final StorageFileMapper fileMapper = new StorageFileMapper();
     @Setter
     private boolean enableLogging = false;
+    private IndexStatusRecorder indexStatusRecorder = IndexStatusRecorder.NOOP;
+
+    @Autowired(required = false)
+    public void setIndexStatusRecorder(final IndexStatusRecorder indexStatusRecorder) {
+        this.indexStatusRecorder = indexStatusRecorder;
+    }
 
     @Override
     public String getSyncType() {
@@ -104,13 +116,41 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
     @Override
     public void synchronize(final LocalDateTime lastSyncTime, final LocalDateTime syncStart) {
         log.debug("Started {} files synchronization", getStorageType());
+        final LocalDateTime started = IndexStatusUtils.now();
         final Set<Long> excludeStorageIds = loadExcludedStorageIds();
-        cloudPipelineAPIClient.loadAllDataStorages()
+        final List<AbstractDataStorage> storages = cloudPipelineAPIClient.loadAllDataStorages()
                 .stream()
-                .filter(dataStorage -> CollectionUtils.isEmpty(excludeStorageIds)
-                        || !excludeStorageIds.contains(dataStorage.getId()))
                 .filter(dataStorage -> dataStorage.getType() == getStorageType())
-                .forEach(this::indexStorage);
+                .collect(Collectors.toList());
+        indexStatusRecorder.storageExcluded(storages.stream()
+                .map(AbstractDataStorage::getId)
+                .filter(excludeStorageIds::contains)
+                .collect(Collectors.toList()), getSyncType());
+        final List<AbstractDataStorage> included = IndexStatusUtils.requestedFirst(storages.stream()
+                .filter(dataStorage -> !excludeStorageIds.contains(dataStorage.getId()))
+                .collect(Collectors.toList()), indexStatusRecorder.reindexRequested(), AbstractDataStorage::getId);
+        long documents = 0;
+        int failed = 0;
+        for (int i = 0; i < included.size(); i++) {
+            final AbstractDataStorage dataStorage = included.get(i);
+            indexStatusRecorder.activity(getSyncType(),
+                    String.format("storage %d of %d, %s", i + 1, included.size(), dataStorage.getName()));
+            final OptionalLong indexed = index(dataStorage);
+            if (indexed.isPresent()) {
+                documents += indexed.getAsLong();
+            } else {
+                failed++;
+            }
+        }
+        indexStatusRecorder.activity(getSyncType(), null);
+        indexStatusRecorder.typeFinished(SyncTypeStatus.builder()
+                .syncType(getSyncType())
+                .status(failed > 0 ? IndexSyncStatus.FAILED : IndexSyncStatus.SUCCESS)
+                .started(started)
+                .documents(documents)
+                .failed((long) failed)
+                .error(failed > 0 ? String.format("%d of %d storages failed", failed, included.size()) : null)
+                .build());
     }
 
     private Set<Long> loadExcludedStorageIds() {
@@ -122,8 +162,17 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
     }
 
     @Override
-    @SuppressWarnings("PMD.AvoidCatchingGenericException")
     public void indexStorage(final AbstractDataStorage dataStorage) {
+        index(dataStorage);
+    }
+
+    /**
+     * @return the count of the indexed documents, or empty if the storage failed
+     */
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    OptionalLong index(final AbstractDataStorage dataStorage) {
+        final LocalDateTime started = IndexStatusUtils.now();
+        indexStatusRecorder.storageStarted(dataStorage.getId(), getSyncType());
         final String alias = indexPrefix + String.format("-%d", dataStorage.getId());
         final String indexName = generateRandomString(5).toLowerCase() + "-" + alias;
         try {
@@ -138,7 +187,8 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
             elasticIndexService.createIndexIfNotExist(indexName, indexMappingFile);
             final Supplier<TemporaryCredentials> credentialsSupplier = () -> getTemporaryCredentials(dataStorage);
             final TemporaryCredentials credentials = credentialsSupplier.get();
-            try(IndexRequestContainer requestContainer = getRequestContainer(indexName, bulkInsertSize)) {
+            final IndexRequestContainer requestContainer = getRequestContainer(indexName, bulkInsertSize);
+            try (requestContainer) {
                 final List<StorageRestoreAction> restoreActions = ListUtils.emptyIfNull(
                         cloudPipelineAPIClient.loadDataStorageRestoreHierarchy(
                                 dataStorage.getId(), ROOT_PATH, StorageRestorePathType.FOLDER, true)
@@ -155,11 +205,17 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
             if (StringUtils.isNotBlank(currentIndexName)) {
                 elasticsearchServiceClient.deleteIndex(currentIndexName);
             }
+            indexStatusRecorder.storageSucceeded(dataStorage.getId(), getSyncType(), started,
+                    requestContainer.getIndexedCount());
+            return OptionalLong.of(requestContainer.getIndexedCount());
         } catch (Exception e) {
             log.error(e.getMessage(), e);
+            indexStatusRecorder.storageFailed(dataStorage.getId(), getSyncType(), started,
+                    IndexStatusUtils.errorMessage(e));
             if (elasticsearchServiceClient.isIndexExists(indexName))  {
                 elasticsearchServiceClient.deleteIndex(indexName);
             }
+            return OptionalLong.empty();
         }
     }
 

@@ -125,7 +125,7 @@ public class ObjectStorageIndexVersionsTest {
 
         objectStorageIndex.synchronize(LocalDateTime.now(), LocalDateTime.now());
 
-        verify(objectStorageIndex).indexStorage(dataStorage);
+        verify(objectStorageIndex).index(dataStorage);
         verifyNumberOfInsertions(2);
     }
 

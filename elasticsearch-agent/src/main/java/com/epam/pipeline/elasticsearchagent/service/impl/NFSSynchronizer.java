@@ -16,9 +16,13 @@
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
 import com.epam.pipeline.elasticsearchagent.model.PermissionsContainer;
+import com.epam.pipeline.elasticsearchagent.model.status.IndexSyncStatus;
+import com.epam.pipeline.elasticsearchagent.model.status.SyncTypeStatus;
 import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
 import com.epam.pipeline.elasticsearchagent.service.ElasticsearchSynchronizer;
+import com.epam.pipeline.elasticsearchagent.service.IndexStatusRecorder;
 import com.epam.pipeline.elasticsearchagent.utils.ESConstants;
+import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
 import com.epam.pipeline.entity.datastorage.NFSDataStorage;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorage;
 import com.epam.pipeline.entity.datastorage.DataStorageFile;
@@ -38,6 +42,7 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.elasticsearch.action.index.IndexRequest;
 import org.elasticsearch.common.xcontent.XContentBuilder;
 import org.elasticsearch.common.xcontent.XContentFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
@@ -50,8 +55,10 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.util.Date;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -81,6 +88,7 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
     private final String storageExcludeKey;
     private final String storageExcludeValue;
     protected final Map<Long, AbstractCloudRegion> cloudRegions;
+    private IndexStatusRecorder indexStatusRecorder = IndexStatusRecorder.NOOP;
 
     public NFSSynchronizer(@Value("${sync.nfs-file.index.mapping}") String indexSettingsPath,
                            @Value("${sync.nfs-file.root.mount.point}") String rootMountPoint,
@@ -116,15 +124,51 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
         return SearchDocumentType.NFS_FILE.name();
     }
 
+    @Autowired(required = false)
+    public void setIndexStatusRecorder(final IndexStatusRecorder indexStatusRecorder) {
+        this.indexStatusRecorder = indexStatusRecorder;
+    }
+
     @Override
     public void synchronize(final LocalDateTime lastSyncTime, final LocalDateTime syncStart) {
         log.debug("Started NFS synchronization");
+        final LocalDateTime started = IndexStatusUtils.now();
         final Set<Long> excludedStorageIds = loadExcludedStorageIds();
 
-        cloudPipelineAPIClient.loadAllDataStoragesWithMounts().stream()
+        final List<DataStorageWithShareMount> storages = cloudPipelineAPIClient.loadAllDataStoragesWithMounts()
+                .stream()
                 .filter(dataStorage -> dataStorage.getStorage().getType() == DataStorageType.NFS)
+                .collect(Collectors.toList());
+        indexStatusRecorder.storageExcluded(storages.stream()
+                .map(dataStorage -> dataStorage.getStorage().getId())
+                .filter(excludedStorageIds::contains)
+                .collect(Collectors.toList()), getSyncType());
+        final List<DataStorageWithShareMount> included = IndexStatusUtils.requestedFirst(storages.stream()
                 .filter(dataStorage -> !excludedStorageIds.contains(dataStorage.getStorage().getId()))
-                .forEach(this::createIndexAndDocuments);
+                .collect(Collectors.toList()), indexStatusRecorder.reindexRequested(),
+                dataStorage -> dataStorage.getStorage().getId());
+        long documents = 0;
+        int failed = 0;
+        for (int i = 0; i < included.size(); i++) {
+            final DataStorageWithShareMount dataStorage = included.get(i);
+            indexStatusRecorder.activity(getSyncType(), String.format("storage %d of %d, %s", i + 1,
+                    included.size(), dataStorage.getStorage().getName()));
+            final OptionalLong indexed = createIndexAndDocuments(dataStorage);
+            if (indexed.isPresent()) {
+                documents += indexed.getAsLong();
+            } else {
+                failed++;
+            }
+        }
+        indexStatusRecorder.activity(getSyncType(), null);
+        indexStatusRecorder.typeFinished(SyncTypeStatus.builder()
+                .syncType(getSyncType())
+                .status(failed > 0 ? IndexSyncStatus.FAILED : IndexSyncStatus.SUCCESS)
+                .started(started)
+                .documents(documents)
+                .failed((long) failed)
+                .error(failed > 0 ? String.format("%d of %d storages failed", failed, included.size()) : null)
+                .build());
     }
 
     protected Set<Long> loadExcludedStorageIds() {
@@ -135,9 +179,14 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
                 .collect(Collectors.toSet());
     }
 
+    /**
+     * @return the count of the indexed documents, or empty if the storage failed
+     */
     @SuppressWarnings("PMD.AvoidCatchingGenericException")
-    void createIndexAndDocuments(final DataStorageWithShareMount storageWithShareMount) {
+    OptionalLong createIndexAndDocuments(final DataStorageWithShareMount storageWithShareMount) {
         final AbstractDataStorage dataStorage = storageWithShareMount.getStorage();
+        final LocalDateTime started = IndexStatusUtils.now();
+        indexStatusRecorder.storageStarted(dataStorage.getId(), getSyncType());
         log.debug("Starting to  process storage: {}, id: {}.", dataStorage.getName(), dataStorage.getId());
         final String regionCode = getRegionCode(storageWithShareMount);
         String alias = indexPrefix + indexName + String.format("-%d", dataStorage.getId());
@@ -156,20 +205,28 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
             Path mountFolder = mountStorageToRootIfNecessary(dataStorage);
             if (mountFolder == null) {
                 log.warn("Unable to retrieve mount for [{}],  skipping...", dataStorage.getName());
-                return;
+                indexStatusRecorder.storageFailed(dataStorage.getId(), getSyncType(), started,
+                        "Unable to mount the storage");
+                return OptionalLong.empty();
             }
 
-            createDocuments(indexName, mountFolder, dataStorage, regionCode, permissionsContainer);
+            final long documents = createDocuments(indexName, mountFolder, dataStorage, regionCode,
+                    permissionsContainer);
 
             elasticsearchServiceClient.createIndexAlias(indexName, alias);
             if (StringUtils.hasText(currentIndexName)) {
                 elasticsearchServiceClient.deleteIndex(currentIndexName);
             }
+            indexStatusRecorder.storageSucceeded(dataStorage.getId(), getSyncType(), started, documents);
+            return OptionalLong.of(documents);
         } catch (Exception e) {
             log.error(e.getMessage(), e);
+            indexStatusRecorder.storageFailed(dataStorage.getId(), getSyncType(), started,
+                    IndexStatusUtils.errorMessage(e));
             if (elasticsearchServiceClient.isIndexExists(indexName))  {
                 elasticsearchServiceClient.deleteIndex(indexName);
             }
+            return OptionalLong.empty();
         }
     }
 
@@ -180,7 +237,7 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
                 .orElse(null);
     }
 
-    private void createDocuments(final String indexName, final Path mountFolder,
+    private long createDocuments(final String indexName, final Path mountFolder,
                                  final AbstractDataStorage dataStorage,
                                  final String regionCode,
                                  final PermissionsContainer permissionsContainer) {
@@ -197,6 +254,8 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
                                         dataStorage.getId(), dataStorage.getName(), permissionsContainer, regionCode));
                         walker.add(request);
                     });
+            walker.close();
+            return walker.getIndexedCount();
         } catch (IOException e) {
             throw new IllegalArgumentException("An error occurred during creating document.", e);
         }

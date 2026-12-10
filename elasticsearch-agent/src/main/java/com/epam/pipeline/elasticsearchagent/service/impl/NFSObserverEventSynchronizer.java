@@ -16,6 +16,9 @@
 
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
+import com.epam.pipeline.elasticsearchagent.model.status.IndexSyncStatus;
+import com.epam.pipeline.elasticsearchagent.model.status.SyncTypeStatus;
+import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
 import com.epam.pipeline.elasticsearchagent.utils.SyncTypes;
 import static com.epam.pipeline.utils.PasswordGenerator.generateRandomString;
 
@@ -144,45 +147,85 @@ public class NFSObserverEventSynchronizer extends NFSSynchronizer {
     @Override
     public void synchronize(final LocalDateTime lastSyncTime, final LocalDateTime syncStart) {
         log.info("Started NFS events synchronization");
+        final LocalDateTime started = IndexStatusUtils.now();
         final Map<String, AbstractDataStorage> storagePathMapping = getCloudPipelineAPIClient().loadAllDataStorages()
             .stream()
             .collect(Collectors.toMap(AbstractDataStorage::getPath, Function.identity()));
         final AbstractDataStorage eventsStorage = storagePathMapping.get(eventsBucketName);
         final Set<Long> excludedStorageIds = loadExcludedStorageIds();
+        getIndexStatusRecorder().storageExcluded(storagePathMapping.values().stream()
+                .filter(dataStorage -> dataStorage.getType() == DataStorageType.NFS)
+                .map(AbstractDataStorage::getId)
+                .filter(excludedStorageIds::contains)
+                .collect(Collectors.toList()), getSyncType());
         storagePathMapping.values().removeIf(dataStorage -> dataStorage.getType() != DataStorageType.NFS
                 || excludedStorageIds.contains(dataStorage.getId()));
+        final EventFilesCounter counter = new EventFilesCounter();
         loadEventsFilesGroupedByProducer(getListingCredentials(eventsStorage))
-            .forEach((producer, fileList) ->
-                         processEventsFromFilesInChunks(storagePathMapping, eventsStorage, producer, fileList));
+            .forEach((producer, fileList) -> processEventsFromFilesInChunks(storagePathMapping, eventsStorage,
+                    producer, fileList, counter));
+        getIndexStatusRecorder().typeFinished(SyncTypeStatus.builder()
+                .syncType(getSyncType())
+                .status(counter.failed > 0 ? IndexSyncStatus.FAILED : IndexSyncStatus.SUCCESS)
+                .started(started)
+                .eventsLoaded(counter.processed + counter.failed)
+                .failed(counter.failed)
+                .error(counter.failed > 0
+                        ? String.format("%d of %d event files failed", counter.failed,
+                                counter.processed + counter.failed)
+                        : null)
+                .build());
         log.info("Finished NFS events synchronization");
     }
 
     private void processEventsFromFilesInChunks(final Map<String, AbstractDataStorage> storagePathMapping,
                                                 final AbstractDataStorage eventsStorage,
                                                 final String eventsProducer,
-                                                final List<DataStorageFile> fileList) {
+                                                final List<DataStorageFile> fileList,
+                                                final EventFilesCounter counter) {
         StreamUtils.chunked(fileList.stream(), eventsFileChunkSize)
-            .forEach(filesChunk ->
-                         processEventsFromFiles(storagePathMapping, eventsStorage, eventsProducer, filesChunk));
+            .forEach(filesChunk -> {
+                if (processEventsFromFiles(storagePathMapping, eventsStorage, eventsProducer, filesChunk)) {
+                    counter.processed += filesChunk.size();
+                } else {
+                    counter.failed += filesChunk.size();
+                }
+            });
         log.info("Finished processing events from [{}]", eventsProducer);
     }
 
     @SuppressWarnings("PMD.AvoidCatchingGenericException")
-    private void processEventsFromFiles(final Map<String, AbstractDataStorage> storagePathMapping,
-                                        final AbstractDataStorage eventsStorage,
-                                        final String eventsProducer,
-                                        final List<DataStorageFile> files) {
+    private boolean processEventsFromFiles(final Map<String, AbstractDataStorage> storagePathMapping,
+                                           final AbstractDataStorage eventsStorage,
+                                           final String eventsProducer,
+                                           final List<DataStorageFile> files) {
         try (IndexRequestContainer requestContainer =
                  new IndexRequestContainer(requests -> getElasticsearchServiceClient().sendRequests(null, requests),
                                            getBulkInsertSize())) {
-            groupEventsByStorage(storagePathMapping, files, eventsStorage)
-                .forEach((dataStorage, events) -> processStorageEvents(requestContainer, dataStorage, events));
+            final Map<AbstractDataStorage, Collection<NFSObserverEvent>> storageEvents =
+                    groupEventsByStorage(storagePathMapping, files, eventsStorage);
+            storageEvents.forEach((dataStorage, events) ->
+                    processStorageEvents(requestContainer, dataStorage, events));
+            requestContainer.close();
             deleteEventFiles(eventsStorage, files);
+            getIndexStatusRecorder().storagesUpdated(storageEvents.keySet().stream()
+                    .map(AbstractDataStorage::getId)
+                    .collect(Collectors.toList()), getSyncType());
+            return true;
         } catch (Exception e) {
             log.warn("Some errors occurred during NFS observer events sync from [{}]: {}",
                      eventsProducer, e.getMessage());
             log.error("Error:", e);
+            return false;
         }
+    }
+
+    /**
+     * The event files of one pass: processed, or failed and left in the bucket.
+     */
+    private static final class EventFilesCounter {
+        private long processed;
+        private long failed;
     }
 
     private void deleteEventFiles(final AbstractDataStorage eventsStorage, final List<DataStorageFile> eventsFiles) {

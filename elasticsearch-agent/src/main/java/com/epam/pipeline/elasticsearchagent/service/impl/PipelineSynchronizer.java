@@ -15,6 +15,10 @@
  */
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
+import com.epam.pipeline.elasticsearchagent.model.status.IndexSyncStatus;
+import com.epam.pipeline.elasticsearchagent.model.status.SyncTypeStatus;
+import com.epam.pipeline.elasticsearchagent.service.IndexStatusRecorder;
+import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
 import com.epam.pipeline.elasticsearchagent.dao.PipelineEventDao;
 import com.epam.pipeline.elasticsearchagent.exception.EntityLoadException;
 import com.epam.pipeline.elasticsearchagent.exception.EntityNotFoundException;
@@ -43,6 +47,7 @@ import org.apache.commons.collections4.ListUtils;
 import org.elasticsearch.action.DocWriteRequest;
 import org.elasticsearch.action.delete.DeleteRequest;
 import org.elasticsearch.action.index.IndexRequest;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
@@ -77,6 +82,7 @@ public class PipelineSynchronizer implements ElasticsearchSynchronizer {
     private final List<String> pipelineFileIndexPaths;
     private final PipelineCodeHandler pipelineCodeHandler;
     private final BulkRequestSender requestSender;
+    private IndexStatusRecorder indexStatusRecorder = IndexStatusRecorder.NOOP;
 
     public PipelineSynchronizer(
             final PipelineEventDao pipelineEventDao,
@@ -119,9 +125,15 @@ public class PipelineSynchronizer implements ElasticsearchSynchronizer {
         return SyncTypes.of(PipelineEvent.ObjectType.PIPELINE);
     }
 
+    @Autowired(required = false)
+    public void setIndexStatusRecorder(final IndexStatusRecorder indexStatusRecorder) {
+        this.indexStatusRecorder = indexStatusRecorder;
+    }
+
     @Override
     public void synchronize(final LocalDateTime lastSyncTime, final LocalDateTime syncStart) {
         log.debug("Started pipeline with code synchronization");
+        final LocalDateTime started = IndexStatusUtils.now();
 
         final List<PipelineEvent> pipelineEvents = EventProcessorUtils.mergeEvents(
                 pipelineEventDao.loadPipelineEventsByObjectType(PipelineEvent.ObjectType.PIPELINE, syncStart));
@@ -132,8 +144,11 @@ public class PipelineSynchronizer implements ElasticsearchSynchronizer {
         if (CollectionUtils.isEmpty(pipelineEvents) && CollectionUtils.isEmpty(pipelineCodeEvents)) {
             log.debug("{} and {} entities for synchronization were not found.",
                     PipelineEvent.ObjectType.PIPELINE, PipelineEvent.ObjectType.PIPELINE_CODE);
+            recordPass(started, IndexSyncStatus.SUCCESS, 0, 0, null);
             return;
         }
+        final long eventsLoaded = (long) ListUtils.emptyIfNull(pipelineEvents).size()
+                + ListUtils.emptyIfNull(pipelineCodeEvents).size();
 
         final int failed;
         try {
@@ -146,16 +161,32 @@ public class PipelineSynchronizer implements ElasticsearchSynchronizer {
         } catch (BulkRequestSender.ElasticsearchUnavailableException e) {
             log.error("Stopped {} and {} synchronization: {}", PipelineEvent.ObjectType.PIPELINE,
                     PipelineEvent.ObjectType.PIPELINE_CODE, e.getMessage());
+            recordPass(started, IndexSyncStatus.FAILED, eventsLoaded, 0, IndexStatusUtils.errorMessage(e));
             return;
         }
 
         if (failed > 0) {
             log.warn("Finished {} and {} synchronization with {} errors.",
                     PipelineEvent.ObjectType.PIPELINE, PipelineEvent.ObjectType.PIPELINE_CODE, failed);
+            recordPass(started, IndexSyncStatus.FAILED, eventsLoaded, failed,
+                    String.format("%d documents are not indexed", failed));
             return;
         }
         log.debug("Successfully finished {} and {} synchronization.", PipelineEvent.ObjectType.PIPELINE,
                 PipelineEvent.ObjectType.PIPELINE_CODE);
+        recordPass(started, IndexSyncStatus.SUCCESS, eventsLoaded, 0, null);
+    }
+
+    private void recordPass(final LocalDateTime started, final IndexSyncStatus status, final long eventsLoaded,
+                            final long failed, final String error) {
+        indexStatusRecorder.typeFinished(SyncTypeStatus.builder()
+                .syncType(getSyncType())
+                .status(status)
+                .started(started)
+                .eventsLoaded(eventsLoaded)
+                .failed(failed)
+                .error(error)
+                .build());
     }
 
     @SuppressWarnings("PMD.AvoidCatchingGenericException")
