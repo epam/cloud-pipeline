@@ -37,7 +37,9 @@ function renderSize (props = {}) {
   );
 }
 
-test('shows the search index status between the size and the Re-index link', async () => {
+const INDEXED_LINE = /^Indexed .+ ago$/;
+
+test('shows the search index status on top of the size and the Re-index link', async () => {
   stubApi({
     '/datastorage/path/usage?id=7': USAGE,
     '/datastorage/7/index/status': INDEXED
@@ -45,14 +47,48 @@ test('shows the search index status between the size and the Re-index link', asy
 
   renderSize();
 
-  const status = await screen.findByText('Indexed');
+  const status = await screen.findByText(INDEXED_LINE);
   const size = screen.getByText(/Standard size:/);
   const reindex = screen.getByText('Re-index');
   // eslint-disable-next-line no-bitwise
-  expect(size.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(status.compareDocumentPosition(size) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   // eslint-disable-next-line no-bitwise
-  expect(status.compareDocumentPosition(reindex) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(size.compareDocumentPosition(reindex) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
+
+test('shows the status on top of the size, and no controls, when storage operations are off',
+  async () => {
+    stubApi({
+      '/datastorage/path/usage?id=7': USAGE,
+      '/datastorage/7/index/status': INDEXED
+    });
+
+    renderSize({storageOperationsEnabled: false});
+
+    const status = await screen.findByText(INDEXED_LINE);
+    const size = screen.getByText(/Standard size:/);
+    // eslint-disable-next-line no-bitwise
+    expect(status.compareDocumentPosition(size) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByText('Re-index')).toBeNull();
+  });
+
+test('shows the status on top of the size for an NFS storage, whose controls are inline',
+  async () => {
+    stubApi({
+      '/datastorage/path/usage?id=7': USAGE,
+      '/datastorage/7/index/status': INDEXED
+    });
+
+    renderSize({storage: {id: 7, type: 'NFS'}});
+
+    const status = await screen.findByText(INDEXED_LINE);
+    const size = screen.getByText(/Standard size:/);
+    const reindex = screen.getByText('Re-index');
+    // eslint-disable-next-line no-bitwise
+    expect(status.compareDocumentPosition(size) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // eslint-disable-next-line no-bitwise
+    expect(size.compareDocumentPosition(reindex) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
 
 test('Re-index requests the size refresh as before, then reloads the index status', async () => {
   const api = stubApi({
@@ -60,7 +96,7 @@ test('Re-index requests the size refresh as before, then reloads the index statu
     '/datastorage/7/index/status': INDEXED
   });
   renderSize();
-  await screen.findByText('Indexed');
+  await screen.findByText(INDEXED_LINE);
 
   await click(screen.getByText('Re-index'));
 
@@ -74,7 +110,7 @@ test('Re-index requests the size refresh as before, then reloads the index statu
   expect(api.calls.some(call => call.path === '/datastorage/7/index/reindex')).toBe(false);
 });
 
-test('shows the status beside "Request storage re-index" when the size is unknown', async () => {
+test('shows the status on top of "Request storage re-index" when the size is unknown', async () => {
   stubApi({
     '/datastorage/path/usage?id=7': {},
     '/datastorage/7/index/status': {storageId: 7, displayStatus: 'NEVER_INDEXED'}
@@ -82,8 +118,10 @@ test('shows the status beside "Request storage re-index" when the size is unknow
 
   renderSize();
 
-  expect(await screen.findByText('Not indexed yet')).toBeTruthy();
-  expect(screen.getByText('Request storage re-index')).toBeTruthy();
+  const status = await screen.findByText('Not indexed yet');
+  const request = screen.getByText('Request storage re-index');
+  // eslint-disable-next-line no-bitwise
+  expect(status.compareDocumentPosition(request) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 test('shows the status, and no re-index link, when storage operations are off', async () => {

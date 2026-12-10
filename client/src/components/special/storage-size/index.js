@@ -390,11 +390,10 @@ class StorageSize extends React.PureComponent {
     const showReindex = storageOperationsEnabled;
     const showDetails = this.hasArchivedData && this.usageInfo?.details?.length > 0;
     if (!showDetails && !showReindex) {
-      return this.renderIndexStatus();
+      return null;
     }
     return (
       <div>
-        {this.renderIndexStatus()}
         {showDetails ? (
           <a
             className={styles.controlsButton}
@@ -432,6 +431,7 @@ class StorageSize extends React.PureComponent {
           }
           style={style}
         >
+          {this.renderIndexStatus()}
           {this.renderInfo()}
           {this.renderDetailedInfoModal()}
         </div>

@@ -22,9 +22,9 @@ import {observable} from 'mobx';
 import {inject, observer} from 'mobx-react';
 import DataStorageIndexStatus from '../../../models/dataStorage/DataStorageIndexStatus';
 import {
-  displayRelativeTime,
   displayTime,
-  getIndexStatus
+  getIndexStatus,
+  getIndexStatusLine
 } from './statuses';
 import styles from './search-index-status.css';
 
@@ -50,8 +50,9 @@ function Details ({status, description}) {
 }
 
 /**
- * When the files of a storage were last indexed for the search: a status tag and the time,
- * with the details in a tooltip. Shown in the storage size widget, which the search index feeds.
+ * When the files of a storage were last indexed for the search, in one line such as
+ * "Indexed 5 minutes ago", with the details in a tooltip. Shown on top of the storage size
+ * widget, which the search index feeds.
  */
 @inject('preferences')
 @observer
@@ -115,21 +116,21 @@ class StorageIndexStatus extends React.Component {
     if (!status) {
       return null;
     }
+    const line = getIndexStatusLine(status);
+    if (!line) {
+      return null;
+    }
     const {className, style} = this.props;
     const indexStatus = getIndexStatus(status.displayStatus);
-    const time = status.lastSuccess || status.lastUpdate;
     return (
-      <Tooltip
-        title={(<Details status={status} description={indexStatus.description} />)}
-        placement="top"
-      >
-        <span className={classNames(styles.container, 'cp-text', className)} style={style}>
-          <span className={classNames('cp-tag', indexStatus.tag)}>{indexStatus.label}</span>
-          {time ? (
-            <span className="cp-text-not-important">{displayRelativeTime(time)}</span>
-          ) : null}
-        </span>
-      </Tooltip>
+      <div className={classNames(styles.container, className)} style={style}>
+        <Tooltip
+          title={(<Details status={status} description={indexStatus.description} />)}
+          placement="top"
+        >
+          <span className={line.className || 'cp-text-not-important'}>{line.text}</span>
+        </Tooltip>
+      </div>
     );
   }
 }

@@ -19,7 +19,8 @@ import {
   displayDurationMs,
   displayRelativeTime,
   displaySyncType,
-  getIndexStatus
+  getIndexStatus,
+  getIndexStatusLine
 } from './statuses';
 
 afterEach(() => {
@@ -39,6 +40,7 @@ test('displayRelativeTime shows how long ago a UTC date was', () => {
   setSystemTime(new Date('2026-12-10T12:00:00Z'));
 
   expect(displayRelativeTime('2026-12-10T09:00:00Z')).toBe('3 hours ago');
+  expect(displayRelativeTime('2026-12-10T12:01:00Z')).toBe('a few seconds ago');
   expect(displayRelativeTime(undefined)).toBe('');
 });
 
@@ -52,4 +54,32 @@ test('displaySyncType names the sync types in words', () => {
   expect(displaySyncType('PIPELINE_RUN')).toBe('Runs');
   expect(displaySyncType('NFS_FILE_OBSERVER')).toBe('NFS file events');
   expect(displaySyncType('NEW_TYPE')).toBe('NEW_TYPE');
+});
+
+test('getIndexStatusLine shows each status in one line, colored for a problem only', () => {
+  useFakeTimers();
+  setSystemTime(new Date('2026-12-10T12:00:00Z'));
+  const success = '2026-12-10T09:00:00Z';
+  const finished = '2026-12-10T11:55:00Z';
+  const line = (displayStatus, times = {}) => getIndexStatusLine({displayStatus, ...times});
+
+  expect(line('UP_TO_DATE', {lastSuccess: success}))
+    .toEqual({text: 'Indexed 3 hours ago'});
+  expect(line('UP_TO_DATE')).toEqual({text: 'Indexed'});
+  expect(line('OUTDATED', {lastSuccess: success}))
+    .toEqual({text: 'Indexed 3 hours ago', className: 'cp-warning'});
+  expect(line('INDEXING', {lastSuccess: success}))
+    .toEqual({text: 'Indexing now (last indexed 3 hours ago)'});
+  expect(line('INDEXING')).toEqual({text: 'Indexing now'});
+  expect(line('FAILED', {lastSuccess: success, lastFinished: finished}))
+    .toEqual({text: 'Indexing failed 5 minutes ago', className: 'cp-error'});
+  expect(line('NEVER_INDEXED')).toEqual({text: 'Not indexed yet', className: 'cp-warning'});
+  expect(line('INCREMENTAL', {lastSuccess: success, lastUpdate: finished}))
+    .toEqual({text: 'Updated by events 5 minutes ago'});
+  expect(line('INCREMENTAL', {lastSuccess: success}))
+    .toEqual({text: 'Updated by events 3 hours ago'});
+  expect(line('EXCLUDED')).toEqual({text: 'Excluded from search'});
+  expect(line('SERVICE_DOWN')).toEqual({text: 'Search service is down', className: 'cp-error'});
+  expect(line('NO_SERVICE')).toBeUndefined();
+  expect(line('SOMETHING_NEW')).toEqual({text: 'SOMETHING_NEW'});
 });
