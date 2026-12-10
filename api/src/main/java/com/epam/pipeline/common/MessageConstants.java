@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2022 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -888,6 +888,12 @@ public final class MessageConstants {
     public static final String ERROR_ASYNC_TASK_PATH_NOT_CANONICAL =
             "error.async.task.path.not.canonical";
     public static final String ERROR_ASYNC_TASK_PATH_NOT_A_FILE = "error.async.task.path.not.a.file";
+
+    // Search index status
+    public static final String ERROR_SEARCH_INDEX_STORAGE_TYPE_NOT_SUPPORTED =
+            "error.search.index.storage.type.not.supported";
+    public static final String ERROR_SEARCH_INDEX_STORAGE_NOT_REINDEXABLE =
+            "error.search.index.storage.not.reindexable";
 
     private MessageConstants() {
         // no-op

@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2021 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,6 +16,7 @@
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
 import com.epam.pipeline.elasticsearchagent.service.BulkRequestCreator;
+import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 import org.elasticsearch.action.DocWriteRequest;
@@ -31,6 +32,11 @@ public class IndexRequestContainer implements AutoCloseable {
     private List<DocWriteRequest> requests;
     private BulkRequestCreator bulkRequestCreator;
     private Integer bulkSize;
+    /** The documents that were indexed, and that failed, over every flush. */
+    @Getter
+    private long indexedCount;
+    @Getter
+    private long failedCount;
 
     public IndexRequestContainer(BulkRequestCreator bulkRequestCreator, Integer bulkSize) {
         this.requests = new ArrayList<>();
@@ -65,6 +71,8 @@ public class IndexRequestContainer implements AutoCloseable {
                     .filter(BulkItemResponse::isFailed)
                     .forEach(response -> log.error("Elastic request failed: {}", response.getFailureMessage()));
         }
+        indexedCount += successfulRequestsCount;
+        failedCount += requests.size() - successfulRequestsCount;
         log.info("{} files has been uploaded", successfulRequestsCount);
         requests.clear();
     }

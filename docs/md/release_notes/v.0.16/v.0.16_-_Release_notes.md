@@ -71,6 +71,7 @@
 - [Cloud Data application update and Cloud Data CLI](#cloud-data-application-update-and-cloud-data-cli)
 - [Deployment autoscaler for a deployment in any namespace](#deployment-autoscaler-for-a-deployment-in-any-namespace)
 - [Configurable wording of the storage "file system access"](#configurable-wording-of-the-storage-file-system-access)
+- [Search indexing status](#search-indexing-status)
 
 ***
 
@@ -1276,6 +1277,24 @@ The **Attributes** panel of an object storage shows whether its "file system acc
 In the current version, an administrator can change these labels with the **`ui.controls.settings`** System Preference, for all users or for a user, a role or a group - e.g. to "Data accessible through Cloud Data till {date}". The new keys are `dav.access.request`, `dav.access.disabled`, `dav.access.enabled`, `dav.access.enabled.till`, `dav.access.enabling` and `dav.access.disabling`. Their values are shown as written, keeping the letter case, and `{date}` is replaced with the date and time the access ends. Without these keys, the labels stay as before.  
 Also, an entry of **`ui.controls.settings`** without `userSettings` no longer breaks the loading of all the GUI wordings, so a wording can be set for all users with `key` and `defaultValue` only.  
 For details see [Customize the GUI wording](../../manual/12_Manage_Settings/12.10._Manage_system-level_settings.md#customize-the-gui-wording).
+
+## Search indexing status
+
+[#5104](https://github.com/epam/cloud-pipeline/issues/5104)
+
+On a deployment with thousands of storages, an indexing cycle of the search service can take days. Until now, nothing showed whether the index of a storage was up to date, or whether the indexing failed: the errors were only in the logs of the search service.
+
+In the current version, the search services record their status in the platform database:
+
+- each service: which object and file types it indexes, what it indexes now and a heartbeat every 30 seconds
+- each storage: when its files were last indexed, how long it took, how many files were indexed, and the error of a failed indexing
+- each object type, e.g. runs or tools: the last indexing pass, and how many change events it loaded
+- the objects that failed to be indexed, and the ones dropped after too many attempts
+
+Administrators see it in the new **Settings** → **System management** → **SEARCH INDEXING** section. It warns about a type that two running services index, or that a service which is down indexes. The section also lists the storages by their index status, and an administrator can ask for a storage to be indexed first.  
+The attributes panel of a storage shows, below the storage size, when its files were last indexed for the search. Its owner can ask for the storage to be indexed first.  
+A deployment that runs several search services shall give each one its own name with `CP_SEARCH_SERVICE_NAME`. The NFS-only deployment template sets `cp-search-srv-nfs-only`. The default database pool of the search service is raised from 2 to 4 connections (`CP_SEARCH_DB_POOL_SIZE`).  
+For details see [12.17. Search indexing](../../manual/12_Manage_Settings/12.17._Search_indexing.md).
 
 ***
 

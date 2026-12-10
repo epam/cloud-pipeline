@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2021 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,6 +20,7 @@ import {Modal} from 'antd';
 import SystemLogs from './system-logs';
 import NATGateway from './nat-gateway-configuration/nat-gateway-configuration';
 import SystemJobs from './system-jobs';
+import SearchIndexing from './search-indexing';
 import SubSettings from '../sub-settings';
 
 export default class SystemManagement extends React.Component {
@@ -111,6 +112,11 @@ export default class SystemManagement extends React.Component {
             key: 'jobs',
             title: 'SYSTEM JOBS',
             render: () => (<SystemJobs router={this.props.router} />)
+          },
+          {
+            key: 'search',
+            title: 'SEARCH INDEXING',
+            render: () => (<SearchIndexing />)
           }
         ]}
         router={this.props.router}

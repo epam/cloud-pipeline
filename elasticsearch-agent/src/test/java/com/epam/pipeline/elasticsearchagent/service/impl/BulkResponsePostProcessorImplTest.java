@@ -15,6 +15,7 @@
  */
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
+import com.epam.pipeline.elasticsearchagent.service.IndexStatusRecorder;
 import com.epam.pipeline.elasticsearchagent.dao.PipelineEventDao;
 import com.epam.pipeline.elasticsearchagent.model.PipelineEvent;
 import org.elasticsearch.ElasticsearchStatusException;
@@ -36,6 +37,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
+import static org.mockito.ArgumentMatchers.eq;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -212,6 +214,33 @@ class BulkResponsePostProcessorImplTest {
         postProcessor.postProcessFailure(code, ID, SYNC_START, "Broken pipe");
 
         verify(eventDao, times(1)).deleteEventByObjectId(ID, PipelineEvent.ObjectType.PIPELINE_CODE, SYNC_START);
+    }
+
+    @Test
+    void shouldRecordFailedDroppedAndRecoveredEntities() {
+        final IndexStatusRecorder recorder = mock(IndexStatusRecorder.class);
+        postProcessor.setIndexStatusRecorder(recorder);
+
+        failTimes(MAX_FAILED_ATTEMPTS - 1);
+        verify(recorder).entityFailed(eq("PIPELINE_RUN"), eq(ID), eq(1), any(), eq(false), eq("Broken pipe"));
+        verify(recorder).entityFailed(eq("PIPELINE_RUN"), eq(ID), eq(2), any(), eq(false), eq("Broken pipe"));
+
+        postProcessor.postProcessResponse(Collections.singletonList(successItem()), RUN, ID, SYNC_START);
+        verify(recorder).entityRecovered("PIPELINE_RUN", ID);
+
+        failTimes(MAX_FAILED_ATTEMPTS);
+        verify(recorder).entityFailed(eq("PIPELINE_RUN"), eq(ID), eq(MAX_FAILED_ATTEMPTS), any(), eq(true),
+                eq("Broken pipe"));
+    }
+
+    @Test
+    void shouldNotRecordRecoveryOfEntityThatNeverFailed() {
+        final IndexStatusRecorder recorder = mock(IndexStatusRecorder.class);
+        postProcessor.setIndexStatusRecorder(recorder);
+
+        postProcessor.postProcessResponse(Collections.singletonList(successItem()), RUN, ID, SYNC_START);
+
+        verify(recorder, never()).entityRecovered(any(), any());
     }
 
     private void failTimes(final int times) {

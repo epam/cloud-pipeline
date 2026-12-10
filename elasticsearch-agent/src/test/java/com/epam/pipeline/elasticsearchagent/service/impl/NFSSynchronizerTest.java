@@ -17,6 +17,10 @@
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
 import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
+import org.mockito.ArgumentCaptor;
+import com.epam.pipeline.elasticsearchagent.service.IndexStatusRecorder;
+import com.epam.pipeline.elasticsearchagent.model.status.SyncTypeStatus;
+import com.epam.pipeline.elasticsearchagent.model.status.IndexSyncStatus;
 import com.epam.pipeline.entity.datastorage.DataStorageWithShareMount;
 import com.epam.pipeline.entity.datastorage.NFSDataStorage;
 import com.epam.pipeline.entity.datastorage.S3bucketDataStorage;
@@ -31,12 +35,15 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Arrays;
+import java.util.OptionalLong;
 import java.util.Collections;
 
 import static com.epam.pipeline.elasticsearchagent.TestConstants.TEST_NAME;
+import static org.mockito.Mockito.mock;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -128,8 +135,43 @@ public class NFSSynchronizerTest {
         verify(nfsMounter).tryToMountStorage(eq(existingStorage), any());
     }
 
+    @Test
+    public void shouldRecordExcludedStoragesAndFailedPass() {
+        final IndexStatusRecorder recorder = mock(IndexStatusRecorder.class);
+        nfsSynchronizer.setIndexStatusRecorder(recorder);
+        when(cloudPipelineAPIClient.loadAllDataStoragesWithMounts())
+                .thenReturn(Arrays.asList(includedStorage, excludedStorage, s3Storage));
+        doReturn(OptionalLong.empty()).when(nfsSynchronizer).createIndexAndDocuments(includedStorage);
+        when(cloudPipelineAPIClient.searchEntriesByMetadata(AclClass.DATA_STORAGE, EXCLUDE_KEY, EXCLUDE_VALUE))
+                .thenReturn(Collections.singletonList(new EntityVO(EXCLUDED_STORAGE_ID, AclClass.DATA_STORAGE)));
+
+        nfsSynchronizer.synchronize(null, null);
+
+        verify(recorder).storageExcluded(Collections.singletonList(EXCLUDED_STORAGE_ID), "NFS_FILE");
+        final ArgumentCaptor<SyncTypeStatus> status = ArgumentCaptor.forClass(SyncTypeStatus.class);
+        verify(recorder).typeFinished(status.capture());
+        assertEquals(IndexSyncStatus.FAILED, status.getValue().getStatus());
+        assertEquals(1L, status.getValue().getFailed());
+        assertEquals("1 of 1 storages failed", status.getValue().getError());
+    }
+
+    @Test
+    public void shouldRecordFailureOfStorageDeletedDuringSync() {
+        final IndexStatusRecorder recorder = mock(IndexStatusRecorder.class);
+        nfsSynchronizer.setIndexStatusRecorder(recorder);
+        doThrow(new PipelineResponseApiException("entity with id '4' and class 'DATA_STORAGE' was not found"))
+                .when(cloudPipelineAPIClient).loadPermissionsForEntity(DELETED_STORAGE_ID, AclClass.DATA_STORAGE);
+
+        assertEquals(OptionalLong.empty(),
+                nfsSynchronizer.createIndexAndDocuments(new DataStorageWithShareMount(deletedStorage, null)));
+
+        verify(recorder).storageStarted(DELETED_STORAGE_ID, "NFS_FILE");
+        verify(recorder).storageFailed(eq(DELETED_STORAGE_ID), eq("NFS_FILE"), any(),
+                argThat(error -> error.contains("was not found")));
+    }
+
     private void mockStoragesWithoutIndexing() {
-        doNothing().when(nfsSynchronizer).createIndexAndDocuments(any());
+        doReturn(OptionalLong.of(0)).when(nfsSynchronizer).createIndexAndDocuments(any());
         when(cloudPipelineAPIClient.loadAllDataStoragesWithMounts())
                 .thenReturn(Arrays.asList(includedStorage, excludedStorage, s3Storage));
     }

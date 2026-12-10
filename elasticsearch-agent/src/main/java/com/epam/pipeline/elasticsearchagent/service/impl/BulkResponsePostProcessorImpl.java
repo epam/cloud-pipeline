@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2019 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,6 +18,8 @@ package com.epam.pipeline.elasticsearchagent.service.impl;
 import com.epam.pipeline.elasticsearchagent.dao.PipelineEventDao;
 import com.epam.pipeline.elasticsearchagent.model.PipelineEvent;
 import com.epam.pipeline.elasticsearchagent.service.BulkResponsePostProcessor;
+import com.epam.pipeline.elasticsearchagent.service.IndexStatusRecorder;
+import com.epam.pipeline.elasticsearchagent.utils.SyncTypes;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 import org.elasticsearch.action.bulk.BulkItemResponse;
@@ -29,6 +31,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -61,6 +64,7 @@ public class BulkResponsePostProcessorImpl implements BulkResponsePostProcessor 
     private final Duration loadFailedPeriod;
     private final Clock clock;
     private final Map<FailedEntity, Failures> failures = new ConcurrentHashMap<>();
+    private IndexStatusRecorder indexStatusRecorder = IndexStatusRecorder.NOOP;
 
     @Autowired
     public BulkResponsePostProcessorImpl(
@@ -78,6 +82,11 @@ public class BulkResponsePostProcessorImpl implements BulkResponsePostProcessor 
         this.maxFailedAttempts = maxFailedAttempts;
         this.loadFailedPeriod = Duration.ofMinutes(Math.max(0, loadFailedMinutes));
         this.clock = clock;
+    }
+
+    @Autowired(required = false)
+    public void setIndexStatusRecorder(final IndexStatusRecorder indexStatusRecorder) {
+        this.indexStatusRecorder = indexStatusRecorder;
     }
 
     @Override
@@ -100,8 +109,14 @@ public class BulkResponsePostProcessorImpl implements BulkResponsePostProcessor 
             }
             return false;
         }
-        failures.keySet().removeIf(failed -> failed.getEntityId().equals(entityId)
-                && objectTypes.containsAll(failed.getObjectTypes()));
+        failures.keySet().stream()
+                .filter(failed -> failed.getEntityId().equals(entityId)
+                        && objectTypes.containsAll(failed.getObjectTypes()))
+                .collect(Collectors.toList())
+                .forEach(failed -> {
+                    failures.remove(failed);
+                    indexStatusRecorder.entityRecovered(statusType(failed.getObjectTypes()), entityId);
+                });
         deleteEvents(objectTypes, entityId, syncStart);
         return true;
     }
@@ -137,6 +152,7 @@ public class BulkResponsePostProcessorImpl implements BulkResponsePostProcessor 
                 || failingFor.compareTo(minFailedPeriod) < 0) {
             log.error("Failed to index {} {} (failed attempt {}, failing for {} min): {}", objectTypes, entityId,
                     counted.getAttempts(), failedMinutes, message);
+            recordFailure(objectTypes, entityId, counted, false, message);
             return;
         }
         log.error("Failed to index {} {} (failed attempt {}, failing for {} min): {}. Deleting its pending events: "
@@ -144,6 +160,20 @@ public class BulkResponsePostProcessorImpl implements BulkResponsePostProcessor 
                 failedMinutes, message);
         failures.remove(entity);
         deleteEvents(objectTypes, entityId, syncStart);
+        recordFailure(objectTypes, entityId, counted, true, message);
+    }
+
+    private void recordFailure(final List<PipelineEvent.ObjectType> objectTypes, final Long entityId,
+                               final Failures counted, final boolean dropped, final String message) {
+        indexStatusRecorder.entityFailed(statusType(objectTypes), entityId, counted.getAttempts(),
+                LocalDateTime.ofInstant(counted.getFirst(), ZoneOffset.UTC), dropped, message);
+    }
+
+    private static String statusType(final List<PipelineEvent.ObjectType> objectTypes) {
+        return objectTypes.stream()
+                .map(SyncTypes::of)
+                .distinct()
+                .collect(Collectors.joining(","));
     }
 
     private void deleteEvents(final List<PipelineEvent.ObjectType> objectTypes,

@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2019 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,4 +21,11 @@ public interface ElasticsearchSynchronizer {
 
     String DOC_TYPE_FIELD = "doc_type";
     void synchronize(LocalDateTime lastSyncTime, LocalDateTime syncStart);
+
+    /**
+     * @return the name the synchronizer records its indexing status under, a search document type mostly
+     */
+    default String getSyncType() {
+        return getClass().getSimpleName();
+    }
 }

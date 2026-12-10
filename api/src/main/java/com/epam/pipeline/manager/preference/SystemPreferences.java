@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2024 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -1325,6 +1325,16 @@ public class SystemPreferences {
             "search.elastic.hide.deleted", true, SEARCH_GROUP, pass);
     public static final BooleanPreference SEARCH_ELASTIC_DISABLE_AUDIT = new BooleanPreference(
             "search.elastic.disable.audit", false, SEARCH_GROUP, pass);
+    /**
+     * The age after which the last successful indexing of a storage counts as outdated.
+     */
+    public static final IntPreference SEARCH_INDEX_STATUS_STALE_THRESHOLD_HOURS = new IntPreference(
+            "search.index.status.stale.threshold.hours", 72, SEARCH_GROUP, isGreaterThan(0));
+    /**
+     * The age of a search service's last heartbeat after which the service counts as down.
+     */
+    public static final IntPreference SEARCH_INDEX_STATUS_HEARTBEAT_TIMEOUT_SEC = new IntPreference(
+            "search.index.status.heartbeat.timeout.sec", 300, SEARCH_GROUP, isGreaterThan(0));
 
     // Grid engine autoscaling
     public static final IntPreference GE_AUTOSCALING_SCALE_UP_TIMEOUT =

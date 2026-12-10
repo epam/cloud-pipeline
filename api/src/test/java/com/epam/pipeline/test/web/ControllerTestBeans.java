@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2023 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -73,6 +73,7 @@ import com.epam.pipeline.manager.security.AuthManager;
 import com.epam.pipeline.manager.template.TemplateManager;
 import com.epam.pipeline.manager.user.RoleApiService;
 import com.epam.pipeline.manager.user.UserApiService;
+import com.epam.pipeline.acl.search.SearchIndexStatusApiService;
 import com.epam.pipeline.acl.session.PipelineSessionService;
 import com.epam.pipeline.security.UserAccessService;
 import com.epam.pipeline.security.jwt.JwtTokenGenerator;
@@ -195,6 +196,9 @@ public class ControllerTestBeans {
 
     @MockBean
     protected SearchManager searchManager;
+
+    @MockBean
+    protected SearchIndexStatusApiService searchIndexStatusApiService;
 
     @MockBean
     protected RoleApiService roleApiService;

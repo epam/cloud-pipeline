@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2020 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,6 +21,7 @@ import com.epam.pipeline.dao.JdbcTemplateDryRunWrapper;
 import com.epam.pipeline.dao.region.CloudRegionDao;
 import com.epam.pipeline.manager.access.AccessService;
 import com.epam.pipeline.manager.async.AsyncTaskManager;
+import com.epam.pipeline.manager.search.SearchIndexStatusManager;
 import com.epam.pipeline.manager.billing.BillingManager;
 import com.epam.pipeline.manager.EntityManager;
 import com.epam.pipeline.manager.cloud.credentials.CloudProfileCredentialsManagerProvider;
@@ -314,6 +315,9 @@ public class AclTestConfiguration {
 
     @MockBean
     protected StoragePathPermissionsService storagePathPermissionsService;
+
+    @MockBean
+    protected SearchIndexStatusManager searchIndexStatusManager;
 
     @Bean
     public PermissionFactory permissionFactory() {

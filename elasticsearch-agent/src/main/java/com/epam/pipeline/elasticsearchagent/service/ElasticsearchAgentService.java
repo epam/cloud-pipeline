@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2020 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,6 +18,8 @@ package com.epam.pipeline.elasticsearchagent.service;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.io.input.ReversedLinesFileReader;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -55,14 +57,31 @@ public class ElasticsearchAgentService {
     private final ExecutorService elasticsearchAgentThreadPool;
     private final Set<ElasticsearchSynchronizer> synchronizers;
     private final String lastSynchronizationTimeFilePath;
+    private final IndexStatusRecorder indexStatusRecorder;
+    private final long schedulerDelay;
 
     public ElasticsearchAgentService(
             final ExecutorService elasticsearchAgentThreadPool,
             final Optional<Set<ElasticsearchSynchronizer>> synchronizers,
-            final @Value("${sync.last.synchronization.file}") String lastSynchronizationTimeFilePath) {
+            final @Value("${sync.last.synchronization.file}") String lastSynchronizationTimeFilePath,
+            final Optional<IndexStatusRecorder> indexStatusRecorder,
+            final @Value("${sync.scheduler.delay}") long schedulerDelay) {
         this.elasticsearchAgentThreadPool = elasticsearchAgentThreadPool;
         this.synchronizers = synchronizers.orElse(Collections.emptySet());
         this.lastSynchronizationTimeFilePath = lastSynchronizationTimeFilePath;
+        this.indexStatusRecorder = indexStatusRecorder.orElse(IndexStatusRecorder.NOOP);
+        this.schedulerDelay = schedulerDelay;
+    }
+
+    /**
+     * Records which synchronizers this service runs, so the API knows which sync types it handles.
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    public void registerSynchronizers() {
+        indexStatusRecorder.register(synchronizers.stream()
+                .map(ElasticsearchSynchronizer::getSyncType)
+                .distinct()
+                .collect(Collectors.toList()), schedulerDelay);
     }
 
     /**
@@ -77,6 +96,7 @@ public class ElasticsearchAgentService {
 
         LocalDateTime lastSyncTime = getLastSyncTime();
         LocalDateTime syncStart = LocalDateTime.now(Clock.systemUTC()).truncatedTo(ChronoUnit.MILLIS);
+        indexStatusRecorder.cycleStarted();
 
         List<CompletableFuture<Void>> results = synchronizers.stream()
                 .map(synchronizer -> CompletableFuture.runAsync(() -> {
@@ -99,6 +119,7 @@ public class ElasticsearchAgentService {
                 })).collect(Collectors.toList());
         try {
             CompletableFuture.allOf(results.toArray(new CompletableFuture[0])).get();
+            indexStatusRecorder.cycleFinished();
             Files.write(Paths.get(lastSynchronizationTimeFilePath),
                     (syncStart.toString() + System.lineSeparator()).getBytes(),
                     StandardOpenOption.APPEND, StandardOpenOption.CREATE);

@@ -1,0 +1,233 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  ~ Copyright 2026 EPAM Systems, Inc. (https://www.epam.com/)
+  ~
+  ~ Licensed under the Apache License, Version 2.0 (the "License");
+  ~ you may not use this file except in compliance with the License.
+  ~ You may obtain a copy of the License at
+  ~
+  ~     http://www.apache.org/licenses/LICENSE-2.0
+  ~
+  ~ Unless required by applicable law or agreed to in writing, software
+  ~ distributed under the License is distributed on an "AS IS" BASIS,
+  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  ~ See the License for the specific language governing permissions and
+  ~ limitations under the License.
+  -->
+
+<beans xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xmlns="http://www.springframework.org/schema/beans"
+       xsi:schemaLocation="http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans.xsd">
+    <bean class="com.epam.pipeline.elasticsearchagent.dao.IndexStatusDao" id="indexStatusDao" autowire="byName">
+        <property name="upsertServiceQuery">
+            <value>
+                <![CDATA[
+                    INSERT INTO pipeline.search_index_service (
+                        service_name,
+                        pod_name,
+                        version,
+                        synchronizers,
+                        scheduler_delay,
+                        started,
+                        heartbeat,
+                        cycle_started,
+                        cycle_finished,
+                        activity
+                    ) VALUES (
+                        :SERVICE_NAME,
+                        :POD_NAME,
+                        :VERSION,
+                        string_to_array(:SYNCHRONIZERS, ','),
+                        :SCHEDULER_DELAY,
+                        :STARTED,
+                        :HEARTBEAT,
+                        :CYCLE_STARTED,
+                        :CYCLE_FINISHED,
+                        :ACTIVITY
+                    )
+                    ON CONFLICT (service_name, pod_name) DO UPDATE SET
+                        version = EXCLUDED.version,
+                        synchronizers = EXCLUDED.synchronizers,
+                        scheduler_delay = EXCLUDED.scheduler_delay,
+                        started = EXCLUDED.started,
+                        heartbeat = EXCLUDED.heartbeat,
+                        cycle_started = EXCLUDED.cycle_started,
+                        cycle_finished = EXCLUDED.cycle_finished,
+                        activity = EXCLUDED.activity
+                ]]>
+            </value>
+        </property>
+        <property name="deleteStalePodsQuery">
+            <value>
+                <![CDATA[
+                    DELETE FROM pipeline.search_index_service
+                    WHERE service_name = :SERVICE_NAME
+                        AND pod_name <> :POD_NAME
+                        AND (heartbeat IS NULL OR heartbeat < :BEFORE)
+                ]]>
+            </value>
+        </property>
+        <property name="startStorageQuery">
+            <value>
+                <![CDATA[
+                    INSERT INTO pipeline.search_index_storage_status (
+                        datastorage_id, sync_type, status, service_name, last_started, reindex_requested
+                    ) VALUES (
+                        :DATASTORAGE_ID, :SYNC_TYPE, :STATUS, :SERVICE_NAME, :LAST_STARTED, FALSE
+                    )
+                    ON CONFLICT (datastorage_id) DO UPDATE SET
+                        sync_type = EXCLUDED.sync_type,
+                        status = EXCLUDED.status,
+                        service_name = EXCLUDED.service_name,
+                        last_started = EXCLUDED.last_started,
+                        reindex_requested = FALSE
+                ]]>
+            </value>
+        </property>
+        <property name="finishStorageQuery">
+            <value>
+                <![CDATA[
+                    INSERT INTO pipeline.search_index_storage_status (
+                        datastorage_id, sync_type, status, service_name, last_started, last_finished,
+                        last_success, duration_ms, documents, last_error, consecutive_failures
+                    ) VALUES (
+                        :DATASTORAGE_ID, :SYNC_TYPE, :STATUS, :SERVICE_NAME, :LAST_STARTED, :LAST_FINISHED,
+                        :LAST_FINISHED, :DURATION_MS, :DOCUMENTS, NULL, 0
+                    )
+                    ON CONFLICT (datastorage_id) DO UPDATE SET
+                        sync_type = EXCLUDED.sync_type,
+                        status = EXCLUDED.status,
+                        service_name = EXCLUDED.service_name,
+                        last_started = EXCLUDED.last_started,
+                        last_finished = EXCLUDED.last_finished,
+                        last_success = EXCLUDED.last_success,
+                        duration_ms = EXCLUDED.duration_ms,
+                        documents = EXCLUDED.documents,
+                        last_error = NULL,
+                        consecutive_failures = 0
+                ]]>
+            </value>
+        </property>
+        <property name="failStorageQuery">
+            <value>
+                <![CDATA[
+                    INSERT INTO pipeline.search_index_storage_status (
+                        datastorage_id, sync_type, status, service_name, last_started, last_finished,
+                        duration_ms, last_error, consecutive_failures
+                    ) VALUES (
+                        :DATASTORAGE_ID, :SYNC_TYPE, :STATUS, :SERVICE_NAME, :LAST_STARTED, :LAST_FINISHED,
+                        :DURATION_MS, :LAST_ERROR, 1
+                    )
+                    ON CONFLICT (datastorage_id) DO UPDATE SET
+                        sync_type = EXCLUDED.sync_type,
+                        status = EXCLUDED.status,
+                        service_name = EXCLUDED.service_name,
+                        last_started = EXCLUDED.last_started,
+                        last_finished = EXCLUDED.last_finished,
+                        duration_ms = EXCLUDED.duration_ms,
+                        last_error = EXCLUDED.last_error,
+                        consecutive_failures = pipeline.search_index_storage_status.consecutive_failures + 1
+                ]]>
+            </value>
+        </property>
+        <property name="excludeStorageQuery">
+            <value>
+                <![CDATA[
+                    INSERT INTO pipeline.search_index_storage_status (
+                        datastorage_id, sync_type, status, service_name, last_finished
+                    ) VALUES (
+                        :DATASTORAGE_ID, :SYNC_TYPE, :STATUS, :SERVICE_NAME, :LAST_FINISHED
+                    )
+                    ON CONFLICT (datastorage_id) DO UPDATE SET
+                        sync_type = EXCLUDED.sync_type,
+                        status = EXCLUDED.status,
+                        service_name = EXCLUDED.service_name,
+                        last_finished = EXCLUDED.last_finished
+                ]]>
+            </value>
+        </property>
+        <property name="updateStorageQuery">
+            <value>
+                <![CDATA[
+                    INSERT INTO pipeline.search_index_storage_status (
+                        datastorage_id, sync_type, service_name, last_update
+                    ) VALUES (
+                        :DATASTORAGE_ID, :SYNC_TYPE, :SERVICE_NAME, :LAST_UPDATE
+                    )
+                    ON CONFLICT (datastorage_id) DO UPDATE SET
+                        last_update = EXCLUDED.last_update
+                ]]>
+            </value>
+        </property>
+        <property name="loadReindexRequestedQuery">
+            <value>
+                <![CDATA[
+                    SELECT datastorage_id FROM pipeline.search_index_storage_status WHERE reindex_requested
+                ]]>
+            </value>
+        </property>
+        <property name="upsertTypeQuery">
+            <value>
+                <![CDATA[
+                    INSERT INTO pipeline.search_index_type_status (
+                        sync_type, status, service_name, last_started, last_finished, last_success,
+                        duration_ms, documents, failed, events_loaded, last_error
+                    ) VALUES (
+                        :SYNC_TYPE, :STATUS, :SERVICE_NAME, :LAST_STARTED, :LAST_FINISHED,
+                        CASE WHEN :STATUS = 'SUCCESS' THEN CAST(:LAST_FINISHED AS TIMESTAMP WITH TIME ZONE) END,
+                        :DURATION_MS, :DOCUMENTS, :FAILED, :EVENTS_LOADED, :LAST_ERROR
+                    )
+                    ON CONFLICT (sync_type) DO UPDATE SET
+                        status = EXCLUDED.status,
+                        service_name = EXCLUDED.service_name,
+                        last_started = EXCLUDED.last_started,
+                        last_finished = EXCLUDED.last_finished,
+                        last_success = COALESCE(EXCLUDED.last_success,
+                                                pipeline.search_index_type_status.last_success),
+                        duration_ms = EXCLUDED.duration_ms,
+                        documents = EXCLUDED.documents,
+                        failed = EXCLUDED.failed,
+                        events_loaded = EXCLUDED.events_loaded,
+                        last_error = EXCLUDED.last_error
+                ]]>
+            </value>
+        </property>
+        <property name="upsertFailedEntityQuery">
+            <value>
+                <![CDATA[
+                    INSERT INTO pipeline.search_index_failed_entity (
+                        object_type, object_id, attempts, first_failed, last_failed, dropped, last_error,
+                        service_name
+                    ) VALUES (
+                        :OBJECT_TYPE, :OBJECT_ID, :ATTEMPTS, :FIRST_FAILED, :LAST_FAILED, :DROPPED, :LAST_ERROR,
+                        :SERVICE_NAME
+                    )
+                    ON CONFLICT (object_type, object_id) DO UPDATE SET
+                        attempts = EXCLUDED.attempts,
+                        first_failed = EXCLUDED.first_failed,
+                        last_failed = EXCLUDED.last_failed,
+                        dropped = EXCLUDED.dropped,
+                        last_error = EXCLUDED.last_error,
+                        service_name = EXCLUDED.service_name
+                ]]>
+            </value>
+        </property>
+        <property name="deleteFailedEntityQuery">
+            <value>
+                <![CDATA[
+                    DELETE FROM pipeline.search_index_failed_entity
+                    WHERE object_type = :OBJECT_TYPE AND object_id = :OBJECT_ID
+                ]]>
+            </value>
+        </property>
+        <property name="deleteStaleFailedEntitiesQuery">
+            <value>
+                <![CDATA[
+                    DELETE FROM pipeline.search_index_failed_entity
+                    WHERE (dropped AND last_failed < :BEFORE)
+                        OR (NOT dropped AND last_failed < :RETRIED_BEFORE)
+                ]]>
+            </value>
+        </property>
+    </bean>
+</beans>
