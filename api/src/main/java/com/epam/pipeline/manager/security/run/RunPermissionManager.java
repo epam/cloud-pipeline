@@ -107,19 +107,6 @@ public class RunPermissionManager {
         return runPermission(runCRUDService.loadRunById(runId), permissionName);
     }
 
-    /**
-     * {@link #runPermission(Long, String)} for a caller that is asking about a run it may find gone, and must
-     * not fail over it - a node listing, where one run deleted while the listing is being built would
-     * otherwise take the whole listing down rather than one node's worth of it.
-     *
-     * @return {@code false} for a run that no longer exists
-     */
-    public boolean runPermissionIfExists(final Long runId, final String permissionName) {
-        return runCRUDService.findRunByRunId(runId)
-                .map(run -> runPermission(run, permissionName))
-                .orElse(false);
-    }
-
     public boolean runStatusPermission(Long runId, TaskStatus taskStatus, String permissionName) {
         final PipelineRun pipelineRun = runCRUDService.loadRunById(runId);
         if (taskStatus.isFinal()) {

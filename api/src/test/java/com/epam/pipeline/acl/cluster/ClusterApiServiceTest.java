@@ -500,7 +500,7 @@ public class ClusterApiServiceTest extends AbstractAclTest {
 
     /**
      * A pool node with no run on it, which is how a pool node spends most of its life. The pool is the only
-     * thing such a node can be asked about.
+     * thing such a node can be checked against.
      */
     @Test
     @WithMockUser(username = SIMPLE_USER)
@@ -555,9 +555,9 @@ public class ClusterApiServiceTest extends AbstractAclTest {
     }
 
     /**
-     * The {@code pool_id} label outlives the pool it names - a deleted pool leaves its nodes labelled - but the
-     * pool's ACL is deleted with it, so there is nothing left to ask, and the node falls back to the run, which
-     * an idle node does not have either.
+     * The {@code pool_id} label stays on the nodes of a deleted pool, but the pool's ACL is deleted with the
+     * pool. So there is nothing left to check, and the node falls back to its run, which an idle node does
+     * not have either.
      */
     @Test
     @WithMockUser(username = SIMPLE_USER)
@@ -575,8 +575,8 @@ public class ClusterApiServiceTest extends AbstractAclTest {
     }
 
     /**
-     * A node that belongs to no pool keeps asking about its run alone - the pool check must not hand it to
-     * every caller who happens to own some other pool.
+     * A node with no pool is still checked against its run only. The pool check must not give it to every
+     * caller who happens to own some other pool.
      */
     @Test
     @WithMockUser(username = SIMPLE_USER)
@@ -590,10 +590,10 @@ public class ClusterApiServiceTest extends AbstractAclTest {
     }
 
     /**
-     * A cloud node stays an administrator's alone, as it is for a cluster reader. Its pool comes from an
-     * instance tag rather than from a kubernetes label, and every tag of the instance lands in the node's
-     * labels - so the pool grant stops at the machine type the same way the cluster reader's does, and the
-     * listing is the only route that can put such a node in front of this check.
+     * A cloud node stays admin-only, the same as it is for a cluster reader. Its pool comes from an instance
+     * tag, not from a kubernetes label, and every instance tag ends up in the node's labels. So the pool
+     * grant stops at the machine type, just as the cluster reader's does. A listing is the only way such a
+     * node can reach this check.
      */
     @Test
     @WithMockUser(username = SIMPLE_USER)
@@ -607,8 +607,8 @@ public class ClusterApiServiceTest extends AbstractAclTest {
     }
 
     /**
-     * A pool's grant answers for its nodes and not for the jobs on them: the pool node is reported, the run
-     * holding it is not. The node still names the run in its labels, which is how the node is listed.
+     * A pool's grant covers its nodes, not the jobs on them: the node is returned, the run on it is not. The
+     * node still names the run in its labels, which is how the node is listed.
      */
     @Test
     @WithMockUser(username = SIMPLE_USER)
@@ -700,9 +700,9 @@ public class ClusterApiServiceTest extends AbstractAclTest {
     }
 
     /**
-     * The run of a node is asked about only for the nodes the listing is going to return: hiding an unreadable
-     * run runs outside the method security interceptor, so {@code @PostFilter} has already dropped the rest.
-     * Without that ordering a node listing would ask about every node in the cluster.
+     * The run is checked only for the nodes the listing is going to return. Hiding an unreadable run happens
+     * outside the method security interceptor, so {@code @PostFilter} has already removed the rest. Without
+     * that order a node listing would check every node in the cluster.
      */
     @Test
     @WithMockUser(username = SIMPLE_USER)
@@ -712,7 +712,7 @@ public class ClusterApiServiceTest extends AbstractAclTest {
         strangerNode.setPipelineRun(PipelineCreatorUtils.getPipelineRun(ID_2, ANOTHER_SIMPLE_USER));
         mockReadablePool(ID);
         doReturn(mutableListOf(poolNode, strangerNode)).when(mockNodesManager).getNodes(MachineType.KUBE);
-        // the spy is a context-wide bean, so only what this call does is of interest
+        // the spy is shared by the whole test context, so count only what this call does
         clearInvocations(spyPermissionManager);
 
         assertThat(clusterApiService.getNodes(MachineType.KUBE)).containsExactly(poolNode);
@@ -721,8 +721,7 @@ public class ClusterApiServiceTest extends AbstractAclTest {
     }
 
     /**
-     * A busy pool node, with the run attached to it as a node listing attaches it - without the run's shares,
-     * which is why the stored run is mocked separately.
+     * A busy pool node, with a run attached to it the way a node listing attaches one.
      */
     private NodeInstance busyPoolNode(final String runOwner) {
         final NodeInstance node = NodeCreatorUtils.getPoolNodeInstance(TEST_STRING, ID);
@@ -734,23 +733,15 @@ public class ClusterApiServiceTest extends AbstractAclTest {
     }
 
     /**
-     * The run attached to a node is loaded without its shares, so a run shared with the caller has to be
-     * decided on the stored run - otherwise a caller who may read the run would be told it is not theirs.
+     * A run shared with the caller is a run they may read, so the node keeps it. The share comes with the run
+     * attached to the node, because the node listing loads every run together with its shares.
      */
     @Test
     @WithMockUser(username = SIMPLE_USER)
     public void shouldKeepTheRunOnAPoolNodeForACallerItIsSharedWith() {
         final NodeInstance busyNode = busyPoolNode(ANOTHER_SIMPLE_USER);
-        final RunSid share = new RunSid();
-        share.setName(SIMPLE_USER);
-        share.setIsPrincipal(true);
-        share.setAccessType(RunAccessType.SSH);
-        final PipelineRun storedRun = PipelineCreatorUtils.getPipelineRun(ID_2, ANOTHER_SIMPLE_USER);
-        storedRun.setRunSids(Collections.singletonList(share));
-        mockRun(storedRun);
-        final PipelineUser caller = new PipelineUser();
-        caller.setUserName(SIMPLE_USER);
-        doReturn(caller).when(mockAuthManager).getCurrentUser();
+        busyNode.getPipelineRun().setRunSids(Collections.singletonList(sshShareWith(SIMPLE_USER)));
+        mockCurrentUser(SIMPLE_USER);
         mockReadablePool(ID);
         doReturn(mutableListOf(busyNode)).when(mockNodesManager).getNodes(MachineType.KUBE);
 
@@ -762,9 +753,46 @@ public class ClusterApiServiceTest extends AbstractAclTest {
     }
 
     /**
-     * A pool node carries the pool's own {@code p-<N>} run label until a run takes it, and a shareable pool's
-     * node keeps that label for good - so it has no run attached while still running other people's jobs, and
-     * their pods must not travel with it.
+     * The same share must also bring the node into the listing, with or without a pool. The filter and the
+     * hiding step both ask whether the caller may read the run, and both must give the same answer.
+     */
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
+    public void shouldListANodeOutsideEveryPoolWhoseRunIsSharedWithTheCaller() {
+        final NodeInstance sharedRunNode = NodeCreatorUtils.getPoolNodeInstance(TEST_STRING, null);
+        sharedRunNode.setRunId(String.valueOf(ID_2));
+        final PipelineRun run = PipelineCreatorUtils.getPipelineRun(ID_2, ANOTHER_SIMPLE_USER);
+        run.setRunSids(Collections.singletonList(sshShareWith(SIMPLE_USER)));
+        sharedRunNode.setPipelineRun(run);
+        sharedRunNode.setPods(Collections.singletonList(new PodInstance()));
+        mockCurrentUser(SIMPLE_USER);
+        mockAuthUser(SIMPLE_USER);
+        doReturn(mutableListOf(sharedRunNode)).when(mockNodesManager).getNodes(MachineType.KUBE);
+
+        final List<NodeInstance> nodes = clusterApiService.getNodes(MachineType.KUBE);
+
+        assertThat(nodes).containsExactly(sharedRunNode);
+        assertThat(nodes.get(0).getPipelineRun()).isNotNull();
+    }
+
+    private static RunSid sshShareWith(final String userName) {
+        final RunSid share = new RunSid();
+        share.setName(userName);
+        share.setIsPrincipal(true);
+        share.setAccessType(RunAccessType.SSH);
+        return share;
+    }
+
+    private void mockCurrentUser(final String userName) {
+        final PipelineUser caller = new PipelineUser();
+        caller.setUserName(userName);
+        doReturn(caller).when(mockAuthManager).getCurrentUser();
+    }
+
+    /**
+     * A pool node keeps the pool's own {@code p-<N>} run label until a run takes it, and a shareable pool's
+     * node keeps that label for good. Such a node has no run attached while it still runs other users' jobs,
+     * and their pods must not be returned with it.
      */
     @Test
     @WithMockUser(username = SIMPLE_USER)
@@ -791,8 +819,8 @@ public class ClusterApiServiceTest extends AbstractAclTest {
     }
 
     /**
-     * The pool is reached by its ACL alone - the node carries its identifier, and nothing loads the pool - so
-     * its ACL is the whole of what has to be mocked here.
+     * Only the pool's ACL is read: the node carries the pool id and nothing loads the pool. So the ACL is all
+     * that has to be mocked here.
      */
     private void mockPool(final Long poolId, final Permission permission) {
         final NodePool pool = NodePoolCreatorUtils.getPoolWithoutSchedule(poolId);

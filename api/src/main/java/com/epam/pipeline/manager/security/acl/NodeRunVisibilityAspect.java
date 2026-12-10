@@ -21,7 +21,6 @@ import com.epam.pipeline.manager.security.GrantPermissionManager;
 import com.epam.pipeline.security.acl.AclPermission;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.collections4.ListUtils;
-import org.aspectj.lang.JoinPoint;
 import org.aspectj.lang.annotation.AfterReturning;
 import org.aspectj.lang.annotation.Aspect;
 import org.springframework.core.Ordered;
@@ -33,17 +32,15 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Reduces a node reported to a caller who may see the node but not the job on it - see {@link HideUnreadableRun}.
+ * Removes from a node what the caller may not see: the run on it, and its pods. See {@link HideUnreadableRun}.
  *
- * <p>The precedence is the point of this being an aspect of its own. It puts the advice outside the method
- * security interceptor, so a list is reduced <i>after</i> {@code @PostFilter} has dropped the nodes the caller
- * may not see at all, and the run of such a node is never asked about. {@code AclAspect}, which carries its
- * default precedence, is on the other side of that interceptor and sees a list before it is filtered.
+ * <p>This is an aspect of its own because of its order. The order puts the advice outside the method security
+ * interceptor, so a list is cut down <i>after</i> {@code @PostFilter} has removed the nodes the caller may not
+ * see, and the run of such a node is never checked. {@code AclAspect} keeps the default order, so it sits on
+ * the other side of that interceptor and sees the list before it is filtered.
  *
- * <p>It stays clear of {@link Ordered#HIGHEST_PRECEDENCE} and of the notch after it, because that is where
- * {@code ExposeInvocationInterceptor} sits: an advice preceding it leaves method security unable to find the
- * invocation, and every secured call fails with "No MethodInvocation found". Sharing that interceptor's own
- * order would leave which of the two comes first to how equal orders happen to be broken apart.
+ * <p>The order only has to be lower than that interceptor's, which {@code AuthorizationInterceptorsOrder}
+ * sets to 700. A test counts for how many nodes the run is checked, and that test keeps the order right.
  */
 @Aspect
 @Component
@@ -58,24 +55,24 @@ public class NodeRunVisibilityAspect {
 
     @AfterReturning(pointcut = "@annotation(com.epam.pipeline.manager.security.acl.HideUnreadableRun)",
             returning = NODE)
-    public void hideUnreadableRun(final JoinPoint joinPoint, final NodeInstance node) {
+    public void hideUnreadableRun(final NodeInstance node) {
         hideRunUnlessReadable(node);
     }
 
     @AfterReturning(pointcut = "@annotation(com.epam.pipeline.manager.security.acl.HideUnreadableRunList)",
             returning = NODES)
-    public void hideUnreadableRuns(final JoinPoint joinPoint, final List<NodeInstance> nodes) {
+    public void hideUnreadableRuns(final List<NodeInstance> nodes) {
         ListUtils.emptyIfNull(nodes).forEach(this::hideRunUnlessReadable);
     }
 
     /**
-     * The node's own labels are left as they are: the run identifier among them names the run without telling
-     * anything about it, and the node is listed by it.
+     * The node's labels are kept as they are. One of them is the run id, which names the run but tells nothing
+     * about it, and the node list is built from it.
      *
-     * <p>A node with no run attached is reduced all the same, rather than taken for an empty one. A pool node
-     * carries the pool's own {@code p-<N>} run label until a run takes it - and a shareable pool's node keeps
-     * that label for good, because jobs land on it by the pool's node selector instead - so such a node has no
-     * run to report and the pods of other people's jobs to withhold.
+     * <p>A node with no run attached is cut down as well. A pool node keeps the pool's own {@code p-<N>} run
+     * label until a run takes the node, and a shareable pool's node keeps that label for good, because jobs
+     * are placed on it by the pool's node selector. Such a node has no run to report, but it can still hold
+     * the pods of other users' jobs.
      */
     private void hideRunUnlessReadable(final NodeInstance node) {
         if (Objects.isNull(node) || permissionManager.nodeRunPermission(node, AclPermission.READ_NAME)) {
