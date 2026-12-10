@@ -267,7 +267,11 @@
     </li>
     <li class="toctree-l4"><a class="reference internal" href="#example-seamless-authentication-in-aws">Example: seamless authentication in AWS</a>
     </li>
-    <li class="toctree-l4"><a class="reference internal" href="#process-monitoring-with-the-cloudwatch-agent">Process monitoring with the CloudWatch agent</a>
+        </ul>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#process-monitoring-with-the-cloudwatch-agent">Process monitoring with the CloudWatch agent</a>
+        <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#preinstalling-the-agent-in-a-tool-image">Preinstalling the agent in a tool image</a>
     </li>
         </ul>
     </li>
@@ -449,10 +453,28 @@
               
                 <h1 id="1211-advanced-features-via-system-preferences">12.11. Advanced features via System Preferences</h1>
 <ul>
+<li><a href="#1211-advanced-features-via-system-preferences">12.11. Advanced features via System Preferences</a></li>
 <li><a href="#setup-swap-files-for-the-cloud-vms">Setup swap files for the Cloud VMs</a></li>
-<li><a href="#home-storage-for-each-user">Home storage for each user</a></li>
-<li><a href="#seamless-authentication-in-cloud-provider">Seamless authentication in the Cloud Provider</a></li>
-<li><a href="#switching-of-cloud-regions-for-launched-jobs-in-case-of-insufficient-capacity">Switching of regions for jobs in case of insufficient capacity</a></li>
+<li><a href="#home-storage-for-each-user">Home storage for each user</a><ul>
+<li><a href="#object-storage-template">Object storage template</a></li>
+<li><a href="#fs-storage-template">FS storage template</a></li>
+<li><a href="#usage-example">Usage example</a></li>
+<li><a href="#additional-notes">Additional notes</a></li>
+</ul>
+</li>
+<li><a href="#seamless-authentication-in-cloud-provider">Seamless authentication in Cloud Provider</a><ul>
+<li><a href="#how-to-configure">How to configure</a></li>
+<li><a href="#profiles-management">Profiles management</a></li>
+<li><a href="#profiles-assigning">Profiles assigning</a></li>
+<li><a href="#profiles-usage-during-the-run">Profiles usage during the run</a></li>
+<li><a href="#example-seamless-authentication-in-aws">Example: seamless authentication in <code>AWS</code></a></li>
+</ul>
+</li>
+<li><a href="#process-monitoring-with-the-cloudwatch-agent">Process monitoring with the CloudWatch agent</a><ul>
+<li><a href="#preinstalling-the-agent-in-a-tool-image">Preinstalling the agent in a tool image</a></li>
+</ul>
+</li>
+<li><a href="#switching-of-cloud-regions-for-launched-jobs-in-case-of-insufficient-capacity">Switching of Cloud Regions for launched jobs in case of insufficient capacity</a></li>
 </ul>
 <blockquote>
 <p>User shall have <strong>ROLE_ADMIN</strong> to configure system-level settings.</p>
@@ -758,7 +780,7 @@ How to allow their usage during the run?</p>
 <img alt="CP_AdvancedFeatures" src="../attachments/AdvancedFeatures_38.png" /></li>
 </ol>
 <hr />
-<h3 id="process-monitoring-with-the-cloudwatch-agent">Process monitoring with the CloudWatch agent</h3>
+<h2 id="process-monitoring-with-the-cloudwatch-agent">Process monitoring with the CloudWatch agent</h2>
 <p>For <code>AWS</code> runs, administrator can configure the <code>launch.pre.common.commands</code> preference (see
 <a href="../12.10._Manage_system-level_settings/"><code>12.10. Manage system-level settings</code></a>) to install and start the
 <code>AWS</code> CloudWatch agent inside every run container, publishing <code>procstat</code> (per-process CPU/memory) metrics
@@ -798,6 +820,24 @@ agree on allowing both actions.</p>
   ]
 }
 </code></pre>
+<p>The <em>Assumed Role</em> also needs a trust policy allowing the <em>Cloud Pipeline API server's own AWS
+identity</em> to assume it - not the run's own instance role. The API server always calls <code>sts:AssumeRole</code>
+with its own ambient credentials, regardless of which profile or role is configured:</p>
+<pre><code class="language-json">{
+  &quot;Version&quot;: &quot;2012-10-17&quot;,
+  &quot;Statement&quot;: [
+    {
+      &quot;Effect&quot;: &quot;Allow&quot;,
+      &quot;Principal&quot;: {
+        &quot;AWS&quot;: &quot;&lt;cloud_pipeline_main_service_role_arn&gt;&quot;
+      },
+      &quot;Action&quot;: &quot;sts:AssumeRole&quot;
+    }
+  ]
+}
+</code></pre>
+<p>The API server's own role also needs an outbound <code>sts:AssumeRole</code> permission naming this role's ARN, or
+the trust above is one-sided and <code>AssumeRole</code> still fails.</p>
 <ul>
 <li><strong><code>CP_PROC_MONITOR_DISABLED</code></strong> - set to <code>true</code> as a run parameter to turn monitoring off for that one run,
   regardless of the preference</li>
@@ -828,7 +868,7 @@ agree on allowing both actions.</p>
   <code>CloudPipeline/Runs</code></p>
 <p>Metrics are published with a <code>RunID</code> dimension on every metric so
 that runs sharing one underlying instance can still be told apart.</p>
-<h4 id="preinstalling-the-agent-in-a-tool-image">Preinstalling the agent in a tool image</h4>
+<h3 id="preinstalling-the-agent-in-a-tool-image">Preinstalling the agent in a tool image</h3>
 <p><code>proc_monitor_setup</code> installs the CloudWatch agent on first use if it isn't already present, which adds
 that download and install to the run's startup time. A tool image can avoid that cost by installing the
 agent itself at build time, the same way the script does - without the package's own maintainer scripts,
