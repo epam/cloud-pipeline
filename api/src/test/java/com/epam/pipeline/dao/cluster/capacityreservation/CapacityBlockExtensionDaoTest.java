@@ -30,11 +30,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 @Transactional
 public class CapacityBlockExtensionDaoTest extends AbstractJdbcTest {
+
+    private static final AtomicInteger POOL_NAME_SUFFIX = new AtomicInteger();
 
     @Autowired
     private CapacityBlockExtensionDao extensionDao;
@@ -102,8 +105,14 @@ public class CapacityBlockExtensionDaoTest extends AbstractJdbcTest {
         assertThat(actual.get()).isEqualTo(expected);
     }
 
+    /**
+     * A distinct name per call: {@link #shouldLoadExtensionsByReservationId} keeps two pools alive at
+     * once, and the unique constraint on {@code node_pool.name} would otherwise collide them.
+     */
     private CapacityReservation createReservation() {
-        final NodePool pool = poolDao.create(NodePoolCreatorUtils.getPoolWithoutSchedule());
-        return reservationDao.create(CapacityReservationCreatorUtils.getCapacityBlockReservation(pool.getId()));
+        final NodePool pool = NodePoolCreatorUtils.getPoolWithoutSchedule();
+        pool.setName(pool.getName() + "-" + POOL_NAME_SUFFIX.incrementAndGet());
+        final NodePool created = poolDao.create(pool);
+        return reservationDao.create(CapacityReservationCreatorUtils.getCapacityBlockReservation(created.getId()));
     }
 }

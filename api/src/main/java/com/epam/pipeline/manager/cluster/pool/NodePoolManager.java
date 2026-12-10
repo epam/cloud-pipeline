@@ -163,6 +163,7 @@ public class NodePoolManager implements SecuredEntityManager {
      */
     @Transactional
     public NodePool create(final NodePoolVO vo) {
+        vo.setName(StringUtils.trimToNull(vo.getName()));
         validator.validate(vo);
         vo.setId(poolDao.createId());
         vo.setAmiConfiguration(resolveAmiConfiguration(vo, null));
@@ -203,6 +204,7 @@ public class NodePoolManager implements SecuredEntityManager {
     public NodePool update(final Long id, final NodePoolVO vo) {
         final NodePool existing = loadForUpdate(id);
         vo.setId(id);
+        vo.setName(StringUtils.trimToNull(vo.getName()));
         validator.validate(vo);
         if (existing.isCapacityReservation()) {
             validator.validateReservationPoolUpdate(existing, vo);
@@ -351,8 +353,6 @@ public class NodePoolManager implements SecuredEntityManager {
         if (NumberUtils.isDigits(identifier)) {
             return find(Long.parseLong(identifier));
         }
-        return ListUtils.emptyIfNull(poolDao.loadAll()).stream()
-                .filter(pool -> identifier.equals(pool.getName()))
-                .findFirst();
+        return poolDao.findByName(identifier);
     }
 }
