@@ -91,14 +91,20 @@ class StorageIndexStatus extends React.Component {
   load = async () => {
     const {preferences} = this.props;
     const storageId = this.getStorageId(this.props);
+    // only the latest load sets the status: an earlier one may answer after it
+    this.loadToken = (this.loadToken || 0) + 1;
+    const token = this.loadToken;
     await preferences.fetchIfNeededOrWait();
+    if (token !== this.loadToken) {
+      return;
+    }
     if (storageId === undefined || !preferences.searchEnabled) {
       this.status = undefined;
       return;
     }
     const request = new DataStorageIndexStatus(storageId);
     await request.fetch();
-    if (this.unmounted || storageId !== this.getStorageId(this.props)) {
+    if (this.unmounted || token !== this.loadToken) {
       return;
     }
     this.status = request.error ? undefined : request.value;

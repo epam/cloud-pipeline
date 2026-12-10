@@ -438,7 +438,7 @@ class StorageSize extends React.PureComponent {
       );
     }
     if (!storageOperationsEnabled) {
-      return null;
+      return this.renderIndexStatus();
     }
     return (
       <div

@@ -16,6 +16,7 @@
 
 package com.epam.pipeline.manager.datastorage;
 
+import com.epam.pipeline.acl.search.SearchIndexStatusApiService;
 import com.epam.pipeline.common.MessageConstants;
 import com.epam.pipeline.common.MessageHelper;
 import com.epam.pipeline.controller.vo.DataStorageVO;
@@ -36,6 +37,7 @@ import com.epam.pipeline.entity.datastorage.DataStorageItemContent;
 import com.epam.pipeline.entity.datastorage.DataStorageListing;
 import com.epam.pipeline.entity.datastorage.DataStorageListingFilter;
 import com.epam.pipeline.entity.datastorage.DataStorageStreamingContent;
+import com.epam.pipeline.entity.datastorage.DataStorageType;
 import com.epam.pipeline.entity.datastorage.DataStorageWithShareMount;
 import com.epam.pipeline.entity.datastorage.PathDescription;
 import com.epam.pipeline.entity.datastorage.StorageMountPath;
@@ -45,7 +47,6 @@ import com.epam.pipeline.entity.datastorage.rules.DataStorageRule;
 import com.epam.pipeline.entity.security.acl.AclClass;
 import com.epam.pipeline.manager.cloud.TemporaryCredentialsManager;
 import com.epam.pipeline.manager.datastorage.convert.DataStorageConvertManager;
-import com.epam.pipeline.manager.search.SearchIndexStatusManager;
 import com.epam.pipeline.manager.security.GrantPermissionManager;
 import com.epam.pipeline.manager.security.acl.AclMask;
 import com.epam.pipeline.manager.security.acl.storage.StorageAclRead;
@@ -54,6 +55,7 @@ import com.epam.pipeline.manager.security.acl.storage.StorageAclReadOrWrite;
 import com.epam.pipeline.security.acl.AclExpressions;
 import com.epam.pipeline.security.acl.AclPermission;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.ListUtils;
 import org.springframework.security.access.prepost.PostAuthorize;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -66,6 +68,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class DataStorageApiService {
@@ -78,7 +81,7 @@ public class DataStorageApiService {
     private final TemporaryCredentialsManager temporaryCredentialsManager;
     private final RunMountService runMountService;
     private final Optional<StorageEventsService> eventsService;
-    private final SearchIndexStatusManager searchIndexStatusManager;
+    private final SearchIndexStatusApiService searchIndexStatusApiService;
 
     @StorageAclRead
     public List<AbstractDataStorage> getDataStorages() {
@@ -387,15 +390,19 @@ public class DataStorageApiService {
 
     /**
      * The storage size comes from the storage's search index, so the size refresh also asks the search service
-     * that indexes the storage to index it first. It never fails the refresh, which works as before without it.
+     * that indexes the storage to index it next. It never fails the refresh, which works as before without it.
+     * An NFS storage is reindexed by the NFS observer event above, as before: a request too would index it twice.
      */
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
     private void requestSearchReindex(final String id) {
-        final AbstractDataStorage storage;
         try {
-            storage = dataStorageManager.loadByNameOrId(id);
-        } catch (IllegalArgumentException e) {
-            return;
+            final AbstractDataStorage storage = dataStorageManager.loadByNameOrId(id);
+            if (eventsService.isPresent() && storage.getType() == DataStorageType.NFS) {
+                return;
+            }
+            searchIndexStatusApiService.requestReindexIfPossible(storage.getId());
+        } catch (RuntimeException e) {
+            log.debug("Search reindex of storage {} is not requested: {}", id, e.getMessage());
         }
-        searchIndexStatusManager.requestReindexIfPossible(storage.getId());
     }
 }

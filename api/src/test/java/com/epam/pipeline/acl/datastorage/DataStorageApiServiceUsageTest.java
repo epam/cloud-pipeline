@@ -17,13 +17,18 @@
 package com.epam.pipeline.acl.datastorage;
 
 import com.epam.pipeline.entity.datastorage.AbstractDataStorage;
+import com.epam.pipeline.entity.datastorage.nfs.NFSDataStorage;
 import com.epam.pipeline.manager.datastorage.DataStorageApiService;
 import com.epam.pipeline.manager.datastorage.DataStorageManager;
+import com.epam.pipeline.manager.datastorage.StorageEventsService;
 import com.epam.pipeline.manager.search.SearchIndexStatusManager;
+import com.epam.pipeline.security.UserContext;
 import com.epam.pipeline.test.acl.AbstractAclTest;
 import com.epam.pipeline.test.creator.datastorage.DatastorageCreatorUtils;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ContextConfiguration;
 
@@ -42,7 +47,10 @@ import static org.mockito.Mockito.verify;
 @ContextConfiguration(classes = DataStorageApiService.class)
 public class DataStorageApiServiceUsageTest extends AbstractAclTest {
 
+    private static final Long NFS_ID = 2L;
+
     private final AbstractDataStorage s3bucket = DatastorageCreatorUtils.getS3bucketDataStorage(ID, OWNER_USER);
+    private final NFSDataStorage nfs = new NFSDataStorage(NFS_ID, "nfs", "nfs-host:/nfs");
 
     @Autowired
     private DataStorageApiService dataStorageApiService;
@@ -53,6 +61,14 @@ public class DataStorageApiServiceUsageTest extends AbstractAclTest {
     @Autowired
     private SearchIndexStatusManager mockSearchIndexStatusManager;
 
+    @MockBean
+    private StorageEventsService storageEventsService;
+
+    @BeforeEach
+    public void setUp() {
+        doReturn(new UserContext()).when(mockAuthManager).getUserContext();
+    }
+
     @Test
     @WithMockUser(roles = ADMIN_ROLE)
     public void shouldRequestSearchReindexWithStorageSizeRefresh() {
@@ -60,7 +76,31 @@ public class DataStorageApiServiceUsageTest extends AbstractAclTest {
 
         dataStorageApiService.updateStorageUsage(String.valueOf(ID));
 
+        verify(storageEventsService).addReindexEvent(String.valueOf(ID));
         verify(mockSearchIndexStatusManager).requestReindexIfPossible(ID);
+    }
+
+    @Test
+    @WithMockUser(roles = ADMIN_ROLE)
+    public void shouldLeaveNfsStorageToTheObserverEventAsBefore() {
+        doReturn(nfs).when(mockDataStorageManager).loadByNameOrId(String.valueOf(NFS_ID));
+
+        dataStorageApiService.updateStorageUsage(String.valueOf(NFS_ID));
+
+        verify(storageEventsService).addReindexEvent(String.valueOf(NFS_ID));
+        verify(mockSearchIndexStatusManager, never()).requestReindexIfPossible(any());
+    }
+
+    @Test
+    @WithMockUser(roles = ADMIN_ROLE)
+    public void shouldNotFailStorageSizeRefreshWhenSearchReindexRequestFails() {
+        doReturn(s3bucket).when(mockDataStorageManager).loadByNameOrId(String.valueOf(ID));
+        doThrow(new IllegalStateException("DB is down")).when(mockSearchIndexStatusManager)
+                .requestReindexIfPossible(ID);
+
+        dataStorageApiService.updateStorageUsage(String.valueOf(ID));
+
+        verify(storageEventsService).addReindexEvent(String.valueOf(ID));
     }
 
     @Test

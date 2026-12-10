@@ -53,4 +53,9 @@ public class SearchIndexStatusApiService {
     public SearchIndexStorageStatus requestReindex(final Long id) {
         return searchIndexStatusManager.requestReindex(id);
     }
+
+    @PreAuthorize(AclExpressions.STORAGE_ID_WRITE)
+    public boolean requestReindexIfPossible(final Long id) {
+        return searchIndexStatusManager.requestReindexIfPossible(id);
+    }
 }

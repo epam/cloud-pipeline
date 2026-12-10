@@ -85,3 +85,15 @@ test('shows the status beside "Request storage re-index" when the size is unknow
   expect(await screen.findByText('Not indexed yet')).toBeTruthy();
   expect(screen.getByText('Request storage re-index')).toBeTruthy();
 });
+
+test('shows the status, and no re-index link, when storage operations are off', async () => {
+  stubApi({
+    '/datastorage/path/usage?id=7': {},
+    '/datastorage/7/index/status': {storageId: 7, displayStatus: 'NEVER_INDEXED'}
+  });
+
+  renderSize({storageOperationsEnabled: false});
+
+  expect(await screen.findByText('Not indexed yet')).toBeTruthy();
+  expect(screen.queryByText('Request storage re-index')).toBeNull();
+});
