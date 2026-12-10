@@ -20,7 +20,10 @@ import com.epam.pipeline.elasticsearchagent.model.PipelineEvent;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.time.LocalDateTime;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Collections;
 import java.util.function.Function;
 
@@ -29,11 +32,17 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class IndexStatusUtilsTest {
 
     @Test
-    void shouldPutRequestedStoragesFirstKeepingTheOrder() {
-        assertEquals(Arrays.asList(2L, 4L, 1L, 3L), IndexStatusUtils.requestedFirst(
-                Arrays.asList(1L, 2L, 3L, 4L), Arrays.asList(4L, 2L, 9L), Function.identity()));
-        assertEquals(Arrays.asList(1L, 2L), IndexStatusUtils.requestedFirst(
-                Arrays.asList(1L, 2L), Collections.emptySet(), Function.identity()));
+    void shouldOrderRequestedThenNeverIndexedThenOldestIndex() {
+        final LocalDateTime now = LocalDateTime.parse("2026-12-10T12:00:00");
+        final Map<Long, LocalDateTime> lastSuccess = new HashMap<>();
+        lastSuccess.put(1L, now.minusHours(1));
+        lastSuccess.put(2L, now.minusDays(2));
+        lastSuccess.put(4L, now);
+
+        assertEquals(Arrays.asList(4L, 3L, 5L, 2L, 1L), IndexStatusUtils.indexingOrder(
+                Arrays.asList(1L, 2L, 3L, 4L, 5L), Collections.singleton(4L), lastSuccess, Function.identity()));
+        assertEquals(Arrays.asList(1L, 2L), IndexStatusUtils.indexingOrder(
+                Arrays.asList(1L, 2L), Collections.emptySet(), Collections.emptyMap(), Function.identity()));
     }
 
     @Test

@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2019 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -32,6 +32,9 @@ public class ElasticsearchConfig {
     private int elasticsearchPort;
     @Value("${elasticsearch.client.scheme:http}")
     private String elasticsearchScheme;
+    /** The connections to Elasticsearch: the storages are indexed at once, each with its bulk requests. */
+    @Value("${elasticsearch.client.max.connections:50}")
+    private int maxConnections;
 
     @Bean
     public RestHighLevelClient elasticsearchClient() {
@@ -44,7 +47,10 @@ public class ElasticsearchConfig {
     }
 
     private RestClientBuilder getRestClientBuilder() {
-        return RestClient.builder(new HttpHost(elasticsearchUrl, elasticsearchPort, elasticsearchScheme));
+        return RestClient.builder(new HttpHost(elasticsearchUrl, elasticsearchPort, elasticsearchScheme))
+                .setHttpClientConfigCallback(builder -> builder
+                        .setMaxConnTotal(maxConnections)
+                        .setMaxConnPerRoute(maxConnections));
     }
 }
 

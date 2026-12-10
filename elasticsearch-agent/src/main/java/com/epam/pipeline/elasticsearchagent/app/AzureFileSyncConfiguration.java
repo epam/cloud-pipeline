@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2019 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -63,11 +63,14 @@ public class AzureFileSyncConfiguration {
             final CloudPipelineAPIClient apiClient,
             final ElasticsearchServiceClient esClient,
             final ElasticIndexService indexService,
-            final @Qualifier("azFileManager") ObjectStorageFileManager azFileManager) {
-        return new ObjectStorageIndexImpl(apiClient, esClient, indexService,
+            final @Qualifier("azFileManager") ObjectStorageFileManager azFileManager,
+            final @Value("${sync.az-blob.index.threads:4}") int indexThreads) {
+        final ObjectStorageIndexImpl index = new ObjectStorageIndexImpl(apiClient, esClient, indexService,
                 azFileManager, indexPrefix + indexName,
                 indexSettingsPath, bulkInsertSize, DataStorageType.AZ, SearchDocumentType.AZ_BLOB_FILE,
                 false,
                 storageExcludeKey, storageExcludeValue);
+        index.setIndexThreads(indexThreads);
+        return index;
     }
 }

@@ -157,6 +157,16 @@ class IndexStatusDaoTest extends AbstractSpringApplicationTest {
     }
 
     @Test
+    void shouldLoadLastSuccessOfIndexedStorages() {
+        indexStatusDao.startStorage(STORAGE_ID, S3_FILE, SERVICE, TIME);
+        assertTrue(indexStatusDao.loadLastSuccess().isEmpty());
+
+        indexStatusDao.finishStorage(STORAGE_ID, S3_FILE, SERVICE, TIME, TIME.plusSeconds(1), DOCUMENTS);
+
+        assertEquals(Collections.singletonMap(STORAGE_ID, TIME.plusSeconds(1)), indexStatusDao.loadLastSuccess());
+    }
+
+    @Test
     void shouldUpsertTypeAndKeepLastSuccessOfFailedPass() {
         indexStatusDao.upsertType(type(IndexSyncStatus.SUCCESS, TIME), SERVICE);
         indexStatusDao.upsertType(type(IndexSyncStatus.FAILED, TIME.plusMinutes(1)), SERVICE);

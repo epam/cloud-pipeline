@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2019 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -59,12 +59,15 @@ public class GSFileSyncConfiguration {
             final CloudPipelineAPIClient apiClient,
             final ElasticsearchServiceClient esClient,
             final ElasticIndexService indexService,
-            final @Qualifier("gsFileManager") ObjectStorageFileManager gsFileManager) {
-        return new ObjectStorageIndexImpl(apiClient, esClient, indexService,
+            final @Qualifier("gsFileManager") ObjectStorageFileManager gsFileManager,
+            final @Value("${sync.gs-file.index.threads:4}") int indexThreads) {
+        final ObjectStorageIndexImpl index = new ObjectStorageIndexImpl(apiClient, esClient, indexService,
                 gsFileManager, indexPrefix + indexName,
                 indexSettingsPath, bulkInsertSize, DataStorageType.GS, SearchDocumentType.GS_FILE,
                 false,
                 storageExcludeKey, storageExcludeValue);
+        index.setIndexThreads(indexThreads);
+        return index;
     }
 
 }

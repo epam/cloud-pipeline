@@ -23,6 +23,7 @@ import com.epam.pipeline.elasticsearchagent.service.ElasticsearchSynchronizer;
 import com.epam.pipeline.elasticsearchagent.service.IndexStatusRecorder;
 import com.epam.pipeline.elasticsearchagent.utils.ESConstants;
 import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
+import com.epam.pipeline.elasticsearchagent.utils.StoragePass;
 import com.epam.pipeline.entity.datastorage.NFSDataStorage;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorage;
 import com.epam.pipeline.entity.datastorage.DataStorageFile;
@@ -88,6 +89,8 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
     private final String storageExcludeValue;
     protected final Map<Long, AbstractCloudRegion> cloudRegions;
     private IndexStatusRecorder indexStatusRecorder = IndexStatusRecorder.NOOP;
+    /** The storages walked at once: the mounts are serialized, the walks are I/O-bound. */
+    private int indexThreads = 1;
 
     public NFSSynchronizer(@Value("${sync.nfs-file.index.mapping}") String indexSettingsPath,
                            @Value("${sync.nfs-file.root.mount.point}") String rootMountPoint,
@@ -133,6 +136,11 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
         this.indexStatusRecorder = indexStatusRecorder;
     }
 
+    @Autowired
+    public void setIndexThreads(final @Value("${sync.nfs-file.index.threads:2}") int indexThreads) {
+        this.indexThreads = indexThreads;
+    }
+
     @Override
     public void synchronize(final LocalDateTime lastSyncTime, final LocalDateTime syncStart) {
         log.debug("Started NFS synchronization");
@@ -147,31 +155,21 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
                 .map(dataStorage -> dataStorage.getStorage().getId())
                 .filter(excludedStorageIds::contains)
                 .collect(Collectors.toList()), getSyncType());
-        final List<DataStorageWithShareMount> included = IndexStatusUtils.requestedFirst(storages.stream()
+        final List<DataStorageWithShareMount> included = IndexStatusUtils.indexingOrder(storages.stream()
                 .filter(dataStorage -> !excludedStorageIds.contains(dataStorage.getStorage().getId()))
                 .collect(Collectors.toList()), indexStatusRecorder.reindexRequested(),
-                dataStorage -> dataStorage.getStorage().getId());
-        long documents = 0;
-        int failed = 0;
-        for (int i = 0; i < included.size(); i++) {
-            final DataStorageWithShareMount dataStorage = included.get(i);
-            indexStatusRecorder.activity(getSyncType(), String.format("storage %d of %d, %s", i + 1,
-                    included.size(), dataStorage.getStorage().getName()));
-            final OptionalLong indexed = createIndexAndDocuments(dataStorage);
-            if (indexed.isPresent()) {
-                documents += indexed.getAsLong();
-            } else {
-                failed++;
-            }
-        }
-        indexStatusRecorder.activity(getSyncType(), null);
+                indexStatusRecorder.lastSuccess(), dataStorage -> dataStorage.getStorage().getId());
+        final StoragePass.Result result = StoragePass.run(included, indexThreads, getSyncType(), indexStatusRecorder,
+                dataStorage -> dataStorage.getStorage().getName(), this::createIndexAndDocuments);
         indexStatusRecorder.typeFinished(SyncTypeStatus.builder()
                 .syncType(getSyncType())
-                .status(failed > 0 ? IndexSyncStatus.FAILED : IndexSyncStatus.SUCCESS)
+                .status(result.getFailed() > 0 ? IndexSyncStatus.FAILED : IndexSyncStatus.SUCCESS)
                 .started(started)
-                .documents(documents)
-                .failed((long) failed)
-                .error(failed > 0 ? String.format("%d of %d storages failed", failed, included.size()) : null)
+                .documents(result.getDocuments())
+                .failed((long) result.getFailed())
+                .error(result.getFailed() > 0
+                        ? String.format("%d of %d storages failed", result.getFailed(), included.size())
+                        : null)
                 .build());
     }
 

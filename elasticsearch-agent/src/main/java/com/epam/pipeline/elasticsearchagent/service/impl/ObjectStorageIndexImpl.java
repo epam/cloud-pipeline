@@ -26,6 +26,7 @@ import com.epam.pipeline.elasticsearchagent.service.ObjectStorageIndex;
 import com.epam.pipeline.elasticsearchagent.service.impl.converter.storage.StorageFileMapper;
 import com.epam.pipeline.elasticsearchagent.utils.ESConstants;
 import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
+import com.epam.pipeline.elasticsearchagent.utils.StoragePass;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorage;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorageItem;
 import com.epam.pipeline.entity.datastorage.DataStorageAction;
@@ -100,6 +101,9 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
     private final StorageFileMapper fileMapper = new StorageFileMapper();
     @Setter
     private boolean enableLogging = false;
+    /** The storages indexed at once. */
+    @Setter
+    private int indexThreads = 1;
     private IndexStatusRecorder indexStatusRecorder = IndexStatusRecorder.NOOP;
 
     @Autowired(required = false)
@@ -130,30 +134,21 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
                 .map(AbstractDataStorage::getId)
                 .filter(excludeStorageIds::contains)
                 .collect(Collectors.toList()), getSyncType());
-        final List<AbstractDataStorage> included = IndexStatusUtils.requestedFirst(storages.stream()
+        final List<AbstractDataStorage> included = IndexStatusUtils.indexingOrder(storages.stream()
                 .filter(dataStorage -> !excludeStorageIds.contains(dataStorage.getId()))
-                .collect(Collectors.toList()), indexStatusRecorder.reindexRequested(), AbstractDataStorage::getId);
-        long documents = 0;
-        int failed = 0;
-        for (int i = 0; i < included.size(); i++) {
-            final AbstractDataStorage dataStorage = included.get(i);
-            indexStatusRecorder.activity(getSyncType(),
-                    String.format("storage %d of %d, %s", i + 1, included.size(), dataStorage.getName()));
-            final OptionalLong indexed = index(dataStorage);
-            if (indexed.isPresent()) {
-                documents += indexed.getAsLong();
-            } else {
-                failed++;
-            }
-        }
-        indexStatusRecorder.activity(getSyncType(), null);
+                .collect(Collectors.toList()), indexStatusRecorder.reindexRequested(),
+                indexStatusRecorder.lastSuccess(), AbstractDataStorage::getId);
+        final StoragePass.Result result = StoragePass.run(included, indexThreads, getSyncType(), indexStatusRecorder,
+                AbstractDataStorage::getName, this::index);
         indexStatusRecorder.typeFinished(SyncTypeStatus.builder()
                 .syncType(getSyncType())
-                .status(failed > 0 ? IndexSyncStatus.FAILED : IndexSyncStatus.SUCCESS)
+                .status(result.getFailed() > 0 ? IndexSyncStatus.FAILED : IndexSyncStatus.SUCCESS)
                 .started(started)
-                .documents(documents)
-                .failed((long) failed)
-                .error(failed > 0 ? String.format("%d of %d storages failed", failed, included.size()) : null)
+                .documents(result.getDocuments())
+                .failed((long) result.getFailed())
+                .error(result.getFailed() > 0
+                        ? String.format("%d of %d storages failed", result.getFailed(), included.size())
+                        : null)
                 .build());
     }
 

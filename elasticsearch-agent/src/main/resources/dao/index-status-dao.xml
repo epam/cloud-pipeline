@@ -166,6 +166,15 @@
                 ]]>
             </value>
         </property>
+        <property name="loadLastSuccessQuery">
+            <value>
+                <![CDATA[
+                    SELECT datastorage_id, last_success
+                    FROM pipeline.search_index_storage_status
+                    WHERE last_success IS NOT NULL
+                ]]>
+            </value>
+        </property>
         <property name="upsertTypeQuery">
             <value>
                 <![CDATA[

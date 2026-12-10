@@ -100,6 +100,16 @@ class DbIndexStatusRecorderTest {
     }
 
     @Test
+    void shouldLoadLastSuccessAndNotFailWhenTheDatabaseFails() {
+        when(dao.loadLastSuccess())
+                .thenReturn(Collections.singletonMap(STORAGE_ID, NOW))
+                .thenThrow(new IllegalStateException("DB is down"));
+
+        assertEquals(Collections.singletonMap(STORAGE_ID, NOW), recorder.lastSuccess());
+        assertTrue(recorder.lastSuccess().isEmpty());
+    }
+
+    @Test
     void shouldRecordStorageOutcomesWithTruncatedError() {
         final String longError = StringUtils.repeat('e', DbIndexStatusRecorder.MAX_ERROR_LENGTH * 2);
 

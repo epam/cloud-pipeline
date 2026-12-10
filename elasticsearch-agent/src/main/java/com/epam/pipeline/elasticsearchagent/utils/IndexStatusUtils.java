@@ -17,6 +17,7 @@
 package com.epam.pipeline.elasticsearchagent.utils;
 
 import org.apache.commons.collections4.CollectionUtils;
+import org.apache.commons.collections4.MapUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 
 import java.time.Clock;
@@ -25,6 +26,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -38,15 +40,19 @@ public final class IndexStatusUtils {
     }
 
     /**
-     * Puts the storages that an admin or an owner asked to reindex first, keeping the order of the others.
+     * Orders the storages of a pass: the ones a user asked to reindex first, then the ones never indexed, then
+     * the ones with the oldest successful indexing. The order of the storages is kept among equals.
      */
-    public static <T> List<T> requestedFirst(final Collection<T> storages, final Collection<Long> requested,
-                                             final Function<T, Long> getId) {
-        if (CollectionUtils.isEmpty(requested)) {
-            return storages.stream().collect(Collectors.toList());
-        }
+    public static <T> List<T> indexingOrder(final Collection<T> storages, final Collection<Long> requested,
+                                            final Map<Long, LocalDateTime> lastSuccess,
+                                            final Function<T, Long> getId) {
+        final Collection<Long> requestedIds = CollectionUtils.emptyIfNull(requested);
+        final Map<Long, LocalDateTime> successes = MapUtils.emptyIfNull(lastSuccess);
         return storages.stream()
-                .sorted(Comparator.comparing(storage -> !requested.contains(getId.apply(storage))))
+                .sorted(Comparator
+                        .comparing((T storage) -> !requestedIds.contains(getId.apply(storage)))
+                        .thenComparing(storage -> successes.get(getId.apply(storage)),
+                                Comparator.nullsFirst(Comparator.naturalOrder())))
                 .collect(Collectors.toList());
     }
 
