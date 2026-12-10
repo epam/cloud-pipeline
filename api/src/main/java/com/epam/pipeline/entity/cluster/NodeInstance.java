@@ -68,11 +68,11 @@ public class NodeInstance extends AbstractSecuredEntity {
     private MachineType machineType;
 
     /**
-     * The node pool this node belongs to, or {@code null} for a node outside every pool.
+     * The node pool this node belongs to. {@code null} if the node has no pool.
      *
-     * <p>It is read from the {@code pool_id} label, which the pool sets once when it creates the node and which
-     * reassignment to another run does not rewrite. So it names the pool for the whole life of the node, unlike
-     * {@link #runId} and {@link #pipelineRun}, which change with every run the node serves.
+     * <p>The value comes from the {@code pool_id} label. The pool sets this label once, when it creates the
+     * node, and reassigning the node to another run does not change it. So the pool stays the same for the
+     * whole life of the node, while {@link #runId} and {@link #pipelineRun} change with every run.
      */
     private Long poolId;
 
@@ -123,10 +123,10 @@ public class NodeInstance extends AbstractSecuredEntity {
 
 
     /**
-     * Reads {@link #poolId} out of a node's labels, for the callers that build a {@link NodeInstance} from
-     * something other than a kubernetes node - a cloud instance, whose labels are its own instance tags.
+     * Reads {@link #poolId} from a node's labels. Use it when a {@link NodeInstance} is built from something
+     * other than a kubernetes node, for example from a cloud instance, where the labels are the instance tags.
      *
-     * @return the pool identifier, or {@code null} when the label is absent or is not a positive number
+     * @return the pool id, or {@code null} if the label is missing or is not a positive number
      */
     public static Long resolvePoolId(final Map<String, String> labels) {
         if (labels == null) {

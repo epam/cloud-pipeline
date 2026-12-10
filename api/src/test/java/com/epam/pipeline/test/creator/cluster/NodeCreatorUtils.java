@@ -99,8 +99,8 @@ public final class NodeCreatorUtils {
     }
 
     /**
-     * An idle node of a pool: it carries the pool, and no run at all. That is how a pool node spends most of
-     * its life, and the only thing that can be asked about its permissions is the pool.
+     * An idle pool node: it has a pool and no run. A pool node spends most of its life in this state, and the
+     * pool is the only thing its permissions can be checked against.
      */
     public static NodeInstance getPoolNodeInstance(final String name, final Long poolId) {
         final NodeInstance nodeInstance = new NodeInstance();

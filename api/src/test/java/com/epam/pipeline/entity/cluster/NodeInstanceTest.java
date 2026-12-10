@@ -29,9 +29,9 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The pool a node belongs to is only ever stated as the {@code pool_id} label, so reading it out of that label
- * is the whole of {@link NodeInstance#getPoolId()}. It also decides who may see the node, which is why an
- * unparseable label has to come back as "no pool" rather than as some pool.
+ * The {@code pool_id} label is the only place a node's pool is written down, so reading that label is all
+ * {@link NodeInstance#getPoolId()} does. The value also decides who may see the node, so a label that cannot
+ * be parsed has to mean "no pool" and never some pool.
  */
 public class NodeInstanceTest {
 
@@ -69,8 +69,8 @@ public class NodeInstanceTest {
     }
 
     /**
-     * A pool identifier is a positive sequence value, so anything else is a label that does not name a pool -
-     * and must not be answered with a pool whose permissions would then be asked about.
+     * A pool id is a positive sequence value. Anything else is a label that does not name a pool, and it must
+     * not be returned as a pool, because the pool's permissions would then be checked.
      */
     @Test
     public void shouldLeaveThePoolUnsetWhenTheLabelIsNotAPositiveNumber() {

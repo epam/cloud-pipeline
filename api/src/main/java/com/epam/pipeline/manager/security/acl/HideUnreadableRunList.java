@@ -22,11 +22,11 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * {@link HideUnreadableRun} for a method returning a list of nodes.
+ * {@link HideUnreadableRun} for a method that returns a list of nodes.
  *
- * <p>It is applied after the method's own {@code @PostFilter} has dropped the nodes the caller may not see at
- * all, so a listing asks about a run only for the nodes it is going to return - which is what the precedence
- * of {@link NodeRunVisibilityAspect} is for.
+ * <p>It runs after the method's own {@code @PostFilter} has removed the nodes the caller may not see. So a
+ * listing checks the run only for the nodes it is going to return. The order of
+ * {@link NodeRunVisibilityAspect} is what makes that happen.
  */
 @Target(ElementType.METHOD)
 @Retention(RetentionPolicy.RUNTIME)

@@ -85,18 +85,17 @@ public class CheckPermissionHelper {
     }
 
     /**
-     * Checks a permission on an entity identified by nothing but its identifier and class, for a caller that
-     * has no reason to load the entity itself - an entity whose permissions another object borrows, asked
-     * about once per object in a filter, say.
+     * Checks a permission on an entity using only its id and class, without loading the entity. Use it when
+     * the caller does not need the entity itself, for example when another object borrows the entity's
+     * permissions and the check runs once per object in a filter.
      *
      * <p>Only the entity's ACL is read, and that read is cached. The owner, the scoped admin role and the
-     * scoped reader role are honoured all the same, because {@code PermissionGrantingStrategyImpl} resolves
-     * those from the ACL rather than from the entity - so this agrees with
-     * {@link #isAllowed(String, AbstractSecuredEntity)} on every entity whose class that strategy knows. An
-     * entity with no ACL at all, a deleted one included, is not allowed.
+     * scoped reader role still work, because {@code PermissionGrantingStrategyImpl} takes them from the ACL
+     * and not from the entity. So the answer matches {@link #isAllowed(String, AbstractSecuredEntity)} for
+     * every entity class that strategy knows. An entity with no ACL, including a deleted one, is not allowed.
      *
-     * @param entityClass the concrete class the ACL is keyed on, as
-     *                    {@link #isAllowed(String, AbstractSecuredEntity)} keys it
+     * @param entityClass the exact class the ACL is stored under, the same one
+     *                    {@link #isAllowed(String, AbstractSecuredEntity)} uses
      */
     public boolean isAllowed(final String permissionName, final Long id,
                              final Class<? extends AbstractSecuredEntity> entityClass) {

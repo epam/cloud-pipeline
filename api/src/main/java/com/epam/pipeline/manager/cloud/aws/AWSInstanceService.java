@@ -494,9 +494,9 @@ public class AWSInstanceService implements CloudInstanceService<AwsRegion> {
         nodeInstance.setProvider(CloudProvider.AWS);
         final Map<String, String> labels = buildNodeLabels(cloudInstance, region);
         nodeInstance.setLabels(labels);
-        // a pool node carries pool_id as an instance tag as well, so the pool can be reported for a node
-        // that kubernetes has never seen. It is reported and nothing more: the labels of a cloud node are
-        // its instance tags, so this value is the cloud's to set, and a cloud node is an admin's alone
+        // a pool node also has pool_id as an instance tag, so we can report the pool for a node that
+        // kubernetes has never seen. We only report it: the labels of a cloud node are its instance tags,
+        // so the cloud sets this value, and only admins may read cloud nodes
         nodeInstance.setPoolId(NodeInstance.resolvePoolId(labels));
         nodeInstance.setAddresses(buildKubeStyleAddresses(cloudInstance));
         nodeInstance.setRegion(region.getRegionCode());

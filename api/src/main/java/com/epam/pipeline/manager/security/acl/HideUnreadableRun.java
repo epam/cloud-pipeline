@@ -22,13 +22,12 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Reports the returned node without the run holding it, and without the pods it runs, unless the caller may
- * read that run.
+ * Returns the node without the run on it and without its pods, unless the caller may read that run.
  *
- * <p>A node is visible to whoever may read the node pool it belongs to, and that says nothing about the jobs
- * the pool's nodes are serving. So the pool answers for the node, and the run keeps answering for itself.
+ * <p>Anyone who may read a node pool may see the pool's nodes. That says nothing about the jobs running on
+ * them. So the pool decides who sees the node, and the run decides who sees the run.
  *
- * @see HideUnreadableRunList for a method returning a list of nodes
+ * @see HideUnreadableRunList for a method that returns a list of nodes
  */
 @Target(ElementType.METHOD)
 @Retention(RetentionPolicy.RUNTIME)
