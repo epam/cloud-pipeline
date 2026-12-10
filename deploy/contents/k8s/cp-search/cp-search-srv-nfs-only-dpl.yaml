@@ -28,6 +28,8 @@ spec:
           ports:
             - containerPort: 8080
           env:
+            - name: CP_SEARCH_SERVICE_NAME
+              value: "cp-search-srv-nfs-only"
             - name: CP_SEARCH_SYNC_TIMEOUT
               value: "86400000"
             - name: CP_SEARCH_DISABLE_AZ_BLOB_FILE

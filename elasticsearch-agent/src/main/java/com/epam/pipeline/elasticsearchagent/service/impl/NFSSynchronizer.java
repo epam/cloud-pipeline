@@ -112,6 +112,11 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
     }
 
     @Override
+    public String getSyncType() {
+        return SearchDocumentType.NFS_FILE.name();
+    }
+
+    @Override
     public void synchronize(final LocalDateTime lastSyncTime, final LocalDateTime syncStart) {
         log.debug("Started NFS synchronization");
         final Set<Long> excludedStorageIds = loadExcludedStorageIds();

@@ -15,6 +15,7 @@
  */
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
+import com.epam.pipeline.elasticsearchagent.utils.SyncTypes;
 import com.epam.pipeline.elasticsearchagent.dao.PipelineEventDao;
 import com.epam.pipeline.elasticsearchagent.model.PipelineEvent;
 import com.epam.pipeline.elasticsearchagent.service.ElasticsearchSynchronizer;
@@ -48,6 +49,11 @@ public class EntitySynchronizer implements ElasticsearchSynchronizer {
                               final int chunkSize) {
         this(pipelineEventDao, objectType, indexMappingFile, converter, indexService, bulkRequestSender,
                 chunkSize, chunkSize);
+    }
+
+    @Override
+    public String getSyncType() {
+        return SyncTypes.of(objectType);
     }
 
     @Override

@@ -21,4 +21,11 @@ public interface ElasticsearchSynchronizer {
 
     String DOC_TYPE_FIELD = "doc_type";
     void synchronize(LocalDateTime lastSyncTime, LocalDateTime syncStart);
+
+    /**
+     * @return the name the synchronizer records its indexing status under, a search document type mostly
+     */
+    default String getSyncType() {
+        return getClass().getSimpleName();
+    }
 }

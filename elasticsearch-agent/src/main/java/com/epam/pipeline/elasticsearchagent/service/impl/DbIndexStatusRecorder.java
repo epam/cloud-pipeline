@@ -1,0 +1,240 @@
+/*
+ * Copyright 2026 EPAM Systems, Inc. (https://www.epam.com/)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.epam.pipeline.elasticsearchagent.service.impl;
+
+import com.epam.pipeline.elasticsearchagent.dao.IndexStatusDao;
+import com.epam.pipeline.elasticsearchagent.model.status.SyncTypeStatus;
+import com.epam.pipeline.elasticsearchagent.service.IndexStatusRecorder;
+import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.stream.Collectors;
+
+/**
+ * Writes the indexing status of this search service into the database the API reads.
+ * Every write failure is logged and swallowed, so the indexing goes on without the status.
+ */
+@Slf4j
+@Component
+@ConditionalOnProperty(value = "sync.status.disable", matchIfMissing = true, havingValue = "false")
+@SuppressWarnings("PMD.AvoidCatchingGenericException")
+public class DbIndexStatusRecorder implements IndexStatusRecorder {
+
+    static final int MAX_ERROR_LENGTH = 4000;
+    private static final String ACTIVITY_SEPARATOR = "; ";
+
+    private final IndexStatusDao indexStatusDao;
+    private final String serviceName;
+    private final String podName;
+    private final String version;
+    private final long stalePodMinutes;
+    private final long droppedEntityDays;
+    private final Clock clock;
+    private final LocalDateTime started;
+    private final Map<String, String> activities = Collections.synchronizedMap(new TreeMap<>());
+
+    private volatile List<String> synchronizers = Collections.emptyList();
+    private volatile Long schedulerDelay;
+    private volatile LocalDateTime cycleStarted;
+    private volatile LocalDateTime cycleFinished;
+
+    @Autowired
+    public DbIndexStatusRecorder(final IndexStatusDao indexStatusDao,
+                                 final @Value("${sync.status.service.name:cp-search-srv}") String serviceName,
+                                 final @Value("${sync.status.pod.name:localhost}") String podName,
+                                 final @Value("${sync.status.service.version:}") String version,
+                                 final @Value("${sync.status.stale.pod.minutes:10}") long stalePodMinutes,
+                                 final @Value("${sync.status.dropped.entity.days:7}") long droppedEntityDays) {
+        this(indexStatusDao, serviceName, podName, version, stalePodMinutes, droppedEntityDays,
+                Clock.systemUTC());
+    }
+
+    DbIndexStatusRecorder(final IndexStatusDao indexStatusDao, final String serviceName, final String podName,
+                          final String version, final long stalePodMinutes, final long droppedEntityDays,
+                          final Clock clock) {
+        this.indexStatusDao = indexStatusDao;
+        this.serviceName = serviceName;
+        this.podName = podName;
+        this.version = StringUtils.isNotBlank(version)
+                ? version
+                : Optional.ofNullable(getClass().getPackage().getImplementationVersion()).orElse(null);
+        this.stalePodMinutes = stalePodMinutes;
+        this.droppedEntityDays = droppedEntityDays;
+        this.clock = clock;
+        this.started = now();
+    }
+
+    @Override
+    public void register(final List<String> synchronizers, final long schedulerDelay) {
+        this.synchronizers = synchronizers.stream().sorted().collect(Collectors.toList());
+        this.schedulerDelay = schedulerDelay;
+        log.info("Search service {} (pod {}) records the indexing status of: {}", serviceName, podName,
+                this.synchronizers);
+        writeService();
+    }
+
+    /**
+     * Runs on its own schedule, since one indexing cycle can take days.
+     */
+    @Scheduled(fixedDelayString = "${sync.status.heartbeat.delay:30000}")
+    public void heartbeat() {
+        writeService();
+        safely("stale pods cleanup", () -> indexStatusDao.deleteStalePods(serviceName, podName,
+                now().minusMinutes(stalePodMinutes)));
+        safely("dropped entities cleanup", () -> indexStatusDao.deleteDroppedEntities(
+                now().minusDays(droppedEntityDays)));
+    }
+
+    @Override
+    public void cycleStarted() {
+        cycleStarted = now();
+        writeService();
+    }
+
+    @Override
+    public void cycleFinished() {
+        cycleFinished = now();
+        writeService();
+    }
+
+    @Override
+    public void activity(final String syncType, final String activity) {
+        if (StringUtils.isBlank(activity)) {
+            activities.remove(syncType);
+        } else {
+            activities.put(syncType, activity);
+        }
+    }
+
+    @Override
+    public void storageStarted(final Long storageId, final String syncType) {
+        safely("storage start", () -> indexStatusDao.startStorage(storageId, syncType, serviceName, now()));
+    }
+
+    @Override
+    public void storageSucceeded(final Long storageId, final String syncType, final LocalDateTime started,
+                                 final long documents) {
+        safely("storage success", () -> indexStatusDao.finishStorage(storageId, syncType, serviceName,
+                started, now(), documents));
+    }
+
+    @Override
+    public void storageFailed(final Long storageId, final String syncType, final LocalDateTime started,
+                              final String error) {
+        safely("storage failure", () -> indexStatusDao.failStorage(storageId, syncType, serviceName,
+                started, now(), truncate(error)));
+    }
+
+    @Override
+    public void storageExcluded(final Collection<Long> storageIds, final String syncType) {
+        final LocalDateTime now = now();
+        storageIds.forEach(storageId -> safely("storage exclusion",
+            () -> indexStatusDao.excludeStorage(storageId, syncType, serviceName, now)));
+    }
+
+    @Override
+    public void storagesUpdated(final Collection<Long> storageIds, final String syncType) {
+        final LocalDateTime now = now();
+        new HashSet<>(storageIds).forEach(storageId -> safely("storage update",
+            () -> indexStatusDao.updateStorage(storageId, syncType, serviceName, now)));
+    }
+
+    @Override
+    public Set<Long> reindexRequested() {
+        try {
+            return new HashSet<>(indexStatusDao.loadReindexRequested());
+        } catch (RuntimeException e) {
+            log.warn("Failed to load the storages requested for reindexing: {}", e.getMessage());
+            return Collections.emptySet();
+        }
+    }
+
+    @Override
+    public void typeFinished(final SyncTypeStatus status) {
+        safely("sync type status", () -> indexStatusDao.upsertType(SyncTypeStatus.builder()
+                .syncType(status.getSyncType())
+                .status(status.getStatus())
+                .started(status.getStarted())
+                .finished(Optional.ofNullable(status.getFinished()).orElseGet(this::now))
+                .documents(status.getDocuments())
+                .failed(status.getFailed())
+                .eventsLoaded(status.getEventsLoaded())
+                .error(truncate(status.getError()))
+                .build(), serviceName));
+    }
+
+    @Override
+    public void entityFailed(final String objectType, final Long objectId, final int attempts,
+                             final LocalDateTime firstFailed, final boolean dropped, final String error) {
+        safely("failed entity", () -> indexStatusDao.upsertFailedEntity(objectType, objectId, attempts,
+                firstFailed, now(), dropped, truncate(error), serviceName));
+    }
+
+    @Override
+    public void entityRecovered(final String objectType, final Long objectId) {
+        safely("recovered entity", () -> indexStatusDao.deleteFailedEntity(objectType, objectId));
+    }
+
+    private void writeService() {
+        safely("service heartbeat", () -> indexStatusDao.upsertService(serviceName, podName, version,
+                synchronizers, schedulerDelay, started, now(), cycleStarted, cycleFinished, activity()));
+    }
+
+    private String activity() {
+        synchronized (activities) {
+            if (activities.isEmpty()) {
+                return null;
+            }
+            return activities.entrySet().stream()
+                    .map(entry -> entry.getKey() + ": " + entry.getValue())
+                    .collect(Collectors.joining(ACTIVITY_SEPARATOR));
+        }
+    }
+
+    private void safely(final String action, final Runnable write) {
+        try {
+            write.run();
+        } catch (RuntimeException e) {
+            log.warn("Failed to record the search index status ({}): {}", action, e.getMessage());
+            log.debug(e.getMessage(), e);
+        }
+    }
+
+    private LocalDateTime now() {
+        return LocalDateTime.now(clock).truncatedTo(ChronoUnit.MILLIS);
+    }
+
+    static String truncate(final String error) {
+        return StringUtils.abbreviate(error, MAX_ERROR_LENGTH);
+    }
+}

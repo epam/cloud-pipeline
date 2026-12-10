@@ -16,6 +16,7 @@
 
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
+import com.epam.pipeline.elasticsearchagent.utils.SyncTypes;
 import static com.epam.pipeline.utils.PasswordGenerator.generateRandomString;
 
 import com.epam.pipeline.elasticsearchagent.exception.ElasticClientException;
@@ -133,6 +134,11 @@ public class NFSObserverEventSynchronizer extends NFSSynchronizer {
         this.eventBucketFileManager = getS3FileManager(eventsBucketURI);
         this.fileMapper = new StorageFileMapper();
         this.executorService = Executors.newFixedThreadPool(poolSize);
+    }
+
+    @Override
+    public String getSyncType() {
+        return SyncTypes.NFS_FILE_OBSERVER;
     }
 
     @Override

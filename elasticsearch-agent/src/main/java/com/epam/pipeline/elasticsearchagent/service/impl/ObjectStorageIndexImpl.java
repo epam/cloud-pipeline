@@ -97,6 +97,11 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
     private boolean enableLogging = false;
 
     @Override
+    public String getSyncType() {
+        return getDocumentType().name();
+    }
+
+    @Override
     public void synchronize(final LocalDateTime lastSyncTime, final LocalDateTime syncStart) {
         log.debug("Started {} files synchronization", getStorageType());
         final Set<Long> excludeStorageIds = loadExcludedStorageIds();

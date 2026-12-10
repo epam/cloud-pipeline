@@ -29,6 +29,7 @@ import com.epam.pipeline.elasticsearchagent.service.impl.converter.pipeline.Pipe
 import com.epam.pipeline.elasticsearchagent.service.impl.converter.pipeline.PipelineLoader;
 import com.epam.pipeline.elasticsearchagent.service.impl.converter.pipeline.PipelineMapper;
 import com.epam.pipeline.elasticsearchagent.utils.EventProcessorUtils;
+import com.epam.pipeline.elasticsearchagent.utils.SyncTypes;
 import com.epam.pipeline.entity.pipeline.Pipeline;
 import com.epam.pipeline.entity.pipeline.Revision;
 import com.epam.pipeline.exception.PipelineResponseException;
@@ -111,6 +112,11 @@ public class PipelineSynchronizer implements ElasticsearchSynchronizer {
                 indexPrefix + pipelineCodeIndexName);
         this.requestSender = new BulkRequestSender(
                 elasticsearchClient, bulkResponsePostProcessor, idConverter, bulkInsertSize, bulkRequestMaxSize);
+    }
+
+    @Override
+    public String getSyncType() {
+        return SyncTypes.of(PipelineEvent.ObjectType.PIPELINE);
     }
 
     @Override
