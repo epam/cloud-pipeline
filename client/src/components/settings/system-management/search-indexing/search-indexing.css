@@ -15,8 +15,8 @@
  */
 
 .container {
-  padding: 5px 0;
-  overflow-y: auto;
+  height: 100%;
+  overflow: auto;
 }
 
 .header {
@@ -28,10 +28,6 @@
 
 .section {
   margin-bottom: 20px;
-}
-
-.section h3 {
-  margin-bottom: 5px;
 }
 
 .alert {
@@ -48,15 +44,37 @@
   margin: 0 5px 5px 0;
 }
 
+/* the look of the run labels, e.g. IDLE (runs/run-tags/run-tags.css) */
+.tag {
+  border-radius: 4px;
+  padding: 2px 4px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
 .filters {
-  display: flex;
-  flex-wrap: wrap;
   margin-bottom: 5px;
 }
 
-.filter {
+.filters .filter {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  margin: 5px 0;
+}
+
+.filters .filter:first-child {
+  padding-left: 0;
+}
+
+.filters .filter .label {
+  font-weight: bold;
+  margin-right: 5px;
+  white-space: nowrap;
+}
+
+.filter-input {
   min-width: 200px;
-  margin: 0 5px 5px 0;
 }
 
 .error {
@@ -71,4 +89,40 @@
 .error-tooltip {
   max-width: 600px;
   word-break: break-word;
+}
+
+/* short cells keep one line: the long lists of a row wrap instead */
+.nowrap {
+  white-space: nowrap;
+}
+
+.services-table th {
+  white-space: nowrap;
+}
+
+.services-table :global(.ant-table-tbody) > tr > td {
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+.full-error {
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.modal-row {
+  margin-bottom: 10px;
+}
+
+.modal-row .full-error {
+  display: inline;
+}
+
+.indicator {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background-color: currentColor;
 }

@@ -21,6 +21,7 @@ import {Link} from 'react-router';
 import {Alert, Button, Input, Select, Table, Tooltip, message} from 'antd';
 import SearchIndexStorages from '../../../../models/search/SearchIndexStorages';
 import DataStorageReindex from '../../../../models/dataStorage/DataStorageReindex';
+import {ErrorModal} from './failures-modal';
 import {
   INDEX_STATUS_ORDER,
   NOT_REINDEXABLE_STATUSES,
@@ -36,9 +37,23 @@ const STORAGE_TYPES = ['S3', 'AZ', 'GS', 'NFS'];
 const REINDEX_REQUESTED_MESSAGE =
   'The storage will be indexed first in the next pass of its search service.';
 
+// a filter with its label, divided from the next one, as the system logs show them
+function Filter ({label, last = false, children}) {
+  return (
+    <div className={classNames(styles.filter, {'cp-divider': !last, right: !last})}>
+      <span className={styles.label}>{label}:</span>
+      {children}
+    </div>
+  );
+}
+
 export default class StoragesTable extends React.Component {
   static propTypes = {
-    onReindexRequested: PropTypes.func
+    onReindexRequested: PropTypes.func,
+    /** The filters and the page to start from: {statuses, storageTypes, name, page}. */
+    initialQuery: PropTypes.object,
+    /** Called with the filters and the page of every load, to restore them later. */
+    onQueryChange: PropTypes.func
   };
 
   state = {
@@ -46,10 +61,12 @@ export default class StoragesTable extends React.Component {
     statuses: [],
     name: undefined,
     storageTypes: [],
+    ...this.props.initialQuery,
     pending: false,
     error: undefined,
     elements: [],
-    total: 0
+    total: 0,
+    errorStorage: undefined
   };
 
   componentDidMount () {
@@ -69,6 +86,9 @@ export default class StoragesTable extends React.Component {
 
   reload = async () => {
     const {page, statuses, name, storageTypes} = this.state;
+    if (this.props.onQueryChange) {
+      this.props.onQueryChange({page, statuses, name, storageTypes});
+    }
     this.setState({pending: true});
     const request = new SearchIndexStorages();
     await request.send({
@@ -119,41 +139,48 @@ export default class StoragesTable extends React.Component {
     const {statuses} = this.state;
     return (
       <div className={styles.filters}>
-        <Select
-          mode="multiple"
-          className={styles.filter}
-          placeholder="Index status"
-          value={statuses}
-          onChange={(value) => this.onFiltersChange({statuses: value})}
-        >
-          {INDEX_STATUS_ORDER.map(status => (
-            <Select.Option key={status} value={status}>
-              {getIndexStatus(status).label}
-            </Select.Option>
-          ))}
-        </Select>
-        <Select
-          mode="multiple"
-          className={styles.filter}
-          placeholder="Storage type"
-          value={this.state.storageTypes}
-          onChange={(storageTypes) => this.onFiltersChange({storageTypes})}
-        >
-          {STORAGE_TYPES.map(type => (
-            <Select.Option key={type} value={type}>{type}</Select.Option>
-          ))}
-        </Select>
-        <Input.Search
-          className={styles.filter}
-          placeholder="Storage name"
-          onSearch={(name) => this.onFiltersChange({name: name || undefined})}
-        />
+        <Filter label="Index status">
+          <Select
+            mode="multiple"
+            className={styles.filterInput}
+            placeholder="Index status"
+            value={statuses}
+            onChange={(value) => this.onFiltersChange({statuses: value})}
+          >
+            {INDEX_STATUS_ORDER.map(status => (
+              <Select.Option key={status} value={status}>
+                {getIndexStatus(status).label}
+              </Select.Option>
+            ))}
+          </Select>
+        </Filter>
+        <Filter label="Storage type">
+          <Select
+            mode="multiple"
+            className={styles.filterInput}
+            placeholder="Storage type"
+            value={this.state.storageTypes}
+            onChange={(storageTypes) => this.onFiltersChange({storageTypes})}
+          >
+            {STORAGE_TYPES.map(type => (
+              <Select.Option key={type} value={type}>{type}</Select.Option>
+            ))}
+          </Select>
+        </Filter>
+        <Filter label="Storage name" last>
+          <Input.Search
+            className={styles.filterInput}
+            placeholder="Storage name"
+            defaultValue={this.state.name}
+            onSearch={(name) => this.onFiltersChange({name: name || undefined})}
+          />
+        </Filter>
       </div>
     );
   }
 
   render () {
-    const {elements, total, page, pending, error} = this.state;
+    const {elements, total, page, pending, error, errorStorage} = this.state;
     const columns = [
       {
         key: 'name',
@@ -168,9 +195,22 @@ export default class StoragesTable extends React.Component {
         title: 'Index status',
         render: (storage) => {
           const status = getIndexStatus(storage.displayStatus);
+          // a storage keeps the error of a failure until it is indexed again
+          if (storage.displayStatus === 'FAILED' && storage.lastError) {
+            return (
+              <Tooltip title="Click to see the error">
+                <a
+                  className={classNames('cp-tag', status.tag, styles.tag)}
+                  onClick={() => this.setState({errorStorage: storage})}
+                >
+                  {status.label}
+                </a>
+              </Tooltip>
+            );
+          }
           return (
-            <Tooltip title={storage.lastError || status.description}>
-              <span className={classNames('cp-tag', status.tag)}>{status.label}</span>
+            <Tooltip title={status.description}>
+              <span className={classNames('cp-tag', status.tag, styles.tag)}>{status.label}</span>
             </Tooltip>
           );
         }
@@ -232,6 +272,13 @@ export default class StoragesTable extends React.Component {
             total,
             onChange: (newPage) => this.setState({page: newPage}, this.reload)
           }}
+        />
+        <ErrorModal
+          title={errorStorage ? `Indexing error: ${errorStorage.storageName}` : undefined}
+          timeLabel="Last attempt"
+          time={errorStorage ? errorStorage.lastFinished : undefined}
+          error={errorStorage ? errorStorage.lastError : undefined}
+          onClose={() => this.setState({errorStorage: undefined})}
         />
       </div>
     );

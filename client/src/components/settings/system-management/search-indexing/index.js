@@ -20,7 +20,14 @@ import classNames from 'classnames';
 import {Alert, Button, Table, Tooltip} from 'antd';
 import SearchIndexStatus from '../../../../models/search/SearchIndexStatus';
 import LoadingView from '../../../special/LoadingView';
+import SubSettings from '../../sub-settings';
 import StoragesTable from './storages-table';
+import {
+  ErrorModal,
+  FILE_SYNC_STORAGE_TYPES,
+  PassFailuresModal,
+  hasFailureList
+} from './failures-modal';
 import {
   INDEX_STATUS_ORDER,
   displayDurationMs,
@@ -31,7 +38,8 @@ import {
 } from '../../../special/search-index-status/statuses';
 import styles from './search-indexing.css';
 
-const FILE_SYNC_TYPES = ['S3_FILE', 'AZ_BLOB_FILE', 'GS_FILE', 'NFS_FILE'];
+const FILE_SYNC_TYPES = Object.keys(FILE_SYNC_STORAGE_TYPES);
+const INDEXES_MAX_LENGTH = 100;
 const PASS_STATUS_TAGS = {
   SUCCESS: 'success',
   FAILED: 'critical',
@@ -41,7 +49,26 @@ const PASS_STATUS_TAGS = {
 
 function Tag ({type, children}) {
   return (
-    <span className={classNames('cp-tag', type)}>{children}</span>
+    <span className={classNames('cp-tag', type, styles.tag)}>{children}</span>
+  );
+}
+
+/**
+ * The sync types a service indexes, cut after the last whole type within INDEXES_MAX_LENGTH
+ * characters, with the full list in a tooltip.
+ */
+export function Indexes ({synchronizers}) {
+  const text = (synchronizers || []).slice().map(displaySyncType).join(', ');
+  if (text.length <= INDEXES_MAX_LENGTH) {
+    return (<span>{text}</span>);
+  }
+  // a separator right after the limit still ends a whole type within it
+  const lastType = text.slice(0, INDEXES_MAX_LENGTH + 2).lastIndexOf(', ');
+  const cut = text.slice(0, lastType > 0 ? lastType : INDEXES_MAX_LENGTH);
+  return (
+    <Tooltip title={text} overlayClassName={styles.errorTooltip}>
+      <span>{`${cut}, ...`}</span>
+    </Tooltip>
   );
 }
 
@@ -52,6 +79,23 @@ function RelativeTime ({date}) {
   return (
     <Tooltip title={displayTime(date)}>
       <span>{displayRelativeTime(date)}</span>
+    </Tooltip>
+  );
+}
+
+/** Green while the service reports its heartbeat within the timeout, red after it. */
+function Heartbeat ({service}) {
+  const {alive, heartbeat} = service;
+  return (
+    <Tooltip
+      title={heartbeat
+        ? `Last heartbeat: ${displayTime(heartbeat)} (${displayRelativeTime(heartbeat)})`
+        : 'No heartbeat received'}
+    >
+      <span
+        className={classNames(styles.indicator, alive ? 'cp-success' : 'cp-error')}
+        aria-label={alive ? 'Running' : 'Down'}
+      />
     </Tooltip>
   );
 }
@@ -112,7 +156,9 @@ class SearchIndexing extends React.Component {
   state = {
     summary: undefined,
     error: undefined,
-    pending: false
+    pending: false,
+    failuresType: undefined,
+    errorEntity: undefined
   };
 
   componentDidMount () {
@@ -149,20 +195,18 @@ class SearchIndexing extends React.Component {
     this.storagesTable && this.storagesTable.filterByStatuses([status]);
   };
 
-  renderHeader () {
-    const {summary, pending} = this.state;
+  /** Refresh, the load error, and a note; the left panel names the section. */
+  renderSectionHeader (note) {
+    const {error, pending} = this.state;
     return (
-      <div className={styles.header}>
-        <span className="cp-text">
-          {summary
-            ? `A storage index is outdated after ${summary.staleThresholdHours} hours; ` +
-              `a search service is down after ${summary.heartbeatTimeoutSec} seconds ` +
-              'without a heartbeat.'
-            : null}
-        </span>
-        <Button size="small" icon="reload" onClick={this.refresh} disabled={pending}>
-          Refresh
-        </Button>
+      <div>
+        <div className={styles.header}>
+          <span>{note}</span>
+          <Button size="small" icon="reload" onClick={this.refresh} disabled={pending}>
+            Refresh
+          </Button>
+        </div>
+        {error ? (<Alert className={styles.alert} type="error" message={error} />) : null}
       </div>
     );
   }
@@ -170,29 +214,38 @@ class SearchIndexing extends React.Component {
   renderServices () {
     const {services = []} = this.state.summary;
     const columns = [
-      {key: 'service', title: 'Service', dataIndex: 'serviceName'},
-      {key: 'pod', title: 'Pod', dataIndex: 'podName'},
       {
-        key: 'state',
-        title: 'State',
-        render: (service) => service.alive
-          ? (<Tag type="success">Running</Tag>)
-          : (<Tag type="critical">Down</Tag>)
+        key: 'heartbeat',
+        title: '',
+        render: (service) => (<Heartbeat service={service} />)
+      },
+      {
+        key: 'service',
+        title: 'Service',
+        className: styles.nowrap,
+        render: (service) => (
+          <div>
+            <div>{service.serviceName}</div>
+            <div>{service.podName}</div>
+          </div>
+        )
       },
       {
         key: 'synchronizers',
         title: 'Indexes',
-        render: (service) => (service.synchronizers || []).slice().map(displaySyncType).join(', ')
+        render: (service) => (<Indexes synchronizers={service.synchronizers} />)
       },
       {
         key: 'schedule',
-        title: 'Pause between cycles',
+        title: 'Cycle',
+        className: styles.nowrap,
         render: (service) => displayDurationMs(service.schedulerDelay)
       },
       {key: 'activity', title: 'Doing now', dataIndex: 'activity'},
       {
         key: 'cycle',
         title: 'Last cycle',
+        className: styles.nowrap,
         render: (service) => (
           <div>
             {service.cycleStarted ? (
@@ -203,16 +256,11 @@ class SearchIndexing extends React.Component {
             ) : null}
           </div>
         )
-      },
-      {
-        key: 'heartbeat',
-        title: 'Heartbeat',
-        render: (service) => (<RelativeTime date={service.heartbeat} />)
       }
     ];
     return (
-      <div className={styles.section}>
-        <h3>Search services</h3>
+      <div key="services" className={styles.section}>
+        {this.renderSectionHeader()}
         {coverageWarnings(this.state.summary).map((warning, index) => (
           <Alert
             key={index}
@@ -223,6 +271,7 @@ class SearchIndexing extends React.Component {
           />
         ))}
         <Table
+          className={styles.servicesTable}
           size="small"
           rowKey={(service) => `${service.serviceName}-${service.podName}`}
           columns={columns}
@@ -242,12 +291,34 @@ class SearchIndexing extends React.Component {
         {statuses.map(status => (
           <a
             key={status}
-            className={classNames('cp-tag', 'link', getIndexStatus(status).tag, styles.count)}
+            className={classNames(
+              'cp-tag',
+              'link',
+              getIndexStatus(status).tag,
+              styles.tag,
+              styles.count
+            )}
             onClick={() => this.onStatusClick(status)}
           >
             {getIndexStatus(status).label}: {storageCounts[status]}
           </a>
         ))}
+      </div>
+    );
+  }
+
+  renderStorages () {
+    // the table is unmounted when another section is shown: its filters and page are kept here
+    return (
+      <div key="storages" className={styles.section}>
+        {this.renderSectionHeader()}
+        {this.renderCounts()}
+        <StoragesTable
+          ref={(table) => { this.storagesTable = table; }}
+          onReindexRequested={this.loadSummary}
+          initialQuery={this.storagesQuery}
+          onQueryChange={(query) => { this.storagesQuery = query; }}
+        />
       </div>
     );
   }
@@ -260,8 +331,9 @@ class SearchIndexing extends React.Component {
         key: 'status',
         title: 'Last pass',
         render: (type) => (
-          <span>
+          <span className={styles.nowrap}>
             <Tag type={PASS_STATUS_TAGS[type.status]}>{type.status}</Tag>
+            {' '}
             <RelativeTime date={type.lastFinished} />
           </span>
         )
@@ -276,11 +348,32 @@ class SearchIndexing extends React.Component {
       {key: 'documents', title: 'Documents', dataIndex: 'documents'},
       {key: 'failed', title: 'Failed', dataIndex: 'failed'},
       {key: 'service', title: 'Service', dataIndex: 'serviceName'},
-      {key: 'error', title: 'Error', render: (type) => (<ErrorText error={type.lastError} />)}
+      {
+        key: 'error',
+        title: 'Error',
+        render: (type) => {
+          if (!hasFailureList(type.syncType)) {
+            return (<ErrorText error={type.lastError} />);
+          }
+          return type.lastError || type.failed > 0 ? (
+            <a
+              className={classNames(styles.error, 'cp-error')}
+              onClick={() => this.setState({failuresType: type})}
+            >
+              {type.lastError || `${type.failed} failed`}
+            </a>
+          ) : null;
+        }
+      }
     ];
     return (
-      <div className={styles.section}>
-        <h3>Last pass per type</h3>
+      <div key="passes" className={styles.section}>
+        {this.renderSectionHeader()}
+        <PassFailuresModal
+          type={this.state.failuresType}
+          entities={this.state.summary.failedEntities}
+          onClose={() => this.setState({failuresType: undefined})}
+        />
         <Table
           size="small"
           rowKey="syncType"
@@ -295,9 +388,6 @@ class SearchIndexing extends React.Component {
 
   renderFailedEntities () {
     const {failedEntities = [], failedEntitiesCount = 0} = this.state.summary;
-    if (failedEntitiesCount === 0) {
-      return null;
-    }
     const columns = [
       {key: 'type', title: 'Type', render: (entity) => displaySyncType(entity.objectType)},
       {key: 'id', title: 'ID', dataIndex: 'objectId'},
@@ -319,22 +409,41 @@ class SearchIndexing extends React.Component {
         title: 'Last failed',
         render: (entity) => (<RelativeTime date={entity.lastFailed} />)
       },
-      {key: 'error', title: 'Error', render: (entity) => (<ErrorText error={entity.lastError} />)}
+      {
+        key: 'error',
+        title: 'Error',
+        render: (entity) => entity.lastError ? (
+          <a
+            className={classNames(styles.error, 'cp-error')}
+            onClick={() => this.setState({errorEntity: entity})}
+          >
+            {entity.lastError}
+          </a>
+        ) : null
+      }
     ];
+    const {errorEntity} = this.state;
     return (
-      <div className={styles.section}>
-        <h3>
-          Entities that failed to be indexed
-          {failedEntitiesCount > failedEntities.length
-            ? ` (latest ${failedEntities.length} of ${failedEntitiesCount})`
-            : ` (${failedEntitiesCount})`}
-        </h3>
+      <div key="failed" className={styles.section}>
+        {this.renderSectionHeader(failedEntitiesCount > failedEntities.length
+          ? `The latest ${failedEntities.length} of ${failedEntitiesCount}`
+          : undefined)}
         <Table
           size="small"
           rowKey={(entity) => `${entity.objectType}-${entity.objectId}`}
           columns={columns}
           dataSource={(failedEntities || []).slice()}
           pagination={false}
+          locale={{emptyText: 'No entities failed to be indexed'}}
+        />
+        <ErrorModal
+          title={errorEntity
+            ? `Indexing error: ${displaySyncType(errorEntity.objectType)} ${errorEntity.objectId}`
+            : undefined}
+          timeLabel="Last failed"
+          time={errorEntity ? errorEntity.lastFailed : undefined}
+          error={errorEntity ? errorEntity.lastError : undefined}
+          onClose={() => this.setState({errorEntity: undefined})}
         />
       </div>
     );
@@ -354,24 +463,22 @@ class SearchIndexing extends React.Component {
     if (!summary && !error) {
       return (<LoadingView />);
     }
+    if (!summary) {
+      return this.renderSectionHeader();
+    }
+    const {failedEntitiesCount = 0} = summary;
+    const sections = [
+      {key: 'services', title: 'Search services', render: () => this.renderServices()},
+      {key: 'storages', title: 'Storages', render: () => this.renderStorages()},
+      {key: 'passes', title: 'Last pass per type', render: () => this.renderTypes()},
+      {
+        key: 'failed',
+        title: `Failed entities (${failedEntitiesCount})`,
+        render: () => this.renderFailedEntities()
+      }
+    ];
     return (
-      <div className={styles.container}>
-        {error ? (<Alert className={styles.alert} type="error" message={error} />) : null}
-        {this.renderHeader()}
-        {summary ? this.renderServices() : null}
-        {summary ? (
-          <div className={styles.section}>
-            <h3>Storages</h3>
-            {this.renderCounts()}
-            <StoragesTable
-              ref={(table) => { this.storagesTable = table; }}
-              onReindexRequested={this.loadSummary}
-            />
-          </div>
-        ) : null}
-        {summary ? this.renderTypes() : null}
-        {summary ? this.renderFailedEntities() : null}
-      </div>
+      <SubSettings className={styles.container} sections={sections} />
     );
   }
 }
