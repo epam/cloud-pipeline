@@ -92,6 +92,22 @@ class StoragePassTest {
     }
 
     @Test
+    void shouldCountStoragesNotIndexedAfterAWorkerDiedAsFailed() {
+        final List<Long> storages = LongStream.rangeClosed(1, STORAGES).boxed().collect(Collectors.toList());
+
+        final StoragePass.Result result = StoragePass.run(storages, 2, "S3_FILE", recorder, String::valueOf,
+            storage -> {
+                if (storage == 1L) {
+                    throw new OutOfMemoryError("grouping versions");
+                }
+                return OptionalLong.of(DOCUMENTS);
+            });
+
+        assertEquals(STORAGES, result.getDocuments() / DOCUMENTS + result.getFailed());
+        assertTrue(result.getFailed() >= 1);
+    }
+
+    @Test
     void shouldRunEmptyPass() {
         final StoragePass.Result result = StoragePass.run(Collections.<Long>emptyList(), THREADS,
                 "GS_FILE", recorder, String::valueOf, storage -> OptionalLong.of(DOCUMENTS));

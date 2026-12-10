@@ -16,6 +16,7 @@
 
 package com.epam.pipeline.elasticsearchagent.app;
 
+import java.time.Duration;
 import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
 import com.epam.pipeline.elasticsearchagent.service.ObjectStorageFileManager;
 import com.epam.pipeline.elasticsearchagent.service.ObjectStorageIndex;
@@ -65,7 +66,8 @@ public class S3FileSyncConfiguration {
             final ElasticIndexService indexService,
             final @Qualifier("s3FileManager") ObjectStorageFileManager s3FileManager,
             final @Value("${sync.s3-file.index.threads:4}") int indexThreads,
-            final @Value("${sync.file.bulk.concurrent.requests:2}") int bulkConcurrentRequests) {
+            final @Value("${sync.file.bulk.concurrent.requests:2}") int bulkConcurrentRequests,
+            final @Value("${sync.file.min.reindex.minutes:60}") long minReindexMinutes) {
         final ObjectStorageIndexImpl index = new ObjectStorageIndexImpl(apiClient, esClient, indexService,
                 s3FileManager, indexPrefix + indexName,
                 indexSettingsPath, bulkInsertSize, DataStorageType.S3, SearchDocumentType.S3_FILE,
@@ -76,6 +78,7 @@ public class S3FileSyncConfiguration {
         }
         index.setIndexThreads(indexThreads);
         index.setBulkConcurrentRequests(bulkConcurrentRequests);
+        index.setMinReindexAge(Duration.ofMinutes(minReindexMinutes));
         return index;
     }
 

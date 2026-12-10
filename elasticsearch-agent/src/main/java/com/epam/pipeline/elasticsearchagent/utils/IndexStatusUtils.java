@@ -21,6 +21,7 @@ import org.apache.commons.collections4.MapUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Collection;
@@ -53,6 +54,26 @@ public final class IndexStatusUtils {
                         .comparing((T storage) -> !requestedIds.contains(getId.apply(storage)))
                         .thenComparing(storage -> successes.get(getId.apply(storage)),
                                 Comparator.nullsFirst(Comparator.naturalOrder())))
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * @return the storages to index in a pass: the requested ones, and the ones not indexed successfully within
+     * {@code minAge}. A small file type would otherwise rebuild all its indexes on every short pass.
+     */
+    public static <T> List<T> dueForIndexing(final Collection<T> storages, final Collection<Long> requested,
+                                             final Map<Long, LocalDateTime> lastSuccess, final Duration minAge,
+                                             final Function<T, Long> getId) {
+        if (minAge == null || minAge.isZero() || minAge.isNegative()) {
+            return storages.stream().collect(Collectors.toList());
+        }
+        final Collection<Long> requestedIds = CollectionUtils.emptyIfNull(requested);
+        final Map<Long, LocalDateTime> successes = MapUtils.emptyIfNull(lastSuccess);
+        final LocalDateTime indexedAfter = now().minus(minAge);
+        return storages.stream()
+                .filter(storage -> requestedIds.contains(getId.apply(storage))
+                        || successes.get(getId.apply(storage)) == null
+                        || successes.get(getId.apply(storage)).isBefore(indexedAfter))
                 .collect(Collectors.toList());
     }
 

@@ -27,7 +27,7 @@ import com.epam.pipeline.elasticsearchagent.service.impl.converter.storage.Stora
 import com.epam.pipeline.elasticsearchagent.utils.ESConstants;
 import com.epam.pipeline.elasticsearchagent.utils.IndexRefresh;
 import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
-import com.epam.pipeline.elasticsearchagent.utils.Retry;
+import com.epam.pipeline.elasticsearchagent.utils.BulkRetry;
 import com.epam.pipeline.elasticsearchagent.utils.StoragePass;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorage;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorageItem;
@@ -57,6 +57,7 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.elasticsearch.action.index.IndexRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -109,6 +110,9 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
     /** The bulk requests of a storage sent at once, while its listing goes on. */
     @Setter
     private int bulkConcurrentRequests = 1;
+    /** A storage indexed successfully within it is not indexed again, unless requested. */
+    @Setter
+    private Duration minReindexAge = Duration.ZERO;
     private IndexStatusRecorder indexStatusRecorder = IndexStatusRecorder.NOOP;
 
     @Autowired(required = false)
@@ -139,10 +143,13 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
                 .map(AbstractDataStorage::getId)
                 .filter(excludeStorageIds::contains)
                 .collect(Collectors.toList()), getSyncType());
-        final List<AbstractDataStorage> included = IndexStatusUtils.indexingOrder(storages.stream()
+        final Set<Long> requested = indexStatusRecorder.reindexRequested();
+        final Map<Long, LocalDateTime> lastSuccess = indexStatusRecorder.lastSuccess();
+        final List<AbstractDataStorage> included = IndexStatusUtils.indexingOrder(IndexStatusUtils.dueForIndexing(
+                storages.stream()
                 .filter(dataStorage -> !excludeStorageIds.contains(dataStorage.getId()))
-                .collect(Collectors.toList()), indexStatusRecorder.reindexRequested(),
-                indexStatusRecorder.lastSuccess(), AbstractDataStorage::getId);
+                .collect(Collectors.toList()), requested, lastSuccess, minReindexAge, AbstractDataStorage::getId),
+                requested, lastSuccess, AbstractDataStorage::getId);
         final StoragePass.Result result = StoragePass.run(included, indexThreads, getSyncType(), indexStatusRecorder,
                 AbstractDataStorage::getName, this::index);
         indexStatusRecorder.typeFinished(SyncTypeStatus.builder()
@@ -310,8 +317,8 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
     }
 
     IndexRequestContainer getRequestContainer(final String indexName, final int bulkInsertSize) {
-        return new IndexRequestContainer(requests -> Retry.call("send documents to " + indexName,
-            e -> true, () -> elasticsearchServiceClient.sendRequests(indexName, requests)),
+        return new IndexRequestContainer(requests -> BulkRetry.send(
+            bulk -> elasticsearchServiceClient.sendRequests(indexName, bulk), requests),
                 bulkInsertSize, bulkConcurrentRequests);
     }
 

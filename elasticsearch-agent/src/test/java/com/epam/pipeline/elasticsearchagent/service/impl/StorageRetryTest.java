@@ -89,6 +89,23 @@ class StorageRetryTest {
         assertEquals(1, loads.get());
     }
 
+    @Test
+    void shouldNotRefreshS3CredentialsWithoutExpiration() {
+        final AtomicInteger loads = new AtomicInteger();
+        final S3FileManager.CloudPipelineRefreshableAWSCredentialsProvider provider =
+            new S3FileManager.CloudPipelineRefreshableAWSCredentialsProvider(() -> {
+                loads.incrementAndGet();
+                return TemporaryCredentials.builder().keyId("key").accessKey("secret").token("token")
+                        .region("us-east-1").build();
+            });
+
+        provider.getCredentials();
+        provider.getCredentials();
+
+        assertEquals(1, loads.get());
+        assertEquals("us-east-1", provider.getRegion());
+    }
+
     private static TemporaryCredentials credentials(final ZonedDateTime expiration) {
         return TemporaryCredentials.builder()
                 .accessKey("account")

@@ -52,6 +52,8 @@ public class IndexRequestContainer implements AutoCloseable {
     private final AtomicLong failedCount = new AtomicLong();
     private final AtomicReference<RuntimeException> sendFailure = new AtomicReference<>();
     private boolean closed;
+    /** A background bulk failed and its failure was thrown: the index is dropped, nothing more is sent. */
+    private boolean failureThrown;
 
     public IndexRequestContainer(final BulkRequestCreator bulkRequestCreator, final Integer bulkSize) {
         this(bulkRequestCreator, bulkSize, 1);
@@ -97,11 +99,13 @@ public class IndexRequestContainer implements AutoCloseable {
         }
         closed = true;
         try {
-            if (!requests.isEmpty()) {
+            if (!failureThrown && !requests.isEmpty()) {
                 flush();
             }
             awaitSent();
-            throwSendFailure();
+            if (!failureThrown) {
+                throwSendFailure();
+            }
         } finally {
             if (senders != null) {
                 senders.shutdownNow();
@@ -167,9 +171,14 @@ public class IndexRequestContainer implements AutoCloseable {
         }
     }
 
+    /**
+     * Throws the failure of a background bulk once: the try-with-resources around the container calls
+     * {@link #close()} after an {@link #add(DocWriteRequest)} threw it, and must not throw the same one again.
+     */
     private void throwSendFailure() {
-        final RuntimeException failure = sendFailure.get();
+        final RuntimeException failure = sendFailure.getAndSet(null);
         if (failure != null) {
+            failureThrown = true;
             throw failure;
         }
     }

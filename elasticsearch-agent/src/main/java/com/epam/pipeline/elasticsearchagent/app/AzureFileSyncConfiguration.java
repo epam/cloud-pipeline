@@ -16,6 +16,7 @@
 
 package com.epam.pipeline.elasticsearchagent.app;
 
+import java.time.Duration;
 import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
 import com.epam.pipeline.elasticsearchagent.service.ObjectStorageFileManager;
 import com.epam.pipeline.elasticsearchagent.service.ObjectStorageIndex;
@@ -65,7 +66,8 @@ public class AzureFileSyncConfiguration {
             final ElasticIndexService indexService,
             final @Qualifier("azFileManager") ObjectStorageFileManager azFileManager,
             final @Value("${sync.az-blob.index.threads:4}") int indexThreads,
-            final @Value("${sync.file.bulk.concurrent.requests:2}") int bulkConcurrentRequests) {
+            final @Value("${sync.file.bulk.concurrent.requests:2}") int bulkConcurrentRequests,
+            final @Value("${sync.file.min.reindex.minutes:60}") long minReindexMinutes) {
         final ObjectStorageIndexImpl index = new ObjectStorageIndexImpl(apiClient, esClient, indexService,
                 azFileManager, indexPrefix + indexName,
                 indexSettingsPath, bulkInsertSize, DataStorageType.AZ, SearchDocumentType.AZ_BLOB_FILE,
@@ -73,6 +75,7 @@ public class AzureFileSyncConfiguration {
                 storageExcludeKey, storageExcludeValue);
         index.setIndexThreads(indexThreads);
         index.setBulkConcurrentRequests(bulkConcurrentRequests);
+        index.setMinReindexAge(Duration.ofMinutes(minReindexMinutes));
         return index;
     }
 }

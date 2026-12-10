@@ -38,6 +38,7 @@ class IndexRequestContainerTest {
     private static final String INDEX = "cp-s3-file-1";
     private static final int BULK_SIZE = 2;
     private static final long TIMEOUT_SEC = 5L;
+    private static final long SETTLE_MS = 200L;
 
     @Test
     void shouldSendBulksOneByOneAndCountThem() {
@@ -81,6 +82,29 @@ class IndexRequestContainerTest {
         add(container, 2);
 
         assertThrows(IllegalStateException.class, container::close);
+    }
+
+    @Test
+    void shouldThrowTheFailureOfABackgroundBulkOnceAndSendNothingMore() {
+        final AtomicInteger bulks = new AtomicInteger();
+        final IllegalStateException failure = new IllegalStateException("Failed to create Elasticsearch documents");
+        final CountDownLatch failed = new CountDownLatch(1);
+        final IllegalStateException thrown = assertThrows(IllegalStateException.class, () -> {
+            try (IndexRequestContainer container = new IndexRequestContainer(requests -> {
+                bulks.incrementAndGet();
+                failed.countDown();
+                throw failure;
+            }, BULK_SIZE, 2)) {
+                add(container, 2);
+                await(failed);
+                Thread.sleep(SETTLE_MS);
+                add(container, 1);
+            }
+        });
+
+        assertEquals(failure, thrown);
+        assertEquals(0, thrown.getSuppressed().length);
+        assertEquals(1, bulks.get());
     }
 
     private static void add(final IndexRequestContainer container, final int count) {

@@ -120,6 +120,9 @@ public final class StoragePass {
                     } catch (RuntimeException e) {
                         log.error("Failed to index storage {}: {}", getName.apply(storage), e.getMessage(), e);
                         indexed = OptionalLong.empty();
+                    } catch (Error e) {
+                        failed.incrementAndGet();
+                        throw e;
                     }
                     if (indexed.isPresent()) {
                         documents.addAndGet(indexed.getAsLong());
@@ -133,8 +136,11 @@ public final class StoragePass {
             }
         }
 
+        /**
+         * The storages left in the queue, e.g. when a worker died, count as failed: they were not indexed.
+         */
         Result result() {
-            return new Result(documents.get(), failed.get(), taken.get());
+            return new Result(documents.get(), failed.get() + queue.size(), taken.get());
         }
     }
 }

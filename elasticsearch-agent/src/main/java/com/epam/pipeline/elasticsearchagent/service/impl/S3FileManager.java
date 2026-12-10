@@ -166,8 +166,8 @@ public class S3FileManager implements ObjectStorageFileManager {
         }
 
         private boolean isCredentialsExpired() {
-            return credentials == null
-                    || Duration.between(ZonedDateTime.now(), expiration).compareTo(DEFAULT_EXPIRE_DURATION) < 0;
+            return credentials == null || expiration != null
+                    && Duration.between(ZonedDateTime.now(), expiration).compareTo(DEFAULT_EXPIRE_DURATION) < 0;
         }
 
         @Override
@@ -176,8 +176,11 @@ public class S3FileManager implements ObjectStorageFileManager {
             credentials = new BasicSessionCredentials(temporaryCredentials.getKeyId(),
                     temporaryCredentials.getAccessKey(),
                     temporaryCredentials.getToken());
-            expiration = ZonedDateTime.parse(temporaryCredentials.getExpirationTime(),
-                    TEMPORARY_CREDENTIALS_DATE_TIME_FORMATTER);
+            // the credentials of a region with its own S3 endpoint have no expiration: they never expire
+            expiration = StringUtils.isBlank(temporaryCredentials.getExpirationTime())
+                    ? null
+                    : ZonedDateTime.parse(temporaryCredentials.getExpirationTime(),
+                            TEMPORARY_CREDENTIALS_DATE_TIME_FORMATTER);
             region = temporaryCredentials.getRegion();
         }
 
