@@ -187,6 +187,17 @@ public class SearchIndexStatusManagerTest {
     }
 
     @Test
+    public void shouldRequestReindexIfPossibleWithoutFailing() {
+        doReturn(Optional.of(storage(ID, DataStorageType.NFS, null, null))).when(dao).loadStorageStatus(ID);
+        assertThat(manager.requestReindexIfPossible(ID)).isFalse();
+        verify(dao, never()).requestReindex(ID);
+
+        doReturn(Optional.of(storage(ID, DataStorageType.S3, null, null))).when(dao).loadStorageStatus(ID);
+        assertThat(manager.requestReindexIfPossible(ID)).isTrue();
+        verify(dao).requestReindex(ID);
+    }
+
+    @Test
     public void shouldRequestReindex() {
         doReturn(Optional.of(storage(ID, DataStorageType.S3, null, null))).when(dao).loadStorageStatus(ID);
 

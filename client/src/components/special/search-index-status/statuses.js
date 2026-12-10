@@ -100,7 +100,63 @@ export function displayRelativeTime (date) {
   if (!date) {
     return '';
   }
-  return moment.utc(date).fromNow();
+  // a server clock ahead of the browser's would read "in a few seconds"
+  return moment.min(moment.utc(date), moment()).fromNow();
+}
+
+/**
+ * The status of a storage in one line, e.g. "Indexed 5 minutes ago", as the storage size
+ * widget shows it. `className` colors a problem only.
+ * @param {object} status - the storage's index status from the API
+ * @returns {{text: string, className: string|undefined}|undefined} undefined when
+ * no search service indexes the storage
+ */
+export function getIndexStatusLine (status) {
+  const {
+    displayStatus,
+    lastSuccess,
+    lastFinished,
+    lastUpdate
+  } = status || {};
+  const withTime = (text, time) => time ? `${text} ${displayRelativeTime(time)}` : text;
+  switch (displayStatus) {
+    case 'UP_TO_DATE':
+      return {text: withTime('Indexed', lastSuccess)};
+    case 'OUTDATED':
+      return {text: withTime('Indexed', lastSuccess), className: 'cp-warning'};
+    case 'INDEXING':
+      return {
+        text: lastSuccess
+          ? `Indexing now (last indexed ${displayRelativeTime(lastSuccess)})`
+          : 'Indexing now'
+      };
+    case 'FAILED':
+      return {text: withTime('Indexing failed', lastFinished), className: 'cp-error'};
+    case 'NEVER_INDEXED':
+      return {text: 'Not indexed yet', className: 'cp-warning'};
+    case 'INCREMENTAL':
+      return {text: withTime('Updated by events', lastUpdate || lastSuccess)};
+    case 'EXCLUDED':
+      return {text: 'Excluded from search'};
+    case 'SERVICE_DOWN':
+      return {text: 'Search service is down', className: 'cp-error'};
+    case 'NO_SERVICE':
+      return undefined;
+    default:
+      return {text: getIndexStatus(displayStatus).label};
+  }
+}
+
+/**
+ * What a storage's index status means, for its tooltip. A failed indexing with no success
+ * recorded may still have files in the search, from before the status was recorded.
+ */
+export function getIndexStatusDescription (status) {
+  const {displayStatus, lastSuccess} = status || {};
+  if (displayStatus === 'FAILED' && !lastSuccess) {
+    return 'The indexing of the storage failed, and no successful indexing is recorded for it yet.';
+  }
+  return getIndexStatus(displayStatus).description;
 }
 
 export function displayTime (date) {

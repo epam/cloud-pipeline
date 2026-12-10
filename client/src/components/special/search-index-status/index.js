@@ -17,22 +17,16 @@
 import React from 'react';
 import PropTypes from 'prop-types';
 import classNames from 'classnames';
-import {Tooltip, message} from 'antd';
+import {Tooltip} from 'antd';
 import {observable} from 'mobx';
 import {inject, observer} from 'mobx-react';
 import DataStorageIndexStatus from '../../../models/dataStorage/DataStorageIndexStatus';
-import DataStorageReindex from '../../../models/dataStorage/DataStorageReindex';
-import roleModel from '../../../utils/roleModel';
 import {
-  NOT_REINDEXABLE_STATUSES,
-  displayRelativeTime,
   displayTime,
-  getIndexStatus
+  getIndexStatusDescription,
+  getIndexStatusLine
 } from './statuses';
 import styles from './search-index-status.css';
-
-const REINDEX_REQUESTED_MESSAGE =
-  'The storage will be indexed first in the next pass of the search service.';
 
 function Details ({status, description}) {
   const rows = [
@@ -45,42 +39,49 @@ function Details ({status, description}) {
     status.documents !== undefined && status.documents !== null
       ? `Files: ${status.documents}`
       : undefined,
+    status.reindexRequested ? 'An update of the search index is requested' : undefined,
     status.lastError ? `Error: ${status.lastError}` : undefined
   ].filter(Boolean);
   return (
-    <div>
+    <div className={styles.details}>
       {rows.map((row, index) => (<div key={index}>{row}</div>))}
     </div>
   );
 }
 
 /**
- * When the files of a storage were last indexed for the search, shown beside the storage size.
+ * When the files of a storage were last indexed for the search, in one line such as
+ * "Indexed 5 minutes ago", with the details in a tooltip. Shown on top of the storage size
+ * widget, which the search index feeds.
  */
 @inject('preferences')
 @observer
 class StorageIndexStatus extends React.Component {
   static propTypes = {
     storage: PropTypes.object,
+    /** Changing it reloads the status, e.g. after a re-index request. */
+    version: PropTypes.number,
     className: PropTypes.string,
     style: PropTypes.object
   };
 
   @observable status = undefined;
-  @observable requesting = false;
 
   componentDidMount () {
     this.load();
   }
 
-  componentWillUnmount () {
-    this.unmounted = true;
-  }
-
   componentDidUpdate (prevProps) {
-    if (this.getStorageId(prevProps) !== this.getStorageId(this.props)) {
+    if (
+      this.getStorageId(prevProps) !== this.getStorageId(this.props) ||
+      prevProps.version !== this.props.version
+    ) {
       this.load();
     }
+  }
+
+  componentWillUnmount () {
+    this.unmounted = true;
   }
 
   getStorageId (props) {
@@ -88,90 +89,46 @@ class StorageIndexStatus extends React.Component {
     return storage ? storage.id : undefined;
   }
 
-  get canRequestReindex () {
-    return roleModel.isOwner(this.props.storage);
-  }
-
   load = async () => {
     const {preferences} = this.props;
     const storageId = this.getStorageId(this.props);
+    // only the latest load sets the status: an earlier one may answer after it
+    this.loadToken = (this.loadToken || 0) + 1;
+    const token = this.loadToken;
     await preferences.fetchIfNeededOrWait();
+    if (token !== this.loadToken) {
+      return;
+    }
     if (storageId === undefined || !preferences.searchEnabled) {
       this.status = undefined;
       return;
     }
     const request = new DataStorageIndexStatus(storageId);
     await request.fetch();
-    if (this.unmounted || storageId !== this.getStorageId(this.props)) {
+    if (this.unmounted || token !== this.loadToken) {
       return;
     }
     this.status = request.error ? undefined : request.value;
   };
-
-  requestReindex = async () => {
-    if (this.requesting) {
-      return;
-    }
-    const storageId = this.getStorageId(this.props);
-    this.requesting = true;
-    const request = new DataStorageReindex(storageId);
-    await request.send({});
-    if (this.unmounted) {
-      return;
-    }
-    this.requesting = false;
-    if (request.error) {
-      message.error(request.error, 5);
-    } else {
-      message.success(REINDEX_REQUESTED_MESSAGE, 5);
-      this.status = request.value || this.status;
-    }
-  };
-
-  renderAction () {
-    const {status} = this;
-    if (!this.canRequestReindex || NOT_REINDEXABLE_STATUSES.includes(status.displayStatus)) {
-      return null;
-    }
-    if (status.reindexRequested) {
-      return (
-        <span className={classNames(styles.action, 'cp-text-not-important')}>
-          Update requested
-        </span>
-      );
-    }
-    return (
-      <a
-        className={styles.action}
-        onClick={this.requestReindex}
-        disabled={this.requesting}
-      >
-        Update search index
-      </a>
-    );
-  }
 
   render () {
     const {status} = this;
     if (!status) {
       return null;
     }
+    const line = getIndexStatusLine(status);
+    if (!line) {
+      return null;
+    }
     const {className, style} = this.props;
-    const indexStatus = getIndexStatus(status.displayStatus);
-    const time = status.lastSuccess || status.lastUpdate;
     return (
-      <div className={classNames(styles.container, 'cp-text', className)} style={style}>
-        <span className={styles.label}>Search index:</span>
+      <div className={classNames(styles.container, className)} style={style}>
         <Tooltip
-          title={(<Details status={status} description={indexStatus.description} />)}
+          title={(<Details status={status} description={getIndexStatusDescription(status)} />)}
           placement="top"
         >
-          <span className={classNames('cp-tag', indexStatus.tag)}>{indexStatus.label}</span>
+          <span className={line.className || 'cp-text-not-important'}>{line.text}</span>
         </Tooltip>
-        {time ? (
-          <span className="cp-text-not-important">{displayRelativeTime(time)}</span>
-        ) : null}
-        {this.renderAction()}
       </div>
     );
   }

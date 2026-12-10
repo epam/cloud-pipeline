@@ -15,16 +15,13 @@
  */
 
 .container {
-  padding: 4px 6px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.label {
-  margin-right: 5px;
-}
-
-.action {
-  margin-left: 10px;
+/* an error may hold a long token without spaces, e.g. an AWS request ID */
+.details {
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }

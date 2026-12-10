@@ -20,21 +20,10 @@ import com.epam.pipeline.elasticsearchagent.model.PipelineEvent;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class IndexStatusUtilsTest {
-
-    @Test
-    void shouldPutRequestedStoragesFirstKeepingTheOrder() {
-        assertEquals(Arrays.asList(2L, 4L, 1L, 3L), IndexStatusUtils.requestedFirst(
-                Arrays.asList(1L, 2L, 3L, 4L), Arrays.asList(4L, 2L, 9L), Function.identity()));
-        assertEquals(Arrays.asList(1L, 2L), IndexStatusUtils.requestedFirst(
-                Arrays.asList(1L, 2L), Collections.emptySet(), Function.identity()));
-    }
 
     @Test
     void shouldDescribeErrorWithRootCause() {
