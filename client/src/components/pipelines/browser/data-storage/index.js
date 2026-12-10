@@ -86,7 +86,6 @@ import {
   METADATA_KEY as REQUEST_DAV_ACCESS_ATTRIBUTE
 } from '../../../special/metadata/special/request-dav-access';
 import StorageSize from '../../../special/storage-size';
-import StorageIndexStatus from '../../../special/search-index-status';
 import highlightText from '../../../special/highlightText';
 import {extractFileShareMountList} from '../forms/DataStoragePathInput';
 import DataStorageListing from '../../../../models/dataStorage/data-storage-listing';
@@ -134,12 +133,7 @@ import {
   selectPageAvailable,
   storageItemSelectionAvailable
 } from './utils';
-
-const STORAGE_CLASSES = {
-  standard: 'STANDARD',
-  intelligentTiering: 'INTELLIGENT_TIERING',
-  active: 'ACTIVE'
-};
+import {STORAGE_CLASSES} from './storage-classes';
 
 const standardClasses = [
   STORAGE_CLASSES.standard,
@@ -2861,10 +2855,6 @@ export default class DataStorage extends React.Component {
                 <StorageSize
                   storage={this.storage.info}
                   storageOperationsEnabled={this.storageOperationsEnabled}
-                />,
-                <StorageIndexStatus
-                  key="search-index-status"
-                  storage={this.storage.info}
                 />
               ].filter(Boolean) : []}
               specialTagsProperties={{

@@ -15,11 +15,8 @@
  */
 
 import React from 'react';
-import {renderWithStores, screen, click, hover, waitFor, stubApi, flushPromises} from '@test';
+import {renderWithStores, screen, hover, waitFor, stubApi, flushPromises} from '@test';
 import StorageIndexStatus from './index';
-
-const OWNER_MASK = 9;
-const READER_MASK = 1;
 
 const INDEXED = {
   storageId: 7,
@@ -33,71 +30,50 @@ function preferences (searchEnabled = true) {
   return {searchEnabled, fetchIfNeededOrWait: () => Promise.resolve()};
 }
 
-function renderStatus (storage, searchEnabled = true) {
+function renderStatus (props, searchEnabled = true) {
   return renderWithStores(
-    <StorageIndexStatus storage={storage} />,
+    <StorageIndexStatus {...props} />,
     {preferences: preferences(searchEnabled)}
   );
 }
 
-test('shows when the storage was indexed, and the details in a tooltip', async () => {
+test('shows the status only, with the details in a tooltip', async () => {
   stubApi({'/datastorage/7/index/status': INDEXED});
 
-  renderStatus({id: 7, mask: READER_MASK});
+  renderStatus({storage: {id: 7}});
 
   const tag = await screen.findByText('Indexed');
-  expect(screen.getByText('Search index:')).toBeTruthy();
+  expect(screen.queryByText('Search index:')).toBeNull();
+  expect(screen.queryByText('Update search index')).toBeNull();
   await hover(tag);
   expect(await screen.findByText('Files: 42')).toBeTruthy();
 });
 
-test('lets an owner ask for the storage to be indexed first', async () => {
-  const api = stubApi({
-    '/datastorage/7/index/status': INDEXED,
-    '/datastorage/7/index/reindex': {...INDEXED, reindexRequested: true}
-  });
-  renderStatus({id: 7, mask: OWNER_MASK});
+test('tells in the tooltip that an update is requested', async () => {
+  stubApi({'/datastorage/7/index/status': {...INDEXED, reindexRequested: true}});
 
-  await click(await screen.findByText('Update search index'));
+  renderStatus({storage: {id: 7}});
+
+  await hover(await screen.findByText('Indexed'));
+  expect(await screen.findByText('An update of the search index is requested')).toBeTruthy();
+});
+
+test('reloads the status when its version changes', async () => {
+  const api = stubApi({'/datastorage/7/index/status': INDEXED});
+  const {rerender} = renderStatus({storage: {id: 7}, version: 0});
+  await screen.findByText('Indexed');
+
+  rerender(<StorageIndexStatus storage={{id: 7}} version={1} />);
 
   await waitFor(() => {
-    expect(api.calls.some(call => call.method === 'POST' &&
-      call.path === '/datastorage/7/index/reindex')).toBe(true);
+    expect(api.calls.filter(call => call.path === '/datastorage/7/index/status')).toHaveLength(2);
   });
-  expect(await screen.findByText('Update requested')).toBeTruthy();
-});
-
-test('does not offer the update to a user who is not an owner', async () => {
-  stubApi({'/datastorage/7/index/status': INDEXED});
-
-  renderStatus({id: 7, mask: READER_MASK});
-
-  await screen.findByText('Indexed');
-  expect(screen.queryByText('Update search index')).toBeNull();
-});
-
-test('does not offer the update for a storage that no service indexes', async () => {
-  stubApi({'/datastorage/7/index/status': {storageId: 7, displayStatus: 'NO_SERVICE'}});
-
-  renderStatus({id: 7, mask: OWNER_MASK});
-
-  await screen.findByText('Not indexed');
-  expect(screen.queryByText('Update search index')).toBeNull();
-});
-
-test('does not offer the update while the search service is down', async () => {
-  stubApi({'/datastorage/7/index/status': {storageId: 7, displayStatus: 'SERVICE_DOWN'}});
-
-  renderStatus({id: 7, mask: OWNER_MASK});
-
-  await screen.findByText('Search service down');
-  expect(screen.queryByText('Update search index')).toBeNull();
 });
 
 test('shows nothing and requests nothing when the search is disabled', async () => {
   const api = stubApi({'/datastorage/7/index/status': INDEXED});
 
-  const {container} = renderStatus({id: 7, mask: OWNER_MASK}, false);
+  const {container} = renderStatus({storage: {id: 7}}, false);
   await flushPromises();
 
   expect(api.calls).toHaveLength(0);

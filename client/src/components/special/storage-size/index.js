@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2023 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -25,10 +25,11 @@ import {
 } from 'antd';
 import {computed, observable} from 'mobx';
 import {inject, observer} from 'mobx-react';
-import {STORAGE_CLASSES} from '../../pipelines/browser/data-storage';
+import {STORAGE_CLASSES} from '../../pipelines/browser/data-storage/storage-classes';
 import DataStoragePathUsage from '../../../models/dataStorage/DataStoragePathUsage';
 import DataStoragePathUsageUpdate from '../../../models/dataStorage/DataStoragePathUsageUpdate';
 import displaySize from '../../../utils/displaySize';
+import StorageIndexStatus from '../search-index-status';
 import styles from './storage-size.css';
 
 const STORAGE_DESCRIPTION = {
@@ -88,7 +89,8 @@ function InfoTooltip ({sizes, isNFS}) {
 @observer
 class StorageSize extends React.PureComponent {
   state = {
-    showDetailedInfo: false
+    showDetailedInfo: false,
+    indexStatusVersion: 0
   };
 
   @observable info;
@@ -209,6 +211,8 @@ class StorageSize extends React.PureComponent {
         await preferences.fetchIfNeededOrWait();
         const disclaimer = preferences.storageSizeRequestDisclaimer || REFRESH_REQUESTED_MESSAGE;
         message.info(disclaimer, 7);
+        // the re-index also requests the search reindex: the search index status shows it
+        this.setState({indexStatusVersion: this.state.indexStatusVersion + 1});
       } catch (e) {
         message.error(e.message, 5);
       }
@@ -368,15 +372,29 @@ class StorageSize extends React.PureComponent {
     );
   };
 
+  renderIndexStatus = () => {
+    const {storage, storageId} = this.props;
+    const indexedStorage = storage && typeof storage === 'object'
+      ? storage
+      : (storageId !== undefined ? {id: storageId} : undefined);
+    return (
+      <StorageIndexStatus
+        storage={indexedStorage}
+        version={this.state.indexStatusVersion}
+      />
+    );
+  };
+
   renderControls = () => {
     const {storageOperationsEnabled = true} = this.props;
     const showReindex = storageOperationsEnabled;
     const showDetails = this.hasArchivedData && this.usageInfo?.details?.length > 0;
     if (!showDetails && !showReindex) {
-      return null;
+      return this.renderIndexStatus();
     }
     return (
       <div>
+        {this.renderIndexStatus()}
         {showDetails ? (
           <a
             className={styles.controlsButton}
@@ -432,6 +450,7 @@ class StorageSize extends React.PureComponent {
         }
         style={style}
       >
+        {this.renderIndexStatus()}
         <a
           className={styles.refreshButton}
           onClick={this.refreshSize}
