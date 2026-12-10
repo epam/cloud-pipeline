@@ -123,6 +123,11 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
         return SearchDocumentType.NFS_FILE.name();
     }
 
+    @Override
+    public boolean isFileSynchronizer() {
+        return true;
+    }
+
     @Autowired(required = false)
     public void setIndexStatusRecorder(final IndexStatusRecorder indexStatusRecorder) {
         this.indexStatusRecorder = indexStatusRecorder;

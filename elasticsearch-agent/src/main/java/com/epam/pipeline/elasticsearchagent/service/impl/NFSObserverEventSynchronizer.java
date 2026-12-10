@@ -144,6 +144,14 @@ public class NFSObserverEventSynchronizer extends NFSSynchronizer {
         return SyncTypes.NFS_FILE_OBSERVER;
     }
 
+    /**
+     * The events are a short, incremental pass: it runs in the entity cycle, not after a full scan.
+     */
+    @Override
+    public boolean isFileSynchronizer() {
+        return false;
+    }
+
     @Override
     public void synchronize(final LocalDateTime lastSyncTime, final LocalDateTime syncStart) {
         log.info("Started NFS events synchronization");

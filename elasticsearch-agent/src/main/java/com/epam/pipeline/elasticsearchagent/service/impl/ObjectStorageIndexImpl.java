@@ -113,6 +113,11 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
     }
 
     @Override
+    public boolean isFileSynchronizer() {
+        return true;
+    }
+
+    @Override
     public void synchronize(final LocalDateTime lastSyncTime, final LocalDateTime syncStart) {
         log.debug("Started {} files synchronization", getStorageType());
         final LocalDateTime started = IndexStatusUtils.now();
