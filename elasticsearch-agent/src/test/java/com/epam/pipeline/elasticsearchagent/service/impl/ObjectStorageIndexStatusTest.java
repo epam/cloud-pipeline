@@ -113,6 +113,21 @@ class ObjectStorageIndexStatusTest {
     }
 
     @Test
+    void shouldIndexAgainStorageRequestedAfterItsTurnInThePass() {
+        doReturn(OptionalLong.of(DOCUMENTS)).when(index).index(any());
+        doReturn(Collections.emptySet(), Collections.emptySet(), Collections.singleton(first.getId()),
+                Collections.emptySet()).when(recorder).reindexRequested();
+
+        index.synchronize(LocalDateTime.now(), LocalDateTime.now());
+
+        final InOrder order = inOrder(index);
+        order.verify(index).index(first);
+        order.verify(index).index(requested);
+        order.verify(index).index(first);
+        assertEquals(DOCUMENTS * 3, typeStatus().getDocuments());
+    }
+
+    @Test
     void shouldRecordFailedPassWhenStorageFails() {
         doReturn(OptionalLong.of(DOCUMENTS)).when(index).index(first);
         doReturn(OptionalLong.empty()).when(index).index(requested);

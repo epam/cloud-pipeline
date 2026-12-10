@@ -23,6 +23,7 @@ import com.epam.pipeline.elasticsearchagent.service.ElasticsearchSynchronizer;
 import com.epam.pipeline.elasticsearchagent.service.IndexStatusRecorder;
 import com.epam.pipeline.elasticsearchagent.utils.ESConstants;
 import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
+import com.epam.pipeline.elasticsearchagent.utils.StorageQueue;
 import com.epam.pipeline.entity.datastorage.NFSDataStorage;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorage;
 import com.epam.pipeline.entity.datastorage.DataStorageFile;
@@ -143,22 +144,26 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
                 .map(dataStorage -> dataStorage.getStorage().getId())
                 .filter(excludedStorageIds::contains)
                 .collect(Collectors.toList()), getSyncType());
-        final List<DataStorageWithShareMount> included = IndexStatusUtils.requestedFirst(storages.stream()
+        final StorageQueue<DataStorageWithShareMount> queue = new StorageQueue<>(storages.stream()
                 .filter(dataStorage -> !excludedStorageIds.contains(dataStorage.getStorage().getId()))
-                .collect(Collectors.toList()), indexStatusRecorder.reindexRequested(),
-                dataStorage -> dataStorage.getStorage().getId());
+                .collect(Collectors.toList()), dataStorage -> dataStorage.getStorage().getId(),
+                indexStatusRecorder::reindexRequested);
         long documents = 0;
         int failed = 0;
-        for (int i = 0; i < included.size(); i++) {
-            final DataStorageWithShareMount dataStorage = included.get(i);
-            indexStatusRecorder.activity(getSyncType(), String.format("storage %d of %d, %s", i + 1,
-                    included.size(), dataStorage.getStorage().getName()));
+        int indexedStorages = 0;
+        Optional<DataStorageWithShareMount> next = queue.next();
+        while (next.isPresent()) {
+            final DataStorageWithShareMount dataStorage = next.get();
+            indexedStorages++;
+            indexStatusRecorder.activity(getSyncType(), String.format("storage %d of %d, %s",
+                    Math.min(indexedStorages, queue.size()), queue.size(), dataStorage.getStorage().getName()));
             final OptionalLong indexed = createIndexAndDocuments(dataStorage);
             if (indexed.isPresent()) {
                 documents += indexed.getAsLong();
             } else {
                 failed++;
             }
+            next = queue.next();
         }
         indexStatusRecorder.activity(getSyncType(), null);
         indexStatusRecorder.typeFinished(SyncTypeStatus.builder()
@@ -167,7 +172,7 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
                 .started(started)
                 .documents(documents)
                 .failed((long) failed)
-                .error(failed > 0 ? String.format("%d of %d storages failed", failed, included.size()) : null)
+                .error(failed > 0 ? String.format("%d of %d storages failed", failed, indexedStorages) : null)
                 .build());
     }
 

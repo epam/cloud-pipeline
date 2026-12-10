@@ -26,6 +26,7 @@ import com.epam.pipeline.elasticsearchagent.service.ObjectStorageIndex;
 import com.epam.pipeline.elasticsearchagent.service.impl.converter.storage.StorageFileMapper;
 import com.epam.pipeline.elasticsearchagent.utils.ESConstants;
 import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
+import com.epam.pipeline.elasticsearchagent.utils.StorageQueue;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorage;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorageItem;
 import com.epam.pipeline.entity.datastorage.DataStorageAction;
@@ -126,21 +127,25 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
                 .map(AbstractDataStorage::getId)
                 .filter(excludeStorageIds::contains)
                 .collect(Collectors.toList()), getSyncType());
-        final List<AbstractDataStorage> included = IndexStatusUtils.requestedFirst(storages.stream()
+        final StorageQueue<AbstractDataStorage> queue = new StorageQueue<>(storages.stream()
                 .filter(dataStorage -> !excludeStorageIds.contains(dataStorage.getId()))
-                .collect(Collectors.toList()), indexStatusRecorder.reindexRequested(), AbstractDataStorage::getId);
+                .collect(Collectors.toList()), AbstractDataStorage::getId, indexStatusRecorder::reindexRequested);
         long documents = 0;
         int failed = 0;
-        for (int i = 0; i < included.size(); i++) {
-            final AbstractDataStorage dataStorage = included.get(i);
-            indexStatusRecorder.activity(getSyncType(),
-                    String.format("storage %d of %d, %s", i + 1, included.size(), dataStorage.getName()));
+        int indexedStorages = 0;
+        Optional<AbstractDataStorage> next = queue.next();
+        while (next.isPresent()) {
+            final AbstractDataStorage dataStorage = next.get();
+            indexedStorages++;
+            indexStatusRecorder.activity(getSyncType(), String.format("storage %d of %d, %s",
+                    Math.min(indexedStorages, queue.size()), queue.size(), dataStorage.getName()));
             final OptionalLong indexed = index(dataStorage);
             if (indexed.isPresent()) {
                 documents += indexed.getAsLong();
             } else {
                 failed++;
             }
+            next = queue.next();
         }
         indexStatusRecorder.activity(getSyncType(), null);
         indexStatusRecorder.typeFinished(SyncTypeStatus.builder()
@@ -149,7 +154,7 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
                 .started(started)
                 .documents(documents)
                 .failed((long) failed)
-                .error(failed > 0 ? String.format("%d of %d storages failed", failed, included.size()) : null)
+                .error(failed > 0 ? String.format("%d of %d storages failed", failed, indexedStorages) : null)
                 .build());
     }
 
