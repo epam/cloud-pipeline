@@ -127,6 +127,7 @@ import com.epam.pipeline.manager.quota.RunLimitsService;
 import com.epam.pipeline.manager.region.CloudRegionManager;
 import com.epam.pipeline.manager.report.NodePoolReportService;
 import com.epam.pipeline.manager.report.UsersUsageReportService;
+import com.epam.pipeline.manager.search.SearchIndexStatusManager;
 import com.epam.pipeline.manager.search.SearchManager;
 import com.epam.pipeline.manager.security.AuthManager;
 import com.epam.pipeline.manager.security.GrantPermissionManager;
@@ -338,6 +339,9 @@ public class AclTestBeans {
 
     @MockBean
     protected SearchManager mockSearchManager;
+
+    @MockBean
+    protected SearchIndexStatusManager mockSearchIndexStatusManager;
 
     @MockBean
     protected DataStoragePathLoader mockDataStoragePathLoader;

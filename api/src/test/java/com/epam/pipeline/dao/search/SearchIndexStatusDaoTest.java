@@ -54,6 +54,8 @@ public class SearchIndexStatusDaoTest extends AbstractJdbcTest {
     private static final LocalDateTime TIME = LocalDateTime.of(2026, 12, 10, 12, 0, 0);
     private static final long DOCUMENTS = 42L;
     private static final long DURATION = 1000L;
+    private static final long DELAY = 30000L;
+    private static final long EVENTS = 1000L;
 
     @Autowired
     private SearchIndexStatusDao searchIndexStatusDao;
@@ -139,7 +141,7 @@ public class SearchIndexStatusDaoTest extends AbstractJdbcTest {
         jdbcTemplate.update("INSERT INTO pipeline.search_index_service (service_name, pod_name, version, "
                         + "synchronizers, scheduler_delay, started, heartbeat, activity) "
                         + "VALUES (?, ?, ?, ARRAY['S3_FILE', 'PIPELINE_RUN'], ?, ?, ?, ?)",
-                SERVICE, POD, "0.16", 30000L, Timestamp.valueOf(TIME), Timestamp.valueOf(TIME), "S3_FILE 1 of 2");
+                SERVICE, POD, "0.16", DELAY, Timestamp.valueOf(TIME), Timestamp.valueOf(TIME), "S3_FILE 1 of 2");
 
         final List<SearchIndexService> services = searchIndexStatusDao.loadServices();
 
@@ -148,7 +150,7 @@ public class SearchIndexStatusDaoTest extends AbstractJdbcTest {
         assertThat(service.getServiceName()).isEqualTo(SERVICE);
         assertThat(service.getPodName()).isEqualTo(POD);
         assertThat(service.getSynchronizers()).containsExactly("S3_FILE", "PIPELINE_RUN");
-        assertThat(service.getSchedulerDelay()).isEqualTo(30000L);
+        assertThat(service.getSchedulerDelay()).isEqualTo(DELAY);
         assertThat(service.getHeartbeat()).isEqualTo(TIME);
         assertThat(service.getCycleFinished()).isNull();
         assertThat(service.getActivity()).isEqualTo("S3_FILE 1 of 2");
@@ -158,7 +160,7 @@ public class SearchIndexStatusDaoTest extends AbstractJdbcTest {
     public void shouldLoadTypeStatuses() {
         jdbcTemplate.update("INSERT INTO pipeline.search_index_type_status (sync_type, status, service_name, "
                         + "last_success, documents, failed, events_loaded) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                "PIPELINE_RUN", "FAILED", SERVICE, Timestamp.valueOf(TIME), DOCUMENTS, 1L, 1000L);
+                "PIPELINE_RUN", "FAILED", SERVICE, Timestamp.valueOf(TIME), DOCUMENTS, 1L, EVENTS);
 
         final List<SearchIndexTypeStatus> statuses = searchIndexStatusDao.loadTypeStatuses();
 
@@ -167,7 +169,7 @@ public class SearchIndexStatusDaoTest extends AbstractJdbcTest {
         assertThat(status.getSyncType()).isEqualTo("PIPELINE_RUN");
         assertThat(status.getStatus()).isEqualTo(SearchIndexSyncStatus.FAILED);
         assertThat(status.getFailed()).isEqualTo(1L);
-        assertThat(status.getEventsLoaded()).isEqualTo(1000L);
+        assertThat(status.getEventsLoaded()).isEqualTo(EVENTS);
         assertThat(status.getDurationMs()).isNull();
     }
 

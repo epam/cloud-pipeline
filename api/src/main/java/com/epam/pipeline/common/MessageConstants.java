@@ -889,6 +889,10 @@ public final class MessageConstants {
             "error.async.task.path.not.canonical";
     public static final String ERROR_ASYNC_TASK_PATH_NOT_A_FILE = "error.async.task.path.not.a.file";
 
+    // Search index status
+    public static final String ERROR_SEARCH_INDEX_STORAGE_TYPE_NOT_SUPPORTED =
+            "error.search.index.storage.type.not.supported";
+
     private MessageConstants() {
         // no-op
     }
