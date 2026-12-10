@@ -19,3 +19,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* an error may hold a long token without spaces, e.g. an AWS request ID */
+.details {
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}

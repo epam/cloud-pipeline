@@ -68,6 +68,25 @@ test('colors a failed indexing, and shows its error in the tooltip', async () =>
   expect(await screen.findByText('Error: Access denied')).toBeTruthy();
 });
 
+test('tells in the tooltip when no successful indexing is recorded', async () => {
+  stubApi({'/datastorage/7/index/status': {
+    storageId: 7,
+    displayStatus: 'FAILED',
+    lastFinished: '2026-12-10T10:00:00Z',
+    lastError: 'Access denied'
+  }});
+
+  renderStatus({storage: {id: 7}});
+
+  await hover(await screen.findByText(/^Indexing failed .+ ago$/));
+  expect(await screen.findByText(
+    'The indexing of the storage failed, and no successful indexing is recorded for it yet.'
+  )).toBeTruthy();
+  expect(screen.queryByText(/last successful indexing/)).toBeNull();
+  // the class that wraps a long error inside the tooltip
+  expect(screen.getByText('Error: Access denied').parentElement.className).toBe('details');
+});
+
 test('shows nothing for a storage that no search service indexes', async () => {
   stubApi({
     '/datastorage/7/index/status': {storageId: 7, displayStatus: 'NO_SERVICE'},

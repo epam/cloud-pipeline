@@ -147,6 +147,18 @@ export function getIndexStatusLine (status) {
   }
 }
 
+/**
+ * What a storage's index status means, for its tooltip. A failed indexing with no success
+ * recorded may still have files in the search, from before the status was recorded.
+ */
+export function getIndexStatusDescription (status) {
+  const {displayStatus, lastSuccess} = status || {};
+  if (displayStatus === 'FAILED' && !lastSuccess) {
+    return 'The indexing of the storage failed, and no successful indexing is recorded for it yet.';
+  }
+  return getIndexStatus(displayStatus).description;
+}
+
 export function displayTime (date) {
   return date ? displayDate(date) : '';
 }

@@ -20,6 +20,7 @@ import {
   displayRelativeTime,
   displaySyncType,
   getIndexStatus,
+  getIndexStatusDescription,
   getIndexStatusLine
 } from './statuses';
 
@@ -82,4 +83,14 @@ test('getIndexStatusLine shows each status in one line, colored for a problem on
   expect(line('SERVICE_DOWN')).toEqual({text: 'Search service is down', className: 'cp-error'});
   expect(line('NO_SERVICE')).toBeUndefined();
   expect(line('SOMETHING_NEW')).toEqual({text: 'SOMETHING_NEW'});
+});
+
+test('getIndexStatusDescription tells when no successful indexing is recorded', () => {
+  expect(getIndexStatusDescription({displayStatus: 'FAILED'}))
+    .toBe('The indexing of the storage failed, and no successful indexing is recorded for it yet.');
+  expect(getIndexStatusDescription({displayStatus: 'FAILED', lastSuccess: '2026-12-10T09:00:00Z'}))
+    .toBe(getIndexStatus('FAILED').description);
+  expect(getIndexStatusDescription({displayStatus: 'UP_TO_DATE'}))
+    .toBe(getIndexStatus('UP_TO_DATE').description);
+  expect(getIndexStatusDescription(undefined)).toBeUndefined();
 });

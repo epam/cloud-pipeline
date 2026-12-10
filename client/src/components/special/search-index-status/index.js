@@ -23,7 +23,7 @@ import {inject, observer} from 'mobx-react';
 import DataStorageIndexStatus from '../../../models/dataStorage/DataStorageIndexStatus';
 import {
   displayTime,
-  getIndexStatus,
+  getIndexStatusDescription,
   getIndexStatusLine
 } from './statuses';
 import styles from './search-index-status.css';
@@ -43,7 +43,7 @@ function Details ({status, description}) {
     status.lastError ? `Error: ${status.lastError}` : undefined
   ].filter(Boolean);
   return (
-    <div>
+    <div className={styles.details}>
       {rows.map((row, index) => (<div key={index}>{row}</div>))}
     </div>
   );
@@ -121,11 +121,10 @@ class StorageIndexStatus extends React.Component {
       return null;
     }
     const {className, style} = this.props;
-    const indexStatus = getIndexStatus(status.displayStatus);
     return (
       <div className={classNames(styles.container, className)} style={style}>
         <Tooltip
-          title={(<Details status={status} description={indexStatus.description} />)}
+          title={(<Details status={status} description={getIndexStatusDescription(status)} />)}
           placement="top"
         >
           <span className={line.className || 'cp-text-not-important'}>{line.text}</span>
