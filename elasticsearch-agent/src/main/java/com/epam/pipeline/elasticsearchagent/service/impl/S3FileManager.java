@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2021 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -51,7 +51,6 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.TimeZone;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -67,10 +66,6 @@ public class S3FileManager implements ObjectStorageFileManager {
         //
     }
 
-    static {
-        TimeZone tz = TimeZone.getTimeZone("UTC");
-        ESConstants.FILE_DATE_FORMAT.setTimeZone(tz);
-    }
 
     @Override
     public Stream<DataStorageFile> files(final String storage, final String path,
@@ -205,7 +200,7 @@ public class S3FileManager implements ObjectStorageFileManager {
             file.setPath(s3ObjectSummary.getKey());
             file.setSize(s3ObjectSummary.getSize());
             file.setVersion(null);
-            file.setChanged(ESConstants.FILE_DATE_FORMAT.format(s3ObjectSummary.getLastModified()));
+            file.setChanged(ESConstants.formatFileDate(s3ObjectSummary.getLastModified()));
             file.setDeleteMarker(null);
             file.setLabels(Optional.ofNullable(s3ObjectSummary.getStorageClass())
                                .map(it -> Collections.singletonMap(ESConstants.STORAGE_CLASS_LABEL, it))
@@ -264,7 +259,7 @@ public class S3FileManager implements ObjectStorageFileManager {
             if (summary.getVersionId() != null && !summary.getVersionId().equals("null")) {
                 file.setVersion(summary.getVersionId());
             }
-            file.setChanged(ESConstants.FILE_DATE_FORMAT.format(summary.getLastModified()));
+            file.setChanged(ESConstants.formatFileDate(summary.getLastModified()));
             file.setDeleteMarker(summary.isDeleteMarker());
             final Map<String, String> labels = new HashMap<>();
             labels.put("LATEST", BooleanUtils.toStringTrueFalse(summary.isLatest()));

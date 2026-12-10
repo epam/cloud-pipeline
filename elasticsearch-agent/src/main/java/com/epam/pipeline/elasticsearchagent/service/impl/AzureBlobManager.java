@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2019 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -46,7 +46,6 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.Pair;
 
 import java.net.URL;
-import java.sql.Date;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
@@ -106,7 +105,7 @@ public class AzureBlobManager implements ObjectStorageFileManager {
         file.setName(FilenameUtils.getName(blob.name()));
         file.setPath(blob.name());
         file.setSize(blob.properties().contentLength());
-        file.setChanged(ESConstants.FILE_DATE_FORMAT.format(Date.from(blob.properties().lastModified().toInstant())));
+        file.setChanged(ESConstants.formatFileDate(blob.properties().lastModified().toInstant()));
         if (blob.properties().accessTier() != null) {
             file.setLabels(Collections.singletonMap(ESConstants.STORAGE_CLASS_LABEL,
                     blob.properties().accessTier().toString()));

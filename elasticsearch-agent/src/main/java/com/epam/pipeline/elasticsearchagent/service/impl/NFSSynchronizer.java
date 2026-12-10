@@ -54,7 +54,6 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.LocalDateTime;
-import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -301,7 +300,7 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
 
     private String getLastModified(final Path path) {
         try {
-            return ESConstants.FILE_DATE_FORMAT.format(Date.from(Files.getLastModifiedTime(path).toInstant()));
+            return ESConstants.formatFileDate(Files.getLastModifiedTime(path).toInstant());
         } catch (IOException e) {
             log.error("Cannot get last modified time for file {}. Error: {}.", path.toAbsolutePath(), e.getMessage());
             return null;

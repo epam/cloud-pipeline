@@ -36,7 +36,6 @@ import com.epam.pipeline.entity.datastorage.lifecycle.restore.StorageRestoreActi
 import com.epam.pipeline.entity.datastorage.lifecycle.restore.StorageRestorePathType;
 import com.epam.pipeline.entity.datastorage.lifecycle.restore.StorageRestoreStatus;
 import com.epam.pipeline.entity.security.acl.AclClass;
-import com.epam.pipeline.entity.utils.DateUtils;
 import com.epam.pipeline.utils.StreamUtils;
 import com.epam.pipeline.entity.search.SearchDocumentType;
 import com.epam.pipeline.vo.EntityPermissionVO;
@@ -263,7 +262,7 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
     }
 
     private boolean fileIsCoveredByAction(final DataStorageFile file, final StorageRestoreAction action) {
-        return action.getStarted().isAfter(DateUtils.parse(ESConstants.FILE_DATE_FORMAT, file.getChanged()))
+        return action.getStarted().isAfter(ESConstants.parseFileDate(file.getChanged()))
                 && !file.getLabels().getOrDefault(ESConstants.STORAGE_CLASS_LABEL, STANDARD_TIER).equals(STANDARD_TIER);
     }
 
