@@ -104,6 +104,10 @@ Picking a node pool on the **Launch** page now hides the **Fallback node types**
 
 The **HOT NODE POOLS** tab is now open to every user. A **READ** permission lists a pool read-only, and **WRITE** also allows editing it. Admins and pool owners manage the permissions on a new **Permissions** tab of the pool. See [Pool permissions](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pool-permissions).
 
+A pool's **READ** permission now covers the pool's nodes as well - on the pool's own state, and on the **ALL NODES** tab of the **Cluster State** page. Previously a node could only be asked about through the job running on it, so a user granted a pool saw its nodes only while their own jobs held them, and saw an empty list for a pool sitting idle.
+
+The grant stops at the node. A pool node running a job the user may not read is reported without that job: no run, and no pods on its **JOBS** tab, so the **Pipeline** column is empty - the jobs on a pool's nodes belong to whoever the pool's **Filters** admitted and keep their own permissions. Terminating a node is unchanged as well: it still needs an administrator, the **ROLE\_RUN\_ADMIN** role, or the permissions of the job on the node. A node also reports its pool as the new `poolId` field of the `/cluster/node/*` API methods, read from the `pool_id` label the pool sets on the node; it is `null` for a node that belongs to no pool.
+
 The **AMI** field is replaced by the **AMI Configuration** JSON field, and a **Launch configuration** JSON field is added for a **Shareable node** pool. Each has its own tab. See [Pool creation](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pool-creation).
 
 **Pool type** can now be changed on an existing pool, and a refused **CREATE** or **SAVE** no longer closes the form. See [Edit existing pool](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#edit-existing-pool).
