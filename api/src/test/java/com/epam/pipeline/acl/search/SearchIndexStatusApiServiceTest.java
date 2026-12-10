@@ -130,6 +130,16 @@ public class SearchIndexStatusApiServiceTest extends AbstractAclTest {
 
     @Test
     @WithMockUser(username = SIMPLE_USER)
+    public void shouldRequestReindexForWriter() {
+        initAclEntity(s3bucket, AclPermission.WRITE);
+        mockStorageUser(SIMPLE_USER);
+        doReturn(storageStatus).when(mockSearchIndexStatusManager).requestReindex(ID);
+
+        assertThat(searchIndexStatusApiService.requestReindex(ID)).isEqualTo(storageStatus);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
     public void shouldDenyRequestReindexForReader() {
         initAclEntity(s3bucket, AclPermission.READ);
         mockStorageUser(SIMPLE_USER);

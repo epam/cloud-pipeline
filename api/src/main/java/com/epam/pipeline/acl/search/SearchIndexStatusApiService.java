@@ -49,7 +49,7 @@ public class SearchIndexStatusApiService {
         return searchIndexStatusManager.loadStorageStatus(id);
     }
 
-    @PreAuthorize(AclExpressions.STORAGE_ID_OWNER)
+    @PreAuthorize(AclExpressions.STORAGE_ID_WRITE)
     public SearchIndexStorageStatus requestReindex(final Long id) {
         return searchIndexStatusManager.requestReindex(id);
     }

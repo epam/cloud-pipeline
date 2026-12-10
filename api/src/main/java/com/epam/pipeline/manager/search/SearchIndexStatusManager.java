@@ -30,6 +30,7 @@ import com.epam.pipeline.manager.preference.SystemPreferences;
 import com.epam.pipeline.manager.security.AuthManager;
 import com.epam.pipeline.manager.security.storage.StoragePermissionManager;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
@@ -49,6 +50,7 @@ import java.util.stream.Collectors;
 /**
  * The search indexing status: what the search services recorded, combined with the services running now.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class SearchIndexStatusManager {
@@ -128,6 +130,23 @@ public class SearchIndexStatusManager {
         }
         searchIndexStatusDao.requestReindex(storageId);
         return loadStorageStatus(storageId);
+    }
+
+    /**
+     * Requests the search indexing of a storage where a running search service would serve it, and never fails:
+     * the storage size refresh calls it beside its own NFS observer event, and keeps working as before without it.
+     *
+     * @return whether the request was recorded
+     */
+    @Transactional(propagation = Propagation.REQUIRED)
+    public boolean requestReindexIfPossible(final Long storageId) {
+        try {
+            requestReindex(storageId);
+            return true;
+        } catch (IllegalArgumentException e) {
+            log.debug("Search reindex of storage {} is not requested: {}", storageId, e.getMessage());
+            return false;
+        }
     }
 
     private SearchIndexStorageStatus loadIndexableStorage(final Long storageId) {

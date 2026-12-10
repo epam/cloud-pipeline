@@ -45,6 +45,7 @@ import com.epam.pipeline.entity.datastorage.rules.DataStorageRule;
 import com.epam.pipeline.entity.security.acl.AclClass;
 import com.epam.pipeline.manager.cloud.TemporaryCredentialsManager;
 import com.epam.pipeline.manager.datastorage.convert.DataStorageConvertManager;
+import com.epam.pipeline.manager.search.SearchIndexStatusManager;
 import com.epam.pipeline.manager.security.GrantPermissionManager;
 import com.epam.pipeline.manager.security.acl.AclMask;
 import com.epam.pipeline.manager.security.acl.storage.StorageAclRead;
@@ -77,6 +78,7 @@ public class DataStorageApiService {
     private final TemporaryCredentialsManager temporaryCredentialsManager;
     private final RunMountService runMountService;
     private final Optional<StorageEventsService> eventsService;
+    private final SearchIndexStatusManager searchIndexStatusManager;
 
     @StorageAclRead
     public List<AbstractDataStorage> getDataStorages() {
@@ -380,5 +382,20 @@ public class DataStorageApiService {
     @PreAuthorize("hasRole('ADMIN') OR @storagePermissionManager.storagePermissionByName(#id, 'WRITE')")
     public void updateStorageUsage(final String id) {
         eventsService.ifPresent(s -> s.addReindexEvent(id));
+        requestSearchReindex(id);
+    }
+
+    /**
+     * The storage size comes from the storage's search index, so the size refresh also asks the search service
+     * that indexes the storage to index it first. It never fails the refresh, which works as before without it.
+     */
+    private void requestSearchReindex(final String id) {
+        final AbstractDataStorage storage;
+        try {
+            storage = dataStorageManager.loadByNameOrId(id);
+        } catch (IllegalArgumentException e) {
+            return;
+        }
+        searchIndexStatusManager.requestReindexIfPossible(storage.getId());
     }
 }
