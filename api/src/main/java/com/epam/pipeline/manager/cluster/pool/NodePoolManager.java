@@ -315,7 +315,7 @@ public class NodePoolManager implements SecuredEntityManager {
     }
 
     @Override
-    public AbstractSecuredEntity loadByNameOrId(final String identifier) {
+    public NodePool loadByNameOrId(final String identifier) {
         return findByNameOrId(identifier)
                 .orElseThrow(() -> new IllegalArgumentException(
                         messageHelper.getMessage(MessageConstants.ERROR_NODE_POOL_NOT_FOUND, identifier)));
@@ -342,6 +342,11 @@ public class NodePoolManager implements SecuredEntityManager {
         return load(id);
     }
 
+    /**
+     * A pool by its id when the identifier is all digits, by its name otherwise. An all-digit name is therefore
+     * unreachable here - a caller that means a name only (as opposed to either) has to compare
+     * {@link NodePool#getName()} against what it asked for.
+     */
     private Optional<NodePool> findByNameOrId(final String identifier) {
         if (NumberUtils.isDigits(identifier)) {
             return find(Long.parseLong(identifier));
