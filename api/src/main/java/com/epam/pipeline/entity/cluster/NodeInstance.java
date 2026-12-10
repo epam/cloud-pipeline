@@ -28,6 +28,7 @@ import io.fabric8.kubernetes.api.model.ObjectMeta;
 import lombok.Getter;
 import lombok.Setter;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.math.NumberUtils;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -38,6 +39,7 @@ import java.util.UUID;
 import static com.epam.pipeline.manager.cluster.KubernetesConstants.AWS_REGION_LABEL;
 import static com.epam.pipeline.manager.cluster.KubernetesConstants.CLOUD_PROVIDER_LABEL;
 import static com.epam.pipeline.manager.cluster.KubernetesConstants.CLOUD_REGION_LABEL;
+import static com.epam.pipeline.manager.cluster.KubernetesConstants.NODE_POOL_ID_LABEL;
 import static com.epam.pipeline.manager.cluster.KubernetesConstants.RUN_ID_LABEL;
 
 @Getter
@@ -65,6 +67,15 @@ public class NodeInstance extends AbstractSecuredEntity {
     private CloudProvider provider;
     private MachineType machineType;
 
+    /**
+     * The node pool this node belongs to, or {@code null} for a node outside every pool.
+     *
+     * <p>It is read from the {@code pool_id} label, which the pool sets once when it creates the node and which
+     * reassignment to another run does not rewrite. So it names the pool for the whole life of the node, unlike
+     * {@link #runId} and {@link #pipelineRun}, which change with every run the node serves.
+     */
+    private Long poolId;
+
     public NodeInstance() {
         this.pods = new ArrayList<>();
         this.allocatable = new HashMap<>();
@@ -81,6 +92,7 @@ public class NodeInstance extends AbstractSecuredEntity {
             this.setLabels(labels);
             if (labels != null) {
                 this.setRunId(labels.get(RUN_ID_LABEL));
+                this.setPoolId(resolvePoolId(labels));
 
                 if (labels.containsKey(CLOUD_REGION_LABEL)) {
                     this.setRegion(labels.get(CLOUD_REGION_LABEL));
@@ -109,6 +121,20 @@ public class NodeInstance extends AbstractSecuredEntity {
         this.machineType = MachineType.KUBE;
     }
 
+
+    /**
+     * Reads {@link #poolId} out of a node's labels, for the callers that build a {@link NodeInstance} from
+     * something other than a kubernetes node - a cloud instance, whose labels are its own instance tags.
+     *
+     * @return the pool identifier, or {@code null} when the label is absent or is not a positive number
+     */
+    public static Long resolvePoolId(final Map<String, String> labels) {
+        if (labels == null) {
+            return null;
+        }
+        final long poolId = NumberUtils.toLong(labels.get(NODE_POOL_ID_LABEL), 0L);
+        return poolId > 0 ? poolId : null;
+    }
 
     @Override
     @JsonIgnore

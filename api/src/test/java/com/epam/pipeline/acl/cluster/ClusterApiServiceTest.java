@@ -24,8 +24,12 @@ import com.epam.pipeline.entity.cluster.MachineType;
 import com.epam.pipeline.entity.cluster.MasterNode;
 import com.epam.pipeline.entity.cluster.NodeDisk;
 import com.epam.pipeline.entity.cluster.NodeInstance;
+import com.epam.pipeline.entity.cluster.PodInstance;
 import com.epam.pipeline.entity.cluster.monitoring.MonitoringStats;
+import com.epam.pipeline.entity.cluster.pool.NodePool;
 import com.epam.pipeline.entity.pipeline.PipelineRun;
+import com.epam.pipeline.entity.pipeline.run.parameter.RunAccessType;
+import com.epam.pipeline.entity.pipeline.run.parameter.RunSid;
 import com.epam.pipeline.entity.user.DefaultRoles;
 import com.epam.pipeline.entity.user.PipelineUser;
 import com.epam.pipeline.manager.cluster.InstanceOfferManager;
@@ -35,15 +39,20 @@ import com.epam.pipeline.manager.cluster.NodesManager;
 import com.epam.pipeline.manager.cluster.performancemonitoring.UsageMonitoringManager;
 import com.epam.pipeline.manager.pipeline.PipelineRunCRUDService;
 import com.epam.pipeline.manager.security.AuthManager;
+import com.epam.pipeline.manager.security.GrantPermissionManager;
 import com.epam.pipeline.security.acl.AclPermission;
 import com.epam.pipeline.test.acl.AbstractAclTest;
 import com.epam.pipeline.test.creator.cluster.ClusterCreatorUtils;
 import com.epam.pipeline.test.creator.cluster.NodeCreatorUtils;
+import com.epam.pipeline.test.creator.cluster.pool.NodePoolCreatorUtils;
 import com.epam.pipeline.test.creator.pipeline.PipelineCreatorUtils;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.acls.domain.ObjectIdentityImpl;
+import org.springframework.security.acls.model.NotFoundException;
+import org.springframework.security.acls.model.Permission;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.test.context.support.WithMockUser;
@@ -54,18 +63,27 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 
 import static com.epam.pipeline.test.creator.CommonCreatorConstants.ID;
 import static com.epam.pipeline.test.creator.CommonCreatorConstants.ID_2;
 import static com.epam.pipeline.test.creator.CommonCreatorConstants.TEST_STRING;
 import static com.epam.pipeline.util.CustomAssertions.assertThrows;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 public class ClusterApiServiceTest extends AbstractAclTest {
 
     private static final String CLUSTER_READER_ROLE = "CLUSTER_READER";
+    private static final String ANOTHER_NODE_NAME = "ANOTHER_NODE";
+    private static final String POOL_RUN_LABEL = "p-5";
 
     private final FilterPodsRequest filterPodsRequest = NodeCreatorUtils.getDefaultFilterPodsRequest();
     private final NodeInstance nodeInstance = NodeCreatorUtils.getNodeInstance(ID, SIMPLE_USER);
@@ -101,6 +119,9 @@ public class ClusterApiServiceTest extends AbstractAclTest {
 
     @Autowired
     private PipelineRunCRUDService mockRunCrudService;
+
+    @Autowired
+    private GrantPermissionManager spyPermissionManager;
 
     @Test
     @WithMockUser(roles = ADMIN_ROLE)
@@ -477,6 +498,313 @@ public class ClusterApiServiceTest extends AbstractAclTest {
         assertThrows(AccessDeniedException.class, () -> clusterApiService.loadNodeDisks(nodeDisk.nodeId()));
     }
 
+    /**
+     * A pool node with no run on it, which is how a pool node spends most of its life. The pool is the only
+     * thing such a node can be asked about.
+     */
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
+    public void shouldListAPoolNodeForACallerWhoMayReadThePool() {
+        final NodeInstance poolNode = NodeCreatorUtils.getPoolNodeInstance(TEST_STRING, ID);
+        mockReadablePool(ID);
+        doReturn(mutableListOf(poolNode)).when(mockNodesManager).getNodes(MachineType.KUBE);
+
+        assertThat(clusterApiService.getNodes(MachineType.KUBE)).containsExactly(poolNode);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
+    public void shouldNotListAPoolNodeForACallerWhoMayNotReadThePool() {
+        final NodeInstance poolNode = NodeCreatorUtils.getPoolNodeInstance(TEST_STRING, ID);
+        mockUnreadablePool(ID);
+        doReturn(mutableListOf(poolNode)).when(mockNodesManager).getNodes(MachineType.KUBE);
+
+        assertThat(clusterApiService.getNodes(MachineType.KUBE)).isEmpty();
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
+    public void shouldFilterAPoolNodeInForACallerWhoMayReadThePool() {
+        final NodeInstance poolNode = NodeCreatorUtils.getPoolNodeInstance(TEST_STRING, ID);
+        mockReadablePool(ID);
+        doReturn(mutableListOf(poolNode)).when(mockNodesManager).filterNodes(filterNodesVO, MachineType.KUBE);
+
+        assertThat(clusterApiService.filterNodes(filterNodesVO, MachineType.KUBE)).containsExactly(poolNode);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
+    public void shouldReturnAPoolNodeForACallerWhoMayReadThePool() {
+        final NodeInstance poolNode = NodeCreatorUtils.getPoolNodeInstance(TEST_STRING, ID);
+        mockReadablePool(ID);
+        mockNode(poolNode);
+        doReturn(poolNode).when(mockNodesManager).getKubeOrCloudNode(poolNode.getName(), MachineType.KUBE, null);
+
+        assertThat(clusterApiService.getNode(poolNode.getName(), MachineType.KUBE, null)).isEqualTo(poolNode);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
+    public void shouldDenyAPoolNodeToACallerWhoMayNotReadThePool() {
+        final NodeInstance poolNode = NodeCreatorUtils.getPoolNodeInstance(TEST_STRING, ID);
+        mockUnreadablePool(ID);
+        mockNode(poolNode);
+
+        assertThrows(AccessDeniedException.class,
+            () -> clusterApiService.getNode(poolNode.getName(), MachineType.KUBE, null));
+    }
+
+    /**
+     * The {@code pool_id} label outlives the pool it names - a deleted pool leaves its nodes labelled - but the
+     * pool's ACL is deleted with it, so there is nothing left to ask, and the node falls back to the run, which
+     * an idle node does not have either.
+     */
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
+    public void shouldDenyAPoolNodeWhosePoolIsGone() {
+        final NodeInstance poolNode = NodeCreatorUtils.getPoolNodeInstance(TEST_STRING, ID);
+        final NodePool deleted = NodePoolCreatorUtils.getPoolWithoutSchedule(ID);
+        deleted.setOwner(ANOTHER_SIMPLE_USER);
+        doThrow(new NotFoundException("The pool has been deleted along with its ACL."))
+                .when(aclService).readAclById(eq(new ObjectIdentityImpl(deleted)), anyList());
+        mockAuthUser(SIMPLE_USER);
+        mockNode(poolNode);
+
+        assertThrows(AccessDeniedException.class,
+            () -> clusterApiService.getNode(poolNode.getName(), MachineType.KUBE, null));
+    }
+
+    /**
+     * A node that belongs to no pool keeps asking about its run alone - the pool check must not hand it to
+     * every caller who happens to own some other pool.
+     */
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
+    public void shouldDenyANodeOutsideEveryPoolToACallerWhoOwnsAPool() {
+        final NodeInstance poollessNode = NodeCreatorUtils.getPoolNodeInstance(TEST_STRING, null);
+        mockReadablePool(ID);
+        mockNode(poollessNode);
+
+        assertThrows(AccessDeniedException.class,
+            () -> clusterApiService.getNode(poollessNode.getName(), MachineType.KUBE, null));
+    }
+
+    /**
+     * A cloud node stays an administrator's alone, as it is for a cluster reader. Its pool comes from an
+     * instance tag rather than from a kubernetes label, and every tag of the instance lands in the node's
+     * labels - so the pool grant stops at the machine type the same way the cluster reader's does, and the
+     * listing is the only route that can put such a node in front of this check.
+     */
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
+    public void shouldNotListACloudPoolNodeForACallerWhoMayReadThePool() {
+        final NodeInstance cloudNode = NodeCreatorUtils.getPoolNodeInstance(TEST_STRING, ID);
+        cloudNode.setMachineType(MachineType.CLOUD);
+        mockReadablePool(ID);
+        doReturn(mutableListOf(cloudNode)).when(mockNodesManager).getNodes(MachineType.KUBE);
+
+        assertThat(clusterApiService.getNodes(MachineType.KUBE)).isEmpty();
+    }
+
+    /**
+     * A pool's grant answers for its nodes and not for the jobs on them: the pool node is reported, the run
+     * holding it is not. The node still names the run in its labels, which is how the node is listed.
+     */
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
+    public void shouldHideTheRunOnAPoolNodeFromACallerWhoMayOnlyReadThePool() {
+        final NodeInstance busyNode = busyPoolNode(ANOTHER_SIMPLE_USER);
+        mockReadablePool(ID);
+        doReturn(mutableListOf(busyNode)).when(mockNodesManager).getNodes(MachineType.KUBE);
+
+        final List<NodeInstance> nodes = clusterApiService.getNodes(MachineType.KUBE);
+
+        assertThat(nodes).hasSize(1);
+        assertThat(nodes.get(0).getPipelineRun()).isNull();
+        assertThat(nodes.get(0).getPods()).isEmpty();
+        assertThat(nodes.get(0).getRunId()).isEqualTo(String.valueOf(ID_2));
+        assertThat(nodes.get(0).getPoolId()).isEqualTo(ID);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
+    public void shouldHideTheRunOnASingleLoadedPoolNodeAsWell() {
+        final NodeInstance busyNode = busyPoolNode(ANOTHER_SIMPLE_USER);
+        mockReadablePool(ID);
+        mockNode(busyNode);
+        doReturn(busyNode).when(mockNodesManager).getKubeOrCloudNode(busyNode.getName(), MachineType.KUBE, null);
+
+        final NodeInstance node = clusterApiService.getNode(busyNode.getName(), MachineType.KUBE, null);
+
+        assertThat(node.getPipelineRun()).isNull();
+        assertThat(node.getPods()).isEmpty();
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
+    public void shouldKeepTheRunOnAPoolNodeForTheOwnerOfThatRun() {
+        final NodeInstance busyNode = busyPoolNode(SIMPLE_USER);
+        mockReadablePool(ID);
+        doReturn(mutableListOf(busyNode)).when(mockNodesManager).getNodes(MachineType.KUBE);
+
+        final List<NodeInstance> nodes = clusterApiService.getNodes(MachineType.KUBE);
+
+        assertThat(nodes).hasSize(1);
+        assertThat(nodes.get(0).getPipelineRun()).isNotNull();
+        assertThat(nodes.get(0).getPods()).hasSize(1);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER, roles = CLUSTER_READER_ROLE)
+    public void shouldKeepTheRunOnAPoolNodeForAClusterReader() {
+        final NodeInstance busyNode = busyPoolNode(ANOTHER_SIMPLE_USER);
+        final PipelineUser currentUser = new PipelineUser();
+        currentUser.setRoles(Collections.singletonList(DefaultRoles.ROLE_CLUSTER_READER.getRole()));
+        doReturn(currentUser).when(mockAuthManager).getCurrentUser();
+        mockAuthUser(SIMPLE_USER);
+        doReturn(mutableListOf(busyNode)).when(mockNodesManager).getNodes(MachineType.KUBE);
+
+        final List<NodeInstance> nodes = clusterApiService.getNodes(MachineType.KUBE);
+
+        assertThat(nodes).hasSize(1);
+        assertThat(nodes.get(0).getPipelineRun()).isNotNull();
+        assertThat(nodes.get(0).getPods()).hasSize(1);
+    }
+
+    @Test
+    @WithMockUser(roles = ADMIN_ROLE)
+    public void shouldKeepTheRunOnAPoolNodeForAnAdministrator() {
+        final NodeInstance busyNode = busyPoolNode(ANOTHER_SIMPLE_USER);
+        mockSecurityContext();
+        doReturn(mutableListOf(busyNode)).when(mockNodesManager).getNodes(MachineType.KUBE);
+
+        final List<NodeInstance> nodes = clusterApiService.getNodes(MachineType.KUBE);
+
+        assertThat(nodes).hasSize(1);
+        assertThat(nodes.get(0).getPipelineRun()).isNotNull();
+        assertThat(nodes.get(0).getPods()).hasSize(1);
+    }
+
+    @Test
+    @WithMockUser(roles = RUN_ADMIN_ROLE)
+    public void shouldKeepTheRunOnAPoolNodeForARunAdministrator() {
+        final NodeInstance busyNode = busyPoolNode(ANOTHER_SIMPLE_USER);
+        mockSecurityContext();
+        doReturn(mutableListOf(busyNode)).when(mockNodesManager).getNodes(MachineType.KUBE);
+
+        final List<NodeInstance> nodes = clusterApiService.getNodes(MachineType.KUBE);
+
+        assertThat(nodes).hasSize(1);
+        assertThat(nodes.get(0).getPipelineRun()).isNotNull();
+        assertThat(nodes.get(0).getPods()).hasSize(1);
+    }
+
+    /**
+     * The run of a node is asked about only for the nodes the listing is going to return: hiding an unreadable
+     * run runs outside the method security interceptor, so {@code @PostFilter} has already dropped the rest.
+     * Without that ordering a node listing would ask about every node in the cluster.
+     */
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
+    public void shouldAskAboutTheRunOnlyForTheNodesALessThanWholeListingReturns() {
+        final NodeInstance poolNode = busyPoolNode(ANOTHER_SIMPLE_USER);
+        final NodeInstance strangerNode = NodeCreatorUtils.getPoolNodeInstance(ANOTHER_NODE_NAME, null);
+        strangerNode.setPipelineRun(PipelineCreatorUtils.getPipelineRun(ID_2, ANOTHER_SIMPLE_USER));
+        mockReadablePool(ID);
+        doReturn(mutableListOf(poolNode, strangerNode)).when(mockNodesManager).getNodes(MachineType.KUBE);
+        // the spy is a context-wide bean, so only what this call does is of interest
+        clearInvocations(spyPermissionManager);
+
+        assertThat(clusterApiService.getNodes(MachineType.KUBE)).containsExactly(poolNode);
+
+        verify(spyPermissionManager, times(1)).nodeRunPermission(any(), eq(AclPermission.READ_NAME));
+    }
+
+    /**
+     * A busy pool node, with the run attached to it as a node listing attaches it - without the run's shares,
+     * which is why the stored run is mocked separately.
+     */
+    private NodeInstance busyPoolNode(final String runOwner) {
+        final NodeInstance node = NodeCreatorUtils.getPoolNodeInstance(TEST_STRING, ID);
+        node.setRunId(String.valueOf(ID_2));
+        node.setPipelineRun(PipelineCreatorUtils.getPipelineRun(ID_2, runOwner));
+        node.setPods(Collections.singletonList(new PodInstance()));
+        mockRun(PipelineCreatorUtils.getPipelineRun(ID_2, runOwner));
+        return node;
+    }
+
+    /**
+     * The run attached to a node is loaded without its shares, so a run shared with the caller has to be
+     * decided on the stored run - otherwise a caller who may read the run would be told it is not theirs.
+     */
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
+    public void shouldKeepTheRunOnAPoolNodeForACallerItIsSharedWith() {
+        final NodeInstance busyNode = busyPoolNode(ANOTHER_SIMPLE_USER);
+        final RunSid share = new RunSid();
+        share.setName(SIMPLE_USER);
+        share.setIsPrincipal(true);
+        share.setAccessType(RunAccessType.SSH);
+        final PipelineRun storedRun = PipelineCreatorUtils.getPipelineRun(ID_2, ANOTHER_SIMPLE_USER);
+        storedRun.setRunSids(Collections.singletonList(share));
+        mockRun(storedRun);
+        final PipelineUser caller = new PipelineUser();
+        caller.setUserName(SIMPLE_USER);
+        doReturn(caller).when(mockAuthManager).getCurrentUser();
+        mockReadablePool(ID);
+        doReturn(mutableListOf(busyNode)).when(mockNodesManager).getNodes(MachineType.KUBE);
+
+        final List<NodeInstance> nodes = clusterApiService.getNodes(MachineType.KUBE);
+
+        assertThat(nodes).hasSize(1);
+        assertThat(nodes.get(0).getPipelineRun()).isNotNull();
+        assertThat(nodes.get(0).getPods()).hasSize(1);
+    }
+
+    /**
+     * A pool node carries the pool's own {@code p-<N>} run label until a run takes it, and a shareable pool's
+     * node keeps that label for good - so it has no run attached while still running other people's jobs, and
+     * their pods must not travel with it.
+     */
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
+    public void shouldHideThePodsOfAPoolNodeThatCarriesNoRunOfItsOwn() {
+        final NodeInstance poolNode = NodeCreatorUtils.getPoolNodeInstance(TEST_STRING, ID);
+        poolNode.setRunId(POOL_RUN_LABEL);
+        poolNode.setPods(Collections.singletonList(new PodInstance()));
+        mockReadablePool(ID);
+        mockNode(poolNode);
+        doReturn(poolNode).when(mockNodesManager).getKubeOrCloudNode(poolNode.getName(), MachineType.KUBE, null);
+
+        final NodeInstance node = clusterApiService.getNode(poolNode.getName(), MachineType.KUBE, null);
+
+        assertThat(node.getPods()).isEmpty();
+        assertThat(node.getPoolId()).isEqualTo(ID);
+    }
+
+    private void mockReadablePool(final Long poolId) {
+        mockPool(poolId, AclPermission.READ);
+    }
+
+    private void mockUnreadablePool(final Long poolId) {
+        mockPool(poolId, null);
+    }
+
+    /**
+     * The pool is reached by its ACL alone - the node carries its identifier, and nothing loads the pool - so
+     * its ACL is the whole of what has to be mocked here.
+     */
+    private void mockPool(final Long poolId, final Permission permission) {
+        final NodePool pool = NodePoolCreatorUtils.getPoolWithoutSchedule(poolId);
+        pool.setOwner(ANOTHER_SIMPLE_USER);
+        if (permission == null) {
+            initAclEntity(pool);
+        } else {
+            initAclEntity(pool, permission);
+        }
+        mockAuthUser(SIMPLE_USER);
+    }
+
     private void mockNode(final NodeInstance nodeInstance) {
         doReturn(nodeInstance).when(mockNodesManager).getNode(nodeInstance.getName(), filterPodsRequest);
         doReturn(nodeInstance).when(mockNodesManager).getNode(nodeInstance.getName());
@@ -486,6 +814,7 @@ public class ClusterApiServiceTest extends AbstractAclTest {
 
     private void mockRun(final PipelineRun pipelineRun) {
         doReturn(pipelineRun).when(mockRunCrudService).loadRunById(eq(pipelineRun.getId()));
+        doReturn(Optional.of(pipelineRun)).when(mockRunCrudService).findRunByRunId(eq(pipelineRun.getId()));
     }
 
     private void mockUser() {

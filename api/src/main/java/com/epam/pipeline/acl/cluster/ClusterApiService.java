@@ -50,6 +50,8 @@ import com.epam.pipeline.manager.cluster.PodsManager;
 import com.epam.pipeline.manager.cluster.performancemonitoring.UsageMonitoringManager;
 import com.epam.pipeline.manager.security.acl.AclMask;
 import com.epam.pipeline.manager.security.acl.AclMaskList;
+import com.epam.pipeline.manager.security.acl.HideUnreadableRun;
+import com.epam.pipeline.manager.security.acl.HideUnreadableRunList;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PostFilter;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -76,18 +78,21 @@ public class ClusterApiService {
     private final PodsManager podsManager;
 
     @PostFilter(NODE_READ_FILTER)
+    @HideUnreadableRunList
     @AclMaskList
     public List<NodeInstance> getNodes(final MachineType machineType) {
         return nodesManager.getNodes(machineType);
     }
 
     @PostFilter(NODE_READ_FILTER)
+    @HideUnreadableRunList
     @AclMaskList
     public List<NodeInstance> filterNodes(final FilterNodesVO filterNodesVO, final MachineType machineType) {
         return nodesManager.filterNodes(filterNodesVO, machineType);
     }
 
     @PreAuthorize(CLOUD_NODE_READ)
+    @HideUnreadableRun
     @AclMask
     public NodeInstance getNode(final String name, final MachineType machineType, final Long regionId) {
         return nodesManager.getKubeOrCloudNode(name, machineType, regionId);
@@ -99,6 +104,7 @@ public class ClusterApiService {
     }
 
     @PreAuthorize(NODE_READ)
+    @HideUnreadableRun
     @AclMask
     public NodeInstance getNode(final String name, final FilterPodsRequest request) {
         return nodesManager.getNode(name, request);

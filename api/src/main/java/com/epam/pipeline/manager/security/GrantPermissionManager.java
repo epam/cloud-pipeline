@@ -32,6 +32,7 @@ import com.epam.pipeline.entity.AbstractSecuredEntity;
 import com.epam.pipeline.entity.BaseEntity;
 import com.epam.pipeline.entity.cluster.MachineType;
 import com.epam.pipeline.entity.cluster.NodeInstance;
+import com.epam.pipeline.entity.cluster.pool.NodePool;
 import com.epam.pipeline.entity.configuration.AbstractRunConfigurationEntry;
 import com.epam.pipeline.entity.configuration.RunConfiguration;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorage;
@@ -45,6 +46,7 @@ import com.epam.pipeline.entity.metadata.MetadataEntity;
 import com.epam.pipeline.entity.pipeline.DockerRegistry;
 import com.epam.pipeline.entity.pipeline.Folder;
 import com.epam.pipeline.entity.pipeline.Pipeline;
+import com.epam.pipeline.entity.pipeline.PipelineRun;
 import com.epam.pipeline.entity.pipeline.PipelineWithPermissions;
 import com.epam.pipeline.entity.pipeline.RepositoryTool;
 import com.epam.pipeline.entity.pipeline.TaskStatus;
@@ -630,6 +632,18 @@ public class GrantPermissionManager {
     }
 
     public boolean nodePermission(NodeInstance node, String permissionName) {
+        // a pool node is also reachable through the pool that owns it
+        return nodePermissionWithoutPool(node, permissionName) || nodePoolPermission(node, permissionName);
+    }
+
+    /**
+     * The permission a node carries on its own, with the node pool it belongs to left out of it: the
+     * {@code ROLE_CLUSTER_READER} role, and the run holding the node.
+     *
+     * <p>This is the permission that reaches what the node is <i>doing</i> as well as the node itself, which is
+     * why it is asked separately - see {@link #nodeRunPermission}.
+     */
+    private boolean nodePermissionWithoutPool(final NodeInstance node, final String permissionName) {
         // read-only access for all KUBE nodes for ROLE_CLUSTER_READER role
         if (isClusterReader(permissionName, node.getMachineType())) {
             return true;
@@ -639,6 +653,32 @@ public class GrantPermissionManager {
             return false;
         }
         return runPermissionManager.runPermission(node.getPipelineRun(), permissionName);
+    }
+
+    /**
+     * Whether the caller may see the run that holds a node, and the pods the node runs, rather than the node
+     * alone.
+     *
+     * <p>A node pool's permission answers for its nodes, and says nothing about the runs those nodes happen to
+     * be serving: a pool's node takes the jobs of whoever the pool's filters admit, each with its own command,
+     * parameters and endpoints. So a caller who reaches a node only through its pool is told the node, and the
+     * run keeps answering for itself.
+     */
+    public boolean nodeRunPermission(final NodeInstance node, final String permissionName) {
+        if (permissionsHelper.isAdmin() || permissionsHelper.hasAnyRole(DefaultRoles.ROLE_RUN_ADMIN)) {
+            return true;
+        }
+        if (isClusterReader(permissionName, node.getMachineType())) {
+            return true;
+        }
+        final PipelineRun run = node.getPipelineRun();
+        if (Objects.isNull(run) || Objects.isNull(run.getId())) {
+            return false;
+        }
+        // the run is asked about by identifier, so that it is loaded as the platform stores it. The copy
+        // attached to a node comes without the shares of the run, and a run shared with the caller - for SSH,
+        // say - would otherwise read as one they may not see
+        return runPermissionManager.runPermissionIfExists(run.getId(), permissionName);
     }
 
     public boolean nodeUsagePermission(String nodeName, String permissionName) {
@@ -664,11 +704,39 @@ public class GrantPermissionManager {
         if (isClusterReader(permissionName, nodeInstance.getMachineType())) {
             return true;
         }
+        // a pool node is also reachable through the pool that owns it
+        if (nodePoolPermission(nodeInstance, permissionName)) {
+            return true;
+        }
         // not labeled nodes are available only for admins
         if (nodeInstance.getPipelineRun() == null) {
             return false;
         }
         return runPermissionManager.runPermission(nodeInstance.getPipelineRun().getId(), permissionName);
+    }
+
+    /**
+     * Grants a node the permissions of the node pool that owns it.
+     *
+     * <p>A pool node spends most of its life with no run on it at all, and the runs it does take are not the
+     * pool's own - so the run cannot answer who may look at the node, and the pool is the only thing that can.
+     *
+     * <p>The pool is asked about by identifier alone, without loading it: this runs once per node of a node
+     * listing, and the pool's ACL is all the answer needs.
+     *
+     * @return {@code false} for a node outside every pool, for a node that is not a kubernetes one, and for a
+     *         pool that no longer exists - the {@code pool_id} label outlives the pool it names, while the
+     *         pool's ACL goes with the pool
+     */
+    private boolean nodePoolPermission(final NodeInstance node, final String permissionName) {
+        if (!MachineType.KUBE.equals(node.getMachineType())) {
+            // cloud nodes are available only for admins
+            return false;
+        }
+        if (Objects.isNull(node.getPoolId())) {
+            return false;
+        }
+        return permissionsHelper.isAllowed(permissionName, node.getPoolId(), NodePool.class);
     }
 
     public boolean nodePermission(final String nodeName, final MachineType machineType, final String permissionName) {

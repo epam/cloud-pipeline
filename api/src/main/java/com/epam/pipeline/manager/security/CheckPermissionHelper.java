@@ -85,6 +85,29 @@ public class CheckPermissionHelper {
     }
 
     /**
+     * Checks a permission on an entity identified by nothing but its identifier and class, for a caller that
+     * has no reason to load the entity itself - an entity whose permissions another object borrows, asked
+     * about once per object in a filter, say.
+     *
+     * <p>Only the entity's ACL is read, and that read is cached. The owner, the scoped admin role and the
+     * scoped reader role are honoured all the same, because {@code PermissionGrantingStrategyImpl} resolves
+     * those from the ACL rather than from the entity - so this agrees with
+     * {@link #isAllowed(String, AbstractSecuredEntity)} on every entity whose class that strategy knows. An
+     * entity with no ACL at all, a deleted one included, is not allowed.
+     *
+     * @param entityClass the concrete class the ACL is keyed on, as
+     *                    {@link #isAllowed(String, AbstractSecuredEntity)} keys it
+     */
+    public boolean isAllowed(final String permissionName, final Long id,
+                             final Class<? extends AbstractSecuredEntity> entityClass) {
+        if (isAdmin()) {
+            return true;
+        }
+        return permissionEvaluator
+                .hasPermission(authManager.getAuthentication(), id, entityClass.getName(), permissionName);
+    }
+
+    /**
      * Checks the permission as {@link #isAllowed(String, AbstractSecuredEntity)} does, but without the READ and
      * EXECUTE that {@link DefaultRoles#ROLE_PIPELINE_READER} and {@link DefaultRoles#ROLE_PIPELINE_EXECUTOR}
      * grant on every pipeline: the roles give access to a pipeline itself, and not to the actions that only
