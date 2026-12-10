@@ -1,0 +1,138 @@
+/*
+ * Copyright 2026 EPAM Systems, Inc. (https://www.epam.com/)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import moment from 'moment-timezone';
+import displayDate from '../../../utils/displayDate';
+import {displayDurationInSeconds} from '../../../utils/displayDuration';
+
+/**
+ * The index statuses of a storage, as the API resolves them (SearchIndexDisplayStatus).
+ * `tag` is the modifier of the themed `cp-tag` class.
+ */
+export const INDEX_STATUSES = {
+  UP_TO_DATE: {
+    label: 'Indexed',
+    tag: 'success',
+    description: 'The files of the storage were indexed for search recently.'
+  },
+  OUTDATED: {
+    label: 'Index outdated',
+    tag: 'warning',
+    description: 'The files were last indexed longer ago than the threshold: ' +
+      'the search may miss recent changes.'
+  },
+  INDEXING: {
+    label: 'Indexing',
+    tag: 'primary',
+    description: 'A search service is indexing the files of the storage now.'
+  },
+  FAILED: {
+    label: 'Indexing failed',
+    tag: 'critical',
+    description: 'The last indexing of the storage failed: the search shows the files ' +
+      'of the last successful indexing.'
+  },
+  EXCLUDED: {
+    label: 'Excluded from search',
+    tag: 'disabled',
+    description: 'The storage is excluded from the search indexing by its attributes.'
+  },
+  NEVER_INDEXED: {
+    label: 'Not indexed yet',
+    tag: 'warning',
+    description: 'The files of the storage were not indexed yet.'
+  },
+  INCREMENTAL: {
+    label: 'Updated by events',
+    tag: 'primary',
+    description: 'The search index is updated by the file system events, ' +
+      'without a full indexing of the storage.'
+  },
+  SERVICE_DOWN: {
+    label: 'Search service down',
+    tag: 'critical',
+    description: 'The search service that indexes this storage type is not running.'
+  },
+  NO_SERVICE: {
+    label: 'Not indexed',
+    tag: 'disabled',
+    description: 'No search service indexes this storage type.'
+  }
+};
+
+export const INDEX_STATUS_ORDER = [
+  'FAILED',
+  'SERVICE_DOWN',
+  'OUTDATED',
+  'NEVER_INDEXED',
+  'INDEXING',
+  'UP_TO_DATE',
+  'INCREMENTAL',
+  'EXCLUDED',
+  'NO_SERVICE'
+];
+
+export function getIndexStatus (displayStatus) {
+  return INDEX_STATUSES[displayStatus] || {label: displayStatus || 'Unknown', tag: 'disabled'};
+}
+
+/**
+ * @param {string} date - a UTC date from the API
+ * @returns {string} e.g. "3 hours ago", or an empty string
+ */
+export function displayRelativeTime (date) {
+  if (!date) {
+    return '';
+  }
+  return moment.utc(date).fromNow();
+}
+
+export function displayTime (date) {
+  return date ? displayDate(date) : '';
+}
+
+export function displayDurationMs (durationMs) {
+  if (durationMs === undefined || durationMs === null) {
+    return '';
+  }
+  return displayDurationInSeconds(Math.round(durationMs / 1000));
+}
+
+/** The sync types, as the search services name them, in words. */
+const SYNC_TYPE_NAMES = {
+  S3_FILE: 'S3 files',
+  AZ_BLOB_FILE: 'Azure blob files',
+  GS_FILE: 'GCS files',
+  NFS_FILE: 'NFS files',
+  NFS_FILE_OBSERVER: 'NFS file events',
+  S3_STORAGE: 'S3 storages',
+  AZ_BLOB_STORAGE: 'Azure storages',
+  GS_STORAGE: 'GCS storages',
+  NFS_STORAGE: 'NFS storages',
+  PIPELINE_RUN: 'Runs',
+  PIPELINE: 'Pipelines',
+  TOOL: 'Tools',
+  TOOL_GROUP: 'Tool groups',
+  DOCKER_REGISTRY: 'Docker registries',
+  FOLDER: 'Folders',
+  CONFIGURATION: 'Configurations',
+  ISSUE: 'Issues',
+  METADATA_ENTITY: 'Metadata entities'
+};
+
+export function displaySyncType (syncType) {
+  return SYNC_TYPE_NAMES[syncType] || syncType;
+}
