@@ -26,6 +26,7 @@ import com.epam.pipeline.elasticsearchagent.utils.IndexRefresh;
 import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
 import com.epam.pipeline.elasticsearchagent.utils.BulkRetry;
 import com.epam.pipeline.elasticsearchagent.utils.StoragePass;
+import com.epam.pipeline.elasticsearchagent.utils.StorageQueue;
 import com.epam.pipeline.entity.datastorage.NFSDataStorage;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorage;
 import com.epam.pipeline.entity.datastorage.DataStorageFile;
@@ -177,12 +178,13 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
         final Set<Long> requested = indexStatusRecorder.reindexRequested();
         final Map<Long, LocalDateTime> lastSuccess = indexStatusRecorder.lastSuccess();
         final Function<DataStorageWithShareMount, Long> getId = dataStorage -> dataStorage.getStorage().getId();
-        final List<DataStorageWithShareMount> included = IndexStatusUtils.indexingOrder(
-                IndexStatusUtils.dueForIndexing(storages.stream()
-                        .filter(dataStorage -> !excludedStorageIds.contains(getId.apply(dataStorage)))
-                        .collect(Collectors.toList()), requested, lastSuccess, minReindexAge, getId),
-                requested, lastSuccess, getId);
-        final StoragePass.Result result = StoragePass.run(included, indexThreads, getSyncType(), indexStatusRecorder,
+        final List<DataStorageWithShareMount> included = IndexStatusUtils.indexingOrder(storages.stream()
+                .filter(dataStorage -> !excludedStorageIds.contains(getId.apply(dataStorage)))
+                .collect(Collectors.toList()), requested, lastSuccess, getId);
+        final StorageQueue<DataStorageWithShareMount> queue = new StorageQueue<>(included,
+                IndexStatusUtils.dueForIndexing(included, requested, lastSuccess, minReindexAge, getId),
+                getId, indexStatusRecorder::reindexRequested);
+        final StoragePass.Result result = StoragePass.run(queue, indexThreads, getSyncType(), indexStatusRecorder,
                 dataStorage -> dataStorage.getStorage().getName(), this::createIndexAndDocuments);
         indexStatusRecorder.typeFinished(SyncTypeStatus.builder()
                 .syncType(getSyncType())
@@ -191,7 +193,7 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
                 .documents(result.getDocuments())
                 .failed((long) result.getFailed())
                 .error(result.getFailed() > 0
-                        ? String.format("%d of %d storages failed", result.getFailed(), included.size())
+                        ? String.format("%d of %d storages failed", result.getFailed(), result.getStorages())
                         : null)
                 .build());
     }

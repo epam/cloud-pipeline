@@ -27,6 +27,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.LongStream;
 
@@ -54,7 +55,7 @@ class StoragePassTest {
         final Set<Long> indexed = ConcurrentHashMap.newKeySet();
         final CountDownLatch together = new CountDownLatch(THREADS);
 
-        final StoragePass.Result result = StoragePass.run(storages, THREADS, "S3_FILE", recorder,
+        final StoragePass.Result result = StoragePass.run(queue(storages), THREADS, "S3_FILE", recorder,
             String::valueOf, storage -> {
                 together.countDown();
                 awaitQuietly(together);
@@ -76,7 +77,7 @@ class StoragePassTest {
 
     @Test
     void shouldCountFailedStoragesAndGoOnAfterAnException() {
-        final StoragePass.Result result = StoragePass.run(Arrays.asList(1L, 2L, 3L), 1, "NFS_FILE", recorder,
+        final StoragePass.Result result = StoragePass.run(queue(Arrays.asList(1L, 2L, 3L)), 1, "NFS_FILE", recorder,
             String::valueOf, storage -> {
                 if (storage == 2L) {
                     throw new IllegalStateException("walk failed");
@@ -95,7 +96,7 @@ class StoragePassTest {
     void shouldCountStoragesNotIndexedAfterAWorkerDiedAsFailed() {
         final List<Long> storages = LongStream.rangeClosed(1, STORAGES).boxed().collect(Collectors.toList());
 
-        final StoragePass.Result result = StoragePass.run(storages, 2, "S3_FILE", recorder, String::valueOf,
+        final StoragePass.Result result = StoragePass.run(queue(storages), 2, "S3_FILE", recorder, String::valueOf,
             storage -> {
                 if (storage == 1L) {
                     throw new OutOfMemoryError("grouping versions");
@@ -109,10 +110,36 @@ class StoragePassTest {
 
     @Test
     void shouldRunEmptyPass() {
-        final StoragePass.Result result = StoragePass.run(Collections.<Long>emptyList(), THREADS,
+        final StoragePass.Result result = StoragePass.run(queue(Collections.<Long>emptyList()), THREADS,
                 "GS_FILE", recorder, String::valueOf, storage -> OptionalLong.of(DOCUMENTS));
 
         assertEquals(0, result.getStorages());
+    }
+
+    @Test
+    void shouldServeRequestMadeDuringThePassWithSeveralWorkers() {
+        final List<Long> storages = LongStream.rangeClosed(1, STORAGES).boxed().collect(Collectors.toList());
+        final Set<Long> requested = ConcurrentHashMap.newKeySet();
+        final List<Long> indexed = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+
+        StoragePass.run(new StorageQueue<>(storages, Function.identity(), () -> requested), 2, "S3_FILE", recorder,
+            String::valueOf, storage -> {
+                indexed.add(storage);
+                if (storage == STORAGES / 2) {
+                    // storage 1 was indexed already: a user asks for it again
+                    requested.add(1L);
+                } else if (storage == 1L && indexed.size() > 1) {
+                    requested.remove(1L);
+                }
+                return OptionalLong.of(DOCUMENTS);
+            });
+
+        assertEquals(STORAGES + 1, indexed.size());
+        assertEquals(2, indexed.stream().filter(storage -> storage == 1L).count());
+    }
+
+    private static StorageQueue<Long> queue(final List<Long> storages) {
+        return new StorageQueue<>(storages, Function.identity(), Collections::emptySet);
     }
 
     private static void awaitQuietly(final CountDownLatch latch) {

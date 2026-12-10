@@ -23,9 +23,8 @@ import org.springframework.scheduling.concurrent.CustomizableThreadFactory;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.OptionalLong;
-import java.util.Queue;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -38,8 +37,8 @@ import java.util.stream.IntStream;
 
 /**
  * One pass of a file synchronizer over its storages, indexing up to {@code threads} storages at once.
- * The workers take the storages from one queue, in the given order. With one thread the pass runs in the
- * caller's thread, as a plain loop.
+ * The workers take the storages from one {@link StorageQueue}. With one thread the pass runs in the caller's
+ * thread, as a plain loop.
  */
 @Slf4j
 public final class StoragePass {
@@ -58,12 +57,11 @@ public final class StoragePass {
     /**
      * @param index indexes a storage, and returns the count of its indexed documents, or empty if it failed
      */
-    public static <T> Result run(final List<T> storages, final int threads, final String syncType,
+    public static <T> Result run(final StorageQueue<T> queue, final int threads, final String syncType,
                                  final IndexStatusRecorder recorder, final Function<T, String> getName,
                                  final Function<T, OptionalLong> index) {
-        final int workers = Math.max(1, Math.min(threads, storages.size()));
-        final Worker<T> worker = new Worker<>(new ConcurrentLinkedQueue<>(storages), storages.size(), recorder,
-                getName, index);
+        final int workers = Math.max(1, Math.min(threads, queue.size()));
+        final Worker<T> worker = new Worker<>(queue, recorder, getName, index);
         if (workers == 1) {
             worker.run(syncType);
             return worker.result();
@@ -89,8 +87,7 @@ public final class StoragePass {
     }
 
     private static final class Worker<T> {
-        private final Queue<T> queue;
-        private final int total;
+        private final StorageQueue<T> queue;
         private final IndexStatusRecorder recorder;
         private final Function<T, String> getName;
         private final Function<T, OptionalLong> index;
@@ -98,10 +95,9 @@ public final class StoragePass {
         private final AtomicInteger failed = new AtomicInteger();
         private final AtomicLong documents = new AtomicLong();
 
-        private Worker(final Queue<T> queue, final int total, final IndexStatusRecorder recorder,
+        private Worker(final StorageQueue<T> queue, final IndexStatusRecorder recorder,
                        final Function<T, String> getName, final Function<T, OptionalLong> index) {
             this.queue = queue;
-            this.total = total;
             this.recorder = recorder;
             this.getName = getName;
             this.index = index;
@@ -110,10 +106,12 @@ public final class StoragePass {
         @SuppressWarnings("PMD.AvoidCatchingGenericException")
         void run(final String activityKey) {
             try {
-                T storage = queue.poll();
-                while (storage != null && !Thread.currentThread().isInterrupted()) {
+                Optional<T> next = queue.next();
+                while (next.isPresent() && !Thread.currentThread().isInterrupted()) {
+                    final T storage = next.get();
+                    final int total = queue.size();
                     recorder.activity(activityKey, String.format("storage %d of %d, %s",
-                            taken.incrementAndGet(), total, getName.apply(storage)));
+                            Math.min(taken.incrementAndGet(), total), total, getName.apply(storage)));
                     OptionalLong indexed;
                     try {
                         indexed = index.apply(storage);
@@ -129,7 +127,7 @@ public final class StoragePass {
                     } else {
                         failed.incrementAndGet();
                     }
-                    storage = queue.poll();
+                    next = queue.next();
                 }
             } finally {
                 recorder.activity(activityKey, null);
@@ -140,7 +138,7 @@ public final class StoragePass {
          * The storages left in the queue, e.g. when a worker died, count as failed: they were not indexed.
          */
         Result result() {
-            return new Result(documents.get(), failed.get() + queue.size(), taken.get());
+            return new Result(documents.get(), failed.get() + queue.remaining(), taken.get());
         }
     }
 }

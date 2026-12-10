@@ -68,6 +68,8 @@ public class DbIndexStatusRecorder implements IndexStatusRecorder {
     private volatile Long schedulerDelay;
     private volatile LocalDateTime cycleStarted;
     private volatile LocalDateTime cycleFinished;
+    /** The requests are read before each storage: a failure is logged once, until a read succeeds again. */
+    private volatile boolean reindexRequestedReadFails;
 
     @Autowired
     public DbIndexStatusRecorder(final IndexStatusDao indexStatusDao,
@@ -177,9 +179,14 @@ public class DbIndexStatusRecorder implements IndexStatusRecorder {
     @Override
     public Set<Long> reindexRequested() {
         try {
-            return new HashSet<>(indexStatusDao.loadReindexRequested());
+            final Set<Long> requested = new HashSet<>(indexStatusDao.loadReindexRequested());
+            reindexRequestedReadFails = false;
+            return requested;
         } catch (RuntimeException e) {
-            log.warn("Failed to load the storages requested for reindexing: {}", e.getMessage());
+            if (!reindexRequestedReadFails) {
+                log.warn("Failed to load the storages requested for reindexing: {}", e.getMessage());
+            }
+            reindexRequestedReadFails = true;
             return Collections.emptySet();
         }
     }

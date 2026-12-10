@@ -30,6 +30,7 @@ import com.epam.pipeline.manager.preference.SystemPreferences;
 import com.epam.pipeline.manager.security.AuthManager;
 import com.epam.pipeline.manager.security.storage.StoragePermissionManager;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
@@ -49,6 +50,7 @@ import java.util.stream.Collectors;
 /**
  * The search indexing status: what the search services recorded, combined with the services running now.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class SearchIndexStatusManager {
@@ -120,14 +122,36 @@ public class SearchIndexStatusManager {
      */
     @Transactional(propagation = Propagation.REQUIRED)
     public SearchIndexStorageStatus requestReindex(final Long storageId) {
+        checkReindexable(storageId);
+        searchIndexStatusDao.requestReindex(storageId);
+        return loadStorageStatus(storageId);
+    }
+
+    /**
+     * Requests the search indexing of a storage where a running search service would serve it, and does not fail
+     * when none would: the storage size refresh calls it, and keeps working as before without it.
+     *
+     * @return whether the request was recorded
+     */
+    @Transactional(propagation = Propagation.REQUIRED)
+    public boolean requestReindexIfPossible(final Long storageId) {
+        try {
+            checkReindexable(storageId);
+        } catch (IllegalArgumentException e) {
+            log.debug("Search reindex of storage {} is not requested: {}", storageId, e.getMessage());
+            return false;
+        }
+        searchIndexStatusDao.requestReindex(storageId);
+        return true;
+    }
+
+    private void checkReindexable(final Long storageId) {
         final SearchIndexStorageStatus status = resolver(DateUtils.nowUTC()).resolve(loadIndexableStorage(storageId));
         if (NOT_REINDEXABLE.contains(status.getDisplayStatus())) {
             throw new IllegalArgumentException(messageHelper.getMessage(
                     MessageConstants.ERROR_SEARCH_INDEX_STORAGE_NOT_REINDEXABLE,
                     status.getStorageName(), status.getDisplayStatus()));
         }
-        searchIndexStatusDao.requestReindex(storageId);
-        return loadStorageStatus(storageId);
     }
 
     private SearchIndexStorageStatus loadIndexableStorage(final Long storageId) {

@@ -110,6 +110,18 @@ class DbIndexStatusRecorderTest {
     }
 
     @Test
+    void shouldReadRequestsAgainAfterTheDatabaseFailed() {
+        when(dao.loadReindexRequested())
+                .thenThrow(new IllegalStateException("DB is down"))
+                .thenThrow(new IllegalStateException("DB is down"))
+                .thenReturn(Collections.singletonList(STORAGE_ID));
+
+        assertTrue(recorder.reindexRequested().isEmpty());
+        assertTrue(recorder.reindexRequested().isEmpty());
+        assertEquals(Collections.singleton(STORAGE_ID), recorder.reindexRequested());
+    }
+
+    @Test
     void shouldRecordStorageOutcomesWithTruncatedError() {
         final String longError = StringUtils.repeat('e', DbIndexStatusRecorder.MAX_ERROR_LENGTH * 2);
 

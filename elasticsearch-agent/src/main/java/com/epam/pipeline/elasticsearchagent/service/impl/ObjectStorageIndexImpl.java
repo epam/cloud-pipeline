@@ -29,6 +29,7 @@ import com.epam.pipeline.elasticsearchagent.utils.IndexRefresh;
 import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
 import com.epam.pipeline.elasticsearchagent.utils.BulkRetry;
 import com.epam.pipeline.elasticsearchagent.utils.StoragePass;
+import com.epam.pipeline.elasticsearchagent.utils.StorageQueue;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorage;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorageItem;
 import com.epam.pipeline.entity.datastorage.DataStorageAction;
@@ -145,12 +146,14 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
                 .collect(Collectors.toList()), getSyncType());
         final Set<Long> requested = indexStatusRecorder.reindexRequested();
         final Map<Long, LocalDateTime> lastSuccess = indexStatusRecorder.lastSuccess();
-        final List<AbstractDataStorage> included = IndexStatusUtils.indexingOrder(IndexStatusUtils.dueForIndexing(
-                storages.stream()
+        final List<AbstractDataStorage> included = IndexStatusUtils.indexingOrder(storages.stream()
                 .filter(dataStorage -> !excludeStorageIds.contains(dataStorage.getId()))
-                .collect(Collectors.toList()), requested, lastSuccess, minReindexAge, AbstractDataStorage::getId),
-                requested, lastSuccess, AbstractDataStorage::getId);
-        final StoragePass.Result result = StoragePass.run(included, indexThreads, getSyncType(), indexStatusRecorder,
+                .collect(Collectors.toList()), requested, lastSuccess, AbstractDataStorage::getId);
+        final StorageQueue<AbstractDataStorage> queue = new StorageQueue<>(included,
+                IndexStatusUtils.dueForIndexing(included, requested, lastSuccess, minReindexAge,
+                        AbstractDataStorage::getId),
+                AbstractDataStorage::getId, indexStatusRecorder::reindexRequested);
+        final StoragePass.Result result = StoragePass.run(queue, indexThreads, getSyncType(), indexStatusRecorder,
                 AbstractDataStorage::getName, this::index);
         indexStatusRecorder.typeFinished(SyncTypeStatus.builder()
                 .syncType(getSyncType())
@@ -159,7 +162,7 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
                 .documents(result.getDocuments())
                 .failed((long) result.getFailed())
                 .error(result.getFailed() > 0
-                        ? String.format("%d of %d storages failed", result.getFailed(), included.size())
+                        ? String.format("%d of %d storages failed", result.getFailed(), result.getStorages())
                         : null)
                 .build());
     }
