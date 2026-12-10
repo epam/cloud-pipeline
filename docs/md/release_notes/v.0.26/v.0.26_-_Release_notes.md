@@ -12,6 +12,7 @@
 - [Packer node images: the instance type of the build](#packer-node-images-the-instance-type-of-the-build)
 - [Service endpoints accept the `Authorization: Bearer` header](#service-endpoints-accept-the-authorization-bearer-header)
 - [#4906 Kubelet metrics collector in place of heapster](#4906-kubelet-metrics-collector-in-place-of-heapster)
+- [Binding a run to a node pool from the CLI, and unique node pool names](#binding-a-run-to-a-node-pool-from-the-cli-and-unique-node-pool-names)
 - [Node pools are shared by permission, and configured by JSON](#node-pools-are-shared-by-permission-and-configured-by-json)
 - [Tool version deletion: the tag only or the whole image](#tool-version-deletion-the-tag-only-or-the-whole-image)
 - [Notable Bug fixes](#notable-bug-fixes)
@@ -97,6 +98,16 @@ Before heapster is removed, the collector can run beside it under another index 
 [#5024](https://github.com/epam/cloud-pipeline/issues/5024)
 
 Picking a node pool on the **Launch** page now hides the **Fallback node types** control, since a run on a pool takes the pool's own instance type. The resume-run dialog of a run on a pool hides it too. See [Manage Pipeline](../../manual/06_Manage_Pipeline/6._Manage_Pipeline.md#configuration).
+
+***
+
+## Binding a run to a node pool from the CLI, and unique node pool names
+
+[#5109](https://github.com/epam/cloud-pipeline/issues/5109)
+
+`pipe run` has two new, mutually exclusive options to bind a run to an explicit node pool: `--pool` (by name) or `--pool-id` (by ID). The pool supplies the instance type and the cloud region, so `-it` (`--instance-type`) and `-r` (`--region-id`) may be omitted - and must match the pool's own when given. This replaces the previous, preference-driven capacity block mechanism keyed by instance type (the `launch.reservation.parameters` system preference), which the CLI no longer reads. See [14.5. Manage pipeline executions via CLI](../../manual/14_CLI/14.5._Manage_pipeline_executions_via_CLI.md#launch-a-run-bound-to-a-node-pool).
+
+A node pool's name is now unique. Upgrading to this version renames every duplicate but the first (by ID) of each name it finds, with a disambiguating suffix - a rename that is visible in the pool list, in notifications, and on the pool's own capacity reservation if it has one. See [Pool creation](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pool-creation).
 
 ***
 
