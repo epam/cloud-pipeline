@@ -715,8 +715,12 @@ error is shown at the bottom of the <strong>Schedule</strong> section and as a n
 <ul>
 <li><strong>READ</strong> lists the pool on the user's <strong>HOT NODE POOLS</strong> tab and opens its settings read-only.</li>
 <li><strong>WRITE</strong>, together with <strong>READ</strong>, also allows editing the pool - see
-  <a href="#edit-existing-pool">Edit existing pool</a>.</li>
+  <a href="#edit-existing-pool">Edit existing pool</a> - the pool's schedule included: changing it, adding one
+  to a pool that has none, and removing the one it has.</li>
 </ul>
+<p>A pool's schedule belongs to that pool and has no permissions of its own, so whoever may edit the
+pool may set its schedule. It is saved by the same <strong>SAVE</strong> that saves the pool, and it is removed
+when the pool stops following it, or when the pool itself is deleted.</p>
 <p>The <strong>EXECUTE</strong> permission has no effect on a pool. Who may run jobs on a pool is set by the pool's
 <strong>Filters</strong> - see step 14 of <a href="#pool-creation">Pool creation</a>.</p>
 <p>Admins and users with the <strong>ROLE_RUN_ADMIN</strong> role see, edit and remove every pool. A
