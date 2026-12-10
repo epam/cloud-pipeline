@@ -42,7 +42,13 @@ public class NodePoolVO {
     @Deprecated
     private String instanceImage;
     private int count;
-    private Long scheduleId;
+
+    /**
+     * The schedule the pool is to follow, written together with the pool itself, and dropped where the request
+     * carries none.
+     */
+    private NodeScheduleVO schedule;
+
     private PoolFilter filter;
     private boolean autoscaled;
     private Integer minSize;

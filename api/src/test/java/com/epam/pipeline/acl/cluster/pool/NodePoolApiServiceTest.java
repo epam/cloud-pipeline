@@ -19,6 +19,7 @@ package com.epam.pipeline.acl.cluster.pool;
 import com.epam.pipeline.controller.vo.cluster.pool.CapacityReservationRequest;
 import com.epam.pipeline.controller.vo.cluster.pool.NodePoolFilterVO;
 import com.epam.pipeline.controller.vo.cluster.pool.NodePoolVO;
+import com.epam.pipeline.controller.vo.cluster.pool.NodeScheduleVO;
 import com.epam.pipeline.entity.AbstractSecuredEntity;
 import com.epam.pipeline.entity.cluster.capacityreservation.CapacityReservationType;
 import com.epam.pipeline.entity.cluster.pool.NodePool;
@@ -26,11 +27,14 @@ import com.epam.pipeline.manager.cluster.pool.NodePoolManager;
 import com.epam.pipeline.security.acl.AclPermission;
 import com.epam.pipeline.test.acl.AbstractAclTest;
 import com.epam.pipeline.test.creator.cluster.pool.NodePoolCreatorUtils;
+import com.epam.pipeline.test.creator.cluster.pool.NodeScheduleCreatorUtils;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.test.context.support.WithMockUser;
 
+import java.time.DayOfWeek;
+import java.util.Collections;
 import java.util.List;
 
 import static com.epam.pipeline.test.creator.CommonCreatorConstants.ID;
@@ -144,6 +148,10 @@ public class NodePoolApiServiceTest extends AbstractAclTest {
         assertThat(pools.get(0).getMask()).isEqualTo(READ_MASK);
     }
 
+    /**
+     * The update a schedule travels in, as the GUI sends it: a WRITE grant is the whole check for both, since the
+     * schedule has no permissions of its own to ask about.
+     */
     @Test
     @WithMockUser(username = SIMPLE_USER)
     public void shouldMaskAnUpdatedPoolWithTheGrantOfTheCaller() {
@@ -152,7 +160,21 @@ public class NodePoolApiServiceTest extends AbstractAclTest {
         mockAuthUser(SIMPLE_USER);
         doReturn(granted).when(mockNodePoolManager).update(anyLong(), any(NodePoolVO.class));
 
-        assertThat(nodePoolApiService.update(ID, new NodePoolVO()).getMask()).isEqualTo(WRITE_MASK);
+        assertThat(nodePoolApiService.update(ID, scheduledPoolVO()).getMask()).isEqualTo(WRITE_MASK);
+    }
+
+    /**
+     * A pool's schedule travels in the pool's own request, so WRITE on the pool is the whole check for it - and
+     * a caller without WRITE cannot update the pool at all, schedule or not.
+     */
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
+    public void shouldDenyAnUpdateToACallerWhoMayOnlyReadThePool() {
+        final NodePool granted = poolOwnedBy(ID, ANOTHER_SIMPLE_USER);
+        initAclEntity(granted, AclPermission.READ);
+        mockAuthUser(SIMPLE_USER);
+
+        assertThrows(AccessDeniedException.class, () -> nodePoolApiService.update(ID, scheduledPoolVO()));
     }
 
     @Test
@@ -181,6 +203,16 @@ public class NodePoolApiServiceTest extends AbstractAclTest {
         final NodePool pool = NodePoolCreatorUtils.getPoolWithoutSchedule(id);
         pool.setOwner(owner);
         return pool;
+    }
+
+    private static NodePoolVO scheduledPoolVO() {
+        final NodePoolVO vo = new NodePoolVO();
+        final NodeScheduleVO schedule = new NodeScheduleVO();
+        schedule.setScheduleEntries(Collections.singletonList(NodeScheduleCreatorUtils.createScheduleEntry(
+                DayOfWeek.MONDAY, NodeScheduleCreatorUtils.TEN_AM,
+                DayOfWeek.FRIDAY, NodeScheduleCreatorUtils.SIX_PM)));
+        vo.setSchedule(schedule);
+        return vo;
     }
 
     private static NodePoolVO reservationPoolVO(final CapacityReservationType type) {

@@ -20,10 +20,12 @@ import com.epam.pipeline.common.MessageHelper;
 import com.epam.pipeline.controller.vo.cluster.capacityreservation.CapacityBlockOfferingRequest;
 import com.epam.pipeline.controller.vo.cluster.pool.CapacityReservationRequest;
 import com.epam.pipeline.controller.vo.cluster.pool.NodePoolVO;
+import com.epam.pipeline.controller.vo.cluster.pool.NodeScheduleVO;
 import com.epam.pipeline.entity.cluster.InstanceOffer;
 import com.epam.pipeline.entity.cluster.PriceType;
 import com.epam.pipeline.entity.cluster.capacityreservation.CapacityBlockOffering;
 import com.epam.pipeline.entity.cluster.capacityreservation.CapacityReservationType;
+import com.epam.pipeline.entity.cluster.pool.NodePool;
 import com.epam.pipeline.entity.cluster.pool.NodePoolType;
 import com.epam.pipeline.entity.region.AwsRegion;
 import com.epam.pipeline.entity.region.CloudProvider;
@@ -67,6 +69,7 @@ import static org.mockito.Mockito.when;
 public class NodePoolValidatorTest {
 
     private static final Long REGION_ID = 1L;
+    private static final Long POOL_ID = 2L;
     private static final String INSTANCE_TYPE = "m5.large";
     private static final String FALLBACK_TYPE = "m5.xlarge";
     private static final String OUT_OF_FAMILY_TYPE = "c5.large";
@@ -92,9 +95,6 @@ public class NodePoolValidatorTest {
 
     @Mock
     private InstanceOfferManager instanceOfferManager;
-
-    @Mock
-    private NodeScheduleManager scheduleManager;
 
     @Mock
     private ToolManager toolManager;
@@ -144,7 +144,7 @@ public class NodePoolValidatorTest {
                     .capacityDurationHours(search.getCapacityDurationHours())
                     .build());
         });
-        validator = new NodePoolValidator(messageHelper, regionManager, instanceOfferManager, scheduleManager,
+        validator = new NodePoolValidator(messageHelper, regionManager, instanceOfferManager,
                 toolManager, cloudFacade, preferenceManager, reservationCloudFacade);
     }
 
@@ -315,6 +315,37 @@ public class NodePoolValidatorTest {
         vo.setInstanceType(OUT_OF_FAMILY_TYPE);
 
         assertThatThrownBy(() -> validator.validate(vo)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    public void shouldRejectAScheduleCarriedByAReservationRequest() {
+        final NodePoolVO vo = futureDatedVO(null);
+        vo.setSchedule(new NodeScheduleVO());
+
+        assertThatThrownBy(() -> validator.validate(vo)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    public void shouldRejectAScheduleCarriedByAnUpdateOfAReservationPool() {
+        final NodePoolVO vo = baseVO();
+        vo.setSchedule(new NodeScheduleVO());
+
+        assertThatThrownBy(() -> validator.validateReservationPoolUpdate(reservationPool(), vo))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    public void shouldAcceptAnUpdateOfAReservationPoolThatCarriesNoSchedule() {
+        validator.validateReservationPoolUpdate(reservationPool(), baseVO());
+    }
+
+    private static NodePool reservationPool() {
+        final NodePool pool = new NodePool();
+        pool.setId(POOL_ID);
+        pool.setCount(INSTANCE_COUNT);
+        pool.setPriceType(PriceType.ON_DEMAND);
+        pool.setCapacityReservation(true);
+        return pool;
     }
 
     private List<CapacitySpecification> singleFallback(final String instanceType) {
