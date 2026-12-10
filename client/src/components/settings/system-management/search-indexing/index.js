@@ -345,7 +345,7 @@ class SearchIndexing extends React.Component {
     if (!authenticatedUserInfo.loaded && authenticatedUserInfo.pending) {
       return null;
     }
-    if (!authenticatedUserInfo.value.admin) {
+    if (!authenticatedUserInfo.value || !authenticatedUserInfo.value.admin) {
       return (
         <Alert type="error" message="Access is denied" />
       );

@@ -892,6 +892,8 @@ public final class MessageConstants {
     // Search index status
     public static final String ERROR_SEARCH_INDEX_STORAGE_TYPE_NOT_SUPPORTED =
             "error.search.index.storage.type.not.supported";
+    public static final String ERROR_SEARCH_INDEX_STORAGE_NOT_REINDEXABLE =
+            "error.search.index.storage.not.reindexable";
 
     private MessageConstants() {
         // no-op

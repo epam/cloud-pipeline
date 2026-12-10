@@ -220,10 +220,12 @@
                 ]]>
             </value>
         </property>
-        <property name="deleteDroppedEntitiesQuery">
+        <property name="deleteStaleFailedEntitiesQuery">
             <value>
                 <![CDATA[
-                    DELETE FROM pipeline.search_index_failed_entity WHERE dropped AND last_failed < :BEFORE
+                    DELETE FROM pipeline.search_index_failed_entity
+                    WHERE (dropped AND last_failed < :BEFORE)
+                        OR (NOT dropped AND last_failed < :RETRIED_BEFORE)
                 ]]>
             </value>
         </property>

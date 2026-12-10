@@ -175,6 +175,18 @@ public class SearchIndexStatusManagerTest {
     }
 
     @Test
+    public void shouldNotRequestReindexOfStorageNoServiceIndexes() {
+        doReturn(Optional.of(storage(ID, DataStorageType.NFS, null, null))).when(dao).loadStorageStatus(ID);
+        assertThrows(IllegalArgumentException.class, () -> manager.requestReindex(ID));
+
+        doReturn(Optional.of(storage(ID, DataStorageType.S3, SearchIndexSyncStatus.EXCLUDED, null)))
+                .when(dao).loadStorageStatus(ID);
+        assertThrows(IllegalArgumentException.class, () -> manager.requestReindex(ID));
+
+        verify(dao, never()).requestReindex(ID);
+    }
+
+    @Test
     public void shouldRequestReindex() {
         doReturn(Optional.of(storage(ID, DataStorageType.S3, null, null))).when(dao).loadStorageStatus(ID);
 

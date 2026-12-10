@@ -160,6 +160,7 @@ public class NFSObserverEventSynchronizer extends NFSSynchronizer {
                 .collect(Collectors.toList()), getSyncType());
         storagePathMapping.values().removeIf(dataStorage -> dataStorage.getType() != DataStorageType.NFS
                 || excludedStorageIds.contains(dataStorage.getId()));
+        reindexRequestedStorages(storagePathMapping.values());
         final EventFilesCounter counter = new EventFilesCounter();
         loadEventsFilesGroupedByProducer(getListingCredentials(eventsStorage))
             .forEach((producer, fileList) -> processEventsFromFilesInChunks(storagePathMapping, eventsStorage,
@@ -305,6 +306,20 @@ public class NFSObserverEventSynchronizer extends NFSSynchronizer {
                             dataStorage.getName(), dataStorage.getId()));
         }
         return new DataStorageWithShareMount(dataStorage, fileShareMount);
+    }
+
+    /**
+     * Indexes in full the storages an admin or an owner asked to index: on a deployment where only the observer
+     * handles the NFS storages, no other synchronizer serves these requests.
+     */
+    private void reindexRequestedStorages(final Collection<AbstractDataStorage> storages) {
+        final Set<Long> requested = getIndexStatusRecorder().reindexRequested();
+        if (requested.isEmpty()) {
+            return;
+        }
+        storages.stream()
+                .filter(dataStorage -> requested.contains(dataStorage.getId()))
+                .forEach(dataStorage -> reindexStorage(loadStorageWithShareMount(dataStorage)));
     }
 
     private void reindexStorage(final DataStorageWithShareMount dataStorageWithShareMount) {

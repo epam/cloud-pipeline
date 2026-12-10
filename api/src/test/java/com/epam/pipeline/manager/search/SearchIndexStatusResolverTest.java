@@ -132,6 +132,19 @@ public class SearchIndexStatusResolverTest {
     }
 
     @Test
+    public void shouldNotResolveIndexingInterruptedByPodRestart() {
+        final SearchIndexService restarted = mainService.toBuilder().started(NOW.minusMinutes(5)).build();
+        final SearchIndexStorageStatus running = s3Status(SearchIndexSyncStatus.RUNNING, NOW.minusHours(1))
+                .toBuilder()
+                .lastStarted(NOW.minusMinutes(10))
+                .build();
+
+        assertThat(display(resolver(restarted), running)).isEqualTo(SearchIndexDisplayStatus.UP_TO_DATE);
+        assertThat(display(resolver(restarted), running.toBuilder().lastStarted(NOW.minusMinutes(1)).build()))
+                .isEqualTo(SearchIndexDisplayStatus.INDEXING);
+    }
+
+    @Test
     public void shouldResolveNoServiceAndServiceDown() {
         final SearchIndexStorageStatus nfs = SearchIndexStorageStatus.builder()
                 .storageType(DataStorageType.NFS)

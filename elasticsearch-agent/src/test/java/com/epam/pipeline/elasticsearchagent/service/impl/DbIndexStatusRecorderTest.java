@@ -51,9 +51,13 @@ class DbIndexStatusRecorderTest {
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 10, 12, 0, 0);
     private static final long DELAY = 30_000L;
     private static final long STORAGE_ID = 1L;
+    private static final long STALE_POD_MINUTES = 10L;
+    private static final long DROPPED_DAYS = 7L;
+    private static final long RETRIED_MINUTES = 60L;
 
     private final IndexStatusDao dao = mock(IndexStatusDao.class);
-    private final DbIndexStatusRecorder recorder = new DbIndexStatusRecorder(dao, SERVICE, POD, VERSION, 10, 7,
+    private final DbIndexStatusRecorder recorder = new DbIndexStatusRecorder(dao, SERVICE, POD, VERSION,
+            STALE_POD_MINUTES, DROPPED_DAYS, RETRIED_MINUTES,
             Clock.fixed(NOW.toInstant(ZoneOffset.UTC), ZoneOffset.UTC));
 
     @Test
@@ -77,8 +81,8 @@ class DbIndexStatusRecorderTest {
 
         verify(dao).upsertService(SERVICE, POD, VERSION, Collections.singletonList("S3_FILE"), DELAY,
                 NOW, NOW, NOW, null, "PIPELINE_RUN: loading events; S3_FILE: 1 of 2 storages");
-        verify(dao).deleteStalePods(SERVICE, POD, NOW.minusMinutes(10));
-        verify(dao).deleteDroppedEntities(NOW.minusDays(7));
+        verify(dao).deleteStalePods(SERVICE, POD, NOW.minusMinutes(STALE_POD_MINUTES));
+        verify(dao).deleteStaleFailedEntities(NOW.minusDays(DROPPED_DAYS), NOW.minusMinutes(RETRIED_MINUTES));
     }
 
     @Test
@@ -142,7 +146,8 @@ class DbIndexStatusRecorderTest {
 
     @Test
     void shouldReadVersionFromManifestWhenNotSet() {
-        final DbIndexStatusRecorder withoutVersion = new DbIndexStatusRecorder(dao, SERVICE, POD, "", 10, 7,
+        final DbIndexStatusRecorder withoutVersion = new DbIndexStatusRecorder(dao, SERVICE, POD, "",
+                STALE_POD_MINUTES, DROPPED_DAYS, RETRIED_MINUTES,
                 Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
 
         withoutVersion.register(Collections.emptyList(), DELAY);

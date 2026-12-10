@@ -19,11 +19,13 @@ package com.epam.pipeline.elasticsearchagent.dao;
 import com.epam.pipeline.elasticsearchagent.AbstractSpringApplicationTest;
 import com.epam.pipeline.elasticsearchagent.model.status.IndexSyncStatus;
 import com.epam.pipeline.elasticsearchagent.model.status.SyncTypeStatus;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
 import java.time.LocalDateTime;
@@ -37,7 +39,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-@Transactional
+/**
+ * Not transactional: the DAO writes outside of any caller's transaction, so each test cleans up after itself.
+ */
 class IndexStatusDaoTest extends AbstractSpringApplicationTest {
 
     private static final String SERVICE = "cp-search-srv";
@@ -54,6 +58,8 @@ class IndexStatusDaoTest extends AbstractSpringApplicationTest {
     private IndexStatusDao indexStatusDao;
     @Autowired
     private DataSource dataSource;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     private JdbcTemplate jdbcTemplate;
 
@@ -62,6 +68,28 @@ class IndexStatusDaoTest extends AbstractSpringApplicationTest {
         jdbcTemplate = new JdbcTemplate(dataSource);
         jdbcTemplate.update("INSERT INTO pipeline.datastorage (datastorage_id, datastorage_name, datastorage_type, "
                 + "path, created_date, owner) VALUES (?, 'storage', 'S3', 'storage', now(), 'owner')", STORAGE_ID);
+    }
+
+    @AfterEach
+    void tearDown() {
+        jdbcTemplate.update("DELETE FROM pipeline.search_index_service WHERE service_name = ?", SERVICE);
+        jdbcTemplate.update("DELETE FROM pipeline.search_index_type_status WHERE sync_type = 'PIPELINE_RUN'");
+        jdbcTemplate.update("DELETE FROM pipeline.search_index_failed_entity WHERE service_name = ?", SERVICE);
+        jdbcTemplate.update("DELETE FROM pipeline.datastorage WHERE datastorage_id = ?", STORAGE_ID);
+        jdbcTemplate.update("DELETE FROM pipeline.pipeline_event WHERE object_id = ?", STORAGE_ID);
+    }
+
+    @Test
+    void shouldWriteOutsideOfTheCallersTransaction() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
+            indexStatusDao.upsertService(SERVICE, POD, "0.16", Collections.emptyList(), DELAY,
+                    TIME, TIME, TIME, null, null);
+            // another connection sees the row before the caller's transaction ends, so the row is not locked
+            assertEquals(1, loadServicesFromAnotherConnection());
+            transaction.setRollbackOnly();
+        });
+
+        assertEquals(1, loadServices().size());
     }
 
     @Test
@@ -153,9 +181,12 @@ class IndexStatusDaoTest extends AbstractSpringApplicationTest {
         assertTrue((Boolean) dropped.get("dropped"));
 
         indexStatusDao.deleteFailedEntity("RUN", 2L);
-        indexStatusDao.deleteDroppedEntities(TIME.plusMinutes(1));
+        indexStatusDao.upsertFailedEntity("RUN", 3L, 1, TIME, TIME, false, "Broken pipe", SERVICE);
+        indexStatusDao.deleteStaleFailedEntities(TIME.plusMinutes(1), TIME);
+        assertEquals(2L, countFailedEntities());
+        indexStatusDao.deleteStaleFailedEntities(TIME.plusMinutes(1), TIME.plusSeconds(1));
         assertEquals(1L, countFailedEntities());
-        indexStatusDao.deleteDroppedEntities(TIME.plusMinutes(3));
+        indexStatusDao.deleteStaleFailedEntities(TIME.plusMinutes(3), TIME.plusSeconds(1));
         assertEquals(0L, countFailedEntities());
     }
 
@@ -175,6 +206,19 @@ class IndexStatusDaoTest extends AbstractSpringApplicationTest {
     private List<Map<String, Object>> loadServices() {
         return jdbcTemplate.queryForList("SELECT service_name, pod_name, scheduler_delay, activity, "
                 + "synchronizers::text AS synchronizers FROM pipeline.search_index_service ORDER BY pod_name");
+    }
+
+    private int loadServicesFromAnotherConnection() {
+        try (java.sql.Connection connection = dataSource.getConnection();
+             java.sql.PreparedStatement statement = connection.prepareStatement(
+                     "SELECT COUNT(*) FROM pipeline.search_index_service WHERE service_name = ?")) {
+            statement.setString(1, SERVICE);
+            try (java.sql.ResultSet result = statement.executeQuery()) {
+                return result.next() ? result.getInt(1) : 0;
+            }
+        } catch (java.sql.SQLException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private Map<String, Object> loadStorage() {

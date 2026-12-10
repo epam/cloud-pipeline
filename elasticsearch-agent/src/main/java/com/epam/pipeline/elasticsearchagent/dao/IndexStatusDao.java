@@ -20,6 +20,8 @@ import com.epam.pipeline.elasticsearchagent.model.status.IndexSyncStatus;
 import com.epam.pipeline.elasticsearchagent.model.status.SyncTypeStatus;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcDaoSupport;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -29,8 +31,10 @@ import java.util.Objects;
 
 /**
  * Writes the indexing status of this search service into the tables the API reads.
- * Every write is a single auto-committed statement, so it never holds a connection for long.
+ * Every write is a single auto-committed statement, outside of the caller's transaction: the indexing cycle runs
+ * in one transaction for days, and a status row it locked would block the heartbeat until the cycle ends.
  */
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
 public class IndexStatusDao extends NamedParameterJdbcDaoSupport {
 
     private String upsertServiceQuery;
@@ -44,7 +48,7 @@ public class IndexStatusDao extends NamedParameterJdbcDaoSupport {
     private String upsertTypeQuery;
     private String upsertFailedEntityQuery;
     private String deleteFailedEntityQuery;
-    private String deleteDroppedEntitiesQuery;
+    private String deleteStaleFailedEntitiesQuery;
 
     @SuppressWarnings("checkstyle:ParameterNumber")
     public void upsertService(final String serviceName, final String podName, final String version,
@@ -150,9 +154,15 @@ public class IndexStatusDao extends NamedParameterJdbcDaoSupport {
         getNamedParameterJdbcTemplate().update(deleteFailedEntityQuery, entity(objectType, objectId));
     }
 
-    public void deleteDroppedEntities(final LocalDateTime before) {
-        getNamedParameterJdbcTemplate().update(deleteDroppedEntitiesQuery,
-                new MapSqlParameterSource(Parameters.BEFORE.name(), utc(before)));
+    /**
+     * Deletes the dropped entities that failed before {@code droppedBefore}, and the retried ones that did not
+     * fail again since {@code retriedBefore}: a retried entity fails on every pass until it is indexed, and the
+     * failures counted in memory are lost on a restart, so such a row would stay forever.
+     */
+    public void deleteStaleFailedEntities(final LocalDateTime droppedBefore, final LocalDateTime retriedBefore) {
+        getNamedParameterJdbcTemplate().update(deleteStaleFailedEntitiesQuery, new MapSqlParameterSource()
+                .addValue(Parameters.BEFORE.name(), utc(droppedBefore))
+                .addValue(Parameters.RETRIED_BEFORE.name(), utc(retriedBefore)));
     }
 
     private static MapSqlParameterSource service(final String serviceName, final String podName) {
@@ -198,6 +208,7 @@ public class IndexStatusDao extends NamedParameterJdbcDaoSupport {
         CYCLE_FINISHED,
         ACTIVITY,
         BEFORE,
+        RETRIED_BEFORE,
         DATASTORAGE_ID,
         SYNC_TYPE,
         STATUS,
@@ -261,7 +272,7 @@ public class IndexStatusDao extends NamedParameterJdbcDaoSupport {
         this.deleteFailedEntityQuery = deleteFailedEntityQuery;
     }
 
-    public void setDeleteDroppedEntitiesQuery(final String deleteDroppedEntitiesQuery) {
-        this.deleteDroppedEntitiesQuery = deleteDroppedEntitiesQuery;
+    public void setDeleteStaleFailedEntitiesQuery(final String deleteStaleFailedEntitiesQuery) {
+        this.deleteStaleFailedEntitiesQuery = deleteStaleFailedEntitiesQuery;
     }
 }

@@ -110,7 +110,7 @@ public class SearchIndexStatusResolver {
                     ? SearchIndexDisplayStatus.NO_SERVICE
                     : SearchIndexDisplayStatus.SERVICE_DOWN;
         }
-        if (status.getStatus() == SearchIndexSyncStatus.RUNNING && isAlive(status.getServiceName())) {
+        if (status.getStatus() == SearchIndexSyncStatus.RUNNING && isIndexing(status)) {
             return SearchIndexDisplayStatus.INDEXING;
         }
         if (status.getStatus() == SearchIndexSyncStatus.FAILED) {
@@ -159,9 +159,17 @@ public class SearchIndexStatusResolver {
                 .build();
     }
 
-    private boolean isAlive(final String serviceName) {
+    /**
+     * Whether a running pod of the service that started indexing the storage is still the one indexing it.
+     * A pod that started after the storage's indexing did is a restarted one: the indexing was interrupted.
+     */
+    private boolean isIndexing(final SearchIndexStorageStatus status) {
         return services.stream()
-                .anyMatch(service -> service.isAlive() && Objects.equals(service.getServiceName(), serviceName));
+                .filter(SearchIndexService::isAlive)
+                .filter(service -> Objects.equals(service.getServiceName(), status.getServiceName()))
+                .anyMatch(service -> Objects.isNull(service.getStarted())
+                        || Objects.isNull(status.getLastStarted())
+                        || !service.getStarted().isAfter(status.getLastStarted()));
     }
 
     private static boolean handles(final SearchIndexService service, final String syncType) {

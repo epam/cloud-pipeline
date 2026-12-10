@@ -23,6 +23,7 @@ import SearchIndexStorages from '../../../../models/search/SearchIndexStorages';
 import DataStorageReindex from '../../../../models/dataStorage/DataStorageReindex';
 import {
   INDEX_STATUS_ORDER,
+  NOT_REINDEXABLE_STATUSES,
   displayDurationMs,
   displayRelativeTime,
   displayTime,
@@ -199,13 +200,19 @@ export default class StoragesTable extends React.Component {
       {
         key: 'actions',
         title: '',
-        render: (storage) => storage.reindexRequested ? (
-          <span className="cp-text-not-important">Requested</span>
-        ) : (
-          <Button size="small" onClick={() => this.requestReindex(storage)}>
-            Index first
-          </Button>
-        )
+        render: (storage) => {
+          if (storage.reindexRequested) {
+            return (<span className="cp-text-not-important">Requested</span>);
+          }
+          if (NOT_REINDEXABLE_STATUSES.includes(storage.displayStatus)) {
+            return null;
+          }
+          return (
+            <Button size="small" onClick={() => this.requestReindex(storage)}>
+              Index first
+            </Button>
+          );
+        }
       }
     ];
     return (

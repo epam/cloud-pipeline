@@ -73,6 +73,9 @@ export const INDEX_STATUSES = {
   }
 };
 
+/** No running search service would serve a request to index a storage with these statuses. */
+export const NOT_REINDEXABLE_STATUSES = ['EXCLUDED', 'NO_SERVICE', 'SERVICE_DOWN'];
+
 export const INDEX_STATUS_ORDER = [
   'FAILED',
   'SERVICE_DOWN',

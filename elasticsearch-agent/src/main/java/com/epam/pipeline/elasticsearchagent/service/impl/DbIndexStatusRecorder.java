@@ -59,6 +59,7 @@ public class DbIndexStatusRecorder implements IndexStatusRecorder {
     private final String version;
     private final long stalePodMinutes;
     private final long droppedEntityDays;
+    private final long retriedEntityMinutes;
     private final Clock clock;
     private final LocalDateTime started;
     private final Map<String, String> activities = Collections.synchronizedMap(new TreeMap<>());
@@ -74,14 +75,17 @@ public class DbIndexStatusRecorder implements IndexStatusRecorder {
                                  final @Value("${sync.status.pod.name:localhost}") String podName,
                                  final @Value("${sync.status.service.version:}") String version,
                                  final @Value("${sync.status.stale.pod.minutes:10}") long stalePodMinutes,
-                                 final @Value("${sync.status.dropped.entity.days:7}") long droppedEntityDays) {
+                                 final @Value("${sync.status.dropped.entity.days:7}") long droppedEntityDays,
+                                 final @Value("${sync.status.retried.entity.minutes:60}")
+                                     long retriedEntityMinutes) {
         this(indexStatusDao, serviceName, podName, version, stalePodMinutes, droppedEntityDays,
-                Clock.systemUTC());
+                retriedEntityMinutes, Clock.systemUTC());
     }
 
+    @SuppressWarnings("checkstyle:ParameterNumber")
     DbIndexStatusRecorder(final IndexStatusDao indexStatusDao, final String serviceName, final String podName,
                           final String version, final long stalePodMinutes, final long droppedEntityDays,
-                          final Clock clock) {
+                          final long retriedEntityMinutes, final Clock clock) {
         this.indexStatusDao = indexStatusDao;
         this.serviceName = serviceName;
         this.podName = podName;
@@ -90,6 +94,7 @@ public class DbIndexStatusRecorder implements IndexStatusRecorder {
                 : Optional.ofNullable(getClass().getPackage().getImplementationVersion()).orElse(null);
         this.stalePodMinutes = stalePodMinutes;
         this.droppedEntityDays = droppedEntityDays;
+        this.retriedEntityMinutes = retriedEntityMinutes;
         this.clock = clock;
         this.started = now();
     }
@@ -111,8 +116,8 @@ public class DbIndexStatusRecorder implements IndexStatusRecorder {
         writeService();
         safely("stale pods cleanup", () -> indexStatusDao.deleteStalePods(serviceName, podName,
                 now().minusMinutes(stalePodMinutes)));
-        safely("dropped entities cleanup", () -> indexStatusDao.deleteDroppedEntities(
-                now().minusDays(droppedEntityDays)));
+        safely("failed entities cleanup", () -> indexStatusDao.deleteStaleFailedEntities(
+                now().minusDays(droppedEntityDays), now().minusMinutes(retriedEntityMinutes)));
     }
 
     @Override

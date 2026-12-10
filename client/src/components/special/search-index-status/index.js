@@ -24,13 +24,13 @@ import DataStorageIndexStatus from '../../../models/dataStorage/DataStorageIndex
 import DataStorageReindex from '../../../models/dataStorage/DataStorageReindex';
 import roleModel from '../../../utils/roleModel';
 import {
+  NOT_REINDEXABLE_STATUSES,
   displayRelativeTime,
   displayTime,
   getIndexStatus
 } from './statuses';
 import styles from './search-index-status.css';
 
-const NOT_INDEXED = ['EXCLUDED', 'NO_SERVICE'];
 const REINDEX_REQUESTED_MESSAGE =
   'The storage will be indexed first in the next pass of the search service.';
 
@@ -109,6 +109,9 @@ class StorageIndexStatus extends React.Component {
   };
 
   requestReindex = async () => {
+    if (this.requesting) {
+      return;
+    }
     const storageId = this.getStorageId(this.props);
     this.requesting = true;
     const request = new DataStorageReindex(storageId);
@@ -127,7 +130,7 @@ class StorageIndexStatus extends React.Component {
 
   renderAction () {
     const {status} = this;
-    if (!this.canRequestReindex || NOT_INDEXED.includes(status.displayStatus)) {
+    if (!this.canRequestReindex || NOT_REINDEXABLE_STATUSES.includes(status.displayStatus)) {
       return null;
     }
     if (status.reindexRequested) {

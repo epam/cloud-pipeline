@@ -85,6 +85,15 @@ test('does not offer the update for a storage that no service indexes', async ()
   expect(screen.queryByText('Update search index')).toBeNull();
 });
 
+test('does not offer the update while the search service is down', async () => {
+  stubApi({'/datastorage/7/index/status': {storageId: 7, displayStatus: 'SERVICE_DOWN'}});
+
+  renderStatus({id: 7, mask: OWNER_MASK});
+
+  await screen.findByText('Search service down');
+  expect(screen.queryByText('Update search index')).toBeNull();
+});
+
 test('shows nothing and requests nothing when the search is disabled', async () => {
   const api = stubApi({'/datastorage/7/index/status': INDEXED});
 

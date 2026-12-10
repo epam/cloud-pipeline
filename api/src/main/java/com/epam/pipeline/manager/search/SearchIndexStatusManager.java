@@ -38,9 +38,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
@@ -55,6 +57,10 @@ public class SearchIndexStatusManager {
     static final int DEFAULT_PAGE_SIZE = 50;
     static final int MAX_PAGE_SIZE = 1000;
     private static final String OWNER = "OWNER";
+    /** No running search service would serve a reindex request of a storage with these statuses. */
+    private static final Set<SearchIndexDisplayStatus> NOT_REINDEXABLE = EnumSet.of(
+            SearchIndexDisplayStatus.EXCLUDED, SearchIndexDisplayStatus.NO_SERVICE,
+            SearchIndexDisplayStatus.SERVICE_DOWN);
 
     private final SearchIndexStatusDao searchIndexStatusDao;
     private final PreferenceManager preferenceManager;
@@ -114,7 +120,12 @@ public class SearchIndexStatusManager {
      */
     @Transactional(propagation = Propagation.REQUIRED)
     public SearchIndexStorageStatus requestReindex(final Long storageId) {
-        loadIndexableStorage(storageId);
+        final SearchIndexStorageStatus status = resolver(DateUtils.nowUTC()).resolve(loadIndexableStorage(storageId));
+        if (NOT_REINDEXABLE.contains(status.getDisplayStatus())) {
+            throw new IllegalArgumentException(messageHelper.getMessage(
+                    MessageConstants.ERROR_SEARCH_INDEX_STORAGE_NOT_REINDEXABLE,
+                    status.getStorageName(), status.getDisplayStatus()));
+        }
         searchIndexStatusDao.requestReindex(storageId);
         return loadStorageStatus(storageId);
     }

@@ -88,9 +88,15 @@ const STORAGES = {
       storageType: 'S3',
       displayStatus: 'UP_TO_DATE',
       reindexRequested: true
+    },
+    {
+      storageId: 9,
+      storageName: 'project-excluded',
+      storageType: 'S3',
+      displayStatus: 'EXCLUDED'
     }
   ],
-  totalCount: 2
+  totalCount: 3
 };
 
 function userInfo (admin) {
@@ -160,6 +166,8 @@ test('requests a storage to be indexed first', async () => {
   await screen.findByText('project-a');
 
   expect(screen.getByText('Requested')).toBeTruthy();
+  // one button only: project-b is requested already, and nothing indexes the excluded storage
+  expect(screen.getAllByText('Index first')).toHaveLength(1);
   await click(screen.getByText('Index first'));
 
   await waitFor(() => {
