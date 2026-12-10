@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2021 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -32,6 +32,13 @@ public interface ElasticsearchServiceClient {
     void deleteIndex(String indexName);
     boolean isIndexExists(String indexName);
     void createIndexAlias(String indexName, String indexAlias);
+
+    /**
+     * Sets {@code index.refresh_interval} of an index, e.g. {@code -1} to disable the refresh while it is built;
+     * {@code null} restores the default.
+     */
+    void updateRefreshInterval(String indexName, String refreshInterval);
+    void refreshIndex(String indexName);
     String getIndexNameByAlias(String alias);
     SearchResponse search(SearchRequest request);
     SearchResponse nextScrollPage(String scrollId, Scroll scroll);

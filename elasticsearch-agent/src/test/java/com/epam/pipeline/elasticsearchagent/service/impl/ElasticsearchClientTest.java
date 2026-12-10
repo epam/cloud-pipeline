@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2019 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -66,6 +66,7 @@ public class ElasticsearchClientTest extends AbstractSpringApplicationTest {
     private static Node node = null;
 
     private Client client;
+    private RestHighLevelClient highLevelClient;
     private static CreateIndexResponse createIndexResponse;
     private static String indexName;
 
@@ -116,7 +117,7 @@ public class ElasticsearchClientTest extends AbstractSpringApplicationTest {
         client = node.client();
         RestClientBuilder lowLevelClient = RestClient.builder(
                 new HttpHost("localhost", ELASTICSEARCH_DEFAULT_PORT, "http"));
-        RestHighLevelClient highLevelClient = new RestHighLevelClient(lowLevelClient);
+        highLevelClient = new RestHighLevelClient(lowLevelClient);
     }
 
     @AfterAll
@@ -141,6 +142,26 @@ public class ElasticsearchClientTest extends AbstractSpringApplicationTest {
                 .get();
         assertEquals(STATUS_RESPONSE, indexResponse.status().getStatus());
 
+    }
+
+    @Test
+    public void shouldDisableAndRestoreRefreshOfIndex() {
+        final ElasticsearchServiceClientImpl serviceClient = new ElasticsearchServiceClientImpl(highLevelClient);
+        final String newIndex = "refresh-" + indexName;
+        serviceClient.createIndex(newIndex, "{}");
+
+        serviceClient.updateRefreshInterval(newIndex, "-1");
+        assertEquals("-1", refreshInterval(newIndex));
+
+        serviceClient.updateRefreshInterval(newIndex, null);
+        serviceClient.refreshIndex(newIndex);
+        assertNull(refreshInterval(newIndex));
+        serviceClient.deleteIndex(newIndex);
+    }
+
+    private String refreshInterval(final String index) {
+        return client.admin().indices().prepareGetSettings(index).get()
+                .getSetting(index, "index.refresh_interval");
     }
 
     private static final class PluginConfigurableNode extends Node {

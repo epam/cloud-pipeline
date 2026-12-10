@@ -25,6 +25,7 @@ import com.epam.pipeline.elasticsearchagent.service.IndexStatusRecorder;
 import com.epam.pipeline.elasticsearchagent.service.ObjectStorageIndex;
 import com.epam.pipeline.elasticsearchagent.service.impl.converter.storage.StorageFileMapper;
 import com.epam.pipeline.elasticsearchagent.utils.ESConstants;
+import com.epam.pipeline.elasticsearchagent.utils.IndexRefresh;
 import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
 import com.epam.pipeline.elasticsearchagent.utils.StoragePass;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorage;
@@ -104,6 +105,9 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
     /** The storages indexed at once. */
     @Setter
     private int indexThreads = 1;
+    /** The bulk requests of a storage sent at once, while its listing goes on. */
+    @Setter
+    private int bulkConcurrentRequests = 1;
     private IndexStatusRecorder indexStatusRecorder = IndexStatusRecorder.NOOP;
 
     @Autowired(required = false)
@@ -184,6 +188,7 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
                     .orElse(Collections.emptySet()), dataStorage.getOwner());
             final String currentIndexName = elasticsearchServiceClient.getIndexNameByAlias(alias);
             elasticIndexService.createIndexIfNotExist(indexName, indexMappingFile);
+            IndexRefresh.disable(elasticsearchServiceClient, indexName);
             final Supplier<TemporaryCredentials> credentialsSupplier = () -> getTemporaryCredentials(dataStorage);
             final TemporaryCredentials credentials = credentialsSupplier.get();
             final IndexRequestContainer requestContainer = getRequestContainer(indexName, bulkInsertSize);
@@ -200,6 +205,7 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
                                 file, dataStorage, permissionsContainer, indexName, credentials.getRegion()))
                         .forEach(requestContainer::add);
             }
+            IndexRefresh.restore(elasticsearchServiceClient, indexName);
             elasticsearchServiceClient.createIndexAlias(indexName, alias);
             if (StringUtils.isNotBlank(currentIndexName)) {
                 elasticsearchServiceClient.deleteIndex(currentIndexName);
@@ -304,7 +310,7 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
 
     IndexRequestContainer getRequestContainer(final String indexName, final int bulkInsertSize) {
         return new IndexRequestContainer(requests -> elasticsearchServiceClient.sendRequests(indexName, requests),
-                bulkInsertSize);
+                bulkInsertSize, bulkConcurrentRequests);
     }
 
     private TemporaryCredentials getTemporaryCredentials(final AbstractDataStorage dataStorage) {

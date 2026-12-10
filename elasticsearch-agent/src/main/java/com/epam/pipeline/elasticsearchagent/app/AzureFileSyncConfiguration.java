@@ -64,13 +64,15 @@ public class AzureFileSyncConfiguration {
             final ElasticsearchServiceClient esClient,
             final ElasticIndexService indexService,
             final @Qualifier("azFileManager") ObjectStorageFileManager azFileManager,
-            final @Value("${sync.az-blob.index.threads:4}") int indexThreads) {
+            final @Value("${sync.az-blob.index.threads:4}") int indexThreads,
+            final @Value("${sync.file.bulk.concurrent.requests:2}") int bulkConcurrentRequests) {
         final ObjectStorageIndexImpl index = new ObjectStorageIndexImpl(apiClient, esClient, indexService,
                 azFileManager, indexPrefix + indexName,
                 indexSettingsPath, bulkInsertSize, DataStorageType.AZ, SearchDocumentType.AZ_BLOB_FILE,
                 false,
                 storageExcludeKey, storageExcludeValue);
         index.setIndexThreads(indexThreads);
+        index.setBulkConcurrentRequests(bulkConcurrentRequests);
         return index;
     }
 }

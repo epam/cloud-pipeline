@@ -52,6 +52,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -139,6 +140,11 @@ class ObjectStorageIndexStatusTest {
 
         verify(recorder).storageStarted(first.getId(), S3_FILE);
         verify(recorder).storageSucceeded(eq(first.getId()), eq(S3_FILE), any(), eq(DOCUMENTS));
+        final InOrder order = inOrder(elasticsearchClient);
+        order.verify(elasticsearchClient).updateRefreshInterval(anyString(), eq("-1"));
+        order.verify(elasticsearchClient).updateRefreshInterval(anyString(), isNull());
+        order.verify(elasticsearchClient).refreshIndex(anyString());
+        order.verify(elasticsearchClient).createIndexAlias(anyString(), anyString());
     }
 
     @Test

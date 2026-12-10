@@ -64,7 +64,8 @@ public class S3FileSyncConfiguration {
             final ElasticsearchServiceClient esClient,
             final ElasticIndexService indexService,
             final @Qualifier("s3FileManager") ObjectStorageFileManager s3FileManager,
-            final @Value("${sync.s3-file.index.threads:4}") int indexThreads) {
+            final @Value("${sync.s3-file.index.threads:4}") int indexThreads,
+            final @Value("${sync.file.bulk.concurrent.requests:2}") int bulkConcurrentRequests) {
         final ObjectStorageIndexImpl index = new ObjectStorageIndexImpl(apiClient, esClient, indexService,
                 s3FileManager, indexPrefix + indexName,
                 indexSettingsPath, bulkInsertSize, DataStorageType.S3, SearchDocumentType.S3_FILE,
@@ -74,6 +75,7 @@ public class S3FileSyncConfiguration {
             index.setEnableLogging(true);
         }
         index.setIndexThreads(indexThreads);
+        index.setBulkConcurrentRequests(bulkConcurrentRequests);
         return index;
     }
 

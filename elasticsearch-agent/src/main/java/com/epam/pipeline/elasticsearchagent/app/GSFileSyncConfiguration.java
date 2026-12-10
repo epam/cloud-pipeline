@@ -60,13 +60,15 @@ public class GSFileSyncConfiguration {
             final ElasticsearchServiceClient esClient,
             final ElasticIndexService indexService,
             final @Qualifier("gsFileManager") ObjectStorageFileManager gsFileManager,
-            final @Value("${sync.gs-file.index.threads:4}") int indexThreads) {
+            final @Value("${sync.gs-file.index.threads:4}") int indexThreads,
+            final @Value("${sync.file.bulk.concurrent.requests:2}") int bulkConcurrentRequests) {
         final ObjectStorageIndexImpl index = new ObjectStorageIndexImpl(apiClient, esClient, indexService,
                 gsFileManager, indexPrefix + indexName,
                 indexSettingsPath, bulkInsertSize, DataStorageType.GS, SearchDocumentType.GS_FILE,
                 false,
                 storageExcludeKey, storageExcludeValue);
         index.setIndexThreads(indexThreads);
+        index.setBulkConcurrentRequests(bulkConcurrentRequests);
         return index;
     }
 

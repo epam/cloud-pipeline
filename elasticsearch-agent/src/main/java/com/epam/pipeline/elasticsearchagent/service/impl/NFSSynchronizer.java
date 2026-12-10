@@ -22,6 +22,7 @@ import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
 import com.epam.pipeline.elasticsearchagent.service.ElasticsearchSynchronizer;
 import com.epam.pipeline.elasticsearchagent.service.IndexStatusRecorder;
 import com.epam.pipeline.elasticsearchagent.utils.ESConstants;
+import com.epam.pipeline.elasticsearchagent.utils.IndexRefresh;
 import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
 import com.epam.pipeline.elasticsearchagent.utils.StoragePass;
 import com.epam.pipeline.entity.datastorage.NFSDataStorage;
@@ -91,6 +92,8 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
     private IndexStatusRecorder indexStatusRecorder = IndexStatusRecorder.NOOP;
     /** The storages walked at once: the mounts are serialized, the walks are I/O-bound. */
     private int indexThreads = 1;
+    /** The bulk requests of a storage sent at once, while its walk goes on. */
+    private int bulkConcurrentRequests = 1;
 
     public NFSSynchronizer(@Value("${sync.nfs-file.index.mapping}") String indexSettingsPath,
                            @Value("${sync.nfs-file.root.mount.point}") String rootMountPoint,
@@ -139,6 +142,12 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
     @Autowired
     public void setIndexThreads(final @Value("${sync.nfs-file.index.threads:2}") int indexThreads) {
         this.indexThreads = indexThreads;
+    }
+
+    @Autowired
+    public void setBulkConcurrentRequests(
+            final @Value("${sync.file.bulk.concurrent.requests:2}") int bulkConcurrentRequests) {
+        this.bulkConcurrentRequests = bulkConcurrentRequests;
     }
 
     @Override
@@ -204,6 +213,7 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
 
             String currentIndexName = elasticsearchServiceClient.getIndexNameByAlias(alias);
             elasticIndexService.createIndexIfNotExist(indexName, indexSettingsPath);
+            IndexRefresh.disable(elasticsearchServiceClient, indexName);
             Path mountFolder = mountStorageToRootIfNecessary(dataStorage);
             if (mountFolder == null) {
                 log.warn("Unable to retrieve mount for [{}],  skipping...", dataStorage.getName());
@@ -215,6 +225,7 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
             final long documents = createDocuments(indexName, mountFolder, dataStorage, regionCode,
                     permissionsContainer);
 
+            IndexRefresh.restore(elasticsearchServiceClient, indexName);
             elasticsearchServiceClient.createIndexAlias(indexName, alias);
             if (StringUtils.hasText(currentIndexName)) {
                 elasticsearchServiceClient.deleteIndex(currentIndexName);
@@ -245,7 +256,8 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
                                  final PermissionsContainer permissionsContainer) {
         try (Stream<Path> files = Files.walk(mountFolder);
              IndexRequestContainer walker = new IndexRequestContainer(requests ->
-                     elasticsearchServiceClient.sendRequests(indexName, requests), bulkInsertSize)) {
+                     elasticsearchServiceClient.sendRequests(indexName, requests), bulkInsertSize,
+                     bulkConcurrentRequests)) {
             final LinkOption[] options = { LinkOption.NOFOLLOW_LINKS };
             files
                     .filter(file -> file.toFile().isFile() && Files.isRegularFile(file, options))
