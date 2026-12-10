@@ -27,8 +27,6 @@ import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.Optional;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -96,14 +94,14 @@ public class NodePoolSecuredEntityManagerTest {
 
     @Test
     public void shouldLoadByNameIdentifier() {
-        when(poolDao.loadAll()).thenReturn(Collections.singletonList(pool));
+        when(poolDao.findByName(NodePoolCreatorUtils.POOL_NAME)).thenReturn(Optional.of(pool));
 
         assertThat(nodePoolManager.loadByNameOrId(NodePoolCreatorUtils.POOL_NAME)).isEqualTo(pool);
     }
 
     @Test
     public void shouldFailToLoadByUnknownName() {
-        when(poolDao.loadAll()).thenReturn(Collections.singletonList(pool));
+        when(poolDao.findByName("no-such-pool")).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> nodePoolManager.loadByNameOrId("no-such-pool"))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -139,14 +137,5 @@ public class NodePoolSecuredEntityManagerTest {
     public void shouldExposeNodePoolAsRootLevelSecuredEntity() {
         assertThat(pool.getAclClass()).isEqualTo(AclClass.NODE_POOL);
         assertThat(pool.getParent()).isNull();
-    }
-
-    @Test
-    public void shouldMatchPoolByNameAmongSeveral() {
-        final NodePool other = NodePoolCreatorUtils.getPoolWithoutSchedule(2L);
-        other.setName("another-pool");
-        when(poolDao.loadAll()).thenReturn(Arrays.asList(other, pool));
-
-        assertThat(nodePoolManager.loadByNameOrId(NodePoolCreatorUtils.POOL_NAME)).isEqualTo(pool);
     }
 }

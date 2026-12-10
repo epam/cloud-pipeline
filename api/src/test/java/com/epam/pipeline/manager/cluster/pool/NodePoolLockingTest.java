@@ -87,6 +87,9 @@ public class NodePoolLockingTest extends AbstractManagerTest {
         executor = Executors.newFixedThreadPool(2);
         poolId = transaction.execute(status -> {
             final NodePool pool = NodePoolCreatorUtils.getPoolWithoutSchedule();
+            // committed for real, not rolled back with the test - a name distinct from every other
+            // such test class keeps a parallel run from colliding on the unique node_pool.name index.
+            pool.setName("node-pool-locking-test-pool");
             pool.setAutoscaled(false);
             pool.setCount(0);
             return poolDao.create(pool).getId();

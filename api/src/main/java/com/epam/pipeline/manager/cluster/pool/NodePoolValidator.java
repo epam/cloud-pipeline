@@ -20,6 +20,7 @@ import com.epam.pipeline.common.MessageHelper;
 import com.epam.pipeline.controller.vo.cluster.capacityreservation.CapacityBlockOfferingRequest;
 import com.epam.pipeline.controller.vo.cluster.pool.CapacityReservationRequest;
 import com.epam.pipeline.controller.vo.cluster.pool.NodePoolVO;
+import com.epam.pipeline.dao.cluster.pool.NodePoolDao;
 import com.epam.pipeline.entity.cluster.AMIConfiguration;
 import com.epam.pipeline.entity.cluster.InstanceImage;
 import com.epam.pipeline.entity.cluster.InstanceOffer;
@@ -91,6 +92,7 @@ public class NodePoolValidator {
     private final CloudFacade cloudFacade;
     private final PreferenceManager preferenceManager;
     private final CapacityReservationCloudFacade reservationCloudFacade;
+    private final NodePoolDao poolDao;
 
     /**
      * Validates a pool, including the reservation it asks for if any. For a {@code CAPACITY_BLOCK} reservation
@@ -122,6 +124,8 @@ public class NodePoolValidator {
         Assert.notNull(vo.getPoolType(),
                 messageHelper.getMessage(MessageConstants.ERROR_NODE_POOL_MISSING_POOL_TYPE));
 
+        validateName(vo);
+
         Assert.isTrue(vo.getCount() >= 0,
                 messageHelper.getMessage(MessageConstants.ERROR_NODE_POOL_INVALID_COUNT));
 
@@ -135,6 +139,24 @@ public class NodePoolValidator {
         }
         Optional.ofNullable(vo.getCapacityReservationRequest())
                 .ifPresent(request -> validateCapacityReservation(vo, request));
+    }
+
+    /**
+     * A blank or absent name is not checked here - {@link NodePoolManager} normalises it to {@code null} before
+     * this runs, and the unique index on {@code node_pool.name} lets any number of pools carry that. A pool may
+     * always keep its own name on an update: {@code vo.getId()} is {@code null} during a create and the pool's
+     * own id during an update, so the clash this looks for always excludes the pool being saved.
+     */
+    private void validateName(final NodePoolVO vo) {
+        final String name = vo.getName();
+        if (name == null) {
+            return;
+        }
+        final Optional<NodePool> clash = poolDao.findByName(name)
+                .filter(pool -> !Objects.equals(pool.getId(), vo.getId()));
+        Assert.isTrue(!clash.isPresent(), messageHelper.getMessage(
+                MessageConstants.ERROR_NODE_POOL_NAME_NOT_UNIQUE,
+                name, clash.map(NodePool::getId).orElse(null)));
     }
 
     @SuppressWarnings("deprecation")

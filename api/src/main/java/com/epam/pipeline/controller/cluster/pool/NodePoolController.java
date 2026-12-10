@@ -50,6 +50,8 @@ import java.util.List;
 @RequestMapping("/cluster/pool")
 @ResponseBody
 public class NodePoolController extends AbstractRestController {
+    private static final String ID = "id";
+
     private final NodePoolApiService apiService;
 
     @GetMapping
@@ -65,6 +67,13 @@ public class NodePoolController extends AbstractRestController {
     @ApiResponses(value = {@ApiResponse(description = API_STATUS_DESCRIPTION)})
     public Result<NodePool> load(final @PathVariable Long id) {
         return Result.success(apiService.load(id));
+    }
+
+    @GetMapping("/find")
+    @Operation(summary = "Returns a node pool, specified by id or name")
+    @ApiResponses(value = {@ApiResponse(description = API_STATUS_DESCRIPTION)})
+    public Result<NodePool> find(final @RequestParam(ID) String identifier) {
+        return Result.success(apiService.findByNameOrId(identifier));
     }
 
     @PostMapping

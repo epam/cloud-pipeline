@@ -59,6 +59,12 @@ public class NodePoolApiService {
         return nodeManager.load(poolId);
     }
 
+    @PostAuthorize(AclExpressions.NODE_POOL_RETURN_OBJECT_READ)
+    @AclMask
+    public NodePool findByNameOrId(final String identifier) {
+        return nodeManager.loadByNameOrId(identifier);
+    }
+
     @PreAuthorize(AclExpressions.NODE_POOL_CREATE)
     public NodePool create(final NodePoolVO vo) {
         return nodeManager.create(vo);

@@ -19,12 +19,12 @@ import json
 import sys
 from prettytable import prettytable
 
+from src.api.node_pool import NodePoolAPI
 from src.api.pipeline_run import PipelineRun
 from src.api.tool import Tool
 from src.model.pipeline_run_model import PriceType
 from src.model.pipeline_run_parameter_model import PipelineRunParameterModel
 from src.utilities.api_wait import wait_for_server_enabling_if_needed
-from src.utilities.capacity_block_processor import CapacityBlockProcessor
 from src.utilities.cluster_manager import ClusterManager
 from src.utilities.user_operations_manager import UserOperationsManager
 from src.utilities.user_token_operations import UserTokenOperations
@@ -38,6 +38,7 @@ GPU_WITHOUT_CUDA_WARN_MSG = 'WARN: A tool without a CUDA toolkit using a GPU-ena
 CPU_WITH_CUDA_WARN_MSG = 'WARN: A tool with a CUDA toolkit using a CPU-only node.'
 DOCKER_IMAGE_TAG_CHECK_WARN_MSG = 'WARN: Unable to check that docker image {} tag exists: {}'
 DEFAULT_IMAGE_TAG = 'latest'
+POOL_ID_PARAMETER = 'CP_CAP_POOL_ID'
 
 
 class PipelineRunOperations(object):
@@ -58,7 +59,8 @@ class PipelineRunOperations(object):
             status_notifications=False,
             status_notifications_status=None, status_notifications_recipient=None,
             status_notifications_subject=None, status_notifications_body=None,
-            run_as_user=None, output_format=None, fallback_instance_types=None):
+            run_as_user=None, output_format=None, fallback_instance_types=None,
+            pool=None, pool_id=None):
         if output_format and not yes:
             click.echo('Output in json format supported with -y (--yes) option only.', err=True)
             sys.exit(1)
@@ -101,6 +103,15 @@ class PipelineRunOperations(object):
             else:
                 instance_count = None
             instance_type = nodes_spec["name"]
+
+        # A pool bound run is matched against that pool's own nodes on instance type and region
+        # (ReassignHandler#requirementsMatch), so the pool's values have to win over any default -
+        # the tool's, the price estimate's or -nc's - not just over a value the user never gave at all.
+        # Resolving the pool here, after every source of a defaulted instance_type above and before
+        # every one still ahead, is what makes that true.
+        pool_model = cls._resolve_pool(pool, pool_id, print_service)
+        run_params_dict, instance_type, region_id = cls._apply_pool(
+            pool_model, run_params_dict, instance_type, region_id, print_service)
 
         if friendly_url:
             friendly_url = cls._build_pretty_url(friendly_url, print_service)
@@ -191,10 +202,6 @@ class PipelineRunOperations(object):
                         elif run_params_dict.get(parameter.name) is not None:
                             parameter.value = run_params_dict.get(parameter.name)
 
-                    run_params_dict, pod_assign_policy = cls._apply_capacity_block_config_if_required(instance_type,
-                                                                                                      run_params_dict,
-                                                                                                      print_service)
-
                     for user_parameter in run_params_dict.keys():
                         custom_parameter = True
                         for parameter in pipeline_run_parameters.parameters:
@@ -231,7 +238,6 @@ class PipelineRunOperations(object):
                                                                       status_notifications_subject=status_notifications_subject,
                                                                       status_notifications_body=status_notifications_body,
                                                                       run_as_user=run_as_user,
-                                                                      pod_assign_policy=pod_assign_policy,
                                                                       fallback_instance_types=fallback_instance_types)
                         pipeline_run_id = pipeline_run_model.identifier
                         if not quiet:
@@ -277,10 +283,6 @@ class PipelineRunOperations(object):
                 if not quiet:
                     cls._check_gpu_and_cuda_compatibility(instance_type, docker_image=docker_image)
 
-                run_params_dict, pod_assign_policy = cls._apply_capacity_block_config_if_required(instance_type,
-                                                                                                  run_params_dict,
-                                                                                                  print_service)
-
                 if not yes:
                     click.confirm('Are you sure you want to schedule a run?', abort=True)
 
@@ -302,7 +304,6 @@ class PipelineRunOperations(object):
                                                              status_notifications_subject=status_notifications_subject,
                                                              status_notifications_body=status_notifications_body,
                                                              run_as_user=run_as_user,
-                                                             pod_assign_policy=pod_assign_policy,
                                                              fallback_instance_types=fallback_instance_types)
                 pipeline_run_id = pipeline_run_model.identifier
                 if not quiet:
@@ -546,7 +547,46 @@ class PipelineRunOperations(object):
             click.echo(CPU_WITH_CUDA_WARN_MSG)
 
     @classmethod
-    def _apply_capacity_block_config_if_required(cls, instance_type, run_params_dict, print_service):
-        capacity_block_processor = CapacityBlockProcessor(instance_type, print_service)
-        capacity_block_processor.verify(run_params_dict)
-        return capacity_block_processor.apply_config(run_params_dict)
+    def _resolve_pool(cls, pool, pool_id, print_service):
+        """Loads the pool named by --pool or --pool-id, or returns None when neither was given.
+
+        The server resolves an all-digit identifier as an id first, so --pool has to check the name
+        of what came back itself - otherwise --pool 123 would silently return the pool whose *id*,
+        not name, is 123.
+        """
+        if pool and pool_id:
+            print_service.error('--pool and --pool-id are mutually exclusive.', err=True)
+            sys.exit(1)
+        if not pool and not pool_id:
+            return None
+        identifier = pool if pool else pool_id
+        try:
+            resolved = NodePoolAPI.find(identifier)
+        except RuntimeError as e:
+            print_service.error(str(e), err=True)
+            sys.exit(1)
+        if pool and resolved.name != pool:
+            print_service.error('Node pool "{}" was not found.'.format(pool), err=True)
+            sys.exit(1)
+        return resolved
+
+    @classmethod
+    def _apply_pool(cls, pool_model, run_params_dict, instance_type, region_id, print_service):
+        """The pool decides the instance type and the region: a run bound to a pool with CP_CAP_POOL_ID
+        is only ever matched against that pool's own nodes (ReassignHandler#requirementsMatch), so a
+        value that differs from the pool's own can never be placed and must be rejected here instead.
+        """
+        if not pool_model:
+            return run_params_dict, instance_type, region_id
+        if instance_type and instance_type.lower() != pool_model.instance_type.lower():
+            print_service.error(
+                'Instance type "{}" does not match node pool "{}" instance type "{}".'.format(
+                    instance_type, pool_model.name, pool_model.instance_type), err=True)
+            sys.exit(1)
+        if region_id and pool_model.region_id and region_id != pool_model.region_id:
+            print_service.error(
+                'Region {} does not match node pool "{}" region {}.'.format(
+                    region_id, pool_model.name, pool_model.region_id), err=True)
+            sys.exit(1)
+        run_params_dict[POOL_ID_PARAMETER] = str(pool_model.id)
+        return run_params_dict, pool_model.instance_type, pool_model.region_id

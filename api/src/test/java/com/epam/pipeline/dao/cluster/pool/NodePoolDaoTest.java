@@ -27,6 +27,7 @@ import com.epam.pipeline.test.jdbc.AbstractJdbcTest;
 import org.apache.commons.collections4.MapUtils;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.DayOfWeek;
@@ -35,6 +36,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
+import static com.epam.pipeline.util.CustomAssertions.assertThrows;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @Transactional
@@ -111,8 +113,8 @@ public class NodePoolDaoTest extends AbstractJdbcTest {
 
     @Test
     public void shouldLoadAllPools() {
-        final NodePool first = createPoolWithSchedule();
-        final NodePool second = createPoolWithSchedule();
+        final NodePool first = createPoolWithSchedule("first-pool");
+        final NodePool second = createPoolWithSchedule("second-pool");
         final List<NodePool> pools = poolDao.loadAll();
         assertThat(pools).containsExactlyInAnyOrder(first, second);
     }
@@ -303,6 +305,28 @@ public class NodePoolDaoTest extends AbstractJdbcTest {
                 .isEqualTo(NEW_VALUE);
     }
 
+    @Test
+    public void shouldFindPoolByName() {
+        final NodePool created = poolDao.create(NodePoolCreatorUtils.getPoolWithoutSchedule());
+
+        assertThat(poolDao.findByName(created.getName())).contains(created);
+    }
+
+    @Test
+    public void shouldNotFindAPoolByAnUnknownName() {
+        poolDao.create(NodePoolCreatorUtils.getPoolWithoutSchedule());
+
+        assertThat(poolDao.findByName("no-such-pool")).isEmpty();
+    }
+
+    @Test
+    public void shouldRejectASecondPoolWithTheSameName() {
+        poolDao.create(NodePoolCreatorUtils.getPoolWithoutSchedule());
+
+        assertThrows(DataIntegrityViolationException.class,
+                () -> poolDao.create(NodePoolCreatorUtils.getPoolWithoutSchedule()));
+    }
+
     private static AMIConfiguration amiConfiguration() {
         final AMIConfiguration configuration = new AMIConfiguration();
         configuration.setAmi("ami-0123456789abcdef0");
@@ -324,6 +348,14 @@ public class NodePoolDaoTest extends AbstractJdbcTest {
     }
 
     private NodePool createPoolWithSchedule() {
+        return createPoolWithSchedule(NodePoolCreatorUtils.POOL_NAME);
+    }
+
+    /**
+     * A distinct name per call is only needed where a test keeps more than one created pool around at
+     * once - the unique constraint on {@code node_pool.name} would otherwise collide them.
+     */
+    private NodePool createPoolWithSchedule(final String name) {
         final NodeSchedule schedule = NodeScheduleCreatorUtils.getWorkDaySchedule();
         schedule.getScheduleEntries()
                 .add(NodeScheduleCreatorUtils.createScheduleEntry(
@@ -331,6 +363,7 @@ public class NodePoolDaoTest extends AbstractJdbcTest {
                         DayOfWeek.SUNDAY, NodeScheduleCreatorUtils.SIX_PM));
         final NodeSchedule dbSchedule = scheduleDao.create(schedule);
         final NodePool pool = NodePoolCreatorUtils.getPoolWithoutSchedule();
+        pool.setName(name);
         pool.setSchedule(dbSchedule);
         return poolDao.create(pool);
     }

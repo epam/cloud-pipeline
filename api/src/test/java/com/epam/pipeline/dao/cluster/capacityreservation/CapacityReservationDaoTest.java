@@ -33,6 +33,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -41,6 +42,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 public class CapacityReservationDaoTest extends AbstractJdbcTest {
 
     private static final String ANOTHER_OWNER = "another-user";
+    private static final AtomicInteger POOL_NAME_SUFFIX = new AtomicInteger();
 
     @Autowired
     private CapacityReservationDao reservationDao;
@@ -294,7 +296,13 @@ public class CapacityReservationDaoTest extends AbstractJdbcTest {
         assertThat(actual.get()).isEqualTo(expected);
     }
 
+    /**
+     * Several tests here keep more than one pool alive at once - a distinct name per call keeps them
+     * from colliding on the unique constraint over {@code node_pool.name}.
+     */
     private NodePool createPool() {
-        return poolDao.create(NodePoolCreatorUtils.getPoolWithoutSchedule());
+        final NodePool pool = NodePoolCreatorUtils.getPoolWithoutSchedule();
+        pool.setName(pool.getName() + "-" + POOL_NAME_SUFFIX.incrementAndGet());
+        return poolDao.create(pool);
     }
 }
