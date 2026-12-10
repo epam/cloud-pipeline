@@ -1292,7 +1292,7 @@ In the current version, the search services record their status in the platform 
 - the objects that failed to be indexed, and the ones dropped after too many attempts
 
 Administrators see it in the new **Settings** → **System management** → **SEARCH INDEXING** section. It warns about a type that two running services index, or that a service which is down indexes. The section also lists the storages by their index status, and an administrator can ask for a storage to be indexed first.  
-The attributes panel of a storage shows, below the storage size, when its files were last indexed for the search. Its owner can ask for the storage to be indexed first.  
+The storage size in the attributes panel of a storage now also shows when its files were last indexed for the search. The **Re-index** link of the storage size works as before, and also asks the search service that indexes the storage to index it next, right after the storage it indexes now, for any storage type.  
 A deployment that runs several search services shall give each one its own name with `CP_SEARCH_SERVICE_NAME`. The NFS-only deployment template sets `cp-search-srv-nfs-only`. The default database pool of the search service is raised from 2 to 4 connections (`CP_SEARCH_DB_POOL_SIZE`).  
 For details see [12.17. Search indexing](../../manual/12_Manage_Settings/12.17._Search_indexing.md).
 
