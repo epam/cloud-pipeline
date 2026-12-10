@@ -1306,10 +1306,10 @@ The search service indexed all its types one after another, in one cycle: on a d
 
 In the current version:
 
-- the object types (runs, tools, pipelines, ..., the NFS file events) run in a cycle of their own, every `CP_SEARCH_SYNC_TIMEOUT` (30 seconds by default), and each file type (S3, Azure, GCS files, the NFS full scan) runs on a loop of its own, every `CP_SEARCH_FILE_SYNC_TIMEOUT` (by default, the same as `CP_SEARCH_SYNC_TIMEOUT`)
+- the object types (runs, tools, pipelines, ..., the NFS file events) run in a cycle of their own, every `CP_SEARCH_SYNC_TIMEOUT` (30 seconds by default), and each file type (S3, Azure, GCS files, the NFS full scan) runs on a loop of its own, every `CP_SEARCH_FILE_SYNC_TIMEOUT` (by default, `CP_SEARCH_SYNC_TIMEOUT` if it is set, otherwise 5 minutes). A pass skips the storages indexed successfully within the last hour, unless asked to be indexed first (`CP_SEARCH_FILE_MIN_REINDEX_MINUTES`)
 - a file type indexes several storages at once: 4 for S3, Azure and GCS, 2 for NFS by default (`CP_SEARCH_S3_FILE_INDEX_THREADS`, `CP_SEARCH_AZ_BLOB_INDEX_THREADS`, `CP_SEARCH_GS_FILE_INDEX_THREADS`, `CP_SEARCH_NFS_FILE_INDEX_THREADS`). The storages asked to be indexed first go first, then the ones never indexed, then the ones with the oldest index
 - a new storage index is built with its refresh disabled, and its bulks are sent 2 at a time while the listing goes on (`CP_SEARCH_FILE_BULK_CONCURRENT_REQUESTS`)
-- the S3 and Azure listings refresh the temporary credentials of a large storage before they expire, and a listing page or a bulk that fails for a transient reason is tried again before the storage fails
+- the S3 and Azure listings refresh the temporary credentials of a large storage before they expire. An S3 or Azure listing page that fails for a transient reason, and the documents of a bulk that Elasticsearch rejects as overloaded, are tried again before the storage fails
 - the default database pool of the search service is raised from 4 to 8 connections (`CP_SEARCH_DB_POOL_SIZE`), and its Elasticsearch client may open 50 connections (`CP_SEARCH_ELK_MAX_CONNECTIONS`)
 
 For details see [Indexing schedules](../../manual/12_Manage_Settings/12.17._Search_indexing.md#indexing-schedules).
