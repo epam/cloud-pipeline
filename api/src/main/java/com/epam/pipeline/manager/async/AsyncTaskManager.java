@@ -208,7 +208,7 @@ public class AsyncTaskManager {
         Assert.isTrue(target.isReportable(), messageHelper.getMessage(
                 MessageConstants.ERROR_ASYNC_TASK_STATUS_NOT_REPORTABLE, target));
         assertPayloadForStatus(target, result, errorMessage);
-        final AsyncTaskEntity entity = find(id);
+        final AsyncTaskEntity entity = lock(id);
         assertPayloadMatches(entity.getType(), result == null ? null : result.getType());
         final AsyncTaskStatus current = entity.getStatus();
         if (current == target) {
@@ -275,6 +275,12 @@ public class AsyncTaskManager {
     private AsyncTaskEntity find(final String id) {
         Assert.hasText(id, messageHelper.getMessage(MessageConstants.ERROR_ASYNC_TASK_ID_REQUIRED));
         return repository.findById(id).orElseThrow(() -> new IllegalArgumentException(
+                messageHelper.getMessage(MessageConstants.ERROR_ASYNC_TASK_NOT_FOUND, id)));
+    }
+
+    private AsyncTaskEntity lock(final String id) {
+        Assert.hasText(id, messageHelper.getMessage(MessageConstants.ERROR_ASYNC_TASK_ID_REQUIRED));
+        return repository.lock(id).orElseThrow(() -> new IllegalArgumentException(
                 messageHelper.getMessage(MessageConstants.ERROR_ASYNC_TASK_NOT_FOUND, id)));
     }
 

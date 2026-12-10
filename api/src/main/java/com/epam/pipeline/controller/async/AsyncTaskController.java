@@ -95,7 +95,9 @@ public class AsyncTaskController extends AbstractRestController {
     @Operation(
             summary = "Cancels an asynchronous task.",
             description = "Cancels an asynchronous task. A task nobody has taken is cancelled at once, "
-                    + "a running one is asked to stop and confirms the cancellation itself. Own tasks "
+                    + "a running one is asked to stop and confirms the cancellation itself. A running "
+                    + "task that finishes before it notices the request keeps its own result, so it "
+                    + "may still end as SUCCESS or FAILED rather than CANCELLED. Own tasks "
                     + "may be cancelled by their owner; an administrator or a storage administrator "
                     + "may cancel the task of any user.")
     @ApiResponses(value = {@ApiResponse(description = API_STATUS_DESCRIPTION)})

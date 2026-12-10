@@ -91,7 +91,7 @@ public class AsyncTaskRepositoryTest extends AbstractJpaTest {
      */
     @BeforeEach
     public void emptyTheQueue() {
-        repository.deleteAll();
+        repository.deleteAllInBatch();
     }
 
     @Test

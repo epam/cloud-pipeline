@@ -40,6 +40,8 @@ public interface AsyncTaskRepository extends JpaRepository<AsyncTaskEntity, Stri
             + "ORDER BY created "
             + "LIMIT 1 FOR UPDATE SKIP LOCKED";
 
+    String LOCK = "SELECT * FROM pipeline.async_task WHERE id = :id FOR UPDATE";
+
     String MOVE_STATUS = "UPDATE pipeline.async_task SET "
             + "status = :target, "
             + "status_changed = :changedAt, "
@@ -64,6 +66,15 @@ public interface AsyncTaskRepository extends JpaRepository<AsyncTaskEntity, Stri
      */
     @Query(value = LOCK_NEXT_PENDING, nativeQuery = true)
     Optional<String> lockNextPending(@Param("types") Collection<String> types);
+
+    /**
+     * Reads the task and holds its row lock until the transaction ends. Whoever changes its status
+     * meanwhile waits, and is then judged against what this transaction left.
+     *
+     * @return the locked task, empty when there is no such task
+     */
+    @Query(value = LOCK, nativeQuery = true)
+    Optional<AsyncTaskEntity> lock(@Param("id") String id);
 
     /**
      * Moves the task to {@code target} only while it is still in {@code expected}.

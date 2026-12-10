@@ -425,6 +425,33 @@ public class AsyncTaskManagerTest {
     }
 
     @Test
+    public void shouldAcceptSuccessOfATaskThatWasAskedToStop() {
+        // An executor learns of a cancellation by polling, so it may have finished by then. What it
+        // did is then the truth about the task, and a refusal would leave a finished task active
+        // until the cleaner gives it up.
+        mockTask(AsyncTaskStatus.CANCEL_REQUESTED);
+        Mockito.when(repository.moveStatus(Mockito.eq(ID), Mockito.eq(AsyncTaskStatus.CANCEL_REQUESTED.name()),
+                Mockito.eq(AsyncTaskStatus.SUCCESS.name()), Mockito.anyString(), Mockito.isNull(),
+                Mockito.any())).thenReturn(1);
+
+        manager.updateStatus(ID, AsyncTaskStatus.SUCCESS, result(), null);
+
+        Mockito.verify(repository).moveStatus(Mockito.eq(ID), Mockito.eq(AsyncTaskStatus.CANCEL_REQUESTED.name()),
+                Mockito.eq(AsyncTaskStatus.SUCCESS.name()), Mockito.anyString(), Mockito.isNull(), Mockito.any());
+    }
+
+    @Test
+    public void shouldRefuseSuccessOfATaskThatIsStopping() {
+        // STOPPING is the executor's own word that it gave the work up, so no result follows it.
+        mockTask(AsyncTaskStatus.STOPPING);
+
+        assertThrows(() -> manager.updateStatus(ID, AsyncTaskStatus.SUCCESS, result(), null));
+        Mockito.verify(repository, Mockito.never())
+                .moveStatus(Mockito.anyString(), Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any(),
+                        Mockito.any());
+    }
+
+    @Test
     public void shouldAcceptRepeatedReportOfTheSameStatus() {
         mockTask(AsyncTaskStatus.SUCCESS);
 
@@ -532,6 +559,7 @@ public class AsyncTaskManagerTest {
 
     private void mockTask(final AsyncTaskStatus status) {
         Mockito.when(repository.findById(ID)).thenReturn(Optional.of(task(status)));
+        Mockito.when(repository.lock(ID)).thenReturn(Optional.of(task(status)));
     }
 
     private AsyncTaskEntity task(final AsyncTaskStatus status) {
