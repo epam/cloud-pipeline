@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  ~ Copyright 2026 EPAM Systems, Inc. (https://www.epam.com/)
+  ~
+  ~ Licensed under the Apache License, Version 2.0 (the "License");
+  ~ you may not use this file except in compliance with the License.
+  ~ You may obtain a copy of the License at
+  ~
+  ~     http://www.apache.org/licenses/LICENSE-2.0
+  ~
+  ~ Unless required by applicable law or agreed to in writing, software
+  ~ distributed under the License is distributed on an "AS IS" BASIS,
+  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  ~ See the License for the specific language governing permissions and
+  ~ limitations under the License.
+  -->
+
+<beans xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xmlns="http://www.springframework.org/schema/beans"
+       xsi:schemaLocation="http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans.xsd">
+    <bean class="com.epam.pipeline.dao.search.SearchIndexStatusDao" id="searchIndexStatusDao" autowire="byName">
+        <property name="loadServicesQuery">
+            <value>
+                <![CDATA[
+                    SELECT
+                        service_name,
+                        pod_name,
+                        version,
+                        synchronizers,
+                        scheduler_delay,
+                        started,
+                        heartbeat,
+                        cycle_started,
+                        cycle_finished,
+                        activity
+                    FROM pipeline.search_index_service
+                    ORDER BY service_name, pod_name
+                ]]>
+            </value>
+        </property>
+        <property name="loadTypeStatusesQuery">
+            <value>
+                <![CDATA[
+                    SELECT
+                        sync_type,
+                        status,
+                        service_name,
+                        last_started,
+                        last_finished,
+                        last_success,
+                        duration_ms,
+                        documents,
+                        failed,
+                        events_loaded,
+                        last_error
+                    FROM pipeline.search_index_type_status
+                    ORDER BY sync_type
+                ]]>
+            </value>
+        </property>
+        <property name="loadStorageStatusesQuery">
+            <value>
+                <![CDATA[
+                    SELECT
+                        d.datastorage_id,
+                        d.datastorage_name,
+                        d.datastorage_type,
+                        s.sync_type,
+                        s.status,
+                        s.service_name,
+                        s.last_started,
+                        s.last_finished,
+                        s.last_success,
+                        s.duration_ms,
+                        s.documents,
+                        s.last_error,
+                        s.consecutive_failures,
+                        s.last_update,
+                        s.reindex_requested
+                    FROM pipeline.datastorage d
+                    LEFT JOIN pipeline.search_index_storage_status s ON s.datastorage_id = d.datastorage_id
+                    ORDER BY d.datastorage_id
+                ]]>
+            </value>
+        </property>
+        <property name="loadStorageStatusQuery">
+            <value>
+                <![CDATA[
+                    SELECT
+                        d.datastorage_id,
+                        d.datastorage_name,
+                        d.datastorage_type,
+                        s.sync_type,
+                        s.status,
+                        s.service_name,
+                        s.last_started,
+                        s.last_finished,
+                        s.last_success,
+                        s.duration_ms,
+                        s.documents,
+                        s.last_error,
+                        s.consecutive_failures,
+                        s.last_update,
+                        s.reindex_requested
+                    FROM pipeline.datastorage d
+                    LEFT JOIN pipeline.search_index_storage_status s ON s.datastorage_id = d.datastorage_id
+                    WHERE d.datastorage_id = :DATASTORAGE_ID
+                ]]>
+            </value>
+        </property>
+        <property name="loadFailedEntitiesQuery">
+            <value>
+                <![CDATA[
+                    SELECT
+                        object_type,
+                        object_id,
+                        attempts,
+                        first_failed,
+                        last_failed,
+                        dropped,
+                        last_error,
+                        service_name
+                    FROM pipeline.search_index_failed_entity
+                    ORDER BY last_failed DESC NULLS LAST, object_type, object_id
+                    LIMIT :LIMIT
+                ]]>
+            </value>
+        </property>
+        <property name="countFailedEntitiesQuery">
+            <value>
+                <![CDATA[
+                    SELECT COUNT(*) FROM pipeline.search_index_failed_entity
+                ]]>
+            </value>
+        </property>
+        <property name="requestReindexQuery">
+            <value>
+                <![CDATA[
+                    INSERT INTO pipeline.search_index_storage_status (datastorage_id, reindex_requested)
+                    VALUES (:DATASTORAGE_ID, TRUE)
+                    ON CONFLICT (datastorage_id) DO UPDATE SET reindex_requested = TRUE
+                ]]>
+            </value>
+        </property>
+    </bean>
+</beans>
