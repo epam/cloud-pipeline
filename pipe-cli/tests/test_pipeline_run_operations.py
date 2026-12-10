@@ -13,7 +13,7 @@
 # limitations under the License.
 
 import pytest
-from mock import patch, ANY
+from mock import patch, ANY, MagicMock
 
 from src.utilities.pipeline_run_operations import PipelineRunOperations
 from src.utilities.printing.print_service import create_print_service
@@ -22,6 +22,11 @@ TOOL_ID = 1
 IMAGE = 'library/ubuntu'
 TAGS = ['latest', '18.04']
 DEFAULT_VERSION = '20.04'
+POOL_ID = 5
+POOL_NAME = 'reserved-pool'
+POOL_INSTANCE_TYPE = 'm5.large'
+POOL_REGION_ID = 1
+OTHER_REGION_ID = 2
 
 
 class _Stop(Exception):
@@ -226,3 +231,132 @@ class TestDefaultVersionOfImageWithoutTag:
             DEFAULT_VERSION: _VersionScan(False)
         })
         assert PipelineRunOperations._is_cuda_available_for_tool(IMAGE) is True
+
+
+def _pool_model(pool_id=POOL_ID, name=POOL_NAME, instance_type=POOL_INSTANCE_TYPE, region_id=POOL_REGION_ID):
+    model = MagicMock()
+    model.id = pool_id
+    model.name = name
+    model.instance_type = instance_type
+    model.region_id = region_id
+    return model
+
+
+@patch('src.utilities.pipeline_run_operations.NodePoolAPI')
+class TestResolvePool:
+
+    def test_neither_option_given_skips_the_lookup(self, pool_api_mock):
+        assert PipelineRunOperations._resolve_pool(None, None, create_print_service(None)) is None
+        pool_api_mock.find.assert_not_called()
+
+    def test_both_options_given_exits_without_a_lookup(self, pool_api_mock, capsys):
+        with pytest.raises(SystemExit) as exc_info:
+            PipelineRunOperations._resolve_pool(POOL_NAME, POOL_ID, create_print_service(None))
+        assert exc_info.value.code == 1
+        pool_api_mock.find.assert_not_called()
+        _, err = capsys.readouterr()
+        assert '--pool and --pool-id are mutually exclusive' in err
+
+    def test_pool_id_resolves_by_id(self, pool_api_mock):
+        pool_api_mock.find.return_value = _pool_model()
+        resolved = PipelineRunOperations._resolve_pool(None, POOL_ID, create_print_service(None))
+        pool_api_mock.find.assert_called_once_with(POOL_ID)
+        assert resolved.id == POOL_ID
+
+    def test_pool_name_resolves_when_the_server_agrees_on_the_name(self, pool_api_mock):
+        pool_api_mock.find.return_value = _pool_model()
+        resolved = PipelineRunOperations._resolve_pool(POOL_NAME, None, create_print_service(None))
+        pool_api_mock.find.assert_called_once_with(POOL_NAME)
+        assert resolved.name == POOL_NAME
+
+    def test_pool_name_the_server_resolved_as_a_different_pools_id_is_rejected(self, pool_api_mock, capsys):
+        # An all-digit --pool value is resolved as an id by the server, so it can come back as the
+        # pool whose *id*, not name, matches - the CLI has to catch that itself.
+        pool_api_mock.find.return_value = _pool_model(name='some-other-pool')
+        with pytest.raises(SystemExit) as exc_info:
+            PipelineRunOperations._resolve_pool('123', None, create_print_service(None))
+        assert exc_info.value.code == 1
+        _, err = capsys.readouterr()
+        assert '"123"' in err
+
+    def test_a_lookup_failure_exits_with_the_servers_message(self, pool_api_mock, capsys):
+        pool_api_mock.find.side_effect = RuntimeError('Failed to find node pool 999.')
+        with pytest.raises(SystemExit) as exc_info:
+            PipelineRunOperations._resolve_pool(None, 999, create_print_service(None))
+        assert exc_info.value.code == 1
+        _, err = capsys.readouterr()
+        assert 'Failed to find node pool 999.' in err
+
+
+class TestApplyPool:
+
+    def test_no_pool_passes_everything_through_unchanged(self):
+        params = {'existing': 'value'}
+        result = PipelineRunOperations._apply_pool(
+            None, params, 'c5.large', OTHER_REGION_ID, create_print_service(None))
+        assert result == (params, 'c5.large', OTHER_REGION_ID)
+
+    def test_pool_supplies_instance_type_and_region_when_neither_was_given(self):
+        result_params, instance_type, region_id = PipelineRunOperations._apply_pool(
+            _pool_model(), {}, None, None, create_print_service(None))
+        assert instance_type == POOL_INSTANCE_TYPE
+        assert region_id == POOL_REGION_ID
+        assert result_params['CP_CAP_POOL_ID'] == str(POOL_ID)
+
+    def test_a_matching_instance_type_and_region_are_accepted(self):
+        result_params, instance_type, region_id = PipelineRunOperations._apply_pool(
+            _pool_model(), {}, POOL_INSTANCE_TYPE, POOL_REGION_ID, create_print_service(None))
+        assert instance_type == POOL_INSTANCE_TYPE
+        assert region_id == POOL_REGION_ID
+        assert result_params['CP_CAP_POOL_ID'] == str(POOL_ID)
+
+    def test_an_instance_type_differing_only_by_case_is_accepted(self):
+        # the pool's own canonical casing wins regardless, so the comparison itself only has to
+        # avoid rejecting a user who typed a different case of the same instance type
+        result_params, instance_type, region_id = PipelineRunOperations._apply_pool(
+            _pool_model(), {}, POOL_INSTANCE_TYPE.upper(), POOL_REGION_ID, create_print_service(None))
+        assert instance_type == POOL_INSTANCE_TYPE
+        assert result_params['CP_CAP_POOL_ID'] == str(POOL_ID)
+
+    def test_a_differing_instance_type_is_rejected_before_any_launch(self, capsys):
+        with pytest.raises(SystemExit) as exc_info:
+            PipelineRunOperations._apply_pool(_pool_model(), {}, 'c5.large', None, create_print_service(None))
+        assert exc_info.value.code == 1
+        _, err = capsys.readouterr()
+        assert 'c5.large' in err
+        assert POOL_INSTANCE_TYPE in err
+        assert POOL_NAME in err
+
+    def test_a_differing_region_is_rejected(self, capsys):
+        with pytest.raises(SystemExit) as exc_info:
+            PipelineRunOperations._apply_pool(_pool_model(), {}, None, OTHER_REGION_ID, create_print_service(None))
+        assert exc_info.value.code == 1
+        _, err = capsys.readouterr()
+        assert str(OTHER_REGION_ID) in err
+        assert str(POOL_REGION_ID) in err
+
+
+@patch('src.utilities.pipeline_run_operations.UserOperationsManager')
+@patch.object(PipelineRunOperations, '_check_docker_image_tag')
+@patch('src.utilities.pipeline_run_operations.Pipeline.launch_command', side_effect=_Stop)
+class TestRunWiresThePoolIntoTheLaunch:
+
+    def test_pool_resolution_feeds_the_launch_call(self, launch_mock, check_tag_mock, user_manager_mock):
+        user_manager_mock.return_value.get_all_user_roles.return_value = ['ROLE_ADMIN']
+        resolved_pool = _pool_model()
+        pool_params = {'CP_CAP_POOL_ID': str(POOL_ID)}
+
+        with patch.object(PipelineRunOperations, '_resolve_pool', return_value=resolved_pool) as resolve_mock, \
+                patch.object(PipelineRunOperations, '_apply_pool',
+                            return_value=(pool_params, POOL_INSTANCE_TYPE, POOL_REGION_ID)) as apply_mock:
+            with pytest.raises(_Stop):
+                PipelineRunOperations.run(None, None, False, True, [], 50, None, IMAGE, 'cmd', None, True,
+                                          None, None, False, pool=POOL_NAME)
+
+        resolve_mock.assert_called_once_with(POOL_NAME, None, ANY)
+        apply_mock.assert_called_once_with(resolved_pool, {}, None, None, ANY)
+        launch_mock.assert_called_once()
+        args, kwargs = launch_mock.call_args
+        assert args[1] == POOL_INSTANCE_TYPE
+        assert args[4] == pool_params
+        assert kwargs['region_id'] == POOL_REGION_ID
