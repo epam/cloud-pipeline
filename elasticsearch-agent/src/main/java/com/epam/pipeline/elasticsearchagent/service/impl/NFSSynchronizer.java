@@ -24,6 +24,7 @@ import com.epam.pipeline.elasticsearchagent.service.IndexStatusRecorder;
 import com.epam.pipeline.elasticsearchagent.utils.ESConstants;
 import com.epam.pipeline.elasticsearchagent.utils.IndexRefresh;
 import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
+import com.epam.pipeline.elasticsearchagent.utils.Retry;
 import com.epam.pipeline.elasticsearchagent.utils.StoragePass;
 import com.epam.pipeline.entity.datastorage.NFSDataStorage;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorage;
@@ -256,7 +257,8 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
                                  final PermissionsContainer permissionsContainer) {
         try (Stream<Path> files = Files.walk(mountFolder);
              IndexRequestContainer walker = new IndexRequestContainer(requests ->
-                     elasticsearchServiceClient.sendRequests(indexName, requests), bulkInsertSize,
+                     Retry.call("send documents to " + indexName, e -> true,
+                         () -> elasticsearchServiceClient.sendRequests(indexName, requests)), bulkInsertSize,
                      bulkConcurrentRequests)) {
             final LinkOption[] options = { LinkOption.NOFOLLOW_LINKS };
             files

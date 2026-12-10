@@ -16,6 +16,7 @@
 
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
+import com.epam.pipeline.elasticsearchagent.utils.Retry;
 import com.epam.pipeline.elasticsearchagent.service.ObjectStorageFileManager;
 import com.epam.pipeline.elasticsearchagent.utils.ESConstants;
 import com.epam.pipeline.entity.datastorage.DataStorageException;
@@ -45,6 +46,10 @@ import org.apache.commons.io.FilenameUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.Pair;
 
+import java.time.format.DateTimeParseException;
+import java.time.format.DateTimeFormatter;
+import java.time.ZonedDateTime;
+import java.time.Duration;
 import java.net.URL;
 import java.util.Collections;
 import java.util.Iterator;
@@ -62,6 +67,8 @@ public class AzureBlobManager implements ObjectStorageFileManager {
 
     private static final String BLOB_URL_FORMAT = "https://%s.blob.core.windows.net%s";
     private static final int LIST_PAGE_SIZE = 1000;
+    private static final int HTTP_SERVER_ERROR = 500;
+    private static final int HTTP_TOO_MANY_REQUESTS = 429;
 
     @Getter
     private final DataStorageType type = DataStorageType.AZ;
@@ -70,7 +77,8 @@ public class AzureBlobManager implements ObjectStorageFileManager {
     public Stream<DataStorageFile> files(final String storage,
                                          final String path,
                                          final Supplier<TemporaryCredentials> credentialsSupplier) {
-        return StreamUtils.from(new AzureFlatSegmentIterator(buildContainerUrl(storage, credentialsSupplier), path))
+        return StreamUtils.from(new AzureFlatSegmentIterator(
+                new RefreshableContainer(storage, credentialsSupplier), path))
                 .map(response -> Optional.of(response.body())
                         .map(ListBlobsFlatSegmentResponse::segment)
                         .map(BlobFlatListSegment::blobItems)
@@ -90,14 +98,67 @@ public class AzureBlobManager implements ObjectStorageFileManager {
     }
 
 
-    private ContainerURL buildContainerUrl(final String storage,
-                                           final Supplier<TemporaryCredentials> credentialsSupplier) {
-        // TODO 26.03.2021: Support temporary credentials refresh mechanism
-        final TemporaryCredentials credentials = credentialsSupplier.get();
+    private static ContainerURL buildContainerUrl(final String storage, final TemporaryCredentials credentials) {
         final ServiceURL serviceURL = new ServiceURL(
                 url(String.format(BLOB_URL_FORMAT, credentials.getAccessKey(), credentials.getToken())),
                 StorageURL.createPipeline(new AnonymousCredentials(), new PipelineOptions()));
         return serviceURL.createContainerURL(storage);
+    }
+
+    /**
+     * A failure of a listing page that is worth another attempt: the service failed or throttled, or the
+     * connection did. Not an access or a missing container error.
+     */
+    static boolean isRetryable(final RuntimeException e) {
+        final Throwable cause = e.getCause();
+        if (cause instanceof StorageException) {
+            final int status = ((StorageException) cause).statusCode();
+            return status >= HTTP_SERVER_ERROR || status == HTTP_TOO_MANY_REQUESTS;
+        }
+        return !(cause instanceof StorageErrorException);
+    }
+
+    /**
+     * The container with the SAS of the storage's temporary credentials in its URL, built again with new
+     * credentials when the current ones are about to expire: listing a large container can outlast them.
+     */
+    @RequiredArgsConstructor
+    static final class RefreshableContainer implements Supplier<ContainerURL> {
+
+        private static final Duration REFRESH_BEFORE = Duration.ofMinutes(15);
+        private static final DateTimeFormatter EXPIRATION_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z");
+
+        private final String storage;
+        private final Supplier<TemporaryCredentials> credentialsSupplier;
+        private ContainerURL container;
+        private ZonedDateTime expiration;
+
+        @Override
+        public ContainerURL get() {
+            if (container == null || expiresSoon()) {
+                final TemporaryCredentials credentials = credentialsSupplier.get();
+                container = buildContainerUrl(storage, credentials);
+                expiration = parseExpiration(credentials.getExpirationTime());
+            }
+            return container;
+        }
+
+        private boolean expiresSoon() {
+            return expiration != null
+                    && Duration.between(ZonedDateTime.now(), expiration).compareTo(REFRESH_BEFORE) < 0;
+        }
+
+        private static ZonedDateTime parseExpiration(final String expirationTime) {
+            if (StringUtils.isBlank(expirationTime)) {
+                return null;
+            }
+            try {
+                return ZonedDateTime.parse(expirationTime, EXPIRATION_FORMAT);
+            } catch (DateTimeParseException e) {
+                log.warn("Cannot read the expiration of the Azure credentials: {}", expirationTime);
+                return null;
+            }
+        }
     }
 
     private DataStorageFile convertToStorageFile(final BlobItem blob) {
@@ -115,14 +176,14 @@ public class AzureBlobManager implements ObjectStorageFileManager {
     }
 
     @SneakyThrows
-    private URL url(final String blobUrl) {
+    private static URL url(final String blobUrl) {
         return new URL(blobUrl);
     }
 
     @RequiredArgsConstructor
     private static final class AzureFlatSegmentIterator implements Iterator<ContainerListBlobFlatSegmentResponse> {
 
-        private final ContainerURL container;
+        private final Supplier<ContainerURL> container;
         private final String path;
 
         private String nextMarker;
@@ -135,11 +196,12 @@ public class AzureBlobManager implements ObjectStorageFileManager {
 
         @Override
         public ContainerListBlobFlatSegmentResponse next() {
-            response = unwrap(container.listBlobsFlatSegment(nextMarker, new ListBlobsOptions()
+            response = Retry.call("list Azure container", AzureBlobManager::isRetryable,
+                () -> unwrap(container.get().listBlobsFlatSegment(nextMarker, new ListBlobsOptions()
                     .withPrefix(path)
                     .withMaxResults(LIST_PAGE_SIZE)
                     .withDetails(new BlobListingDetails()
-                            .withMetadata(true))));
+                            .withMetadata(true)))));
             nextMarker = Optional.ofNullable(response)
                     .map(ContainerListBlobFlatSegmentResponse::body)
                     .map(ListBlobsFlatSegmentResponse::nextMarker)

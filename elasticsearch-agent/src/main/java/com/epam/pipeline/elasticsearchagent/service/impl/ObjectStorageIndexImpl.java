@@ -27,6 +27,7 @@ import com.epam.pipeline.elasticsearchagent.service.impl.converter.storage.Stora
 import com.epam.pipeline.elasticsearchagent.utils.ESConstants;
 import com.epam.pipeline.elasticsearchagent.utils.IndexRefresh;
 import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
+import com.epam.pipeline.elasticsearchagent.utils.Retry;
 import com.epam.pipeline.elasticsearchagent.utils.StoragePass;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorage;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorageItem;
@@ -309,7 +310,8 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
     }
 
     IndexRequestContainer getRequestContainer(final String indexName, final int bulkInsertSize) {
-        return new IndexRequestContainer(requests -> elasticsearchServiceClient.sendRequests(indexName, requests),
+        return new IndexRequestContainer(requests -> Retry.call("send documents to " + indexName,
+            e -> true, () -> elasticsearchServiceClient.sendRequests(indexName, requests)),
                 bulkInsertSize, bulkConcurrentRequests);
     }
 

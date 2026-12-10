@@ -15,6 +15,8 @@
  */
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
+import com.amazonaws.AmazonClientException;
+import com.amazonaws.AmazonServiceException;
 import com.amazonaws.auth.AWSCredentials;
 import com.amazonaws.auth.AWSCredentialsProvider;
 import com.amazonaws.auth.AWSStaticCredentialsProvider;
@@ -29,6 +31,7 @@ import com.amazonaws.services.s3.model.S3Object;
 import com.amazonaws.services.s3.model.S3ObjectSummary;
 import com.amazonaws.services.s3.model.S3VersionSummary;
 import com.amazonaws.services.s3.model.VersionListing;
+import com.epam.pipeline.elasticsearchagent.utils.Retry;
 import com.epam.pipeline.elasticsearchagent.service.ObjectStorageFileManager;
 import com.epam.pipeline.elasticsearchagent.utils.ESConstants;
 import com.epam.pipeline.entity.datastorage.DataStorageFile;
@@ -41,6 +44,9 @@ import org.apache.commons.io.FilenameUtils;
 import org.apache.commons.lang3.BooleanUtils;
 import org.apache.commons.lang3.StringUtils;
 
+import java.util.Set;
+import java.util.HashSet;
+import java.util.Arrays;
 import java.io.InputStream;
 import java.time.Duration;
 import java.time.ZonedDateTime;
@@ -58,6 +64,11 @@ import java.util.stream.Stream;
 
 public class S3FileManager implements ObjectStorageFileManager {
 
+    private static final int HTTP_SERVER_ERROR = 500;
+    private static final int HTTP_TOO_MANY_REQUESTS = 429;
+    private static final Set<String> THROTTLING_ERRORS = new HashSet<>(Arrays.asList(
+            "SlowDown", "Throttling", "ThrottlingException", "RequestTimeout"));
+
     private static final String DELIMITER = "/";
     @Getter
     private final DataStorageType type = DataStorageType.S3;
@@ -70,7 +81,8 @@ public class S3FileManager implements ObjectStorageFileManager {
     @Override
     public Stream<DataStorageFile> files(final String storage, final String path,
                                          final Supplier<TemporaryCredentials> credentialsSupplier) {
-        final AmazonS3 client = getS3Client(credentialsSupplier.get());
+        // refreshable: listing a large bucket can outlast its temporary credentials
+        final AmazonS3 client = getS3Client(credentialsSupplier);
         return StreamUtils.from(new S3PageIterator(client, storage, path))
                 .flatMap(List::stream);
     }
@@ -118,6 +130,20 @@ public class S3FileManager implements ObjectStorageFileManager {
                 .build();
     }
 
+    /**
+     * A failure worth another attempt, after the SDK's own retries: the service failed or throttled, or the
+     * connection did. Not an access, a missing bucket or another client error, which fail the storage at once.
+     */
+    static boolean isRetryable(final RuntimeException e) {
+        if (e instanceof AmazonServiceException) {
+            final AmazonServiceException serviceException = (AmazonServiceException) e;
+            return serviceException.getStatusCode() >= HTTP_SERVER_ERROR
+                    || serviceException.getStatusCode() == HTTP_TOO_MANY_REQUESTS
+                    || THROTTLING_ERRORS.contains(serviceException.getErrorCode());
+        }
+        return e instanceof AmazonClientException && ((AmazonClientException) e).isRetryable();
+    }
+
     @RequiredArgsConstructor
     public static class CloudPipelineRefreshableAWSCredentialsProvider implements AWSCredentialsProvider {
 
@@ -132,7 +158,7 @@ public class S3FileManager implements ObjectStorageFileManager {
         private String region;
 
         @Override
-        public AWSCredentials getCredentials() {
+        public synchronized AWSCredentials getCredentials() {
             if (isCredentialsExpired()) {
                 refresh();
             }
@@ -145,7 +171,7 @@ public class S3FileManager implements ObjectStorageFileManager {
         }
 
         @Override
-        public void refresh() {
+        public synchronized void refresh() {
             final TemporaryCredentials temporaryCredentials = credentialsSupplier.get();
             credentials = new BasicSessionCredentials(temporaryCredentials.getKeyId(),
                     temporaryCredentials.getAccessKey(),
@@ -155,7 +181,7 @@ public class S3FileManager implements ObjectStorageFileManager {
             region = temporaryCredentials.getRegion();
         }
 
-        public String getRegion() {
+        public synchronized String getRegion() {
             getCredentials();
             return region;
         }
@@ -178,11 +204,11 @@ public class S3FileManager implements ObjectStorageFileManager {
 
         @Override
         public List<DataStorageFile> next() {
-            final ListObjectsV2Result objectsListing = client.listObjectsV2(
-                new ListObjectsV2Request()
+            final ListObjectsV2Result objectsListing = Retry.call("list S3 bucket " + bucket,
+                S3FileManager::isRetryable, () -> client.listObjectsV2(new ListObjectsV2Request()
                     .withBucketName(bucket)
                     .withPrefix(path)
-                    .withContinuationToken(continuationToken));
+                    .withContinuationToken(continuationToken)));
             continuationToken = objectsListing.isTruncated() ? objectsListing.getNextContinuationToken() : null;
             items = objectsListing.getObjectSummaries()
                 .stream()
@@ -229,11 +255,12 @@ public class S3FileManager implements ObjectStorageFileManager {
 
         @Override
         public List<DataStorageFile> next() {
-            final VersionListing versionListing = client.listVersions(new ListVersionsRequest()
+            final VersionListing versionListing = Retry.call("list S3 bucket versions " + bucket,
+                S3FileManager::isRetryable, () -> client.listVersions(new ListVersionsRequest()
                     .withBucketName(bucket)
                     .withPrefix(path)
                     .withKeyMarker(nextKeyMarker)
-                    .withVersionIdMarker(nextVersionIdMarker));
+                    .withVersionIdMarker(nextVersionIdMarker)));
             if (versionListing.isTruncated()) {
                 nextKeyMarker = versionListing.getNextKeyMarker();
                 nextVersionIdMarker = versionListing.getNextVersionIdMarker();
