@@ -295,6 +295,10 @@ jobs:
         if: success() || failure()
         working-directory: scripts/autoscaling/aws/test
         run: python -m pytest . --junitxml="$GITHUB_WORKSPACE/python-test-results/autoscaling.xml"
+      - name: Run Azure autoscaling script tests
+        if: success() || failure()
+        working-directory: scripts/autoscaling/azure/test
+        run: python -m pytest . --junitxml="$GITHUB_WORKSPACE/python-test-results/autoscaling-azure.xml"
       - name: Run metrics collector tests
         if: success() || failure()
         working-directory: deploy/docker/cp-metrics-collector
