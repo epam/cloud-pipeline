@@ -53,7 +53,6 @@ import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Duration;
@@ -67,7 +66,6 @@ import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 import static com.epam.pipeline.elasticsearchagent.utils.ESConstants.DOC_MAPPING_TYPE;
 
@@ -97,6 +95,8 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
     private int indexThreads = 1;
     /** The bulk requests of a storage sent at once, while its walk goes on. */
     private int bulkConcurrentRequests = 1;
+    /** The top-level entries of a storage walked at once. */
+    private int walkThreads = 1;
     /** A storage indexed successfully within it is not indexed again, unless requested. */
     private Duration minReindexAge = Duration.ZERO;
 
@@ -147,6 +147,11 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
     @Autowired
     public void setIndexThreads(final @Value("${sync.nfs-file.index.threads:2}") int indexThreads) {
         this.indexThreads = indexThreads;
+    }
+
+    @Autowired
+    public void setWalkThreads(final @Value("${sync.nfs-file.walk.threads:4}") int walkThreads) {
+        this.walkThreads = walkThreads;
     }
 
     @Autowired
@@ -236,7 +241,7 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
             final long documents = new StorageIndexWriter(elasticsearchServiceClient, elasticIndexService,
                     () -> indexStatusRecorder).write(dataStorage.getId(), alias, indexSettingsPath, getSyncType(),
                         (index, resumeFrom) -> createDocuments(index, mountFolder, dataStorage, regionCode,
-                            permissionsContainer));
+                            permissionsContainer, resumeFrom));
             indexStatusRecorder.storageSucceeded(dataStorage.getId(), getSyncType(), started, documents);
             return OptionalLong.of(documents);
         } catch (Exception e) {
@@ -254,31 +259,26 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
                 .orElse(null);
     }
 
+    @SuppressWarnings("checkstyle:ParameterNumber")
     private long createDocuments(final String indexName, final Path mountFolder,
                                  final AbstractDataStorage dataStorage,
                                  final String regionCode,
-                                 final PermissionsContainer permissionsContainer) {
-        try (Stream<Path> files = Files.walk(mountFolder);
-             IndexRequestContainer walker = new IndexRequestContainer(requests -> BulkRetry.send(
-                     bulk -> elasticsearchServiceClient.sendRequests(indexName, bulk), requests), bulkInsertSize,
-                     bulkConcurrentRequests)) {
-            final LinkOption[] options = { LinkOption.NOFOLLOW_LINKS };
-            files
-                    .filter(file -> file.toFile().isFile() && Files.isRegularFile(file, options))
-                    .forEach(file -> {
-                        final String relativePath = getRelativePath(mountFolder, file);
-                        IndexRequest request = new IndexRequest(indexName, DOC_MAPPING_TYPE,
-                                StorageFileIds.of(dataStorage.getId(), relativePath, STANDARD_CLASS))
-                                .source(dataStorageToDocument(getLastModified(file), getSize(file),
-                                        relativePath,
-                                        dataStorage.getId(), dataStorage.getName(), permissionsContainer, regionCode));
-                        walker.add(request);
-                    });
-            walker.close();
-            return walker.getIndexedCount();
-        } catch (IOException e) {
-            throw new IllegalArgumentException("An error occurred during creating document.", e);
-        }
+                                 final PermissionsContainer permissionsContainer,
+                                 final String resumeFrom) {
+        return new NFSStorageWalker(walkThreads).walk(mountFolder, resumeFrom,
+            () -> new IndexRequestContainer(requests -> BulkRetry.send(
+                    bulk -> elasticsearchServiceClient.sendRequests(indexName, bulk), requests), bulkInsertSize,
+                    bulkConcurrentRequests),
+            (file, attributes, container) -> {
+                final String relativePath = getRelativePath(mountFolder, file);
+                container.add(new IndexRequest(indexName, DOC_MAPPING_TYPE,
+                        StorageFileIds.of(dataStorage.getId(), relativePath, STANDARD_CLASS))
+                        .source(dataStorageToDocument(
+                                ESConstants.formatFileDate(attributes.lastModifiedTime().toInstant()),
+                                attributes.size(), relativePath, dataStorage.getId(), dataStorage.getName(),
+                                permissionsContainer, regionCode)));
+            },
+            position -> indexStatusRecorder.positionReached(dataStorage.getId(), position));
     }
 
     protected Path getMountFolder(final AbstractDataStorage dataStorage) {
