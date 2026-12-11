@@ -401,6 +401,8 @@
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#configure-deployment">Configure deployment</a>
         <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#kube-node-token">Kube node token</a>
+    </li>
     <li class="toctree-l3"><a class="reference internal" href="#configure-brand-new-deployment">Configure brand-new deployment</a>
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#configure-existing-deployment">Configure existing deployment</a>
@@ -440,6 +442,7 @@
 <li><a href="#build-windows-ami">Build Windows ami</a></li>
 <li><a href="#build-windows-tool">Build Windows tool</a></li>
 <li><a href="#configure-deployment">Configure deployment</a><ul>
+<li><a href="#kube-node-token">Kube node token</a></li>
 <li><a href="#configure-brand-new-deployment">Configure brand-new deployment</a></li>
 <li><a href="#configure-existing-deployment">Configure existing deployment</a></li>
 </ul>
@@ -486,6 +489,11 @@ docker push &quot;$registry/library/windows:$tag&quot;
 docker push &quot;$registry/library/windows:latest&quot;
 </code></pre>
 <h2 id="configure-deployment">Configure deployment</h2>
+<h3 id="kube-node-token">Kube node token</h3>
+<p>Windows nodes are the only consumer of the kube node token - the <code>CP_KUBE_NODE_TOKEN</code> installation parameter, passed to the API server as the <code>kube.node.token</code> application property. The Windows node initialization script writes it into <code>c:\ProgramData\Kubernetes\config</code> as the credential of the node's own kubeconfig; a Linux node never reads it.</p>
+<p>So a deployment that launches Linux nodes only may leave the token empty, and its node launches are not affected.</p>
+<p>A deployment that launches Windows nodes needs the token set. Without it, a Windows node launch fails with <code>Kube node token is required to create a new windows node</code>, while Linux node launches continue to work.</p>
+<p>The value is a token of the <code>canal</code> service account in the <code>kube-system</code> namespace. The command in <a href="#configure-existing-deployment">Configure existing deployment</a> below reads it from the token secret of that account, and it only works while that account has such a secret: without one it succeeds and yields nothing usable - an empty value, or a few bytes of binary where the <code>canal</code> account itself is absent. So check what it produced before using it. Where it yields nothing usable, the token has to be issued for the <code>canal</code> account explicitly before Windows nodes can be launched.</p>
 <h3 id="configure-brand-new-deployment">Configure brand-new deployment</h3>
 <p>To configure Windows runs support for brand-new Cloud Pipeline deployments the following actions have to be performed.</p>
 <p>1) Update cluster.networks.config system preference by adding platform field to all amis and adding a new Windows ami.</p>
@@ -538,6 +546,7 @@ CP_KUBE_NODE_TOKEN=&quot;$(kubectl --namespace=kube-system describe sa canal \
   | jq -r '.data.token' \
   | base64 --decode)&quot;
 </code></pre>
+<p><code>CP_KUBE_NODE_TOKEN</code> must not be left empty here - see <a href="#kube-node-token">Kube node token</a> above.</p>
 <p>2) Update cluster.networks.config system preference by adding platform field to all amis and adding a new Windows ami.</p>
 <p><em>Before</em></p>
 <pre><code class="language-json">{
