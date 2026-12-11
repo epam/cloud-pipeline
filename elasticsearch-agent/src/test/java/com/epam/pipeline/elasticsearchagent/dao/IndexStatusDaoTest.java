@@ -18,6 +18,7 @@ package com.epam.pipeline.elasticsearchagent.dao;
 
 import com.epam.pipeline.elasticsearchagent.AbstractSpringApplicationTest;
 import com.epam.pipeline.elasticsearchagent.model.status.IndexSyncStatus;
+import com.epam.pipeline.elasticsearchagent.model.status.StorageIndexState;
 import com.epam.pipeline.elasticsearchagent.model.status.SyncTypeStatus;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -164,6 +165,35 @@ class IndexStatusDaoTest extends AbstractSpringApplicationTest {
         indexStatusDao.finishStorage(STORAGE_ID, S3_FILE, SERVICE, TIME, TIME.plusSeconds(1), DOCUMENTS);
 
         assertEquals(Collections.singletonMap(STORAGE_ID, TIME.plusSeconds(1)), indexStatusDao.loadLastSuccess());
+    }
+
+    @Test
+    void shouldKeepTheStateOfAnInPlacePass() {
+        assertTrue(indexStatusDao.loadIndexState(STORAGE_ID).isEmpty());
+        indexStatusDao.startStorage(STORAGE_ID, S3_FILE, SERVICE, TIME);
+
+        indexStatusDao.saveIndexBuilt(STORAGE_ID, S3_FILE, SERVICE, "abcde-cp-s3-file-1", "hash");
+        indexStatusDao.startPass(STORAGE_ID, TIME);
+        indexStatusDao.savePosition(STORAGE_ID, "data/k");
+
+        StorageIndexState state = indexStatusDao.loadIndexState(STORAGE_ID).get();
+        assertEquals("abcde-cp-s3-file-1", state.getIndexName());
+        assertEquals("hash", state.getMappingHash());
+        assertEquals(TIME, state.getPassStarted());
+        assertEquals("data/k", state.getListingPosition());
+
+        indexStatusDao.finishPass(STORAGE_ID);
+        state = indexStatusDao.loadIndexState(STORAGE_ID).get();
+        assertNull(state.getPassStarted());
+        assertNull(state.getListingPosition());
+        indexStatusDao.savePosition(STORAGE_ID, "data/z");
+        assertNull(indexStatusDao.loadIndexState(STORAGE_ID).get().getListingPosition());
+
+        indexStatusDao.startPass(STORAGE_ID, TIME);
+        indexStatusDao.saveIndexBuilt(STORAGE_ID, S3_FILE, SERVICE, "fghij-cp-s3-file-1", "hash2");
+        state = indexStatusDao.loadIndexState(STORAGE_ID).get();
+        assertEquals("fghij-cp-s3-file-1", state.getIndexName());
+        assertNull(state.getPassStarted());
     }
 
     @Test

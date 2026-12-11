@@ -175,6 +175,58 @@
                 ]]>
             </value>
         </property>
+        <property name="loadIndexStateQuery">
+            <value>
+                <![CDATA[
+                    SELECT index_name, mapping_hash, pass_started, listing_position
+                    FROM pipeline.search_index_storage_status
+                    WHERE datastorage_id = :DATASTORAGE_ID
+                ]]>
+            </value>
+        </property>
+        <property name="saveIndexBuiltQuery">
+            <value>
+                <![CDATA[
+                    INSERT INTO pipeline.search_index_storage_status (
+                        datastorage_id, sync_type, service_name, index_name, mapping_hash
+                    ) VALUES (
+                        :DATASTORAGE_ID, :SYNC_TYPE, :SERVICE_NAME, :INDEX_NAME, :MAPPING_HASH
+                    )
+                    ON CONFLICT (datastorage_id) DO UPDATE SET
+                        index_name = EXCLUDED.index_name,
+                        mapping_hash = EXCLUDED.mapping_hash,
+                        pass_started = NULL,
+                        listing_position = NULL
+                ]]>
+            </value>
+        </property>
+        <property name="startPassQuery">
+            <value>
+                <![CDATA[
+                    UPDATE pipeline.search_index_storage_status
+                    SET pass_started = :PASS_STARTED, listing_position = NULL
+                    WHERE datastorage_id = :DATASTORAGE_ID
+                ]]>
+            </value>
+        </property>
+        <property name="savePositionQuery">
+            <value>
+                <![CDATA[
+                    UPDATE pipeline.search_index_storage_status
+                    SET listing_position = :LISTING_POSITION
+                    WHERE datastorage_id = :DATASTORAGE_ID AND pass_started IS NOT NULL
+                ]]>
+            </value>
+        </property>
+        <property name="finishPassQuery">
+            <value>
+                <![CDATA[
+                    UPDATE pipeline.search_index_storage_status
+                    SET pass_started = NULL, listing_position = NULL
+                    WHERE datastorage_id = :DATASTORAGE_ID
+                ]]>
+            </value>
+        </property>
         <property name="upsertTypeQuery">
             <value>
                 <![CDATA[

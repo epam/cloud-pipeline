@@ -33,6 +33,7 @@ import org.elasticsearch.index.IndexNotFoundException;
 import org.elasticsearch.node.InternalSettingsPreparer;
 import org.elasticsearch.node.Node;
 import org.elasticsearch.plugins.Plugin;
+import org.elasticsearch.index.reindex.ReindexPlugin;
 import org.elasticsearch.transport.Netty4Plugin;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -44,8 +45,8 @@ import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -62,6 +63,9 @@ public class ElasticsearchClientTest extends AbstractSpringApplicationTest {
     private static final int SMALL_PAUSE = 500;
     private static final String BUCKET = "bucket";
     private static final int ELASTICSEARCH_DEFAULT_PORT = 9200;
+    private static final long OLD_TIME = 1_000L;
+    private static final long PASS_STARTED = 2_000L;
+    private static final long NEW_TIME = 3_000L;
 
     private static Node node = null;
 
@@ -78,7 +82,7 @@ public class ElasticsearchClientTest extends AbstractSpringApplicationTest {
                 .put("http.enabled", true)
                 .build();
 
-        node = new PluginConfigurableNode(settings, Collections.singletonList(Netty4Plugin.class)).start();
+        node = new PluginConfigurableNode(settings, Arrays.asList(Netty4Plugin.class, ReindexPlugin.class)).start();
         Client client = node.client();
 
         indexName = PIPELINE_TOKEN + DATE_FORMATTER.format(DateUtils.nowUTC());
@@ -156,6 +160,23 @@ public class ElasticsearchClientTest extends AbstractSpringApplicationTest {
         serviceClient.updateRefreshInterval(newIndex, null);
         serviceClient.refreshIndex(newIndex);
         assertNull(refreshInterval(newIndex));
+        serviceClient.deleteIndex(newIndex);
+    }
+
+    @Test
+    public void shouldDeleteTheDocumentsIndexedBeforeAPass() {
+        final ElasticsearchServiceClientImpl serviceClient = new ElasticsearchServiceClientImpl(highLevelClient);
+        final String newIndex = "sweep-" + indexName;
+        serviceClient.createIndex(newIndex, "{\"mappings\": {\"_doc\": {\"properties\": "
+                + "{\"indexed_at\": {\"type\": \"date\", \"format\": \"epoch_millis\"}}}}}");
+        client.prepareIndex(newIndex, "_doc", "old").setSource("indexed_at", OLD_TIME).get();
+        client.prepareIndex(newIndex, "_doc", "new").setSource("indexed_at", NEW_TIME).get();
+        serviceClient.refreshIndex(newIndex);
+
+        assertEquals(1L, serviceClient.deleteDocumentsBefore(newIndex, "indexed_at", PASS_STARTED));
+
+        assertFalse(client.prepareGet(newIndex, "_doc", "old").get().isExists());
+        assertTrue(client.prepareGet(newIndex, "_doc", "new").get().isExists());
         serviceClient.deleteIndex(newIndex);
     }
 

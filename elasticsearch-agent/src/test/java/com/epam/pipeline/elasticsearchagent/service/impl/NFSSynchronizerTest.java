@@ -130,8 +130,7 @@ public class NFSSynchronizerTest {
 
         nfsSynchronizer.synchronize(null, null);
 
-        verify(elasticsearchServiceClient, never()).getIndexNameByAlias(alias(DELETED_STORAGE_ID));
-        verify(elasticsearchServiceClient).getIndexNameByAlias(alias(EXISTING_STORAGE_ID));
+        verify(nfsMounter, never()).tryToMountStorage(eq(deletedStorage), any());
         verify(nfsMounter).tryToMountStorage(eq(existingStorage), any());
     }
 
@@ -176,7 +175,4 @@ public class NFSSynchronizerTest {
                 .thenReturn(Arrays.asList(includedStorage, excludedStorage, s3Storage));
     }
 
-    private String alias(final Long storageId) {
-        return TEST_NAME + TEST_NAME + "-" + storageId;
-    }
 }

@@ -1,0 +1,190 @@
+/*
+ * Copyright 2026 EPAM Systems, Inc. (https://www.epam.com/)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.epam.pipeline.elasticsearchagent.service.impl;
+
+import com.epam.pipeline.elasticsearchagent.model.status.StorageIndexState;
+import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
+import com.epam.pipeline.elasticsearchagent.service.IndexStatusRecorder;
+import com.epam.pipeline.elasticsearchagent.utils.StorageFileIds;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
+
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class StorageIndexWriterTest {
+
+    private static final Long STORAGE_ID = 7L;
+    private static final String ALIAS = "cp-s3-file-7";
+    private static final String CURRENT = "abcde-cp-s3-file-7";
+    private static final String MAPPING = "classpath:/templates/storage_file.json";
+    private static final String SYNC_TYPE = "S3_FILE";
+    private static final long DOCUMENTS = 42L;
+
+    private final ElasticsearchServiceClient client = mock(ElasticsearchServiceClient.class);
+    private final ElasticIndexService indexService = mock(ElasticIndexService.class);
+    private final IndexStatusRecorder recorder = mock(IndexStatusRecorder.class);
+    private final StorageIndexWriter writer = new StorageIndexWriter(client, indexService, () -> recorder);
+    private String mappingHash;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        when(indexService.readMapping(MAPPING)).thenReturn("{\"mappings\": {}}");
+        when(client.getIndexNameByAlias(ALIAS)).thenReturn(CURRENT);
+        // the hash the writer records for this mapping, read from its first rebuild
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.empty());
+        writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> DOCUMENTS);
+        final ArgumentCaptor<String> hash = ArgumentCaptor.forClass(String.class);
+        verify(recorder).indexBuilt(eq(STORAGE_ID), eq(SYNC_TYPE), anyString(), hash.capture());
+        mappingHash = hash.getValue();
+        org.mockito.Mockito.clearInvocations(client, indexService, recorder);
+    }
+
+    @Test
+    void shouldRebuildAStorageWithoutRecordedIndex() {
+        final AtomicReference<String> written = new AtomicReference<>();
+
+        final long indexed = writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> {
+            written.set(index);
+            assertNull(resumeFrom);
+            return DOCUMENTS;
+        });
+
+        assertEquals(DOCUMENTS, indexed);
+        assertTrue(written.get().endsWith("-" + ALIAS) && !written.get().equals(CURRENT));
+        final InOrder order = inOrder(client, recorder);
+        order.verify(client).updateRefreshInterval(written.get(), "-1");
+        order.verify(client).updateRefreshInterval(written.get(), null);
+        order.verify(client).createIndexAlias(written.get(), ALIAS);
+        order.verify(client).deleteIndex(CURRENT);
+        order.verify(recorder).indexBuilt(STORAGE_ID, SYNC_TYPE, written.get(), mappingHash);
+        verify(client, never()).deleteDocumentsBefore(anyString(), anyString(), anyLong());
+    }
+
+    @Test
+    void shouldRebuildWhenTheMappingOrTheIndexChanged() {
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(state("another hash", null, null)));
+        writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> DOCUMENTS);
+        verify(client).deleteIndex(CURRENT);
+
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(StorageIndexState.builder()
+                .indexName("other-cp-s3-file-7").mappingHash(mappingHash).build()));
+        writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> DOCUMENTS);
+        verify(client, never()).deleteDocumentsBefore(anyString(), anyString(), anyLong());
+    }
+
+    @Test
+    void shouldUpdateTheRecordedIndexInPlaceAndDeleteTheFilesGone() {
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(state(mappingHash, null, null)));
+        final LocalDateTime before = LocalDateTime.now(ZoneOffset.UTC);
+
+        final long indexed = writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> {
+            assertEquals(CURRENT, index);
+            assertNull(resumeFrom);
+            return DOCUMENTS;
+        });
+
+        assertEquals(DOCUMENTS, indexed);
+        final ArgumentCaptor<LocalDateTime> started = ArgumentCaptor.forClass(LocalDateTime.class);
+        final ArgumentCaptor<Long> sweptBefore = ArgumentCaptor.forClass(Long.class);
+        final InOrder order = inOrder(client, recorder);
+        order.verify(recorder).passStarted(eq(STORAGE_ID), started.capture());
+        order.verify(client).deleteDocumentsBefore(eq(CURRENT), eq(StorageFileIds.INDEXED_AT_FIELD),
+                sweptBefore.capture());
+        order.verify(recorder).passFinished(STORAGE_ID);
+        assertTrue(!started.getValue().isBefore(before.minusSeconds(1)));
+        assertEquals(started.getValue().minus(StorageIndexWriter.CLOCK_MARGIN).toInstant(ZoneOffset.UTC)
+                .toEpochMilli(), sweptBefore.getValue());
+        verify(client, never()).createIndexAlias(anyString(), anyString());
+        verify(client, never()).deleteIndex(anyString());
+    }
+
+    @Test
+    void shouldResumeAnInterruptedPassWithItsStartAndPosition() {
+        final LocalDateTime started = LocalDateTime.parse("2026-12-10T12:00:00");
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(state(mappingHash, started, "data/k")));
+        final AtomicReference<String> resumedFrom = new AtomicReference<>();
+
+        writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> {
+            resumedFrom.set(resumeFrom);
+            return DOCUMENTS;
+        });
+
+        assertEquals("data/k", resumedFrom.get());
+        verify(recorder, never()).passStarted(any(), any());
+        verify(client).deleteDocumentsBefore(CURRENT, StorageFileIds.INDEXED_AT_FIELD,
+                started.minus(StorageIndexWriter.CLOCK_MARGIN).toInstant(ZoneOffset.UTC).toEpochMilli());
+    }
+
+    @Test
+    void shouldKeepTheDocumentsAndThePassWhenAnInPlacePassFails() {
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(state(mappingHash, null, null)));
+
+        assertThrows(IllegalStateException.class, () -> writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE,
+            (index, resumeFrom) -> {
+                throw new IllegalStateException("listing failed");
+            }));
+
+        verify(recorder).passStarted(eq(STORAGE_ID), any());
+        verify(client, never()).deleteDocumentsBefore(anyString(), anyString(), anyLong());
+        verify(recorder, never()).passFinished(any());
+        verify(client, never()).deleteIndex(anyString());
+    }
+
+    @Test
+    void shouldDeleteTheNewIndexWhenARebuildFails() {
+        doReturn(true).when(client).isIndexExists(anyString());
+
+        assertThrows(IllegalStateException.class, () -> writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE,
+            (index, resumeFrom) -> {
+                throw new IllegalStateException("listing failed");
+            }));
+
+        final ArgumentCaptor<String> deleted = ArgumentCaptor.forClass(String.class);
+        verify(client).deleteIndex(deleted.capture());
+        assertTrue(deleted.getValue().endsWith("-" + ALIAS) && !deleted.getValue().equals(CURRENT));
+        verify(recorder, never()).indexBuilt(any(), any(), any(), any());
+    }
+
+    private static StorageIndexState state(final String hash, final LocalDateTime started, final String position) {
+        return StorageIndexState.builder()
+                .indexName(CURRENT)
+                .mappingHash(hash)
+                .passStarted(started)
+                .listingPosition(position)
+                .build();
+    }
+}

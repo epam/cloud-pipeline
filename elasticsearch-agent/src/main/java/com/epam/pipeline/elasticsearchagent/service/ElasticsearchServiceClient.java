@@ -39,6 +39,13 @@ public interface ElasticsearchServiceClient {
      */
     void updateRefreshInterval(String indexName, String refreshInterval);
     void refreshIndex(String indexName);
+
+    /**
+     * Deletes the documents of an index whose {@code field} (epoch milliseconds) is before {@code before}.
+     *
+     * @return the count of the deleted documents
+     */
+    long deleteDocumentsBefore(String indexName, String field, long before);
     String getIndexNameByAlias(String alias);
     SearchResponse search(SearchRequest request);
     SearchResponse nextScrollPage(String scrollId, Scroll scroll);

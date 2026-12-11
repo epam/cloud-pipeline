@@ -17,6 +17,9 @@ package com.epam.pipeline.elasticsearchagent.service.impl;
 
 import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
 import lombok.extern.slf4j.Slf4j;
+import org.elasticsearch.index.query.QueryBuilders;
+import org.elasticsearch.index.reindex.BulkByScrollResponse;
+import org.elasticsearch.index.reindex.DeleteByQueryRequest;
 import org.elasticsearch.action.admin.indices.refresh.RefreshRequest;
 import org.elasticsearch.action.admin.indices.settings.put.UpdateSettingsRequest;
 import org.elasticsearch.action.support.master.AcknowledgedResponse;
@@ -176,6 +179,23 @@ public class ElasticsearchServiceClientImpl implements ElasticsearchServiceClien
             Assert.isTrue(response.isAcknowledged(), "Update the refresh interval of index " + indexName);
         } catch (IOException e) {
             throw new ElasticsearchException("Failed to update the settings of index " + indexName + ": "
+                    + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public long deleteDocumentsBefore(final String indexName, final String field, final long before) {
+        final DeleteByQueryRequest request = new DeleteByQueryRequest(indexName);
+        request.setQuery(QueryBuilders.rangeQuery(field).lt(before));
+        request.setConflicts("proceed");
+        request.setRefresh(true);
+        try {
+            final BulkByScrollResponse response = client.deleteByQuery(request, RequestOptions.DEFAULT);
+            Assert.isTrue(response.getBulkFailures().isEmpty() && response.getSearchFailures().isEmpty(),
+                    "Failed to delete the old documents of index " + indexName + ": " + response);
+            return response.getDeleted();
+        } catch (IOException e) {
+            throw new ElasticsearchException("Failed to delete the old documents of index " + indexName + ": "
                     + e.getMessage(), e);
         }
     }

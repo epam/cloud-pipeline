@@ -16,6 +16,7 @@
 
 package com.epam.pipeline.elasticsearchagent.service;
 
+import com.epam.pipeline.elasticsearchagent.model.status.StorageIndexState;
 import com.epam.pipeline.elasticsearchagent.model.status.SyncTypeStatus;
 
 import java.time.LocalDateTime;
@@ -23,6 +24,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -76,6 +78,22 @@ public interface IndexStatusRecorder {
     }
 
     default void typeFinished(SyncTypeStatus status) { }
+
+    /**
+     * @return what the service needs to update the storage's index in place; empty if nothing is recorded,
+     * or the status cannot be read: the storage is then rebuilt
+     */
+    default Optional<StorageIndexState> indexState(Long storageId) {
+        return Optional.empty();
+    }
+
+    default void indexBuilt(Long storageId, String syncType, String indexName, String mappingHash) { }
+
+    default void passStarted(Long storageId, LocalDateTime passStarted) { }
+
+    default void positionReached(Long storageId, String position) { }
+
+    default void passFinished(Long storageId) { }
 
     default void entityFailed(String objectType, Long objectId, int attempts, LocalDateTime firstFailed,
                               boolean dropped, String error) { }

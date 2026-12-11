@@ -22,7 +22,6 @@ import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
 import com.epam.pipeline.elasticsearchagent.service.ElasticsearchSynchronizer;
 import com.epam.pipeline.elasticsearchagent.service.IndexStatusRecorder;
 import com.epam.pipeline.elasticsearchagent.utils.ESConstants;
-import com.epam.pipeline.elasticsearchagent.utils.IndexRefresh;
 import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
 import com.epam.pipeline.elasticsearchagent.utils.BulkRetry;
 import com.epam.pipeline.elasticsearchagent.utils.StoragePass;
@@ -51,7 +50,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
-import org.springframework.util.StringUtils;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -72,7 +70,6 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static com.epam.pipeline.elasticsearchagent.utils.ESConstants.DOC_MAPPING_TYPE;
-import static com.epam.pipeline.utils.PasswordGenerator.generateRandomString;
 
 @Service
 @Slf4j
@@ -218,8 +215,7 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
         indexStatusRecorder.storageStarted(dataStorage.getId(), getSyncType());
         log.debug("Starting to  process storage: {}, id: {}.", dataStorage.getName(), dataStorage.getId());
         final String regionCode = getRegionCode(storageWithShareMount);
-        String alias = indexPrefix + indexName + String.format("-%d", dataStorage.getId());
-        String indexName = generateRandomString(5).toLowerCase() + "-" + alias;
+        final String alias = indexPrefix + indexName + String.format("-%d", dataStorage.getId());
         try {
             // A storage deleted after the list was loaded fails here, and shall not abort the rest of the cycle
             final EntityPermissionVO entityPermission = cloudPipelineAPIClient
@@ -229,35 +225,24 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
                 permissionsContainer.add(entityPermission.getPermissions(), dataStorage.getOwner());
             }
 
-            String currentIndexName = elasticsearchServiceClient.getIndexNameByAlias(alias);
-            elasticIndexService.createIndexIfNotExist(indexName, indexSettingsPath);
-            IndexRefresh.disable(elasticsearchServiceClient, indexName);
-            Path mountFolder = mountStorageToRootIfNecessary(dataStorage);
+            final Path mountFolder = mountStorageToRootIfNecessary(dataStorage);
             if (mountFolder == null) {
                 log.warn("Unable to retrieve mount for [{}],  skipping...", dataStorage.getName());
                 indexStatusRecorder.storageFailed(dataStorage.getId(), getSyncType(), started,
                         "Unable to mount the storage");
-                elasticsearchServiceClient.deleteIndex(indexName);
                 return OptionalLong.empty();
             }
 
-            final long documents = createDocuments(indexName, mountFolder, dataStorage, regionCode,
-                    permissionsContainer);
-
-            IndexRefresh.restore(elasticsearchServiceClient, indexName);
-            elasticsearchServiceClient.createIndexAlias(indexName, alias);
-            if (StringUtils.hasText(currentIndexName)) {
-                elasticsearchServiceClient.deleteIndex(currentIndexName);
-            }
+            final long documents = new StorageIndexWriter(elasticsearchServiceClient, elasticIndexService,
+                    () -> indexStatusRecorder).write(dataStorage.getId(), alias, indexSettingsPath, getSyncType(),
+                        (index, resumeFrom) -> createDocuments(index, mountFolder, dataStorage, regionCode,
+                            permissionsContainer));
             indexStatusRecorder.storageSucceeded(dataStorage.getId(), getSyncType(), started, documents);
             return OptionalLong.of(documents);
         } catch (Exception e) {
             log.error(e.getMessage(), e);
             indexStatusRecorder.storageFailed(dataStorage.getId(), getSyncType(), started,
                     IndexStatusUtils.errorMessage(e));
-            if (elasticsearchServiceClient.isIndexExists(indexName))  {
-                elasticsearchServiceClient.deleteIndex(indexName);
-            }
             return OptionalLong.empty();
         }
     }

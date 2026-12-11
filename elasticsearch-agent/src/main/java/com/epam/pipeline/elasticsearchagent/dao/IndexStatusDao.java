@@ -17,6 +17,7 @@
 package com.epam.pipeline.elasticsearchagent.dao;
 
 import com.epam.pipeline.elasticsearchagent.model.status.IndexSyncStatus;
+import com.epam.pipeline.elasticsearchagent.model.status.StorageIndexState;
 import com.epam.pipeline.elasticsearchagent.model.status.SyncTypeStatus;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcDaoSupport;
@@ -30,6 +31,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Writes the indexing status of this search service into the tables the API reads.
@@ -48,6 +50,11 @@ public class IndexStatusDao extends NamedParameterJdbcDaoSupport {
     private String updateStorageQuery;
     private String loadReindexRequestedQuery;
     private String loadLastSuccessQuery;
+    private String loadIndexStateQuery;
+    private String saveIndexBuiltQuery;
+    private String startPassQuery;
+    private String savePositionQuery;
+    private String finishPassQuery;
     private String upsertTypeQuery;
     private String upsertFailedEntityQuery;
     private String deleteFailedEntityQuery;
@@ -137,6 +144,50 @@ public class IndexStatusDao extends NamedParameterJdbcDaoSupport {
                             .atZoneSameInstant(ZoneOffset.UTC).toLocalDateTime());
         });
         return lastSuccess;
+    }
+
+    public Optional<StorageIndexState> loadIndexState(final Long storageId) {
+        return getNamedParameterJdbcTemplate().query(loadIndexStateQuery,
+                new MapSqlParameterSource(Parameters.DATASTORAGE_ID.name(), storageId),
+                (rs, rowNum) -> StorageIndexState.builder()
+                        .indexName(rs.getString(Parameters.INDEX_NAME.name()))
+                        .mappingHash(rs.getString(Parameters.MAPPING_HASH.name()))
+                        .passStarted(Optional.ofNullable(rs.getObject(Parameters.PASS_STARTED.name(),
+                                OffsetDateTime.class))
+                                .map(time -> time.atZoneSameInstant(ZoneOffset.UTC).toLocalDateTime())
+                                .orElse(null))
+                        .listingPosition(rs.getString(Parameters.LISTING_POSITION.name()))
+                        .build())
+                .stream()
+                .findFirst();
+    }
+
+    /**
+     * Records the index a storage was rebuilt into, and the mapping it was built with; clears any pass of the
+     * index it replaced.
+     */
+    public void saveIndexBuilt(final Long storageId, final String syncType, final String serviceName,
+                               final String indexName, final String mappingHash) {
+        getNamedParameterJdbcTemplate().update(saveIndexBuiltQuery, storage(storageId, syncType, serviceName)
+                .addValue(Parameters.INDEX_NAME.name(), indexName)
+                .addValue(Parameters.MAPPING_HASH.name(), mappingHash));
+    }
+
+    public void startPass(final Long storageId, final LocalDateTime passStarted) {
+        getNamedParameterJdbcTemplate().update(startPassQuery, new MapSqlParameterSource()
+                .addValue(Parameters.DATASTORAGE_ID.name(), storageId)
+                .addValue(Parameters.PASS_STARTED.name(), utc(passStarted)));
+    }
+
+    public void savePosition(final Long storageId, final String position) {
+        getNamedParameterJdbcTemplate().update(savePositionQuery, new MapSqlParameterSource()
+                .addValue(Parameters.DATASTORAGE_ID.name(), storageId)
+                .addValue(Parameters.LISTING_POSITION.name(), position));
+    }
+
+    public void finishPass(final Long storageId) {
+        getNamedParameterJdbcTemplate().update(finishPassQuery,
+                new MapSqlParameterSource(Parameters.DATASTORAGE_ID.name(), storageId));
     }
 
     public void upsertType(final SyncTypeStatus status, final String serviceName) {
@@ -231,6 +282,10 @@ public class IndexStatusDao extends NamedParameterJdbcDaoSupport {
         LAST_STARTED,
         LAST_FINISHED,
         LAST_SUCCESS,
+        INDEX_NAME,
+        MAPPING_HASH,
+        PASS_STARTED,
+        LISTING_POSITION,
         DURATION_MS,
         DOCUMENTS,
         FAILED,
@@ -279,6 +334,26 @@ public class IndexStatusDao extends NamedParameterJdbcDaoSupport {
 
     public void setLoadLastSuccessQuery(final String loadLastSuccessQuery) {
         this.loadLastSuccessQuery = loadLastSuccessQuery;
+    }
+
+    public void setLoadIndexStateQuery(final String loadIndexStateQuery) {
+        this.loadIndexStateQuery = loadIndexStateQuery;
+    }
+
+    public void setSaveIndexBuiltQuery(final String saveIndexBuiltQuery) {
+        this.saveIndexBuiltQuery = saveIndexBuiltQuery;
+    }
+
+    public void setStartPassQuery(final String startPassQuery) {
+        this.startPassQuery = startPassQuery;
+    }
+
+    public void setSavePositionQuery(final String savePositionQuery) {
+        this.savePositionQuery = savePositionQuery;
+    }
+
+    public void setFinishPassQuery(final String finishPassQuery) {
+        this.finishPassQuery = finishPassQuery;
     }
 
     public void setUpsertTypeQuery(final String upsertTypeQuery) {
