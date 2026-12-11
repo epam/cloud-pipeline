@@ -46,6 +46,8 @@ import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.HashSet;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
@@ -203,6 +205,28 @@ public class ElasticsearchClientTest extends AbstractSpringApplicationTest {
         assertTrue(serviceClient.listIndices("*cp-missing-file-*").isEmpty());
         serviceClient.deleteIndex(aliased);
         serviceClient.deleteIndex(unaliased);
+    }
+
+    @Test
+    public void shouldMoveAnAliasFromSeveralIndexesInOneRequest() {
+        final ElasticsearchServiceClientImpl serviceClient = new ElasticsearchServiceClientImpl(highLevelClient);
+        final String alias = "cp-move-file-1";
+        final List<String> former = Arrays.asList("abcde-" + alias, "fghij-" + alias);
+        final String next = "klmno-" + alias;
+        former.forEach(index -> {
+            serviceClient.createIndex(index, "{}");
+            serviceClient.createIndexAlias(index, alias);
+        });
+        serviceClient.createIndex(next, "{}");
+        assertEquals(new HashSet<>(former), new HashSet<>(serviceClient.getIndexNamesByAlias(alias)));
+
+        serviceClient.moveIndexAlias(alias, next, former);
+
+        assertEquals(Collections.singletonList(next), serviceClient.getIndexNamesByAlias(alias));
+        assertEquals(next, serviceClient.getIndexNameByAlias(alias));
+        assertTrue(serviceClient.getIndexNamesByAlias("cp-move-file-2").isEmpty());
+        former.forEach(serviceClient::deleteIndex);
+        serviceClient.deleteIndex(next);
     }
 
     private String refreshInterval(final String index) {

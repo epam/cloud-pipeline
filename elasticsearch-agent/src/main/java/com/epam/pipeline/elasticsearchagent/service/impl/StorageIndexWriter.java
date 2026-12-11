@@ -37,6 +37,7 @@ import java.time.ZoneOffset;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.Objects;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
@@ -98,7 +99,13 @@ public class StorageIndexWriter {
      */
     public long write(final Long storageId, final String alias, final String mappingFile, final String syncType,
                       final Documents documents) {
-        final String currentIndex = client.getIndexNameByAlias(alias);
+        final List<String> currentIndexes = client.getIndexNamesByAlias(alias);
+        if (currentIndexes.size() > 1) {
+            // left by a switch that did not delete the former index: a rebuild points the alias to one index again
+            log.warn("The alias {} points to {} indexes {}: storage {} is indexed into a new index",
+                    alias, currentIndexes.size(), currentIndexes, storageId);
+        }
+        final String currentIndex = currentIndexes.size() == 1 ? currentIndexes.get(0) : null;
         final String mappingHash = mappingHash(mappingFile);
         final Optional<StorageIndexState> state = recorder.get().indexState(storageId)
                 .filter(recorded -> StringUtils.isNotBlank(currentIndex)
@@ -106,7 +113,7 @@ public class StorageIndexWriter {
                         && mappingHash.equals(recorded.getMappingHash()));
         return state.isPresent()
                 ? inPlace(storageId, currentIndex, state.get(), documents)
-                : rebuild(storageId, alias, currentIndex, mappingFile, mappingHash, syncType, documents);
+                : rebuild(storageId, alias, currentIndexes, mappingFile, mappingHash, syncType, documents);
     }
 
     private long inPlace(final Long storageId, final String indexName, final StorageIndexState state,
@@ -150,29 +157,41 @@ public class StorageIndexWriter {
     }
 
     @SuppressWarnings({"PMD.AvoidCatchingGenericException", "checkstyle:ParameterNumber"})
-    private long rebuild(final Long storageId, final String alias, final String currentIndex,
+    private long rebuild(final Long storageId, final String alias, final List<String> currentIndexes,
                          final String mappingFile, final String mappingHash, final String syncType,
                          final Documents documents) {
         final String indexName = generateRandomString(RANDOM_PREFIX_LENGTH).toLowerCase() + "-" + alias;
+        final long indexed;
         try {
             createIndex(indexName, mappingFile);
             IndexRefresh.disable(client, indexName);
             // a pending in-place pass is dropped: its position would be moved by this listing, into another index
             recorder.get().passFinished(storageId);
-            final long indexed = documents.write(indexName, null).getIndexed();
+            indexed = documents.write(indexName, null).getIndexed();
             IndexRefresh.restore(client, indexName);
-            client.createIndexAlias(indexName, alias);
-            if (StringUtils.isNotBlank(currentIndex)) {
-                client.deleteIndex(currentIndex);
-            }
-            recorder.get().indexBuilt(storageId, syncType, indexName, mappingHash);
-            log.info("Storage {} indexed into the new index {}: {} documents", storageId, indexName, indexed);
-            return indexed;
+            // in one request: the alias never points to two indexes, nor to none
+            client.moveIndexAlias(alias, indexName, currentIndexes);
         } catch (RuntimeException e) {
             if (client.isIndexExists(indexName)) {
                 client.deleteIndex(indexName);
             }
             throw e;
+        }
+        recorder.get().indexBuilt(storageId, syncType, indexName, mappingHash);
+        currentIndexes.forEach(this::deleteFormerIndex);
+        log.info("Storage {} indexed into the new index {}: {} documents", storageId, indexName, indexed);
+        return indexed;
+    }
+
+    /**
+     * The alias points to the new index already: a former index that fails to be deleted is left to the cleanup.
+     */
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    private void deleteFormerIndex(final String indexName) {
+        try {
+            client.deleteIndex(indexName);
+        } catch (RuntimeException e) {
+            log.warn("Failed to delete the former index {}: {}", indexName, e.getMessage());
         }
     }
 

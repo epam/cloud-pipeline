@@ -54,6 +54,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.Assert;
 import org.springframework.util.CollectionUtils;
 
+import java.util.Collections;
+import java.util.Collection;
 import java.util.stream.Collectors;
 import java.util.Arrays;
 import java.io.IOException;
@@ -254,6 +256,39 @@ public class ElasticsearchServiceClientImpl implements ElasticsearchServiceClien
             return indices[0];
         } catch (IOException e) {
             throw new ElasticsearchException("Failed to get alias name:" + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public List<String> getIndexNamesByAlias(final String alias) {
+        if (!isIndexExists(alias)) {
+            return Collections.emptyList();
+        }
+        final GetIndexRequest request = new GetIndexRequest();
+        request.indices(alias);
+        try {
+            final GetIndexResponse response = client.indices().get(request, RequestOptions.DEFAULT);
+            if (response.aliases().isEmpty()) {
+                throw new ElasticsearchException("No alias is available.");
+            }
+            return Arrays.asList(response.indices());
+        } catch (IOException e) {
+            throw new ElasticsearchException("Failed to get alias name:" + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public void moveIndexAlias(final String alias, final String indexName, final Collection<String> fromIndexes) {
+        final IndicesAliasesRequest request = new IndicesAliasesRequest();
+        request.addAliasAction(new AliasActions(AliasActions.Type.ADD).index(indexName).alias(alias));
+        fromIndexes.stream()
+                .filter(index -> !index.equals(indexName))
+                .forEach(index -> request.addAliasAction(
+                        new AliasActions(AliasActions.Type.REMOVE).index(index).alias(alias)));
+        try {
+            client.indices().updateAliases(request, RequestOptions.DEFAULT);
+        } catch (IOException e) {
+            throw new ElasticsearchException("Failed to move alias " + alias + ": " + e.getMessage(), e);
         }
     }
 

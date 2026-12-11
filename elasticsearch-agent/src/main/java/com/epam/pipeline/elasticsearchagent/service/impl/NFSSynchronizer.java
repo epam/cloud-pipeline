@@ -102,6 +102,8 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
     private Duration minReindexAge = Duration.ZERO;
     /** Whether the indexes left behind are deleted at the end of a pass. */
     private boolean indexCleanup;
+    /** The indexes left behind created more recently are kept: a build may still be running. */
+    private Duration indexCleanupMinAge = StorageIndexCleanup.MIN_AGE;
 
     public NFSSynchronizer(@Value("${sync.nfs-file.index.mapping}") String indexSettingsPath,
                            @Value("${sync.nfs-file.root.mount.point}") String rootMountPoint,
@@ -158,6 +160,11 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
     }
 
     @Autowired
+    public void setIndexCleanupMinAgeHours(final @Value(StorageIndexCleanup.MIN_AGE_HOURS) long hours) {
+        this.indexCleanupMinAge = Duration.ofHours(hours);
+    }
+
+    @Autowired
     public void setWalkThreads(final @Value("${sync.nfs-file.walk.threads:4}") int walkThreads) {
         this.walkThreads = walkThreads;
     }
@@ -205,7 +212,7 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
                             .filter(dataStorage -> dataStorage.getType() == DataStorageType.NFS)
                             .map(AbstractDataStorage::getId)
                             .collect(Collectors.toSet()),
-                    System.currentTimeMillis(), StorageIndexCleanup.MIN_AGE);
+                    System.currentTimeMillis(), indexCleanupMinAge);
         }
         indexStatusRecorder.typeFinished(SyncTypeStatus.builder()
                 .syncType(getSyncType())

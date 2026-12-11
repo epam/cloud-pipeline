@@ -40,6 +40,7 @@ import java.util.stream.Collectors;
 public final class StorageIndexCleanup {
 
     public static final Duration MIN_AGE = Duration.ofHours(24);
+    public static final String MIN_AGE_HOURS = "${sync.file.index.cleanup.min.age.hours:24}";
 
     private StorageIndexCleanup() {
         // no-op

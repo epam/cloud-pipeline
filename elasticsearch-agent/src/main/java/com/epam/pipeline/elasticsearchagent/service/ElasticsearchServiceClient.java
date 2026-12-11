@@ -24,6 +24,7 @@ import org.elasticsearch.action.search.SearchRequest;
 import org.elasticsearch.action.search.SearchResponse;
 import org.elasticsearch.search.Scroll;
 
+import java.util.Collection;
 import java.util.List;
 
 public interface ElasticsearchServiceClient {
@@ -53,6 +54,16 @@ public interface ElasticsearchServiceClient {
      */
     List<IndexInfo> listIndices(String pattern);
     String getIndexNameByAlias(String alias);
+
+    /**
+     * @return the indexes the alias points to, empty if there is no such alias
+     */
+    List<String> getIndexNamesByAlias(String alias);
+
+    /**
+     * Points the alias to the index and away from the other indexes, in one atomic request.
+     */
+    void moveIndexAlias(String alias, String indexName, Collection<String> fromIndexes);
     SearchResponse search(SearchRequest request);
     SearchResponse nextScrollPage(String scrollId, Scroll scroll);
     MultiSearchResponse search(MultiSearchRequest request);

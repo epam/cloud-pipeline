@@ -118,6 +118,9 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
     /** Whether the indexes left behind are deleted at the end of a pass. */
     @Setter
     private boolean indexCleanup;
+    /** The indexes left behind created more recently are kept: a build may still be running. */
+    @Setter
+    private Duration indexCleanupMinAge = StorageIndexCleanup.MIN_AGE;
     private IndexStatusRecorder indexStatusRecorder = IndexStatusRecorder.NOOP;
 
     @Autowired(required = false)
@@ -162,7 +165,7 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
         if (indexCleanup) {
             StorageIndexCleanup.run(elasticsearchServiceClient, indexPrefix,
                     storages.stream().map(AbstractDataStorage::getId).collect(Collectors.toSet()),
-                    System.currentTimeMillis(), StorageIndexCleanup.MIN_AGE);
+                    System.currentTimeMillis(), indexCleanupMinAge);
         }
         indexStatusRecorder.typeFinished(SyncTypeStatus.builder()
                 .syncType(getSyncType())

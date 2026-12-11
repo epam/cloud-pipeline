@@ -160,7 +160,7 @@ class ObjectStorageIndexStatusTest {
         order.verify(elasticsearchClient).updateRefreshInterval(anyString(), eq("-1"));
         order.verify(elasticsearchClient).updateRefreshInterval(anyString(), isNull());
         order.verify(elasticsearchClient).refreshIndex(anyString());
-        order.verify(elasticsearchClient).createIndexAlias(anyString(), anyString());
+        order.verify(elasticsearchClient).moveIndexAlias(anyString(), anyString(), any());
     }
 
     @Test

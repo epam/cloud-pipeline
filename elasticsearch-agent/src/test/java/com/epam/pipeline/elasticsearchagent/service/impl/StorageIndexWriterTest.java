@@ -27,6 +27,9 @@ import org.mockito.InOrder;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Collections;
+import java.util.Arrays;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -39,6 +42,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -64,7 +68,7 @@ class StorageIndexWriterTest {
     @BeforeEach
     void setUp() throws Exception {
         when(indexService.readMapping(MAPPING)).thenReturn("{\"mappings\": {}}");
-        when(client.getIndexNameByAlias(ALIAS)).thenReturn(CURRENT);
+        when(client.getIndexNamesByAlias(ALIAS)).thenReturn(Collections.singletonList(CURRENT));
         // the hash the writer records for this mapping, read from its first rebuild
         when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.empty());
         writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> WRITTEN);
@@ -89,9 +93,9 @@ class StorageIndexWriterTest {
         final InOrder order = inOrder(client, recorder);
         order.verify(client).updateRefreshInterval(written.get(), "-1");
         order.verify(client).updateRefreshInterval(written.get(), null);
-        order.verify(client).createIndexAlias(written.get(), ALIAS);
-        order.verify(client).deleteIndex(CURRENT);
+        order.verify(client).moveIndexAlias(ALIAS, written.get(), Collections.singletonList(CURRENT));
         order.verify(recorder).indexBuilt(STORAGE_ID, SYNC_TYPE, written.get(), mappingHash);
+        order.verify(client).deleteIndex(CURRENT);
         verify(client, never()).deleteDocumentsBefore(anyString(), anyString(), anyLong());
     }
 
@@ -129,7 +133,7 @@ class StorageIndexWriterTest {
         assertTrue(!started.getValue().isBefore(before.minusSeconds(1)));
         assertEquals(started.getValue().minus(StorageIndexWriter.CLOCK_MARGIN).toInstant(ZoneOffset.UTC)
                 .toEpochMilli(), sweptBefore.getValue());
-        verify(client, never()).createIndexAlias(anyString(), anyString());
+        verify(client, never()).moveIndexAlias(anyString(), anyString(), any());
         verify(client, never()).deleteIndex(anyString());
     }
 
@@ -200,6 +204,35 @@ class StorageIndexWriterTest {
         assertEquals(DOCUMENTS, writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> WRITTEN));
 
         verify(recorder).passFinished(STORAGE_ID);
+    }
+
+    @Test
+    void shouldRebuildAndMoveTheAliasFromEveryIndexWhenItPointsToSeveral() {
+        final List<String> both = Arrays.asList(CURRENT, "fghij-cp-s3-file-7");
+        when(client.getIndexNamesByAlias(ALIAS)).thenReturn(both);
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(state(mappingHash, null, null)));
+        final AtomicReference<String> written = new AtomicReference<>();
+
+        writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> {
+            written.set(index);
+            return WRITTEN;
+        });
+
+        verify(client).moveIndexAlias(ALIAS, written.get(), both);
+        verify(client).deleteIndex(CURRENT);
+        verify(client).deleteIndex("fghij-cp-s3-file-7");
+        verify(client, never()).deleteDocumentsBefore(anyString(), anyString(), anyLong());
+    }
+
+    @Test
+    void shouldKeepTheNewIndexWhenTheFormerOneFailsToBeDeleted() {
+        doThrow(new IllegalStateException("failed")).when(client).deleteIndex(CURRENT);
+        doReturn(true).when(client).isIndexExists(anyString());
+
+        assertEquals(DOCUMENTS, writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> WRITTEN));
+
+        verify(client).deleteIndex(anyString());
+        verify(recorder).indexBuilt(eq(STORAGE_ID), eq(SYNC_TYPE), anyString(), eq(mappingHash));
     }
 
     @Test
