@@ -25,7 +25,8 @@
         "allowed_groups": { "type": "keyword" },
         "denied_groups": { "type": "keyword" },
         "is_hidden": { "type":  "boolean" },
-        "is_deleted": { "type":  "boolean" }
+        "is_deleted": { "type":  "boolean" },
+        "indexed_at": { "type": "date", "format": "epoch_millis" }
       }
     }
   },

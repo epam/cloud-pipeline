@@ -26,6 +26,7 @@ import com.epam.pipeline.elasticsearchagent.utils.IndexRefresh;
 import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
 import com.epam.pipeline.elasticsearchagent.utils.BulkRetry;
 import com.epam.pipeline.elasticsearchagent.utils.StoragePass;
+import com.epam.pipeline.elasticsearchagent.utils.StorageFileIds;
 import com.epam.pipeline.elasticsearchagent.utils.StorageQueue;
 import com.epam.pipeline.entity.datastorage.NFSDataStorage;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorage;
@@ -78,6 +79,7 @@ import static com.epam.pipeline.utils.PasswordGenerator.generateRandomString;
 @ConditionalOnProperty(value = "sync.nfs-file.disable", matchIfMissing = true, havingValue = "false")
 @Getter(value = AccessLevel.PROTECTED)
 public class NFSSynchronizer implements ElasticsearchSynchronizer {
+    private static final String STANDARD_CLASS = "STANDARD";
     private static final Pattern NFS_ROOT_PATTERN = Pattern.compile("(.+:\\/?).*[^\\/]+");
     private static final Pattern NFS_PATTERN_WITH_HOME_DIR = Pattern.compile("(.+:)[^\\/]+");
 
@@ -279,9 +281,11 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
             files
                     .filter(file -> file.toFile().isFile() && Files.isRegularFile(file, options))
                     .forEach(file -> {
-                        IndexRequest request = new IndexRequest(indexName, DOC_MAPPING_TYPE)
+                        final String relativePath = getRelativePath(mountFolder, file);
+                        IndexRequest request = new IndexRequest(indexName, DOC_MAPPING_TYPE,
+                                StorageFileIds.of(dataStorage.getId(), relativePath, STANDARD_CLASS))
                                 .source(dataStorageToDocument(getLastModified(file), getSize(file),
-                                        getRelativePath(mountFolder, file),
+                                        relativePath,
                                         dataStorage.getId(), dataStorage.getName(), permissionsContainer, regionCode));
                         walker.add(request);
                     });
@@ -395,8 +399,9 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
                     .field("id", path)
                     .field("name", path)
                     .field("storage_region", regionCode)
-                    .field("storage_class", "STANDARD")
-                    .field("parentId", storageId);
+                    .field("storage_class", STANDARD_CLASS)
+                    .field("parentId", storageId)
+                    .field(StorageFileIds.INDEXED_AT_FIELD, System.currentTimeMillis());
 
             jsonBuilder.array("allowed_users", permissions.getAllowedUsers().toArray());
             jsonBuilder.array("denied_users", permissions.getDeniedUsers().toArray());

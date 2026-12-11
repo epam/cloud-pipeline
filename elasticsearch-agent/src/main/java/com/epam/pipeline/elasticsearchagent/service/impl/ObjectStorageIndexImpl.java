@@ -340,7 +340,7 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
                                             final PermissionsContainer permissionsContainer,
                                             final String indexName,
                                             final String region) {
-        return new IndexRequest(indexName, DOC_MAPPING_TYPE)
+        return new IndexRequest(indexName, DOC_MAPPING_TYPE, fileMapper.documentId(file, dataStorage))
                 .source(fileMapper.fileToDocument(file, dataStorage, region,
                         permissionsContainer, getDocumentType()));
     }

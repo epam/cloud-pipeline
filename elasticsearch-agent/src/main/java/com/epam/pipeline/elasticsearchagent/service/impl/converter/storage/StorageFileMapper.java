@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2021 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,6 +17,7 @@
 package com.epam.pipeline.elasticsearchagent.service.impl.converter.storage;
 
 import com.amazonaws.services.s3.model.AmazonS3Exception;
+import com.epam.pipeline.elasticsearchagent.utils.StorageFileIds;
 import com.epam.pipeline.elasticsearchagent.model.PermissionsContainer;
 import com.epam.pipeline.elasticsearchagent.utils.ESConstants;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorage;
@@ -40,6 +41,15 @@ public class StorageFileMapper {
 
     public static final String STANDARD_TIER = "STANDARD";
 
+    /**
+     * @return the id of the file's document: its storage, path and storage class
+     */
+    public String documentId(final DataStorageFile dataStorageFile, final AbstractDataStorage dataStorage) {
+        return StorageFileIds.of(dataStorage.getId(), dataStorageFile.getPath(),
+                MapUtils.emptyIfNull(dataStorageFile.getLabels())
+                        .getOrDefault(ESConstants.STORAGE_CLASS_LABEL, STANDARD_TIER));
+    }
+
     public XContentBuilder fileToDocument(final DataStorageFile dataStorageFile,
                                           final AbstractDataStorage dataStorage,
                                           final String region,
@@ -61,7 +71,8 @@ public class StorageFileMapper {
                     .field("storage_region", region)
                     .field("is_deleted", Boolean.TRUE.equals(dataStorageFile.getDeleteMarker()))
                     .field("storage_class", labels.getOrDefault(ESConstants.STORAGE_CLASS_LABEL, STANDARD_TIER))
-                    .field(DOC_TYPE_FIELD, type.name());
+                    .field(DOC_TYPE_FIELD, type.name())
+                    .field(StorageFileIds.INDEXED_AT_FIELD, System.currentTimeMillis());
 
             if (MapUtils.isNotEmpty(dataStorageFile.getVersions())) {
                 final Map<String, ImmutablePair<Long, Integer>> versionSizesByStorageClass =
