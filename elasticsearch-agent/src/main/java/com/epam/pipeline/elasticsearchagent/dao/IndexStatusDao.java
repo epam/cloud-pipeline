@@ -26,7 +26,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -45,6 +47,7 @@ public class IndexStatusDao extends NamedParameterJdbcDaoSupport {
     private String excludeStorageQuery;
     private String updateStorageQuery;
     private String loadReindexRequestedQuery;
+    private String loadLastSuccessQuery;
     private String upsertTypeQuery;
     private String upsertFailedEntityQuery;
     private String deleteFailedEntityQuery;
@@ -121,6 +124,19 @@ public class IndexStatusDao extends NamedParameterJdbcDaoSupport {
 
     public List<Long> loadReindexRequested() {
         return getJdbcTemplate().queryForList(loadReindexRequestedQuery, Long.class);
+    }
+
+    /**
+     * @return when each storage was last indexed successfully, in UTC
+     */
+    public Map<Long, LocalDateTime> loadLastSuccess() {
+        final Map<Long, LocalDateTime> lastSuccess = new HashMap<>();
+        getJdbcTemplate().query(loadLastSuccessQuery, rs -> {
+            lastSuccess.put(rs.getLong(Parameters.DATASTORAGE_ID.name()),
+                    rs.getObject(Parameters.LAST_SUCCESS.name(), OffsetDateTime.class)
+                            .atZoneSameInstant(ZoneOffset.UTC).toLocalDateTime());
+        });
+        return lastSuccess;
     }
 
     public void upsertType(final SyncTypeStatus status, final String serviceName) {
@@ -214,6 +230,7 @@ public class IndexStatusDao extends NamedParameterJdbcDaoSupport {
         STATUS,
         LAST_STARTED,
         LAST_FINISHED,
+        LAST_SUCCESS,
         DURATION_MS,
         DOCUMENTS,
         FAILED,
@@ -258,6 +275,10 @@ public class IndexStatusDao extends NamedParameterJdbcDaoSupport {
 
     public void setLoadReindexRequestedQuery(final String loadReindexRequestedQuery) {
         this.loadReindexRequestedQuery = loadReindexRequestedQuery;
+    }
+
+    public void setLoadLastSuccessQuery(final String loadLastSuccessQuery) {
+        this.loadLastSuccessQuery = loadLastSuccessQuery;
     }
 
     public void setUpsertTypeQuery(final String upsertTypeQuery) {

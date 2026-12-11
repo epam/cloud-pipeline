@@ -20,10 +20,45 @@ import com.epam.pipeline.elasticsearchagent.model.PipelineEvent;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Collections;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class IndexStatusUtilsTest {
+
+    @Test
+    void shouldOrderRequestedThenNeverIndexedThenOldestIndex() {
+        final LocalDateTime now = LocalDateTime.parse("2026-12-10T12:00:00");
+        final Map<Long, LocalDateTime> lastSuccess = new HashMap<>();
+        lastSuccess.put(1L, now.minusHours(1));
+        lastSuccess.put(2L, now.minusDays(2));
+        lastSuccess.put(4L, now);
+
+        assertEquals(Arrays.asList(4L, 3L, 5L, 2L, 1L), IndexStatusUtils.indexingOrder(
+                Arrays.asList(1L, 2L, 3L, 4L, 5L), Collections.singleton(4L), lastSuccess, Function.identity()));
+        assertEquals(Arrays.asList(1L, 2L), IndexStatusUtils.indexingOrder(
+                Arrays.asList(1L, 2L), Collections.emptySet(), Collections.emptyMap(), Function.identity()));
+    }
+
+    @Test
+    void shouldSkipStoragesIndexedRecentlyUnlessRequested() {
+        final LocalDateTime now = IndexStatusUtils.now();
+        final Map<Long, LocalDateTime> lastSuccess = new HashMap<>();
+        lastSuccess.put(1L, now.minusMinutes(10));
+        lastSuccess.put(2L, now.minusMinutes(10));
+        lastSuccess.put(3L, now.minusHours(2));
+
+        assertEquals(Arrays.asList(2L, 3L, 4L), IndexStatusUtils.dueForIndexing(Arrays.asList(1L, 2L, 3L, 4L),
+                Collections.singleton(2L), lastSuccess, Duration.ofHours(1), Function.identity()));
+        assertEquals(Arrays.asList(1L, 2L, 3L, 4L), IndexStatusUtils.dueForIndexing(Arrays.asList(1L, 2L, 3L, 4L),
+                Collections.emptySet(), lastSuccess, Duration.ZERO, Function.identity()));
+    }
 
     @Test
     void shouldDescribeErrorWithRootCause() {

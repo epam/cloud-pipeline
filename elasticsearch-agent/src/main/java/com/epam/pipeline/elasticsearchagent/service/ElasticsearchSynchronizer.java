@@ -28,4 +28,11 @@ public interface ElasticsearchSynchronizer {
     default String getSyncType() {
         return getClass().getSimpleName();
     }
+
+    /**
+     * @return whether the synchronizer indexes the files of storages: a long pass, run on its own schedule
+     */
+    default boolean isFileSynchronizer() {
+        return false;
+    }
 }

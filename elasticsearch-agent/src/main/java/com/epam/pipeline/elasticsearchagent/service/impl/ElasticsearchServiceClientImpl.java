@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2021 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,6 +17,10 @@ package com.epam.pipeline.elasticsearchagent.service.impl;
 
 import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
 import lombok.extern.slf4j.Slf4j;
+import org.elasticsearch.action.admin.indices.refresh.RefreshRequest;
+import org.elasticsearch.action.admin.indices.settings.put.UpdateSettingsRequest;
+import org.elasticsearch.action.support.master.AcknowledgedResponse;
+import org.elasticsearch.common.settings.Settings;
 import org.elasticsearch.ElasticsearchException;
 import org.elasticsearch.action.admin.indices.alias.IndicesAliasesRequest;
 import org.elasticsearch.action.admin.indices.alias.IndicesAliasesRequest.AliasActions;
@@ -49,6 +53,8 @@ import java.util.List;
 @Service
 @Slf4j
 public class ElasticsearchServiceClientImpl implements ElasticsearchServiceClient {
+
+    private static final String REFRESH_INTERVAL = "index.refresh_interval";
 
     private RestHighLevelClient client;
 
@@ -153,6 +159,33 @@ public class ElasticsearchServiceClientImpl implements ElasticsearchServiceClien
             client.indices().updateAliases(request, RequestOptions.DEFAULT);
         } catch (IOException e) {
             throw new ElasticsearchException("Failed to send create alias request" + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public void updateRefreshInterval(final String indexName, final String refreshInterval) {
+        final Settings.Builder settings = Settings.builder();
+        if (refreshInterval == null) {
+            settings.putNull(REFRESH_INTERVAL);
+        } else {
+            settings.put(REFRESH_INTERVAL, refreshInterval);
+        }
+        try {
+            final AcknowledgedResponse response = client.indices().putSettings(
+                    new UpdateSettingsRequest(indexName).settings(settings), RequestOptions.DEFAULT);
+            Assert.isTrue(response.isAcknowledged(), "Update the refresh interval of index " + indexName);
+        } catch (IOException e) {
+            throw new ElasticsearchException("Failed to update the settings of index " + indexName + ": "
+                    + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public void refreshIndex(final String indexName) {
+        try {
+            client.indices().refresh(new RefreshRequest(indexName), RequestOptions.DEFAULT);
+        } catch (IOException e) {
+            throw new ElasticsearchException("Failed to refresh index " + indexName + ": " + e.getMessage(), e);
         }
     }
 

@@ -25,7 +25,10 @@ import com.epam.pipeline.elasticsearchagent.service.IndexStatusRecorder;
 import com.epam.pipeline.elasticsearchagent.service.ObjectStorageIndex;
 import com.epam.pipeline.elasticsearchagent.service.impl.converter.storage.StorageFileMapper;
 import com.epam.pipeline.elasticsearchagent.utils.ESConstants;
+import com.epam.pipeline.elasticsearchagent.utils.IndexRefresh;
 import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
+import com.epam.pipeline.elasticsearchagent.utils.BulkRetry;
+import com.epam.pipeline.elasticsearchagent.utils.StoragePass;
 import com.epam.pipeline.elasticsearchagent.utils.StorageQueue;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorage;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorageItem;
@@ -37,7 +40,6 @@ import com.epam.pipeline.entity.datastorage.lifecycle.restore.StorageRestoreActi
 import com.epam.pipeline.entity.datastorage.lifecycle.restore.StorageRestorePathType;
 import com.epam.pipeline.entity.datastorage.lifecycle.restore.StorageRestoreStatus;
 import com.epam.pipeline.entity.security.acl.AclClass;
-import com.epam.pipeline.entity.utils.DateUtils;
 import com.epam.pipeline.utils.StreamUtils;
 import com.epam.pipeline.entity.search.SearchDocumentType;
 import com.epam.pipeline.vo.EntityPermissionVO;
@@ -56,6 +58,7 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.elasticsearch.action.index.IndexRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -102,6 +105,15 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
     private final StorageFileMapper fileMapper = new StorageFileMapper();
     @Setter
     private boolean enableLogging = false;
+    /** The storages indexed at once. */
+    @Setter
+    private int indexThreads = 1;
+    /** The bulk requests of a storage sent at once, while its listing goes on. */
+    @Setter
+    private int bulkConcurrentRequests = 1;
+    /** A storage indexed successfully within it is not indexed again, unless requested. */
+    @Setter
+    private Duration minReindexAge = Duration.ZERO;
     private IndexStatusRecorder indexStatusRecorder = IndexStatusRecorder.NOOP;
 
     @Autowired(required = false)
@@ -112,6 +124,11 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
     @Override
     public String getSyncType() {
         return getDocumentType().name();
+    }
+
+    @Override
+    public boolean isFileSynchronizer() {
+        return true;
     }
 
     @Override
@@ -127,34 +144,26 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
                 .map(AbstractDataStorage::getId)
                 .filter(excludeStorageIds::contains)
                 .collect(Collectors.toList()), getSyncType());
-        final StorageQueue<AbstractDataStorage> queue = new StorageQueue<>(storages.stream()
+        final Set<Long> requested = indexStatusRecorder.reindexRequested();
+        final Map<Long, LocalDateTime> lastSuccess = indexStatusRecorder.lastSuccess();
+        final List<AbstractDataStorage> included = IndexStatusUtils.indexingOrder(storages.stream()
                 .filter(dataStorage -> !excludeStorageIds.contains(dataStorage.getId()))
-                .collect(Collectors.toList()), AbstractDataStorage::getId, indexStatusRecorder::reindexRequested);
-        long documents = 0;
-        int failed = 0;
-        int indexedStorages = 0;
-        Optional<AbstractDataStorage> next = queue.next();
-        while (next.isPresent()) {
-            final AbstractDataStorage dataStorage = next.get();
-            indexedStorages++;
-            indexStatusRecorder.activity(getSyncType(), String.format("storage %d of %d, %s",
-                    Math.min(indexedStorages, queue.size()), queue.size(), dataStorage.getName()));
-            final OptionalLong indexed = index(dataStorage);
-            if (indexed.isPresent()) {
-                documents += indexed.getAsLong();
-            } else {
-                failed++;
-            }
-            next = queue.next();
-        }
-        indexStatusRecorder.activity(getSyncType(), null);
+                .collect(Collectors.toList()), requested, lastSuccess, AbstractDataStorage::getId);
+        final StorageQueue<AbstractDataStorage> queue = new StorageQueue<>(included,
+                IndexStatusUtils.dueForIndexing(included, requested, lastSuccess, minReindexAge,
+                        AbstractDataStorage::getId),
+                AbstractDataStorage::getId, indexStatusRecorder::reindexRequested);
+        final StoragePass.Result result = StoragePass.run(queue, indexThreads, getSyncType(), indexStatusRecorder,
+                AbstractDataStorage::getName, this::index);
         indexStatusRecorder.typeFinished(SyncTypeStatus.builder()
                 .syncType(getSyncType())
-                .status(failed > 0 ? IndexSyncStatus.FAILED : IndexSyncStatus.SUCCESS)
+                .status(result.getFailed() > 0 ? IndexSyncStatus.FAILED : IndexSyncStatus.SUCCESS)
                 .started(started)
-                .documents(documents)
-                .failed((long) failed)
-                .error(failed > 0 ? String.format("%d of %d storages failed", failed, indexedStorages) : null)
+                .documents(result.getDocuments())
+                .failed((long) result.getFailed())
+                .error(result.getFailed() > 0
+                        ? String.format("%d of %d storages failed", result.getFailed(), result.getStorages())
+                        : null)
                 .build());
     }
 
@@ -190,6 +199,7 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
                     .orElse(Collections.emptySet()), dataStorage.getOwner());
             final String currentIndexName = elasticsearchServiceClient.getIndexNameByAlias(alias);
             elasticIndexService.createIndexIfNotExist(indexName, indexMappingFile);
+            IndexRefresh.disable(elasticsearchServiceClient, indexName);
             final Supplier<TemporaryCredentials> credentialsSupplier = () -> getTemporaryCredentials(dataStorage);
             final TemporaryCredentials credentials = credentialsSupplier.get();
             final IndexRequestContainer requestContainer = getRequestContainer(indexName, bulkInsertSize);
@@ -206,6 +216,7 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
                                 file, dataStorage, permissionsContainer, indexName, credentials.getRegion()))
                         .forEach(requestContainer::add);
             }
+            IndexRefresh.restore(elasticsearchServiceClient, indexName);
             elasticsearchServiceClient.createIndexAlias(indexName, alias);
             if (StringUtils.isNotBlank(currentIndexName)) {
                 elasticsearchServiceClient.deleteIndex(currentIndexName);
@@ -268,7 +279,7 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
     }
 
     private boolean fileIsCoveredByAction(final DataStorageFile file, final StorageRestoreAction action) {
-        return action.getStarted().isAfter(DateUtils.parse(ESConstants.FILE_DATE_FORMAT, file.getChanged()))
+        return action.getStarted().isAfter(ESConstants.parseFileDate(file.getChanged()))
                 && !file.getLabels().getOrDefault(ESConstants.STORAGE_CLASS_LABEL, STANDARD_TIER).equals(STANDARD_TIER);
     }
 
@@ -309,8 +320,9 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
     }
 
     IndexRequestContainer getRequestContainer(final String indexName, final int bulkInsertSize) {
-        return new IndexRequestContainer(requests -> elasticsearchServiceClient.sendRequests(indexName, requests),
-                bulkInsertSize);
+        return new IndexRequestContainer(requests -> BulkRetry.send(
+            bulk -> elasticsearchServiceClient.sendRequests(indexName, bulk), requests),
+                bulkInsertSize, bulkConcurrentRequests);
     }
 
     private TemporaryCredentials getTemporaryCredentials(final AbstractDataStorage dataStorage) {

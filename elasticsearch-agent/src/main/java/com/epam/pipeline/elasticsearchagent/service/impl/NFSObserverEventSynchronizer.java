@@ -144,6 +144,14 @@ public class NFSObserverEventSynchronizer extends NFSSynchronizer {
         return SyncTypes.NFS_FILE_OBSERVER;
     }
 
+    /**
+     * The events are a short, incremental pass: it runs in the entity cycle, not after a full scan.
+     */
+    @Override
+    public boolean isFileSynchronizer() {
+        return false;
+    }
+
     @Override
     public void synchronize(final LocalDateTime lastSyncTime, final LocalDateTime syncStart) {
         log.info("Started NFS events synchronization");
@@ -325,13 +333,13 @@ public class NFSObserverEventSynchronizer extends NFSSynchronizer {
     private void reindexStorage(final DataStorageWithShareMount dataStorageWithShareMount) {
         final AbstractDataStorage dataStorage = dataStorageWithShareMount.getStorage();
         log.debug("Full reindex is requested for storage {}", dataStorage.getId());
-        if (activeIndexTasks.contains(dataStorage.getId())) {
+        // added before the task is submitted: a second request of the same storage, queued meanwhile, is skipped
+        if (!activeIndexTasks.add(dataStorage.getId())) {
             log.debug("Indexing process is already in progress for storage {}. " +
                     "New request will be skipped", dataStorage.getId());
         } else {
             CompletableFuture.runAsync(() -> {
                 log.debug("Starting reindexing of storage {}", dataStorage.getId());
-                activeIndexTasks.add(dataStorage.getId());
                 createIndexAndDocuments(dataStorageWithShareMount);
                 activeIndexTasks.remove(dataStorage.getId());
             }, executorService)

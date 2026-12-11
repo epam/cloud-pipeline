@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2019 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -44,7 +44,6 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Optional;
-import java.util.TimeZone;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -57,10 +56,6 @@ public class GsBucketFileManager implements ObjectStorageFileManager {
     @Getter
     private final DataStorageType type = DataStorageType.GS;
 
-    static {
-        TimeZone tz = TimeZone.getTimeZone("UTC");
-        ESConstants.FILE_DATE_FORMAT.setTimeZone(tz);
-    }
 
     @Override
     public Stream<DataStorageFile> files(final String storage,
@@ -110,7 +105,7 @@ public class GsBucketFileManager implements ObjectStorageFileManager {
         @SneakyThrows
         public AccessToken refreshAccessToken() {
             credentials = credentialsSupplier.get();
-            final Date expirationDate = ESConstants.GS_DATE_FORMAT.parse(credentials.getExpirationTime());
+            final Date expirationDate = ESConstants.parseGsDate(credentials.getExpirationTime());
             return new AccessToken(credentials.getToken(), expirationDate);
         }
 
@@ -138,7 +133,7 @@ public class GsBucketFileManager implements ObjectStorageFileManager {
         file.setName(FilenameUtils.getName(blob.getName()));
         file.setPath(blob.getName());
         file.setSize(blob.getSize());
-        file.setChanged(ESConstants.FILE_DATE_FORMAT.format(Date.from(Instant.ofEpochMilli(blob.getUpdateTime()))));
+        file.setChanged(ESConstants.formatFileDate(Instant.ofEpochMilli(blob.getUpdateTime())));
         file.setVersion(null);
         file.setDeleteMarker(null);
         final Map<String, String> labels = new HashMap<>(MapUtils.emptyIfNull(blob.getMetadata()));
@@ -155,7 +150,7 @@ public class GsBucketFileManager implements ObjectStorageFileManager {
         file.setName(FilenameUtils.getName(blob.getName()));
         file.setPath(blob.getName());
         file.setSize(blob.getSize());
-        file.setChanged(ESConstants.FILE_DATE_FORMAT.format(Date.from(Instant.ofEpochMilli(blob.getUpdateTime()))));
+        file.setChanged(ESConstants.formatFileDate(Instant.ofEpochMilli(blob.getUpdateTime())));
         file.setVersion(blob.getGeneration().toString());
         file.setDeleteMarker(false);
         file.setTags(blob.getMetadata());

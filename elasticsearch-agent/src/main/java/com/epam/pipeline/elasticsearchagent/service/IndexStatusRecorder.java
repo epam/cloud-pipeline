@@ -22,6 +22,7 @@ import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -65,6 +66,13 @@ public interface IndexStatusRecorder {
      */
     default Set<Long> reindexRequested() {
         return Collections.emptySet();
+    }
+
+    /**
+     * @return when each storage was last indexed successfully; a storage never indexed has no entry
+     */
+    default Map<Long, LocalDateTime> lastSuccess() {
+        return Collections.emptyMap();
     }
 
     default void typeFinished(SyncTypeStatus status) { }

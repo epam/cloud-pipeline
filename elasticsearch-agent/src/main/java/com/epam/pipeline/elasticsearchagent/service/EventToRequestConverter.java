@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2019 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -23,7 +23,9 @@ import org.elasticsearch.common.xcontent.XContentBuilder;
 import org.springframework.util.CollectionUtils;
 
 import java.io.IOException;
-import java.text.SimpleDateFormat;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -33,7 +35,8 @@ public interface EventToRequestConverter {
 
     String INDEX_TYPE = "_doc";
     String DATE_PATTERN = "yyyy-MM-dd HH:mm:ss.SSS";
-    SimpleDateFormat SIMPLE_DATE_FORMAT = new SimpleDateFormat(DATE_PATTERN);
+    /** In the JVM zone, as the shared date format it replaces; a formatter is thread-safe. */
+    DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern(DATE_PATTERN).withZone(ZoneId.systemDefault());
     String ATTRIBUTE_NAME = "Name";
 
     String getIndexPrefix();
@@ -65,7 +68,7 @@ public interface EventToRequestConverter {
         if (date == null) {
             return null;
         }
-        return SIMPLE_DATE_FORMAT.format(date);
+        return DATE_FORMATTER.format(Instant.ofEpochMilli(date.getTime()));
     }
 
     default XContentBuilder buildUserContent(final PipelineUser user,

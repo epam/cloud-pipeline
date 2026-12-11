@@ -72,6 +72,7 @@
 - [Deployment autoscaler for a deployment in any namespace](#deployment-autoscaler-for-a-deployment-in-any-namespace)
 - [Configurable wording of the storage "file system access"](#configurable-wording-of-the-storage-file-system-access)
 - [Search indexing status](#search-indexing-status)
+- [Search indexing: separate schedules and several storages at once](#search-indexing-separate-schedules-and-several-storages-at-once)
 
 ***
 
@@ -1296,6 +1297,22 @@ The storage size in the attributes panel of a storage now also shows when its fi
 A deployment that runs several search services shall give each one its own name with `CP_SEARCH_SERVICE_NAME`. The NFS-only deployment template sets `cp-search-srv-nfs-only`. The default database pool of the search service is raised from 2 to 4 connections (`CP_SEARCH_DB_POOL_SIZE`).  
 For details see [12.17. Search indexing](../../manual/12_Manage_Settings/12.17._Search_indexing.md).
 
+
+## Search indexing: separate schedules and several storages at once
+
+[#5105](https://github.com/epam/cloud-pipeline/issues/5105)
+
+The search service indexed all its types one after another, in one cycle: on a deployment with thousands of storages, the runs, the tools and the other objects were indexed again only once the storage files were, days later.
+
+In the current version:
+
+- the object types (runs, tools, pipelines, ..., the NFS file events) run in a cycle of their own, every `CP_SEARCH_SYNC_TIMEOUT` (30 seconds by default), and each file type (S3, Azure, GCS files, the NFS full scan) runs on a loop of its own, every `CP_SEARCH_FILE_SYNC_TIMEOUT` (by default, `CP_SEARCH_SYNC_TIMEOUT` if it is set, otherwise 5 minutes). A pass skips the storages indexed successfully within the last hour, unless asked to be indexed first (`CP_SEARCH_FILE_MIN_REINDEX_MINUTES`)
+- a file type indexes several storages at once: 4 for S3, Azure and GCS, 2 for NFS by default (`CP_SEARCH_S3_FILE_INDEX_THREADS`, `CP_SEARCH_AZ_BLOB_INDEX_THREADS`, `CP_SEARCH_GS_FILE_INDEX_THREADS`, `CP_SEARCH_NFS_FILE_INDEX_THREADS`). The storages asked to be indexed first go first, then the ones never indexed, then the ones with the oldest index
+- a new storage index is built with its refresh disabled, and its bulks are sent 2 at a time while the listing goes on (`CP_SEARCH_FILE_BULK_CONCURRENT_REQUESTS`)
+- the S3 and Azure listings refresh the temporary credentials of a large storage before they expire. An S3 or Azure listing page that fails for a transient reason, and the documents of a bulk that Elasticsearch rejects as overloaded, are tried again before the storage fails
+- the default database pool of the search service is raised from 4 to 8 connections (`CP_SEARCH_DB_POOL_SIZE`), and its Elasticsearch client may open 50 connections (`CP_SEARCH_ELK_MAX_CONNECTIONS`)
+
+For details see [Indexing schedules](../../manual/12_Manage_Settings/12.17._Search_indexing.md#indexing-schedules).
 ***
 
 ## Notable Bug fixes
