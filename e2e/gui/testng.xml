@@ -44,6 +44,12 @@
         </classes>
     </test>
 
+    <test name="ToolVersionDeletionModeTest">
+        <classes>
+            <class name="com.epam.pipeline.autotests.ToolVersionDeletionModeTest"/>
+        </classes>
+    </test>
+
     <test name="ToolsTest">
         <classes>
             <class name="com.epam.pipeline.autotests.ToolsTest"/>
