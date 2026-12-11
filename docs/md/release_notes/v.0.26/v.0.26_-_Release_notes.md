@@ -25,6 +25,7 @@
     - [#5067 Search: an entity that fails to load, e.g. a tool whose owner was deleted, is never indexed](#5067-search-an-entity-that-fails-to-load-eg-a-tool-whose-owner-was-deleted-is-never-indexed)
     - [#5054 Disk autoscaling could never attach a disk by node name for a shareable node pool](#5054-disk-autoscaling-could-never-attach-a-disk-by-node-name-for-a-shareable-node-pool)
     - [#5098 A node pool shared by permission could not be saved at all if it had a schedule](#5098-a-node-pool-shared-by-permission-could-not-be-saved-at-all-if-it-had-a-schedule)
+    - [#5017 An empty kube node token stopped every node launch, on every cloud](#5017-an-empty-kube-node-token-stopped-every-node-launch-on-every-cloud)
 
 ***
 
@@ -260,3 +261,11 @@ Now the schedule travels inside the pool's own request, as its `schedule` field,
 Please note, for a caller of `POST /cluster/pool` other than the GUI: the pool's request writes the pool's own schedule only, and `scheduleId` is gone from it - a request still sending that field is refused, naming it, rather than quietly ignored. A pool saved **without** a `schedule` is left following none, and the schedule it had is removed with it; previously the schedule was detached but the schedule itself stayed. So a request that means to leave the schedule alone has to carry it, and one that means to drop it carries no `schedule` at all - an empty one (`"schedule": {}`) is refused as a schedule with no entries. A pool's own payload still holds its schedule, as it did, so reading one is unchanged. `/cluster/nodeSchedule` is **deprecated** - nothing in the platform calls it any more - and keeps its current access, **ROLE_ADMIN** and **ROLE_RUN_ADMIN**, with its operations marked deprecated in the API documentation. Two of them now lead nowhere: a schedule created there can be attached to no pool, since a pool's request no longer names one by id, and deleting one only ever removes such a leftover, because a schedule a pool follows cannot be deleted at all. Rewriting a schedule a pool follows does still work there, by id, and is the reason to prefer the pool's own request: that one is checked against the permissions of the pool it changes.
 A schedule now belongs to one pool. Nothing creates a schedule shared by two pools any more, and nothing but a request of the kind just described could ever have created one; if a platform does hold one, the pools sharing it cannot be saved or deleted until it is split, which the database refuses rather than letting one pool's edit reach another's schedule.
 See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pool-permissions).
+
+### #5017 An empty kube node token stopped every node launch, on every cloud
+
+[#5017](https://github.com/epam/cloud-pipeline/issues/5017)
+
+The kube node token - the `kube.node.token` application property, set by the installer from the `CP_KUBE_NODE_TOKEN` parameter - is read by Windows nodes only. It was nevertheless passed to the node launch script unconditionally. The arguments of that script are joined into a single command line, so an empty token collapsed into nothing and the next argument was read as its value: the script refused the whole launch, and **no node started at all**, Linux nodes included.  
+Now the token is passed only when it is set, and the launch script accepts its absence. A **Windows** node still needs it, and its launch is refused with `Kube node token is required to create a new windows node` when it is missing, rather than failing later inside the node.  
+See details in [Windows runs support](../../operation/support_windows_runs.md#kube-node-token).
