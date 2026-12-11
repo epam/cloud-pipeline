@@ -281,6 +281,28 @@ public class PipelineRunDaoTest extends AbstractJdbcTest {
         assertEquals(run1.getId(), pipelineRuns.get(0).getId());
     }
 
+    /**
+     * A run loaded in a batch is still checked for permissions one by one, for example to decide who may read
+     * the run on a cluster node. The shares are what gives access to a user the run was shared with. Without
+     * them a shared run looks like a run shared with nobody.
+     */
+    @Test
+    public void testLoadByIdsLoadsTheSharesOfEachRun() {
+        final PipelineRun shared = createRunWithRunSids(testPipeline.getId(), null,
+                Collections.singletonList(runSid(TEST_USER, true)));
+        final PipelineRun unshared = createTestPipelineRun();
+
+        final List<PipelineRun> runs =
+                pipelineRunDao.loadPipelineRuns(Arrays.asList(shared.getId(), unshared.getId()));
+
+        final Map<Long, PipelineRun> byId = runs.stream()
+                .collect(Collectors.toMap(PipelineRun::getId, Function.identity()));
+        assertEquals(1, byId.get(shared.getId()).getRunSids().size());
+        assertEquals(TEST_USER, byId.get(shared.getId()).getRunSids().get(0).getName());
+        assertTrue(org.apache.commons.collections4.CollectionUtils
+                .isEmpty(byId.get(unshared.getId()).getRunSids()));
+    }
+
     @Test
     public void testShouldReturnProjectIdIfExists() {
         final PipelineRun run = buildPipelineRun(testPipeline.getId());
