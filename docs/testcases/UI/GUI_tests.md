@@ -95,7 +95,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Cluster_nodes</b> (27 tests, 15 automated)</summary>
+<summary><b>Cluster_nodes</b> (38 tests, 15 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
@@ -125,6 +125,17 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**841_4_pool_filters**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_4_pool_filters.md) | Checking filters for hot node pool | |
 | [**841_5_pool_usage_non_admin**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_5_pool_usage_non_admin.md) | Checking hot node pool usage by non-admin user | |
 | [**841_6_pool_autoscaled**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_6_pool_autoscaled.md) | Checking the autoscaling of the hot node pool | |
+| [**4723_1_ml_block_offering_search**](Cluster_nodes/Hot_node_pools/4723_ml_block/4723_1_ml_block_offering_search.md) | [MANUAL] ML Block pool offering search and selection | |
+| [**4723_2_ml_block_candidates**](Cluster_nodes/Hot_node_pools/4723_ml_block/4723_2_ml_block_candidates.md) | [MANUAL] Instance type candidates for an ML Block pool | |
+| [**4723_3_ml_block_region_reset**](Cluster_nodes/Hot_node_pools/4723_ml_block/4723_3_ml_block_region_reset.md) | [MANUAL] Changing the search region resets an ML Block pool's candidates | |
+| [**4723_4_ml_block_create_refused**](Cluster_nodes/Hot_node_pools/4723_ml_block/4723_4_ml_block_create_refused.md) | [MANUAL] [Negative] ML Block pool cannot be created without a chosen offering | |
+| [**4723_5_ml_block_non_admin**](Cluster_nodes/Hot_node_pools/4723_ml_block/4723_5_ml_block_non_admin.md) | [MANUAL] ML Block mode available to a node pool manager | |
+| [**4723_6_ml_block_hints**](Cluster_nodes/Hot_node_pools/4723_ml_block/4723_6_ml_block_hints.md) | [MANUAL] ML Block window hints | |
+| [**4723_7_ml_block_search_window**](Cluster_nodes/Hot_node_pools/4723_ml_block/4723_7_ml_block_search_window.md) | [MANUAL] [Negative] No offering search when Search until is before Search from | |
+| [**4723_8_ml_block_backend_errors**](Cluster_nodes/Hot_node_pools/4723_ml_block/4723_8_ml_block_backend_errors.md) | [MANUAL] [Negative] Server-side limits are shown on an ML Block candidate row | |
+| [**4723_9_ml_block_catalogue_retry**](Cluster_nodes/Hot_node_pools/4723_ml_block/4723_9_ml_block_catalogue_retry.md) | [MANUAL] [Negative] Retry after a failed capacity block catalogue fetch | |
+| [**4723_10_pool_edit_waits_for_reservations**](Cluster_nodes/Hot_node_pools/4723_ml_block/4723_10_pool_edit_waits_for_reservations.md) | [MANUAL] Pool Edit waits for the capacity reservations list | |
+| [**4723_11_reservation_mode_drops_schedule**](Cluster_nodes/Hot_node_pools/4723_ml_block/4723_11_reservation_mode_drops_schedule.md) | [MANUAL] A schedule from Default mode is not sent for a reservation pool | |
 | [**1489**](Cluster_nodes/Lustre_mount/1489.md) | Check the Lustre FS mount options | :white_check_mark: |
 
 </details>
