@@ -29,6 +29,7 @@ import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
 import com.epam.pipeline.elasticsearchagent.utils.ListingCheckpoint;
 import com.epam.pipeline.elasticsearchagent.utils.ListingPosition;
 import com.epam.pipeline.elasticsearchagent.utils.BulkRetry;
+import com.epam.pipeline.elasticsearchagent.utils.StorageIndexCleanup;
 import com.epam.pipeline.elasticsearchagent.utils.StoragePass;
 import com.epam.pipeline.elasticsearchagent.utils.StorageQueue;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorage;
@@ -114,6 +115,9 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
     /** A storage indexed successfully within it is not indexed again, unless requested. */
     @Setter
     private Duration minReindexAge = Duration.ZERO;
+    /** Whether the indexes left behind are deleted at the end of a pass. */
+    @Setter
+    private boolean indexCleanup;
     private IndexStatusRecorder indexStatusRecorder = IndexStatusRecorder.NOOP;
 
     @Autowired(required = false)
@@ -155,6 +159,11 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
                 AbstractDataStorage::getId, indexStatusRecorder::reindexRequested);
         final StoragePass.Result result = StoragePass.run(queue, indexThreads, getSyncType(), indexStatusRecorder,
                 AbstractDataStorage::getName, this::index);
+        if (indexCleanup) {
+            StorageIndexCleanup.run(elasticsearchServiceClient, indexPrefix,
+                    storages.stream().map(AbstractDataStorage::getId).collect(Collectors.toSet()),
+                    System.currentTimeMillis(), StorageIndexCleanup.MIN_AGE);
+        }
         indexStatusRecorder.typeFinished(SyncTypeStatus.builder()
                 .syncType(getSyncType())
                 .status(result.getFailed() > 0 ? IndexSyncStatus.FAILED : IndexSyncStatus.SUCCESS)

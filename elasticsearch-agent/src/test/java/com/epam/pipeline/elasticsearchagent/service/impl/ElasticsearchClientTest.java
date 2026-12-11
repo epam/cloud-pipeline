@@ -16,6 +16,7 @@
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
 import com.epam.pipeline.elasticsearchagent.AbstractSpringApplicationTest;
+import com.epam.pipeline.elasticsearchagent.model.status.IndexInfo;
 import com.epam.pipeline.entity.utils.DateUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.http.HttpHost;
@@ -47,6 +48,9 @@ import java.nio.file.Paths;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.Map;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -178,6 +182,27 @@ public class ElasticsearchClientTest extends AbstractSpringApplicationTest {
         assertFalse(client.prepareGet(newIndex, "_doc", "old").get().isExists());
         assertTrue(client.prepareGet(newIndex, "_doc", "new").get().isExists());
         serviceClient.deleteIndex(newIndex);
+    }
+
+    @Test
+    public void shouldListTheIndexesWithTheirAliasesAndCreationDates() {
+        final ElasticsearchServiceClientImpl serviceClient = new ElasticsearchServiceClientImpl(highLevelClient);
+        final String aliased = "abcde-cp-list-file-1";
+        final String unaliased = "fghij-cp-list-file-1";
+        serviceClient.createIndex(aliased, "{}");
+        serviceClient.createIndex(unaliased, "{}");
+        serviceClient.createIndexAlias(aliased, "cp-list-file-1");
+
+        final Map<String, IndexInfo> indexes = serviceClient.listIndices("*cp-list-file-*").stream()
+                .collect(Collectors.toMap(IndexInfo::getName, Function.identity()));
+
+        assertEquals(2, indexes.size());
+        assertEquals(Collections.singletonList("cp-list-file-1"), indexes.get(aliased).getAliases());
+        assertTrue(indexes.get(unaliased).getAliases().isEmpty());
+        assertTrue(indexes.get(unaliased).getCreated() > 0);
+        assertTrue(serviceClient.listIndices("*cp-missing-file-*").isEmpty());
+        serviceClient.deleteIndex(aliased);
+        serviceClient.deleteIndex(unaliased);
     }
 
     private String refreshInterval(final String index) {

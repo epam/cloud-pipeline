@@ -67,7 +67,8 @@ public class AzureFileSyncConfiguration {
             final @Qualifier("azFileManager") ObjectStorageFileManager azFileManager,
             final @Value("${sync.az-blob.index.threads:4}") int indexThreads,
             final @Value("${sync.file.bulk.concurrent.requests:2}") int bulkConcurrentRequests,
-            final @Value("${sync.file.min.reindex.minutes:60}") long minReindexMinutes) {
+            final @Value("${sync.file.min.reindex.minutes:60}") long minReindexMinutes,
+            final @Value("${sync.file.index.cleanup:true}") boolean indexCleanup) {
         final ObjectStorageIndexImpl index = new ObjectStorageIndexImpl(apiClient, esClient, indexService,
                 azFileManager, indexPrefix + indexName,
                 indexSettingsPath, bulkInsertSize, DataStorageType.AZ, SearchDocumentType.AZ_BLOB_FILE,
@@ -76,6 +77,7 @@ public class AzureFileSyncConfiguration {
         index.setIndexThreads(indexThreads);
         index.setBulkConcurrentRequests(bulkConcurrentRequests);
         index.setMinReindexAge(Duration.ofMinutes(minReindexMinutes));
+        index.setIndexCleanup(indexCleanup);
         return index;
     }
 }

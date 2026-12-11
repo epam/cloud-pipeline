@@ -63,7 +63,8 @@ public class GSFileSyncConfiguration {
             final @Qualifier("gsFileManager") ObjectStorageFileManager gsFileManager,
             final @Value("${sync.gs-file.index.threads:4}") int indexThreads,
             final @Value("${sync.file.bulk.concurrent.requests:2}") int bulkConcurrentRequests,
-            final @Value("${sync.file.min.reindex.minutes:60}") long minReindexMinutes) {
+            final @Value("${sync.file.min.reindex.minutes:60}") long minReindexMinutes,
+            final @Value("${sync.file.index.cleanup:true}") boolean indexCleanup) {
         final ObjectStorageIndexImpl index = new ObjectStorageIndexImpl(apiClient, esClient, indexService,
                 gsFileManager, indexPrefix + indexName,
                 indexSettingsPath, bulkInsertSize, DataStorageType.GS, SearchDocumentType.GS_FILE,
@@ -72,6 +73,7 @@ public class GSFileSyncConfiguration {
         index.setIndexThreads(indexThreads);
         index.setBulkConcurrentRequests(bulkConcurrentRequests);
         index.setMinReindexAge(Duration.ofMinutes(minReindexMinutes));
+        index.setIndexCleanup(indexCleanup);
         return index;
     }
 

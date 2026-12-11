@@ -15,8 +15,12 @@
  */
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
+import com.epam.pipeline.elasticsearchagent.model.status.IndexInfo;
 import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.collections4.ListUtils;
+import org.elasticsearch.cluster.metadata.AliasMetaData;
+import org.elasticsearch.action.support.IndicesOptions;
 import org.elasticsearch.index.query.QueryBuilders;
 import org.elasticsearch.index.reindex.BulkByScrollResponse;
 import org.elasticsearch.index.reindex.DeleteByQueryRequest;
@@ -50,6 +54,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.Assert;
 import org.springframework.util.CollectionUtils;
 
+import java.util.stream.Collectors;
+import java.util.Arrays;
 import java.io.IOException;
 import java.util.List;
 
@@ -197,6 +203,25 @@ public class ElasticsearchServiceClientImpl implements ElasticsearchServiceClien
         } catch (IOException e) {
             throw new ElasticsearchException("Failed to delete the old documents of index " + indexName + ": "
                     + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public List<IndexInfo> listIndices(final String pattern) {
+        final GetIndexRequest request = new GetIndexRequest();
+        request.indices(pattern);
+        request.indicesOptions(IndicesOptions.lenientExpandOpen());
+        try {
+            final GetIndexResponse response = client.indices().get(request, RequestOptions.DEFAULT);
+            return Arrays.stream(response.indices())
+                    .map(name -> new IndexInfo(name,
+                            ListUtils.emptyIfNull(response.aliases().get(name)).stream()
+                                    .map(AliasMetaData::alias)
+                                    .collect(Collectors.toList()),
+                            response.settings().get(name).getAsLong("index.creation_date", 0L)))
+                    .collect(Collectors.toList());
+        } catch (IOException e) {
+            throw new ElasticsearchException("Failed to list the indexes " + pattern + ": " + e.getMessage(), e);
         }
     }
 

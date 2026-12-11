@@ -15,6 +15,7 @@
  */
 package com.epam.pipeline.elasticsearchagent.service;
 
+import com.epam.pipeline.elasticsearchagent.model.status.IndexInfo;
 import org.elasticsearch.action.DocWriteRequest;
 import org.elasticsearch.action.bulk.BulkResponse;
 import org.elasticsearch.action.search.MultiSearchRequest;
@@ -46,6 +47,11 @@ public interface ElasticsearchServiceClient {
      * @return the count of the deleted documents
      */
     long deleteDocumentsBefore(String indexName, String field, long before);
+
+    /**
+     * @return the indexes matching the pattern, with their aliases and when they were created
+     */
+    List<IndexInfo> listIndices(String pattern);
     String getIndexNameByAlias(String alias);
     SearchResponse search(SearchRequest request);
     SearchResponse nextScrollPage(String scrollId, Scroll scroll);

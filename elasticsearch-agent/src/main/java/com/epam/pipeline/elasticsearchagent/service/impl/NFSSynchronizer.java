@@ -26,6 +26,7 @@ import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
 import com.epam.pipeline.elasticsearchagent.utils.BulkRetry;
 import com.epam.pipeline.elasticsearchagent.utils.StoragePass;
 import com.epam.pipeline.elasticsearchagent.utils.StorageFileIds;
+import com.epam.pipeline.elasticsearchagent.utils.StorageIndexCleanup;
 import com.epam.pipeline.elasticsearchagent.utils.StorageQueue;
 import com.epam.pipeline.entity.datastorage.NFSDataStorage;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorage;
@@ -99,6 +100,8 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
     private int walkThreads = 1;
     /** A storage indexed successfully within it is not indexed again, unless requested. */
     private Duration minReindexAge = Duration.ZERO;
+    /** Whether the indexes left behind are deleted at the end of a pass. */
+    private boolean indexCleanup;
 
     public NFSSynchronizer(@Value("${sync.nfs-file.index.mapping}") String indexSettingsPath,
                            @Value("${sync.nfs-file.root.mount.point}") String rootMountPoint,
@@ -150,6 +153,11 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
     }
 
     @Autowired
+    public void setIndexCleanup(final @Value("${sync.file.index.cleanup:true}") boolean indexCleanup) {
+        this.indexCleanup = indexCleanup;
+    }
+
+    @Autowired
     public void setWalkThreads(final @Value("${sync.nfs-file.walk.threads:4}") int walkThreads) {
         this.walkThreads = walkThreads;
     }
@@ -190,6 +198,11 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
                 getId, indexStatusRecorder::reindexRequested);
         final StoragePass.Result result = StoragePass.run(queue, indexThreads, getSyncType(), indexStatusRecorder,
                 dataStorage -> dataStorage.getStorage().getName(), this::createIndexAndDocuments);
+        if (indexCleanup) {
+            StorageIndexCleanup.run(elasticsearchServiceClient, indexPrefix + indexName,
+                    storages.stream().map(getId).collect(Collectors.toSet()),
+                    System.currentTimeMillis(), StorageIndexCleanup.MIN_AGE);
+        }
         indexStatusRecorder.typeFinished(SyncTypeStatus.builder()
                 .syncType(getSyncType())
                 .status(result.getFailed() > 0 ? IndexSyncStatus.FAILED : IndexSyncStatus.SUCCESS)
