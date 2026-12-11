@@ -38,7 +38,7 @@ def main():
     parser.add_argument("--kube_ip", type=str, required=True)
     parser.add_argument("--kubeadm_token", type=str, required=True)
     parser.add_argument("--kubeadm_cert_hash", type=str, required=True)
-    parser.add_argument("--kube_node_token", type=str, required=True)
+    parser.add_argument("--kube_node_token", type=str, required=False, default='')
     parser.add_argument("--kube_cluster_name", type=str, required=False)
     parser.add_argument("--kms_encyr_key_id", type=str, required=False)
     parser.add_argument("--region_id", type=str, default=None)
@@ -85,6 +85,13 @@ def main():
         raise RuntimeError('Kubernetes configuration is required to create a new node')
 
     utils.pipe_log_init(run_id)
+
+    # reported to the run itself, so whoever launched it sees why no node was created
+    try:
+        utils.validate_kube_node_token(ins_platform, kube_node_token)
+    except Exception as e:
+        utils.pipe_log('[ERROR] ' + str(e), status=TaskStatus.FAILURE)
+        raise e
 
     wait_time_sec = utils.get_autoscale_preference(utils.NODE_WAIT_TIME_SEC)
     if wait_time_sec and wait_time_sec.isdigit():
