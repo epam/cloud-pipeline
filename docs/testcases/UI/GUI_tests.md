@@ -95,7 +95,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Cluster_nodes</b> (40 tests, 15 automated)</summary>
+<summary><b>Cluster_nodes</b> (39 tests, 15 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
@@ -119,19 +119,18 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**2414_1**](Cluster_nodes/Hot_node_pools/2414/2414_1.md) | [Manual] Notify administrators if node pool reached its max size | |
 | [**2414_2**](Cluster_nodes/Hot_node_pools/2414/2414_2.md) | [Manual] Notify administrators if several node pools reached its max size | |
 | [**2414_3**](Cluster_nodes/Hot_node_pools/2414/2414_3.md) | [Manual] Notify administrators if node pool reached its max size - autoscaling | |
-| [**4591_1**](Cluster_nodes/Hot_node_pools/4591/4591_1.md) | [MANUAL] Node pool read access | |
-| [**4591_2**](Cluster_nodes/Hot_node_pools/4591/4591_2.md) | [MANUAL] Node pool edit access follows its permissions | |
-| [**4591_3**](Cluster_nodes/Hot_node_pools/4591/4591_3.md) | [MANUAL] Managing a node pool's permissions | |
-| [**4591_4**](Cluster_nodes/Hot_node_pools/4591/4591_4.md) | Pool AMI and launch configuration as JSON | |
-| [**4591_5**](Cluster_nodes/Hot_node_pools/4591/4591_5.md) | [MANUAL] Node pool Mode field follows the creator's role | |
-| [**4591_6**](Cluster_nodes/Hot_node_pools/4591/4591_6.md) | [MANUAL] [Negative] A refused pool save keeps the form and reports the reason | |
-| [**4591_7**](Cluster_nodes/Hot_node_pools/4591/4591_7.md) | [MANUAL] Instance Type options: the main select by vCPU count, the ML Block candidate by name | |
-| [**4591_8**](Cluster_nodes/Hot_node_pools/4591/4591_8.md) | [MANUAL] Reservation window calendars enforce the provider's date limits | |
-| [**4591_9**](Cluster_nodes/Hot_node_pools/4591/4591_9.md) | [MANUAL] A future-dated pool's minimum node count | |
-| [**4591_10**](Cluster_nodes/Hot_node_pools/4591/4591_10.md) | [MANUAL] [Negative] The ML Block capacity-block duration rule, with suggestion links | |
-| [**4591_11**](Cluster_nodes/Hot_node_pools/4591/4591_11.md) | [MANUAL] A new ML Block pool hides its own-config fields; an existing one shows them read-only | |
-| [**4591_12**](Cluster_nodes/Hot_node_pools/4591/4591_12.md) | [MANUAL] [Negative] ML Block candidate limits: 64 nodes per row, and the row limit preference | |
-| [**4591_13**](Cluster_nodes/Hot_node_pools/4591/4591_13.md) | [MANUAL] [Negative] ML Block offers only the instance types the user is allowed to launch | |
+| [**4591_1**](Cluster_nodes/Hot_node_pools/4591/4591_1.md) | Node pool read access | |
+| [**4591_2**](Cluster_nodes/Hot_node_pools/4591/4591_2.md) | Node pool edit access follows its permissions | |
+| [**4591_3**](Cluster_nodes/Hot_node_pools/4591/4591_3.md) | Pool AMI and launch configuration as JSON | |
+| [**4591_4**](Cluster_nodes/Hot_node_pools/4591/4591_4.md) | [MANUAL] Node pool Mode field follows the creator's role | |
+| [**4591_5**](Cluster_nodes/Hot_node_pools/4591/4591_5.md) | [MANUAL] A refused pool save keeps the form and reports the reason | |
+| [**4591_6**](Cluster_nodes/Hot_node_pools/4591/4591_7.md) | [MANUAL] Instance Type options: the main select by vCPU count, the ML Block candidate by name | |
+| [**4591_7**](Cluster_nodes/Hot_node_pools/4591/4591_8.md) | [MANUAL] Reservation window calendars enforce the provider's date limits | |
+| [**4591_8**](Cluster_nodes/Hot_node_pools/4591/4591_6.md) | [MANUAL] A future-dated pool's minimum node count | |
+| [**4591_9**](Cluster_nodes/Hot_node_pools/4591/4591_9.md) | [MANUAL] The ML Block capacity-block duration rule, with suggestion links | |
+| [**4591_10**](Cluster_nodes/Hot_node_pools/4591/4591_10.md) | [MANUAL] A new ML Block pool hides its own-config fields; an existing one shows them read-only | |
+| [**4591_11**](Cluster_nodes/Hot_node_pools/4591/4591_11.md) | [MANUAL] ML Block candidate limits: 64 nodes per row, and the row limit preference | |
+| [**4591_12**](Cluster_nodes/Hot_node_pools/4591/4591_12.md) | [MANUAL] ML Block offers only the instance types the user is allowed to launch | |
 | [**841_1_pool_creation**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_1_pool_creation.md) | Hot node pool creation | |
 | [**841_2_pool_usage**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_2_pool_usage.md) | Checking hot node pool usage | |
 | [**841_3_pool_disk_delta**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_3_pool_disk_delta.md) | Checking disk delta for a node from the pool | |
