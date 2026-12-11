@@ -675,9 +675,14 @@ The filters that say <em>whose</em> jobs the pool serves - <strong>Run owner</st
 <p>A <strong>Future dated</strong> or an <strong>ML Block</strong> pool's card additionally carries a reservation badge, reflecting the reservation's own status as reported by the platform - one of <em>Requires approval</em>, <em>Approved</em>, <em>Assessing by cloud provider</em>, <em>Scheduled</em>, <em>Active</em>, <em>Finalizing</em>, <em>Finished</em>, <em>Purchase failed</em>, <em>Failed</em> or <em>Cancelled</em>. While the reservation is not yet activated, the card shows the reserved instance count as its total node count instead of <code>0</code> - e.g. <code>0 / 3</code> for a reservation of 3 instances, rather than <code>0 / 0</code> - and such a pool is still <strong>not</strong> marked <code>(disabled)</code>, unlike a <strong>Default</strong> pool with a node count of <code>0</code>, which still is.</p>
 <p>An active pool is listed on the launch form for every user who can read it - see <a href="../../06_Manage_Pipeline/6._Manage_Pipeline/#configuration">6. Manage Pipeline</a>.</p>
 <p>Clicking a pool's card opens its state, for any pool the list shows. The nodes it lists are the ones
-the user is allowed to see, so for a user who is not an administrator, a <strong>ROLE_RUN_ADMIN</strong> or a
-<strong>ROLE_CLUSTER_READER</strong> the list holds only the pool nodes currently running their own jobs, and is
-empty where there are none.</p>
+the user is allowed to see, and <strong>READ</strong> on the pool is enough for all of them - the nodes waiting
+idle in the pool included, which no job of the user's own would ever show. Admins and users with the
+<strong>ROLE_RUN_ADMIN</strong> or <strong>ROLE_CLUSTER_READER</strong> role see every node of every pool. Any other user
+without <strong>READ</strong> on the pool sees only the pool nodes currently running their own jobs, and an empty
+list where there are none.</p>
+<p>The pool's grant covers the nodes and not the jobs on them, so a node running a job the user may not
+read is listed with an empty <strong>Pipeline</strong> column, and its <strong>JOBS</strong> tab is empty - see
+<a href="#pool-permissions">Pool permissions</a>.</p>
 <p>To view the pool state, click it in the list, e.g.:<br />
 <img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_25.png" /></p>
 <p>The pool nodes list will appear:<br />
@@ -713,10 +718,22 @@ error is shown at the bottom of the <strong>Schedule</strong> section and as a n
 <h3 id="pool-permissions">Pool permissions</h3>
 <p>A node pool can be shared with other users through its permissions:</p>
 <ul>
-<li><strong>READ</strong> lists the pool on the user's <strong>HOT NODE POOLS</strong> tab and opens its settings read-only.</li>
-<li><strong>WRITE</strong>, together with <strong>READ</strong>, also allows editing the pool - see
+<li>
+<p><strong>READ</strong> lists the pool on the user's <strong>HOT NODE POOLS</strong> tab, opens its settings read-only, and
+  shows the pool's nodes - on the pool's own state, and on the <strong>ALL NODES</strong> tab of the
+  <strong>Cluster State</strong> page (see <a href="../9._Manage_Cluster_nodes/">9. Cluster nodes</a>), where each of them
+  carries the pool's label. A node
+  keeps the pool it was created for whatever job it runs, so the grant covers an idle node as much as
+  a busy one.</p>
+<p>The grant stops at the node. The job a pool node is running belongs to whoever the pool's
+<strong>Filters</strong> admitted, and keeps its own permissions: a node running a job the user may not read is
+reported without that job - no run, and no pods on the <strong>JOBS</strong> tab - while a user who may read the
+job sees it as they always would. Nor does the grant allow terminating the node: that still needs an
+administrator, the <strong>ROLE_RUN_ADMIN</strong> role, or the permissions of the job running on it.
+- <strong>WRITE</strong>, together with <strong>READ</strong>, also allows editing the pool - see
   <a href="#edit-existing-pool">Edit existing pool</a> - the pool's schedule included: changing it, adding one
-  to a pool that has none, and removing the one it has.</li>
+  to a pool that has none, and removing the one it has.</p>
+</li>
 </ul>
 <p>A pool's schedule belongs to that pool and has no permissions of its own, so whoever may edit the
 pool may set its schedule. It is saved by the same <strong>SAVE</strong> that saves the pool, and it is removed
