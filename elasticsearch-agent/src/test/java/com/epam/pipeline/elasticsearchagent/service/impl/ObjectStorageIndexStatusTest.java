@@ -149,7 +149,7 @@ class ObjectStorageIndexStatusTest {
         doReturn(TemporaryCredentials.builder().region("").build())
                 .when(apiClient).generateTemporaryCredentials(any());
         doReturn(new EntityPermissionVO()).when(apiClient).loadPermissionsForEntity(any(), any());
-        doReturn(Stream.of(new DataStorageFile())).when(fileManager).files(any(), any(), any());
+        doReturn(Stream.of(new DataStorageFile())).when(fileManager).files(any(), any(), any(), any());
         doReturn(DOCUMENTS).when(requestContainer).getIndexedCount();
 
         index.indexStorage(first);

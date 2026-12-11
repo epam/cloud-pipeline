@@ -26,6 +26,8 @@ import com.epam.pipeline.elasticsearchagent.service.ObjectStorageIndex;
 import com.epam.pipeline.elasticsearchagent.service.impl.converter.storage.StorageFileMapper;
 import com.epam.pipeline.elasticsearchagent.utils.ESConstants;
 import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
+import com.epam.pipeline.elasticsearchagent.utils.ListingCheckpoint;
+import com.epam.pipeline.elasticsearchagent.utils.ListingPosition;
 import com.epam.pipeline.elasticsearchagent.utils.BulkRetry;
 import com.epam.pipeline.elasticsearchagent.utils.StoragePass;
 import com.epam.pipeline.elasticsearchagent.utils.StorageQueue;
@@ -204,11 +206,15 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
                         (indexName, resumeFrom) -> {
                             final IndexRequestContainer requestContainer =
                                     getRequestContainer(indexName, bulkInsertSize);
+                            final ListingCheckpoint checkpoint = new ListingCheckpoint(requestContainer,
+                                position -> indexStatusRecorder.positionReached(dataStorage.getId(), position));
                             try (requestContainer) {
+                                // the versions of a file may span two pages: a versions listing starts again
                                 final Stream<DataStorageFile> files =
                                         dataStorage.isVersioningEnabled() && includeVersions
                                                 ? loadFileWithVersions(dataStorage, credentialsSupplier)
-                                                : loadFiles(dataStorage, credentialsSupplier);
+                                                : loadFiles(dataStorage, credentialsSupplier,
+                                                        new ListingPosition(resumeFrom, checkpoint::onPage));
                                 files.flatMap(file -> countRestored(restoreActions, file).stream())
                                         .map(file -> createIndexRequest(file, dataStorage, permissionsContainer,
                                                 indexName, credentials.getRegion()))
@@ -275,12 +281,13 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
     }
 
     private Stream<DataStorageFile> loadFiles(final AbstractDataStorage dataStorage,
-                                              final Supplier<TemporaryCredentials> credentialsSupplier) {
+                                              final Supplier<TemporaryCredentials> credentialsSupplier,
+                                              final ListingPosition position) {
         final String[] chunks = dataStorage.getPath().split(DELIMITER);
         final String root = chunks[0];
         final String path = chunks.length > 1 ?
                 StringUtils.join(Arrays.copyOfRange(chunks, 1, chunks.length), DELIMITER) : StringUtils.EMPTY;
-        return fileManager.files(root, path, credentialsSupplier);
+        return fileManager.files(root, path, credentialsSupplier, position);
     }
 
     private Stream<DataStorageFile> loadFileWithVersions(final AbstractDataStorage dataStorage,

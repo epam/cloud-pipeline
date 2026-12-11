@@ -16,6 +16,7 @@
 
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
+import com.epam.pipeline.elasticsearchagent.utils.ListingPosition;
 import com.epam.pipeline.elasticsearchagent.utils.Retry;
 import com.epam.pipeline.elasticsearchagent.service.ObjectStorageFileManager;
 import com.epam.pipeline.elasticsearchagent.utils.ESConstants;
@@ -77,8 +78,19 @@ public class AzureBlobManager implements ObjectStorageFileManager {
     public Stream<DataStorageFile> files(final String storage,
                                          final String path,
                                          final Supplier<TemporaryCredentials> credentialsSupplier) {
+        return files(storage, path, credentialsSupplier, ListingPosition.NONE);
+    }
+
+    /**
+     * Lists the blobs from the page marker the position resumes from.
+     */
+    @Override
+    public Stream<DataStorageFile> files(final String storage,
+                                         final String path,
+                                         final Supplier<TemporaryCredentials> credentialsSupplier,
+                                         final ListingPosition position) {
         return StreamUtils.from(new AzureFlatSegmentIterator(
-                new RefreshableContainer(storage, credentialsSupplier), path))
+                new RefreshableContainer(storage, credentialsSupplier), path, position))
                 .map(response -> Optional.of(response.body())
                         .map(ListBlobsFlatSegmentResponse::segment)
                         .map(BlobFlatListSegment::blobItems)
@@ -181,10 +193,11 @@ public class AzureBlobManager implements ObjectStorageFileManager {
     }
 
     @RequiredArgsConstructor
-    private static final class AzureFlatSegmentIterator implements Iterator<ContainerListBlobFlatSegmentResponse> {
+    static final class AzureFlatSegmentIterator implements Iterator<ContainerListBlobFlatSegmentResponse> {
 
         private final Supplier<ContainerURL> container;
         private final String path;
+        private final ListingPosition position;
 
         private String nextMarker;
         private ContainerListBlobFlatSegmentResponse response;
@@ -196,6 +209,11 @@ public class AzureBlobManager implements ObjectStorageFileManager {
 
         @Override
         public ContainerListBlobFlatSegmentResponse next() {
+            if (response == null) {
+                nextMarker = position.getResumeFrom();
+            } else {
+                position.getOnPage().accept(nextMarker);
+            }
             response = Retry.call("list Azure container", AzureBlobManager::isRetryable,
                 () -> unwrap(container.get().listBlobsFlatSegment(nextMarker, new ListBlobsOptions()
                     .withPrefix(path)

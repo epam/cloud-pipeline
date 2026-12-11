@@ -31,6 +31,7 @@ import com.amazonaws.services.s3.model.S3Object;
 import com.amazonaws.services.s3.model.S3ObjectSummary;
 import com.amazonaws.services.s3.model.S3VersionSummary;
 import com.amazonaws.services.s3.model.VersionListing;
+import com.epam.pipeline.elasticsearchagent.utils.ListingPosition;
 import com.epam.pipeline.elasticsearchagent.utils.Retry;
 import com.epam.pipeline.elasticsearchagent.service.ObjectStorageFileManager;
 import com.epam.pipeline.elasticsearchagent.utils.ESConstants;
@@ -81,9 +82,20 @@ public class S3FileManager implements ObjectStorageFileManager {
     @Override
     public Stream<DataStorageFile> files(final String storage, final String path,
                                          final Supplier<TemporaryCredentials> credentialsSupplier) {
+        return files(storage, path, credentialsSupplier, ListingPosition.NONE);
+    }
+
+    /**
+     * Lists the files after the key the position resumes from: S3 lists the keys in their order, so the last key
+     * of a page is where the listing resumes after it.
+     */
+    @Override
+    public Stream<DataStorageFile> files(final String storage, final String path,
+                                         final Supplier<TemporaryCredentials> credentialsSupplier,
+                                         final ListingPosition position) {
         // refreshable: listing a large bucket can outlast its temporary credentials
         final AmazonS3 client = getS3Client(credentialsSupplier);
-        return StreamUtils.from(new S3PageIterator(client, storage, path))
+        return StreamUtils.from(new S3PageIterator(client, storage, path, position))
                 .flatMap(List::stream);
     }
 
@@ -190,15 +202,28 @@ public class S3FileManager implements ObjectStorageFileManager {
         }
     }
 
-    @RequiredArgsConstructor
     public static class S3PageIterator implements Iterator<List<DataStorageFile>> {
 
         private final AmazonS3 client;
         private final String bucket;
         private final String path;
+        private final ListingPosition position;
 
         private String continuationToken;
         private List<DataStorageFile> items;
+        private String lastKey;
+
+        public S3PageIterator(final AmazonS3 client, final String bucket, final String path) {
+            this(client, bucket, path, ListingPosition.NONE);
+        }
+
+        public S3PageIterator(final AmazonS3 client, final String bucket, final String path,
+                              final ListingPosition position) {
+            this.client = client;
+            this.bucket = bucket;
+            this.path = path;
+            this.position = position;
+        }
 
         @Override
         public boolean hasNext() {
@@ -207,12 +232,23 @@ public class S3FileManager implements ObjectStorageFileManager {
 
         @Override
         public List<DataStorageFile> next() {
-            final ListObjectsV2Result objectsListing = Retry.call("list S3 bucket " + bucket,
-                S3FileManager::isRetryable, () -> client.listObjectsV2(new ListObjectsV2Request()
+            if (items != null && lastKey != null) {
+                position.getOnPage().accept(lastKey);
+            }
+            final ListObjectsV2Request request = new ListObjectsV2Request()
                     .withBucketName(bucket)
                     .withPrefix(path)
-                    .withContinuationToken(continuationToken)));
+                    .withContinuationToken(continuationToken);
+            if (items == null && StringUtils.isNotBlank(position.getResumeFrom())) {
+                request.withStartAfter(position.getResumeFrom());
+            }
+            final ListObjectsV2Result objectsListing = Retry.call("list S3 bucket " + bucket,
+                S3FileManager::isRetryable, () -> client.listObjectsV2(request));
             continuationToken = objectsListing.isTruncated() ? objectsListing.getNextContinuationToken() : null;
+            final List<S3ObjectSummary> summaries = objectsListing.getObjectSummaries();
+            if (!summaries.isEmpty()) {
+                lastKey = summaries.get(summaries.size() - 1).getKey();
+            }
             items = objectsListing.getObjectSummaries()
                 .stream()
                 .filter(file -> !StringUtils.endsWithIgnoreCase(file.getKey(),
