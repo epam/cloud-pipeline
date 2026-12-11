@@ -149,7 +149,7 @@ class ObjectStorageIndexStatusTest {
         doReturn(TemporaryCredentials.builder().region("").build())
                 .when(apiClient).generateTemporaryCredentials(any());
         doReturn(new EntityPermissionVO()).when(apiClient).loadPermissionsForEntity(any(), any());
-        doReturn(Stream.of(new DataStorageFile())).when(fileManager).files(any(), any(), any());
+        doReturn(Stream.of(new DataStorageFile())).when(fileManager).files(any(), any(), any(), any());
         doReturn(DOCUMENTS).when(requestContainer).getIndexedCount();
 
         index.indexStorage(first);
@@ -160,7 +160,7 @@ class ObjectStorageIndexStatusTest {
         order.verify(elasticsearchClient).updateRefreshInterval(anyString(), eq("-1"));
         order.verify(elasticsearchClient).updateRefreshInterval(anyString(), isNull());
         order.verify(elasticsearchClient).refreshIndex(anyString());
-        order.verify(elasticsearchClient).createIndexAlias(anyString(), anyString());
+        order.verify(elasticsearchClient).moveIndexAlias(anyString(), anyString(), any());
     }
 
     @Test

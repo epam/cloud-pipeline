@@ -25,9 +25,11 @@ import com.epam.pipeline.elasticsearchagent.service.IndexStatusRecorder;
 import com.epam.pipeline.elasticsearchagent.service.ObjectStorageIndex;
 import com.epam.pipeline.elasticsearchagent.service.impl.converter.storage.StorageFileMapper;
 import com.epam.pipeline.elasticsearchagent.utils.ESConstants;
-import com.epam.pipeline.elasticsearchagent.utils.IndexRefresh;
 import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
+import com.epam.pipeline.elasticsearchagent.utils.ListingCheckpoint;
+import com.epam.pipeline.elasticsearchagent.utils.ListingPosition;
 import com.epam.pipeline.elasticsearchagent.utils.BulkRetry;
+import com.epam.pipeline.elasticsearchagent.utils.StorageIndexCleanup;
 import com.epam.pipeline.elasticsearchagent.utils.StoragePass;
 import com.epam.pipeline.elasticsearchagent.utils.StorageQueue;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorage;
@@ -76,7 +78,6 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static com.epam.pipeline.elasticsearchagent.utils.ESConstants.DOC_MAPPING_TYPE;
-import static com.epam.pipeline.utils.PasswordGenerator.generateRandomString;
 
 @RequiredArgsConstructor
 @Slf4j
@@ -114,6 +115,12 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
     /** A storage indexed successfully within it is not indexed again, unless requested. */
     @Setter
     private Duration minReindexAge = Duration.ZERO;
+    /** Whether the indexes left behind are deleted at the end of a pass. */
+    @Setter
+    private boolean indexCleanup;
+    /** The indexes left behind created more recently are kept: a build may still be running. */
+    @Setter
+    private Duration indexCleanupMinAge = StorageIndexCleanup.MIN_AGE;
     private IndexStatusRecorder indexStatusRecorder = IndexStatusRecorder.NOOP;
 
     @Autowired(required = false)
@@ -155,6 +162,11 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
                 AbstractDataStorage::getId, indexStatusRecorder::reindexRequested);
         final StoragePass.Result result = StoragePass.run(queue, indexThreads, getSyncType(), indexStatusRecorder,
                 AbstractDataStorage::getName, this::index);
+        if (indexCleanup) {
+            StorageIndexCleanup.run(elasticsearchServiceClient, indexPrefix,
+                    storages.stream().map(AbstractDataStorage::getId).collect(Collectors.toSet()),
+                    System.currentTimeMillis(), indexCleanupMinAge);
+        }
         indexStatusRecorder.typeFinished(SyncTypeStatus.builder()
                 .syncType(getSyncType())
                 .status(result.getFailed() > 0 ? IndexSyncStatus.FAILED : IndexSyncStatus.SUCCESS)
@@ -188,7 +200,6 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
         final LocalDateTime started = IndexStatusUtils.now();
         indexStatusRecorder.storageStarted(dataStorage.getId(), getSyncType());
         final String alias = indexPrefix + String.format("-%d", dataStorage.getId());
-        final String indexName = generateRandomString(5).toLowerCase() + "-" + alias;
         try {
             // A storage deleted after the list was loaded fails here, and shall not abort the rest of the cycle
             final EntityPermissionVO entityPermission = cloudPipelineAPIClient
@@ -197,40 +208,38 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
             permissionsContainer.add(Optional.ofNullable(entityPermission)
                     .map(EntityPermissionVO::getPermissions)
                     .orElse(Collections.emptySet()), dataStorage.getOwner());
-            final String currentIndexName = elasticsearchServiceClient.getIndexNameByAlias(alias);
-            elasticIndexService.createIndexIfNotExist(indexName, indexMappingFile);
-            IndexRefresh.disable(elasticsearchServiceClient, indexName);
             final Supplier<TemporaryCredentials> credentialsSupplier = () -> getTemporaryCredentials(dataStorage);
             final TemporaryCredentials credentials = credentialsSupplier.get();
-            final IndexRequestContainer requestContainer = getRequestContainer(indexName, bulkInsertSize);
-            try (requestContainer) {
-                final List<StorageRestoreAction> restoreActions = ListUtils.emptyIfNull(
-                        cloudPipelineAPIClient.loadDataStorageRestoreHierarchy(
-                                dataStorage.getId(), ROOT_PATH, StorageRestorePathType.FOLDER, true)
-                );
-                final Stream<DataStorageFile> files = dataStorage.isVersioningEnabled() && includeVersions
-                        ? loadFileWithVersions(dataStorage, credentialsSupplier)
-                        : loadFiles(dataStorage, credentialsSupplier);
-                files.flatMap(file -> countRestored(restoreActions, file).stream())
-                        .map(file -> createIndexRequest(
-                                file, dataStorage, permissionsContainer, indexName, credentials.getRegion()))
-                        .forEach(requestContainer::add);
-            }
-            IndexRefresh.restore(elasticsearchServiceClient, indexName);
-            elasticsearchServiceClient.createIndexAlias(indexName, alias);
-            if (StringUtils.isNotBlank(currentIndexName)) {
-                elasticsearchServiceClient.deleteIndex(currentIndexName);
-            }
-            indexStatusRecorder.storageSucceeded(dataStorage.getId(), getSyncType(), started,
-                    requestContainer.getIndexedCount());
-            return OptionalLong.of(requestContainer.getIndexedCount());
+            final List<StorageRestoreAction> restoreActions = ListUtils.emptyIfNull(
+                    cloudPipelineAPIClient.loadDataStorageRestoreHierarchy(
+                            dataStorage.getId(), ROOT_PATH, StorageRestorePathType.FOLDER, true));
+            final long indexed = new StorageIndexWriter(elasticsearchServiceClient, elasticIndexService,
+                    () -> indexStatusRecorder).write(dataStorage.getId(), alias, indexMappingFile, getSyncType(),
+                        (indexName, resumeFrom) -> {
+                            final IndexRequestContainer requestContainer =
+                                    getRequestContainer(indexName, bulkInsertSize);
+                            final ListingCheckpoint checkpoint = new ListingCheckpoint(requestContainer,
+                                position -> indexStatusRecorder.positionReached(dataStorage.getId(), position));
+                            try (requestContainer) {
+                                // the versions of a file may span two pages: a versions listing starts again
+                                final Stream<DataStorageFile> files =
+                                        dataStorage.isVersioningEnabled() && includeVersions
+                                                ? loadFileWithVersions(dataStorage, credentialsSupplier)
+                                                : loadFiles(dataStorage, credentialsSupplier,
+                                                        new ListingPosition(resumeFrom, checkpoint::onPage));
+                                files.flatMap(file -> countRestored(restoreActions, file).stream())
+                                        .map(file -> createIndexRequest(file, dataStorage, permissionsContainer,
+                                                indexName, credentials.getRegion()))
+                                        .forEach(requestContainer::add);
+                            }
+                            return StorageIndexWriter.Written.of(requestContainer);
+                        });
+            indexStatusRecorder.storageSucceeded(dataStorage.getId(), getSyncType(), started, indexed);
+            return OptionalLong.of(indexed);
         } catch (Exception e) {
             log.error(e.getMessage(), e);
             indexStatusRecorder.storageFailed(dataStorage.getId(), getSyncType(), started,
                     IndexStatusUtils.errorMessage(e));
-            if (elasticsearchServiceClient.isIndexExists(indexName))  {
-                elasticsearchServiceClient.deleteIndex(indexName);
-            }
             return OptionalLong.empty();
         }
     }
@@ -284,12 +293,13 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
     }
 
     private Stream<DataStorageFile> loadFiles(final AbstractDataStorage dataStorage,
-                                              final Supplier<TemporaryCredentials> credentialsSupplier) {
+                                              final Supplier<TemporaryCredentials> credentialsSupplier,
+                                              final ListingPosition position) {
         final String[] chunks = dataStorage.getPath().split(DELIMITER);
         final String root = chunks[0];
         final String path = chunks.length > 1 ?
                 StringUtils.join(Arrays.copyOfRange(chunks, 1, chunks.length), DELIMITER) : StringUtils.EMPTY;
-        return fileManager.files(root, path, credentialsSupplier);
+        return fileManager.files(root, path, credentialsSupplier, position);
     }
 
     private Stream<DataStorageFile> loadFileWithVersions(final AbstractDataStorage dataStorage,
@@ -340,7 +350,7 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
                                             final PermissionsContainer permissionsContainer,
                                             final String indexName,
                                             final String region) {
-        return new IndexRequest(indexName, DOC_MAPPING_TYPE)
+        return new IndexRequest(indexName, DOC_MAPPING_TYPE, fileMapper.documentId(file, dataStorage))
                 .source(fileMapper.fileToDocument(file, dataStorage, region,
                         permissionsContainer, getDocumentType()));
     }

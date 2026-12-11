@@ -1,0 +1,217 @@
+/*
+ * Copyright 2026 EPAM Systems, Inc. (https://www.epam.com/)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.epam.pipeline.elasticsearchagent.service.impl;
+
+import com.epam.pipeline.elasticsearchagent.exception.ElasticClientException;
+import com.epam.pipeline.elasticsearchagent.model.status.StorageIndexState;
+import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
+import com.epam.pipeline.elasticsearchagent.service.IndexStatusRecorder;
+import com.epam.pipeline.elasticsearchagent.utils.IndexRefresh;
+import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
+import com.epam.pipeline.elasticsearchagent.utils.StorageFileIds;
+import lombok.RequiredArgsConstructor;
+import lombok.Value;
+import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.HexFormat;
+import java.util.Map;
+import java.util.Objects;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
+
+import static com.epam.pipeline.utils.PasswordGenerator.generateRandomString;
+
+/**
+ * Writes the file index of one storage: in place into the index behind its alias, when the status records that
+ * index and the same mapping; otherwise into a new index, which the alias is switched to (a new storage, an index
+ * built before the in-place updates, or a changed mapping).
+ * In place, the documents get stable ids and overwrite their previous versions; after a complete listing, the
+ * documents written before the pass started are the files gone since, and are deleted. A pass that fails deletes
+ * nothing: the documents in the index stay valid.
+ */
+@Slf4j
+@RequiredArgsConstructor
+public class StorageIndexWriter {
+
+    /** The documents written this long before a pass started are kept: the clocks of the pods may differ. */
+    static final Duration CLOCK_MARGIN = Duration.ofMinutes(1);
+    private static final int RANDOM_PREFIX_LENGTH = 5;
+    private static final Map<String, String> MAPPING_HASHES = new ConcurrentHashMap<>();
+
+    private final ElasticsearchServiceClient client;
+    private final ElasticIndexService indexService;
+    private final Supplier<IndexStatusRecorder> recorder;
+
+    /**
+     * Writes the documents of a storage, given the index and the listing position to resume from.
+     */
+    @FunctionalInterface
+    public interface Documents {
+        /**
+         * @param resumeFrom the listing position an interrupted pass got to, or {@code null} to list from the start
+         * @return the counts of the documents indexed and failed
+         */
+        Written write(String indexName, String resumeFrom);
+    }
+
+    /**
+     * The documents of a storage written by a pass, and the ones Elasticsearch rejected.
+     */
+    @Value
+    public static class Written {
+        long indexed;
+        long failed;
+
+        public static Written of(final IndexRequestContainer container) {
+            return new Written(container.getIndexedCount(), container.getFailedCount());
+        }
+
+        public Written plus(final Written other) {
+            return new Written(indexed + other.indexed, failed + other.failed);
+        }
+    }
+
+    /**
+     * @return the count of the indexed documents
+     */
+    public long write(final Long storageId, final String alias, final String mappingFile, final String syncType,
+                      final Documents documents) {
+        final List<String> currentIndexes = client.getIndexNamesByAlias(alias);
+        if (currentIndexes.size() > 1) {
+            // left by a switch that did not delete the former index: a rebuild points the alias to one index again
+            log.warn("The alias {} points to {} indexes {}: storage {} is indexed into a new index",
+                    alias, currentIndexes.size(), currentIndexes, storageId);
+        }
+        final String currentIndex = currentIndexes.size() == 1 ? currentIndexes.get(0) : null;
+        final String mappingHash = mappingHash(mappingFile);
+        final Optional<StorageIndexState> state = recorder.get().indexState(storageId)
+                .filter(recorded -> StringUtils.isNotBlank(currentIndex)
+                        && currentIndex.equals(recorded.getIndexName())
+                        && mappingHash.equals(recorded.getMappingHash()));
+        return state.isPresent()
+                ? inPlace(storageId, currentIndex, state.get(), documents)
+                : rebuild(storageId, alias, currentIndexes, mappingFile, mappingHash, syncType, documents);
+    }
+
+    private long inPlace(final Long storageId, final String indexName, final StorageIndexState state,
+                         final Documents documents) {
+        final LocalDateTime passStarted = Optional.ofNullable(state.getPassStarted())
+                .orElseGet(IndexStatusUtils::now);
+        if (state.getPassStarted() == null) {
+            recorder.get().passStarted(storageId, passStarted);
+        } else {
+            log.info("Resuming the indexing of storage {}, started at {}", storageId, passStarted);
+        }
+        final Written written = documents.write(indexName, state.getPassStarted() == null
+                ? null : state.getListingPosition());
+        if (written.getFailed() > 0) {
+            // the documents of the files whose writes failed are older than the pass: a sweep would delete them
+            log.warn("Storage {} indexed in place: {} documents written, {} failed; the files gone are deleted "
+                    + "by the next pass without failures", storageId, written.getIndexed(), written.getFailed());
+        } else {
+            deleteFilesGone(storageId, indexName, passStarted, written.getIndexed());
+        }
+        recorder.get().passFinished(storageId);
+        return written.getIndexed();
+    }
+
+    /**
+     * A sweep that fails or times out does not fail the storage: its documents are written, and the next pass
+     * deletes the documents older than its own start, these ones included.
+     */
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    private void deleteFilesGone(final Long storageId, final String indexName, final LocalDateTime passStarted,
+                                 final long indexed) {
+        try {
+            final long deleted = client.deleteDocumentsBefore(indexName, StorageFileIds.INDEXED_AT_FIELD,
+                    passStarted.minus(CLOCK_MARGIN).toInstant(ZoneOffset.UTC).toEpochMilli());
+            log.info("Storage {} indexed in place: {} documents written, {} of the files gone deleted",
+                    storageId, indexed, deleted);
+        } catch (RuntimeException e) {
+            log.warn("Storage {} indexed in place: {} documents written, the files gone are not deleted: {}",
+                    storageId, indexed, e.getMessage());
+        }
+    }
+
+    @SuppressWarnings({"PMD.AvoidCatchingGenericException", "checkstyle:ParameterNumber"})
+    private long rebuild(final Long storageId, final String alias, final List<String> currentIndexes,
+                         final String mappingFile, final String mappingHash, final String syncType,
+                         final Documents documents) {
+        final String indexName = generateRandomString(RANDOM_PREFIX_LENGTH).toLowerCase() + "-" + alias;
+        final long indexed;
+        try {
+            createIndex(indexName, mappingFile);
+            IndexRefresh.disable(client, indexName);
+            // a pending in-place pass is dropped: its position would be moved by this listing, into another index
+            recorder.get().passFinished(storageId);
+            indexed = documents.write(indexName, null).getIndexed();
+            IndexRefresh.restore(client, indexName);
+            // in one request: the alias never points to two indexes, nor to none
+            client.moveIndexAlias(alias, indexName, currentIndexes);
+        } catch (RuntimeException e) {
+            if (client.isIndexExists(indexName)) {
+                client.deleteIndex(indexName);
+            }
+            throw e;
+        }
+        recorder.get().indexBuilt(storageId, syncType, indexName, mappingHash);
+        currentIndexes.forEach(this::deleteFormerIndex);
+        log.info("Storage {} indexed into the new index {}: {} documents", storageId, indexName, indexed);
+        return indexed;
+    }
+
+    /**
+     * The alias points to the new index already: a former index that fails to be deleted is left to the cleanup.
+     */
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    private void deleteFormerIndex(final String indexName) {
+        try {
+            client.deleteIndex(indexName);
+        } catch (RuntimeException e) {
+            log.warn("Failed to delete the former index {}: {}", indexName, e.getMessage());
+        }
+    }
+
+    private void createIndex(final String indexName, final String mappingFile) {
+        try {
+            indexService.createIndexIfNotExist(indexName, mappingFile);
+        } catch (ElasticClientException e) {
+            throw new IllegalStateException(e.getMessage(), e);
+        }
+    }
+
+    private String mappingHash(final String mappingFile) {
+        return MAPPING_HASHES.computeIfAbsent(mappingFile, file -> {
+            try {
+                final MessageDigest digest = MessageDigest.getInstance("SHA-256");
+                return HexFormat.of().formatHex(digest.digest(
+                        Objects.toString(indexService.readMapping(file), "").getBytes(StandardCharsets.UTF_8)));
+            } catch (ElasticClientException | NoSuchAlgorithmException e) {
+                throw new IllegalStateException("Failed to read the index mapping " + file, e);
+            }
+        });
+    }
+}

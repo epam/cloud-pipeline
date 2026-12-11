@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2019 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,6 +16,7 @@
 
 package com.epam.pipeline.elasticsearchagent.service;
 
+import com.epam.pipeline.elasticsearchagent.utils.ListingPosition;
 import com.epam.pipeline.entity.datastorage.DataStorageFile;
 import com.epam.pipeline.entity.datastorage.TemporaryCredentials;
 
@@ -30,6 +31,17 @@ public interface ObjectStorageFileManager {
     Stream<DataStorageFile> files(String storage,
                                   String path,
                                   Supplier<TemporaryCredentials> credentialsSupplier);
+    /**
+     * Lists the files from a position, telling the position on each page: a pass interrupted by a restart
+     * resumes from there. A manager that cannot resume lists from the start.
+     */
+    default Stream<DataStorageFile> files(String storage,
+                                          String path,
+                                          Supplier<TemporaryCredentials> credentialsSupplier,
+                                          ListingPosition position) {
+        return files(storage, path, credentialsSupplier);
+    }
+
     Stream<DataStorageFile> versions(String storage,
                                      String path,
                                      Supplier<TemporaryCredentials> credentialsSupplier,

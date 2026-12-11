@@ -15,12 +15,14 @@
  */
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
+import com.epam.pipeline.elasticsearchagent.utils.ListingPosition;
 import com.epam.pipeline.elasticsearchagent.service.ObjectStorageFileManager;
 import com.epam.pipeline.elasticsearchagent.utils.ESConstants;
 import com.epam.pipeline.utils.StreamUtils;
 import com.epam.pipeline.entity.datastorage.DataStorageFile;
 import com.epam.pipeline.entity.datastorage.DataStorageType;
 import com.epam.pipeline.entity.datastorage.TemporaryCredentials;
+import com.google.api.gax.paging.Page;
 import com.google.api.services.storage.StorageScopes;
 import com.google.auth.oauth2.AccessToken;
 import com.google.auth.oauth2.GoogleCredentials;
@@ -61,12 +63,20 @@ public class GsBucketFileManager implements ObjectStorageFileManager {
     public Stream<DataStorageFile> files(final String storage,
                                          final String path,
                                          final Supplier<TemporaryCredentials> credentialsSupplier) {
+        return files(storage, path, credentialsSupplier, ListingPosition.NONE);
+    }
+
+    /**
+     * Lists the blobs page by page, from the page token the position resumes from.
+     */
+    @Override
+    public Stream<DataStorageFile> files(final String storage,
+                                         final String path,
+                                         final Supplier<TemporaryCredentials> credentialsSupplier,
+                                         final ListingPosition position) {
         final Storage googleStorage = getGoogleStorage(credentialsSupplier);
-        final Iterator<Blob> iterator = googleStorage.list(storage,
-                Storage.BlobListOption.prefix(path))
-                .iterateAll()
-                .iterator();
-        return StreamUtils.from(iterator)
+        return StreamUtils.from(new GsPageIterator(googleStorage, storage, path, position))
+                .flatMap(page -> StreamUtils.from(page.getValues().iterator()))
                 .filter(blob -> !StringUtils.endsWithIgnoreCase(blob.getName(), ESConstants.HIDDEN_FILE_NAME))
                 .filter(blob -> !StringUtils.endsWithIgnoreCase(blob.getName(), DELIMITER))
                 .map(this::convertToStorageFile);
@@ -93,6 +103,39 @@ public class GsBucketFileManager implements ObjectStorageFileManager {
                 .filter(blob -> !StringUtils.endsWithIgnoreCase(blob.getName(), ESConstants.HIDDEN_FILE_NAME))
                 .filter(blob -> !StringUtils.endsWithIgnoreCase(blob.getName(), DELIMITER))
                 .map(this::convertToStorageFileVersion);
+    }
+
+    /**
+     * The pages of a bucket listing; tells the page token of each next page, where the listing resumes after the
+     * pages before it.
+     */
+    @RequiredArgsConstructor
+    static final class GsPageIterator implements Iterator<Page<Blob>> {
+
+        private final Storage googleStorage;
+        private final String bucket;
+        private final String path;
+        private final ListingPosition position;
+        private Page<Blob> page;
+
+        @Override
+        public boolean hasNext() {
+            return page == null || page.hasNextPage();
+        }
+
+        @Override
+        public Page<Blob> next() {
+            if (page == null) {
+                page = StringUtils.isBlank(position.getResumeFrom())
+                        ? googleStorage.list(bucket, Storage.BlobListOption.prefix(path))
+                        : googleStorage.list(bucket, Storage.BlobListOption.prefix(path),
+                                Storage.BlobListOption.pageToken(position.getResumeFrom()));
+            } else {
+                position.getOnPage().accept(page.getNextPageToken());
+                page = page.getNextPage();
+            }
+            return page;
+        }
     }
 
     @RequiredArgsConstructor

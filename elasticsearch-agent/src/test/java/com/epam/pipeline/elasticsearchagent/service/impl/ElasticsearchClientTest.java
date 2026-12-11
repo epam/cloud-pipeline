@@ -16,6 +16,7 @@
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
 import com.epam.pipeline.elasticsearchagent.AbstractSpringApplicationTest;
+import com.epam.pipeline.elasticsearchagent.model.status.IndexInfo;
 import com.epam.pipeline.entity.utils.DateUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.http.HttpHost;
@@ -33,6 +34,7 @@ import org.elasticsearch.index.IndexNotFoundException;
 import org.elasticsearch.node.InternalSettingsPreparer;
 import org.elasticsearch.node.Node;
 import org.elasticsearch.plugins.Plugin;
+import org.elasticsearch.index.reindex.ReindexPlugin;
 import org.elasticsearch.transport.Netty4Plugin;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -44,8 +46,13 @@ import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.HashSet;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Map;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -62,6 +69,9 @@ public class ElasticsearchClientTest extends AbstractSpringApplicationTest {
     private static final int SMALL_PAUSE = 500;
     private static final String BUCKET = "bucket";
     private static final int ELASTICSEARCH_DEFAULT_PORT = 9200;
+    private static final long OLD_TIME = 1_000L;
+    private static final long PASS_STARTED = 2_000L;
+    private static final long NEW_TIME = 3_000L;
 
     private static Node node = null;
 
@@ -78,7 +88,7 @@ public class ElasticsearchClientTest extends AbstractSpringApplicationTest {
                 .put("http.enabled", true)
                 .build();
 
-        node = new PluginConfigurableNode(settings, Collections.singletonList(Netty4Plugin.class)).start();
+        node = new PluginConfigurableNode(settings, Arrays.asList(Netty4Plugin.class, ReindexPlugin.class)).start();
         Client client = node.client();
 
         indexName = PIPELINE_TOKEN + DATE_FORMATTER.format(DateUtils.nowUTC());
@@ -157,6 +167,66 @@ public class ElasticsearchClientTest extends AbstractSpringApplicationTest {
         serviceClient.refreshIndex(newIndex);
         assertNull(refreshInterval(newIndex));
         serviceClient.deleteIndex(newIndex);
+    }
+
+    @Test
+    public void shouldDeleteTheDocumentsIndexedBeforeAPass() {
+        final ElasticsearchServiceClientImpl serviceClient = new ElasticsearchServiceClientImpl(highLevelClient);
+        final String newIndex = "sweep-" + indexName;
+        serviceClient.createIndex(newIndex, "{\"mappings\": {\"_doc\": {\"properties\": "
+                + "{\"indexed_at\": {\"type\": \"date\", \"format\": \"epoch_millis\"}}}}}");
+        client.prepareIndex(newIndex, "_doc", "old").setSource("indexed_at", OLD_TIME).get();
+        client.prepareIndex(newIndex, "_doc", "new").setSource("indexed_at", NEW_TIME).get();
+        serviceClient.refreshIndex(newIndex);
+
+        assertEquals(1L, serviceClient.deleteDocumentsBefore(newIndex, "indexed_at", PASS_STARTED));
+
+        assertFalse(client.prepareGet(newIndex, "_doc", "old").get().isExists());
+        assertTrue(client.prepareGet(newIndex, "_doc", "new").get().isExists());
+        serviceClient.deleteIndex(newIndex);
+    }
+
+    @Test
+    public void shouldListTheIndexesWithTheirAliasesAndCreationDates() {
+        final ElasticsearchServiceClientImpl serviceClient = new ElasticsearchServiceClientImpl(highLevelClient);
+        final String aliased = "abcde-cp-list-file-1";
+        final String unaliased = "fghij-cp-list-file-1";
+        serviceClient.createIndex(aliased, "{}");
+        serviceClient.createIndex(unaliased, "{}");
+        serviceClient.createIndexAlias(aliased, "cp-list-file-1");
+
+        final Map<String, IndexInfo> indexes = serviceClient.listIndices("*cp-list-file-*").stream()
+                .collect(Collectors.toMap(IndexInfo::getName, Function.identity()));
+
+        assertEquals(2, indexes.size());
+        assertEquals(Collections.singletonList("cp-list-file-1"), indexes.get(aliased).getAliases());
+        assertTrue(indexes.get(unaliased).getAliases().isEmpty());
+        assertTrue(indexes.get(unaliased).getCreated() > 0);
+        assertTrue(serviceClient.listIndices("*cp-missing-file-*").isEmpty());
+        serviceClient.deleteIndex(aliased);
+        serviceClient.deleteIndex(unaliased);
+    }
+
+    @Test
+    public void shouldMoveAnAliasFromSeveralIndexesInOneRequest() {
+        final ElasticsearchServiceClientImpl serviceClient = new ElasticsearchServiceClientImpl(highLevelClient);
+        final String alias = "cp-move-file-1";
+        final List<String> former = Arrays.asList("abcde-" + alias, "fghij-" + alias);
+        final String next = "klmno-" + alias;
+        former.forEach(index -> {
+            serviceClient.createIndex(index, "{}");
+            serviceClient.createIndexAlias(index, alias);
+        });
+        serviceClient.createIndex(next, "{}");
+        assertEquals(new HashSet<>(former), new HashSet<>(serviceClient.getIndexNamesByAlias(alias)));
+
+        serviceClient.moveIndexAlias(alias, next, former);
+
+        assertEquals(Collections.singletonList(next), serviceClient.getIndexNamesByAlias(alias));
+        assertEquals(next, serviceClient.getIndexNameByAlias(alias));
+        assertTrue(serviceClient.getIndexNamesByAlias("cp-move-file-2").isEmpty());
+        former.forEach(serviceClient::deleteIndex);
+        serviceClient.deleteIndex(next);
     }
 
     private String refreshInterval(final String index) {

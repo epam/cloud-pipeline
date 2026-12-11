@@ -52,6 +52,7 @@ public class IndexRequestContainer implements AutoCloseable {
     private final AtomicLong failedCount = new AtomicLong();
     private final AtomicReference<RuntimeException> sendFailure = new AtomicReference<>();
     private boolean closed;
+    private long addedCount;
     /** A background bulk failed and its failure was thrown: the index is dropped, nothing more is sent. */
     private boolean failureThrown;
 
@@ -84,8 +85,28 @@ public class IndexRequestContainer implements AutoCloseable {
         return failedCount.get();
     }
 
+    /**
+     * @return the documents added so far
+     */
+    public long getAddedCount() {
+        return addedCount;
+    }
+
+    /**
+     * Sends the documents added so far, and waits until every bulk sent is done: a listing position saved after
+     * it has all its documents written.
+     */
+    public void checkpoint() {
+        if (!requests.isEmpty()) {
+            flush();
+        }
+        awaitSent();
+        throwSendFailure();
+    }
+
     public void add(final DocWriteRequest request) {
         throwSendFailure();
+        addedCount++;
         requests.add(request);
         if (requests.size() == bulkSize) {
             flush();

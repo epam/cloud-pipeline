@@ -73,6 +73,7 @@
 - [Configurable wording of the storage "file system access"](#configurable-wording-of-the-storage-file-system-access)
 - [Search indexing status](#search-indexing-status)
 - [Search indexing: separate schedules and several storages at once](#search-indexing-separate-schedules-and-several-storages-at-once)
+- [Search indexing: storage indexes updated in place](#search-indexing-storage-indexes-updated-in-place)
 
 ***
 
@@ -1313,6 +1314,22 @@ In the current version:
 - the default database pool of the search service is raised from 4 to 8 connections (`CP_SEARCH_DB_POOL_SIZE`), and its Elasticsearch client may open 50 connections (`CP_SEARCH_ELK_MAX_CONNECTIONS`)
 
 For details see [Indexing schedules](../../manual/12_Manage_Settings/12.17._Search_indexing.md#indexing-schedules).
+
+## Search indexing: storage indexes updated in place
+
+[#5106](https://github.com/epam/cloud-pipeline/issues/5106)
+
+The search service built a new index for each storage on every pass, and switched to it once the whole storage was listed: a large storage was listed from the start again after each failure, and its new and changed files reached the search only at the end of a pass.
+
+In the current version:
+
+- a pass updates the index of a storage in place: each file keeps its document from one pass to the next, the files listed appear in the search at once, and the documents of the files deleted since the previous pass are deleted when the listing is over. A new index is still built when a storage has none, when the mapping of the file indexes changed, and the first time each storage is indexed after the upgrade
+- a storage that failed in the middle of its listing is resumed where it stopped: the service records how far the listing went, every 10,000 documents of an S3, Azure or GCS storage and after each top-level folder of an NFS storage (the S3 listing of the file versions starts again from the beginning)
+- the NFS full scan walks the top-level folders of a storage 4 at a time (`CP_SEARCH_NFS_FILE_WALK_THREADS`), and the NFS file events update the documents of the full scan instead of adding new ones
+- the alias of a storage is moved to its new index in one request: a service stopped in the middle of a switch no longer leaves the alias on two indexes, which failed every later pass of the storage. A storage left so by a former version is indexed into a new index again
+- the file indexes left behind, the ones no alias points to and the ones of deleted storages, are deleted at the end of a pass once created more than 24 hours ago (`CP_SEARCH_FILE_INDEX_CLEANUP_MIN_AGE_HOURS`; `CP_SEARCH_FILE_INDEX_CLEANUP=false` keeps them)
+
+For details see [Storage index updates](../../manual/12_Manage_Settings/12.17._Search_indexing.md#storage-index-updates).
 ***
 
 ## Notable Bug fixes

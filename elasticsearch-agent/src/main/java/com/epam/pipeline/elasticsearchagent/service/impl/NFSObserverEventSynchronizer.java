@@ -673,7 +673,7 @@ public class NFSObserverEventSynchronizer extends NFSSynchronizer {
                                             final AbstractDataStorage dataStorage,
                                             final PermissionsContainer permissionsContainer,
                                             final String regionCode) {
-        return new IndexRequest(indexName, DOC_MAPPING_TYPE)
+        return new IndexRequest(indexName, DOC_MAPPING_TYPE, fileMapper.documentId(file, dataStorage))
                 .source(fileMapper.fileToDocument(file, dataStorage, regionCode, permissionsContainer,
                         SearchDocumentType.NFS_FILE));
     }

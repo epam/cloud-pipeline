@@ -15,8 +15,15 @@
  */
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
+import com.epam.pipeline.elasticsearchagent.model.status.IndexInfo;
 import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.collections4.ListUtils;
+import org.elasticsearch.cluster.metadata.AliasMetaData;
+import org.elasticsearch.action.support.IndicesOptions;
+import org.elasticsearch.index.query.QueryBuilders;
+import org.elasticsearch.index.reindex.BulkByScrollResponse;
+import org.elasticsearch.index.reindex.DeleteByQueryRequest;
 import org.elasticsearch.action.admin.indices.refresh.RefreshRequest;
 import org.elasticsearch.action.admin.indices.settings.put.UpdateSettingsRequest;
 import org.elasticsearch.action.support.master.AcknowledgedResponse;
@@ -47,6 +54,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.Assert;
 import org.springframework.util.CollectionUtils;
 
+import java.util.Collections;
+import java.util.Collection;
+import java.util.stream.Collectors;
+import java.util.Arrays;
 import java.io.IOException;
 import java.util.List;
 
@@ -181,6 +192,42 @@ public class ElasticsearchServiceClientImpl implements ElasticsearchServiceClien
     }
 
     @Override
+    public long deleteDocumentsBefore(final String indexName, final String field, final long before) {
+        final DeleteByQueryRequest request = new DeleteByQueryRequest(indexName);
+        request.setQuery(QueryBuilders.rangeQuery(field).lt(before));
+        request.setConflicts("proceed");
+        request.setRefresh(true);
+        try {
+            final BulkByScrollResponse response = client.deleteByQuery(request, RequestOptions.DEFAULT);
+            Assert.isTrue(response.getBulkFailures().isEmpty() && response.getSearchFailures().isEmpty(),
+                    "Failed to delete the old documents of index " + indexName + ": " + response);
+            return response.getDeleted();
+        } catch (IOException e) {
+            throw new ElasticsearchException("Failed to delete the old documents of index " + indexName + ": "
+                    + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public List<IndexInfo> listIndices(final String pattern) {
+        final GetIndexRequest request = new GetIndexRequest();
+        request.indices(pattern);
+        request.indicesOptions(IndicesOptions.lenientExpandOpen());
+        try {
+            final GetIndexResponse response = client.indices().get(request, RequestOptions.DEFAULT);
+            return Arrays.stream(response.indices())
+                    .map(name -> new IndexInfo(name,
+                            ListUtils.emptyIfNull(response.aliases().get(name)).stream()
+                                    .map(AliasMetaData::alias)
+                                    .collect(Collectors.toList()),
+                            response.settings().get(name).getAsLong("index.creation_date", 0L)))
+                    .collect(Collectors.toList());
+        } catch (IOException e) {
+            throw new ElasticsearchException("Failed to list the indexes " + pattern + ": " + e.getMessage(), e);
+        }
+    }
+
+    @Override
     public void refreshIndex(final String indexName) {
         try {
             client.indices().refresh(new RefreshRequest(indexName), RequestOptions.DEFAULT);
@@ -209,6 +256,39 @@ public class ElasticsearchServiceClientImpl implements ElasticsearchServiceClien
             return indices[0];
         } catch (IOException e) {
             throw new ElasticsearchException("Failed to get alias name:" + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public List<String> getIndexNamesByAlias(final String alias) {
+        if (!isIndexExists(alias)) {
+            return Collections.emptyList();
+        }
+        final GetIndexRequest request = new GetIndexRequest();
+        request.indices(alias);
+        try {
+            final GetIndexResponse response = client.indices().get(request, RequestOptions.DEFAULT);
+            if (response.aliases().isEmpty()) {
+                throw new ElasticsearchException("No alias is available.");
+            }
+            return Arrays.asList(response.indices());
+        } catch (IOException e) {
+            throw new ElasticsearchException("Failed to get alias name:" + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public void moveIndexAlias(final String alias, final String indexName, final Collection<String> fromIndexes) {
+        final IndicesAliasesRequest request = new IndicesAliasesRequest();
+        request.addAliasAction(new AliasActions(AliasActions.Type.ADD).index(indexName).alias(alias));
+        fromIndexes.stream()
+                .filter(index -> !index.equals(indexName))
+                .forEach(index -> request.addAliasAction(
+                        new AliasActions(AliasActions.Type.REMOVE).index(index).alias(alias)));
+        try {
+            client.indices().updateAliases(request, RequestOptions.DEFAULT);
+        } catch (IOException e) {
+            throw new ElasticsearchException("Failed to move alias " + alias + ": " + e.getMessage(), e);
         }
     }
 

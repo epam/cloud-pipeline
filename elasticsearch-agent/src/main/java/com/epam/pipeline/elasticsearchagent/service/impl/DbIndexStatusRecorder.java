@@ -17,6 +17,7 @@
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
 import com.epam.pipeline.elasticsearchagent.dao.IndexStatusDao;
+import com.epam.pipeline.elasticsearchagent.model.status.StorageIndexState;
 import com.epam.pipeline.elasticsearchagent.model.status.SyncTypeStatus;
 import com.epam.pipeline.elasticsearchagent.service.IndexStatusRecorder;
 import lombok.extern.slf4j.Slf4j;
@@ -213,6 +214,38 @@ public class DbIndexStatusRecorder implements IndexStatusRecorder {
                 .eventsLoaded(status.getEventsLoaded())
                 .error(truncate(status.getError()))
                 .build(), serviceName));
+    }
+
+    @Override
+    public Optional<StorageIndexState> indexState(final Long storageId) {
+        try {
+            return indexStatusDao.loadIndexState(storageId);
+        } catch (RuntimeException e) {
+            log.warn("Failed to load the index state of storage {}: {}", storageId, e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public void indexBuilt(final Long storageId, final String syncType, final String indexName,
+                           final String mappingHash) {
+        safely("index built", () -> indexStatusDao.saveIndexBuilt(storageId, syncType, serviceName, indexName,
+                mappingHash));
+    }
+
+    @Override
+    public void passStarted(final Long storageId, final LocalDateTime passStarted) {
+        safely("pass start", () -> indexStatusDao.startPass(storageId, passStarted));
+    }
+
+    @Override
+    public void positionReached(final Long storageId, final String position) {
+        safely("listing position", () -> indexStatusDao.savePosition(storageId, position));
+    }
+
+    @Override
+    public void passFinished(final Long storageId) {
+        safely("pass finish", () -> indexStatusDao.finishPass(storageId));
     }
 
     @Override

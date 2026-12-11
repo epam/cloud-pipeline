@@ -15,6 +15,7 @@
  */
 package com.epam.pipeline.elasticsearchagent.service;
 
+import com.epam.pipeline.elasticsearchagent.model.status.IndexInfo;
 import org.elasticsearch.action.DocWriteRequest;
 import org.elasticsearch.action.bulk.BulkResponse;
 import org.elasticsearch.action.search.MultiSearchRequest;
@@ -23,6 +24,7 @@ import org.elasticsearch.action.search.SearchRequest;
 import org.elasticsearch.action.search.SearchResponse;
 import org.elasticsearch.search.Scroll;
 
+import java.util.Collection;
 import java.util.List;
 
 public interface ElasticsearchServiceClient {
@@ -39,7 +41,29 @@ public interface ElasticsearchServiceClient {
      */
     void updateRefreshInterval(String indexName, String refreshInterval);
     void refreshIndex(String indexName);
+
+    /**
+     * Deletes the documents of an index whose {@code field} (epoch milliseconds) is before {@code before}.
+     *
+     * @return the count of the deleted documents
+     */
+    long deleteDocumentsBefore(String indexName, String field, long before);
+
+    /**
+     * @return the indexes matching the pattern, with their aliases and when they were created
+     */
+    List<IndexInfo> listIndices(String pattern);
     String getIndexNameByAlias(String alias);
+
+    /**
+     * @return the indexes the alias points to, empty if there is no such alias
+     */
+    List<String> getIndexNamesByAlias(String alias);
+
+    /**
+     * Points the alias to the index and away from the other indexes, in one atomic request.
+     */
+    void moveIndexAlias(String alias, String indexName, Collection<String> fromIndexes);
     SearchResponse search(SearchRequest request);
     SearchResponse nextScrollPage(String scrollId, Scroll scroll);
     MultiSearchResponse search(MultiSearchRequest request);

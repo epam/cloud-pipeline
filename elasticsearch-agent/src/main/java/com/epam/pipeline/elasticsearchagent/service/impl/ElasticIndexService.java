@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2019 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -56,11 +56,17 @@ public class ElasticIndexService {
 
     public void createIndexIfNotExist(final String indexName, final String settingsFilePath)
             throws ElasticClientException {
+        elasticsearchServiceClient.createIndex(indexName, readMapping(settingsFilePath));
+    }
+
+    /**
+     * @return the mappings and settings of an index, as the JSON file at the path has them
+     */
+    public String readMapping(final String settingsFilePath) throws ElasticClientException {
         try (InputStream fileStream = openJsonMapping(settingsFilePath)) {
-            final String mappingsJson = IOUtils.toString(fileStream, Charset.defaultCharset());
-            elasticsearchServiceClient.createIndex(indexName, mappingsJson);
+            return IOUtils.toString(fileStream, Charset.defaultCharset());
         } catch (IOException e) {
-            throw new ElasticClientException("Failed to create elasticsearch index with name " + indexName, e);
+            throw new ElasticClientException("Failed to read the index mapping " + settingsFilePath, e);
         }
     }
 
