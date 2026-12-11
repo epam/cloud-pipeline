@@ -229,7 +229,7 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
                                                 indexName, credentials.getRegion()))
                                         .forEach(requestContainer::add);
                             }
-                            return requestContainer.getIndexedCount();
+                            return StorageIndexWriter.Written.of(requestContainer);
                         });
             indexStatusRecorder.storageSucceeded(dataStorage.getId(), getSyncType(), started, indexed);
             return OptionalLong.of(indexed);

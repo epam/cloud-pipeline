@@ -199,8 +199,12 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
         final StoragePass.Result result = StoragePass.run(queue, indexThreads, getSyncType(), indexStatusRecorder,
                 dataStorage -> dataStorage.getStorage().getName(), this::createIndexAndDocuments);
         if (indexCleanup) {
+            // the storages with mounts leave the sensitive ones out, though the observer indexes their events
             StorageIndexCleanup.run(elasticsearchServiceClient, indexPrefix + indexName,
-                    storages.stream().map(getId).collect(Collectors.toSet()),
+                    cloudPipelineAPIClient.loadAllDataStorages().stream()
+                            .filter(dataStorage -> dataStorage.getType() == DataStorageType.NFS)
+                            .map(AbstractDataStorage::getId)
+                            .collect(Collectors.toSet()),
                     System.currentTimeMillis(), StorageIndexCleanup.MIN_AGE);
         }
         indexStatusRecorder.typeFinished(SyncTypeStatus.builder()
@@ -273,7 +277,7 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
     }
 
     @SuppressWarnings("checkstyle:ParameterNumber")
-    private long createDocuments(final String indexName, final Path mountFolder,
+    private StorageIndexWriter.Written createDocuments(final String indexName, final Path mountFolder,
                                  final AbstractDataStorage dataStorage,
                                  final String regionCode,
                                  final PermissionsContainer permissionsContainer,

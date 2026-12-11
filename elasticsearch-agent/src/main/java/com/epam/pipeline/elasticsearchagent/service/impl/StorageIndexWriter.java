@@ -24,6 +24,7 @@ import com.epam.pipeline.elasticsearchagent.utils.IndexRefresh;
 import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
 import com.epam.pipeline.elasticsearchagent.utils.StorageFileIds;
 import lombok.RequiredArgsConstructor;
+import lombok.Value;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 
@@ -70,9 +71,26 @@ public class StorageIndexWriter {
     public interface Documents {
         /**
          * @param resumeFrom the listing position an interrupted pass got to, or {@code null} to list from the start
-         * @return the count of the indexed documents
+         * @return the counts of the documents indexed and failed
          */
-        long write(String indexName, String resumeFrom);
+        Written write(String indexName, String resumeFrom);
+    }
+
+    /**
+     * The documents of a storage written by a pass, and the ones Elasticsearch rejected.
+     */
+    @Value
+    public static class Written {
+        long indexed;
+        long failed;
+
+        public static Written of(final IndexRequestContainer container) {
+            return new Written(container.getIndexedCount(), container.getFailedCount());
+        }
+
+        public Written plus(final Written other) {
+            return new Written(indexed + other.indexed, failed + other.failed);
+        }
     }
 
     /**
@@ -100,14 +118,35 @@ public class StorageIndexWriter {
         } else {
             log.info("Resuming the indexing of storage {}, started at {}", storageId, passStarted);
         }
-        final long indexed = documents.write(indexName, state.getPassStarted() == null
+        final Written written = documents.write(indexName, state.getPassStarted() == null
                 ? null : state.getListingPosition());
-        final long deleted = client.deleteDocumentsBefore(indexName, StorageFileIds.INDEXED_AT_FIELD,
-                passStarted.minus(CLOCK_MARGIN).toInstant(ZoneOffset.UTC).toEpochMilli());
-        log.info("Storage {} indexed in place: {} documents written, {} of the files gone deleted",
-                storageId, indexed, deleted);
+        if (written.getFailed() > 0) {
+            // the documents of the files whose writes failed are older than the pass: a sweep would delete them
+            log.warn("Storage {} indexed in place: {} documents written, {} failed; the files gone are deleted "
+                    + "by the next pass without failures", storageId, written.getIndexed(), written.getFailed());
+        } else {
+            deleteFilesGone(storageId, indexName, passStarted, written.getIndexed());
+        }
         recorder.get().passFinished(storageId);
-        return indexed;
+        return written.getIndexed();
+    }
+
+    /**
+     * A sweep that fails or times out does not fail the storage: its documents are written, and the next pass
+     * deletes the documents older than its own start, these ones included.
+     */
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    private void deleteFilesGone(final Long storageId, final String indexName, final LocalDateTime passStarted,
+                                 final long indexed) {
+        try {
+            final long deleted = client.deleteDocumentsBefore(indexName, StorageFileIds.INDEXED_AT_FIELD,
+                    passStarted.minus(CLOCK_MARGIN).toInstant(ZoneOffset.UTC).toEpochMilli());
+            log.info("Storage {} indexed in place: {} documents written, {} of the files gone deleted",
+                    storageId, indexed, deleted);
+        } catch (RuntimeException e) {
+            log.warn("Storage {} indexed in place: {} documents written, the files gone are not deleted: {}",
+                    storageId, indexed, e.getMessage());
+        }
     }
 
     @SuppressWarnings({"PMD.AvoidCatchingGenericException", "checkstyle:ParameterNumber"})
@@ -118,7 +157,9 @@ public class StorageIndexWriter {
         try {
             createIndex(indexName, mappingFile);
             IndexRefresh.disable(client, indexName);
-            final long indexed = documents.write(indexName, null);
+            // a pending in-place pass is dropped: its position would be moved by this listing, into another index
+            recorder.get().passFinished(storageId);
+            final long indexed = documents.write(indexName, null).getIndexed();
             IndexRefresh.restore(client, indexName);
             client.createIndexAlias(indexName, alias);
             if (StringUtils.isNotBlank(currentIndex)) {

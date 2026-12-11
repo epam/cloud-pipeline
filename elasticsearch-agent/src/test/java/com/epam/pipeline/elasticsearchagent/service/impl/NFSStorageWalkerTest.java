@@ -37,11 +37,17 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class NFSStorageWalkerTest {
+
+    private static final long FAILURE_WAIT_SECONDS = 10;
+    private static final long FLAG_WAIT_MILLIS = 200;
 
     private static final int BULK_SIZE = 2;
 
@@ -58,7 +64,7 @@ class NFSStorageWalkerTest {
             (file, attributes, container) -> {
                 walked.add(root.relativize(file).toString());
                 container.add(new IndexRequest("index", "_doc", file.toString()));
-            }, positions::add);
+            }, positions::add).getIndexed();
 
         assertEquals(new HashSet<>(Arrays.asList("a/1.txt", "a/2.txt", "b/3.txt", "c/d/4.txt", "top.txt")),
                 walked);
@@ -84,6 +90,38 @@ class NFSStorageWalkerTest {
     void shouldFailWhenAUnitCannotBeWalked() {
         assertThrows(UncheckedIOException.class, () -> new NFSStorageWalker(1).walk(root.resolve("missing"), null,
                 this::container, (file, attributes, container) -> { }, position -> { }));
+    }
+
+    @Test
+    void shouldStopTakingUnitsWhenOneFails() throws IOException {
+        createFiles();
+        final Set<String> walked = ConcurrentHashMap.newKeySet();
+        final CountDownLatch failing = new CountDownLatch(1);
+
+        assertThrows(IllegalStateException.class, () -> new NFSStorageWalker(2).walk(root, null, this::container,
+            (file, attributes, container) -> {
+                walked.add(root.relativize(file).toString());
+                if (file.getParent().endsWith("a")) {
+                    failing.countDown();
+                    throw new IllegalStateException("failed");
+                }
+                if (file.getParent().endsWith("b")) {
+                    awaitFailure(failing);
+                }
+            }, position -> { }));
+
+        assertFalse(walked.contains("c/d/4.txt"));
+        assertFalse(walked.contains("top.txt"));
+    }
+
+    private static void awaitFailure(final CountDownLatch failing) {
+        try {
+            failing.await(FAILURE_WAIT_SECONDS, TimeUnit.SECONDS);
+            // the failing worker sets the flag right after its handler throws
+            Thread.sleep(FLAG_WAIT_MILLIS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private IndexRequestContainer container() {

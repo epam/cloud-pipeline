@@ -34,6 +34,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
@@ -64,10 +65,11 @@ public class NFSStorageWalker {
 
     /**
      * @param resumeFrom the name of the last unit done by an interrupted pass, or {@code null} to walk all of them
-     * @return the count of the indexed documents
+     * @return the counts of the documents indexed and failed
      */
-    public long walk(final Path root, final String resumeFrom, final Supplier<IndexRequestContainer> containers,
-                     final FileHandler handler, final Consumer<String> savePosition) {
+    public StorageIndexWriter.Written walk(final Path root, final String resumeFrom,
+                                           final Supplier<IndexRequestContainer> containers,
+                                           final FileHandler handler, final Consumer<String> savePosition) {
         final List<Path> units = units(root, resumeFrom);
         final Progress progress = new Progress(units, savePosition);
         final int workers = Math.max(1, Math.min(threads, units.size()));
@@ -76,15 +78,15 @@ public class NFSStorageWalker {
         }
         final ExecutorService pool = Executors.newFixedThreadPool(workers, new CustomizableThreadFactory("nfs-walk-"));
         try {
-            final List<Future<Long>> results = new ArrayList<>();
+            final List<Future<StorageIndexWriter.Written>> results = new ArrayList<>();
             for (int i = 0; i < workers; i++) {
                 results.add(pool.submit(() -> walkUnits(units, progress, containers, handler)));
             }
-            long indexed = 0;
-            for (Future<Long> result : results) {
-                indexed += result.get();
+            StorageIndexWriter.Written written = new StorageIndexWriter.Written(0, 0);
+            for (Future<StorageIndexWriter.Written> result : results) {
+                written = written.plus(result.get());
             }
-            return indexed;
+            return written;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("The walk of " + root + " is interrupted", e);
@@ -97,8 +99,10 @@ public class NFSStorageWalker {
         }
     }
 
-    private long walkUnits(final List<Path> units, final Progress progress,
-                           final Supplier<IndexRequestContainer> containers, final FileHandler handler) {
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    private StorageIndexWriter.Written walkUnits(final List<Path> units, final Progress progress,
+                                                 final Supplier<IndexRequestContainer> containers,
+                                                 final FileHandler handler) {
         try (IndexRequestContainer container = containers.get()) {
             int unit = progress.take();
             while (unit >= 0) {
@@ -108,7 +112,11 @@ public class NFSStorageWalker {
                 unit = progress.take();
             }
             container.close();
-            return container.getIndexedCount();
+            return StorageIndexWriter.Written.of(container);
+        } catch (RuntimeException e) {
+            // the other workers take no more units: the storage fails, and its next pass resumes
+            progress.fail();
+            throw e;
         }
     }
 
@@ -153,6 +161,7 @@ public class NFSStorageWalker {
         private final AtomicInteger next = new AtomicInteger();
         private final boolean[] done;
         private final AtomicLong saved = new AtomicLong(-1);
+        private final AtomicBoolean failed = new AtomicBoolean();
 
         private Progress(final List<Path> units, final Consumer<String> savePosition) {
             this.units = units;
@@ -161,8 +170,15 @@ public class NFSStorageWalker {
         }
 
         int take() {
+            if (failed.get()) {
+                return -1;
+            }
             final int unit = next.getAndIncrement();
             return unit < units.size() ? unit : -1;
+        }
+
+        void fail() {
+            failed.set(true);
         }
 
         synchronized void done(final int unit) {

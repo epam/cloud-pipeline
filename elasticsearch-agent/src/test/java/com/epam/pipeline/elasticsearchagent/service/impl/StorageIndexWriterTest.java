@@ -53,6 +53,7 @@ class StorageIndexWriterTest {
     private static final String MAPPING = "classpath:/templates/storage_file.json";
     private static final String SYNC_TYPE = "S3_FILE";
     private static final long DOCUMENTS = 42L;
+    private static final StorageIndexWriter.Written WRITTEN = new StorageIndexWriter.Written(DOCUMENTS, 0);
 
     private final ElasticsearchServiceClient client = mock(ElasticsearchServiceClient.class);
     private final ElasticIndexService indexService = mock(ElasticIndexService.class);
@@ -66,7 +67,7 @@ class StorageIndexWriterTest {
         when(client.getIndexNameByAlias(ALIAS)).thenReturn(CURRENT);
         // the hash the writer records for this mapping, read from its first rebuild
         when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.empty());
-        writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> DOCUMENTS);
+        writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> WRITTEN);
         final ArgumentCaptor<String> hash = ArgumentCaptor.forClass(String.class);
         verify(recorder).indexBuilt(eq(STORAGE_ID), eq(SYNC_TYPE), anyString(), hash.capture());
         mappingHash = hash.getValue();
@@ -80,7 +81,7 @@ class StorageIndexWriterTest {
         final long indexed = writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> {
             written.set(index);
             assertNull(resumeFrom);
-            return DOCUMENTS;
+            return WRITTEN;
         });
 
         assertEquals(DOCUMENTS, indexed);
@@ -97,12 +98,12 @@ class StorageIndexWriterTest {
     @Test
     void shouldRebuildWhenTheMappingOrTheIndexChanged() {
         when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(state("another hash", null, null)));
-        writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> DOCUMENTS);
+        writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> WRITTEN);
         verify(client).deleteIndex(CURRENT);
 
         when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(StorageIndexState.builder()
                 .indexName("other-cp-s3-file-7").mappingHash(mappingHash).build()));
-        writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> DOCUMENTS);
+        writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> WRITTEN);
         verify(client, never()).deleteDocumentsBefore(anyString(), anyString(), anyLong());
     }
 
@@ -114,7 +115,7 @@ class StorageIndexWriterTest {
         final long indexed = writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> {
             assertEquals(CURRENT, index);
             assertNull(resumeFrom);
-            return DOCUMENTS;
+            return WRITTEN;
         });
 
         assertEquals(DOCUMENTS, indexed);
@@ -140,7 +141,7 @@ class StorageIndexWriterTest {
 
         writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> {
             resumedFrom.set(resumeFrom);
-            return DOCUMENTS;
+            return WRITTEN;
         });
 
         assertEquals("data/k", resumedFrom.get());
@@ -162,6 +163,43 @@ class StorageIndexWriterTest {
         verify(client, never()).deleteDocumentsBefore(anyString(), anyString(), anyLong());
         verify(recorder, never()).passFinished(any());
         verify(client, never()).deleteIndex(anyString());
+    }
+
+    @Test
+    void shouldDropAPendingInPlacePassBeforeARebuildLists() {
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(
+                state("another hash", LocalDateTime.parse("2026-12-10T12:00:00"), "data/k")));
+
+        writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> {
+            verify(recorder).passFinished(STORAGE_ID);
+            assertNull(resumeFrom);
+            return WRITTEN;
+        });
+
+        verify(recorder).indexBuilt(eq(STORAGE_ID), eq(SYNC_TYPE), anyString(), eq(mappingHash));
+    }
+
+    @Test
+    void shouldNotDeleteTheFilesGoneWhenSomeDocumentsFailed() {
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(state(mappingHash, null, null)));
+
+        final long indexed = writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE,
+            (index, resumeFrom) -> new StorageIndexWriter.Written(DOCUMENTS, 1));
+
+        assertEquals(DOCUMENTS, indexed);
+        verify(client, never()).deleteDocumentsBefore(anyString(), anyString(), anyLong());
+        verify(recorder).passFinished(STORAGE_ID);
+    }
+
+    @Test
+    void shouldFinishThePassWhenTheDeletionOfTheFilesGoneFails() {
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(state(mappingHash, null, null)));
+        when(client.deleteDocumentsBefore(anyString(), anyString(), anyLong()))
+                .thenThrow(new IllegalStateException("timed out"));
+
+        assertEquals(DOCUMENTS, writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> WRITTEN));
+
+        verify(recorder).passFinished(STORAGE_ID);
     }
 
     @Test
