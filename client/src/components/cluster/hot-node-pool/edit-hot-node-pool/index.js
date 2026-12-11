@@ -1524,10 +1524,12 @@ class EditHotNodePool extends React.Component {
           {
             permissionsAvailable ? (
               <Tabs.TabPane key={TAB_PERMISSIONS} tab="Permissions">
-                <PermissionsForm
-                  objectIdentifier={pool.id}
-                  objectType="NODE_POOL"
-                />
+                <div className={styles.permissionsTab}>
+                  <PermissionsForm
+                    objectIdentifier={pool.id}
+                    objectType="NODE_POOL"
+                  />
+                </div>
               </Tabs.TabPane>
             ) : null
           }

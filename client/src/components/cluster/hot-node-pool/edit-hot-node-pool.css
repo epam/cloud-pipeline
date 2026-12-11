@@ -84,6 +84,11 @@
   overflow-y: auto;
 }
 
+/* Room for APPLY's 6px antd click wave, which otherwise toggles both pane scrollbars. */
+.permissions-tab {
+  padding: 0 6px 6px 0;
+}
+
 .capacity-block-offering-card {
   margin: 0 8px 0 0;
 }

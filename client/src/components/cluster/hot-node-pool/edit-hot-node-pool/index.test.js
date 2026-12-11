@@ -1696,6 +1696,11 @@ describe('the Permissions tab', () => {
     expect(screen.getByText('APPLY')).toBeInTheDocument();
   });
 
+  test('wraps the form in the Permissions tab\'s padded container', async () => {
+    await renderWithPermissions();
+    expect(screen.getByText('APPLY').closest(`.${styles.permissionsTab}`)).not.toBeNull();
+  });
+
   test('asks the backend for the pool\'s own grants', async () => {
     const {api} = await renderWithPermissions();
 
