@@ -140,7 +140,7 @@ public class AwsCapacityReservationService implements CapacityReservationCloudSe
     private static final String NAME_TAG = "Name";
     public static final int MINIMUM_LEAD_DAYS = 5;
 
-    static final String CAPACITY_RESERVATION_SPECIFICATION = "CapacityReservationSpecification";
+    public static final String CAPACITY_RESERVATION_SPECIFICATION = "CapacityReservationSpecification";
     static final String INSTANCE_MARKET_OPTIONS = "InstanceMarketOptions";
     static final String MARKET_TYPE = "MarketType";
 

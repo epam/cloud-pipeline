@@ -86,6 +86,7 @@ import com.epam.pipeline.manager.cluster.KubernetesConstants;
 import com.epam.pipeline.manager.cluster.NodesManager;
 import com.epam.pipeline.manager.cluster.performancemonitoring.monitor.RunMonitor;
 import com.epam.pipeline.manager.cluster.pool.NodePoolManager;
+import com.epam.pipeline.manager.cluster.pool.NodePoolUtils;
 import com.epam.pipeline.manager.datastorage.DataStorageManager;
 import com.epam.pipeline.manager.docker.DockerRegistryManager;
 import com.epam.pipeline.manager.docker.scan.ToolSecurityPolicyCheck;
@@ -475,7 +476,7 @@ public class PipelineRunManager {
                     messageHelper.getMessage(MessageConstants.ERROR_INSTANCE_DISK_IS_INVALID, instanceDisk));
         }
 
-        checkCapacityPoolCompatibility(configuration);
+        final Optional<NodePool> targetNodePool = checkCapacityPoolCompatibility(configuration);
         calculateDynamicParameterValues(configuration);
         adjustInstanceDisk(configuration);
         final Optional<InstanceOffer> instance = instanceOfferManager.findOffer(instanceType, region.getId());
@@ -509,12 +510,7 @@ public class PipelineRunManager {
                     }
                 });
 
-        if (!configuration.getPodAssignPolicy().isMatch(KubernetesConstants.RUN_ID_LABEL)) {
-            log.debug(String.format(
-                    "Pod assign policy for run #%d doesn't match RUN_ID_LABEL policy. " +
-                            "Pause functionality will be disabled.",
-                    run.getId())
-            );
+        if (isPauseDisabled(run, configuration, targetNodePool)) {
             run.setPauseDisabled(true);
             run.setNonPause(true);
         }
@@ -596,11 +592,11 @@ public class PipelineRunManager {
      * itself, in {@code workflows/pipe-common/shell/custom_cap_setup} - and every other {@code CP_CAP_*}
      * parameter, handled inside the container, is unaffected.
      */
-    private void checkCapacityPoolCompatibility(final PipelineConfiguration configuration) {
+    private Optional<NodePool> checkCapacityPoolCompatibility(final PipelineConfiguration configuration) {
         final Map<String, PipeConfValueVO> parameters = MapUtils.emptyIfNull(configuration.getParameters());
         final PipeConfValueVO poolIdParam = parameters.get(CP_CAP_POOL_ID);
         if (poolIdParam == null || StringUtils.isBlank(poolIdParam.getValue())) {
-            return;
+            return Optional.empty();
         }
         final String poolIdValue = poolIdParam.getValue();
         final Long poolId = parsePoolId(poolIdValue);
@@ -616,19 +612,20 @@ public class PipelineRunManager {
                 messageHelper.getMessage(MessageConstants.ERROR_NODE_POOL_REGION_MISMATCH, pool.getName()));
         final NodePoolLaunchConfig launchConfig = pool.getLaunchConfig();
         if (launchConfig == null) {
-            return;
+            return Optional.of(pool);
         }
         Optional.ofNullable(launchConfig.getKubeAssignPolicy()).ifPresent(configuration::setPodAssignPolicy);
         final Map<String, String> additionalParameters = MapUtils.emptyIfNull(
                 launchConfig.getAdditionalParameters());
         if (additionalParameters.isEmpty()) {
-            return;
+            return Optional.of(pool);
         }
         final Map<String, PipeConfValueVO> merged = new LinkedHashMap<>(parameters);
         additionalParameters.entrySet().stream()
                 .filter(entry -> StringUtils.isNotEmpty(entry.getValue()))
                 .forEach(entry -> merged.putIfAbsent(entry.getKey(), new PipeConfValueVO(entry.getValue())));
         configuration.setParameters(merged);
+        return Optional.of(pool);
     }
 
     private Long parsePoolId(final String value) {
@@ -640,6 +637,37 @@ public class PipelineRunManager {
         } catch (NumberFormatException e) {
             return null;
         }
+    }
+
+    /**
+     * Whether the run may never be paused.
+     *
+     * <p>A run that does not own its node may not: its container is placed by a selector other than its own run id,
+     * so the node keeps serving other runs and a pause would stop it under them.
+     *
+     * <p>A run bound to a pool that launches its nodes into a capacity reservation may not either. A pause stops
+     * the instance, which gives the reserved capacity back - the pool launches a replacement node into that
+     * capacity, and the run is then left with none to resume into. The mark is for the run's whole life, whatever
+     * the pool's launch configuration does later, the same way the policy mark above is. The pause a run is
+     * refused at the moment it asks is the narrower test - {@code PipelineRunDockerOperationManager} asks it of
+     * the node the run ended up holding, and of the pool as it is then.
+     *
+     * @param targetNodePool the pool the run is bound to, as {@link #checkCapacityPoolCompatibility} resolved
+     *                       and validated it earlier in this launch
+     */
+    private boolean isPauseDisabled(final PipelineRun run, final PipelineConfiguration configuration,
+                                    final Optional<NodePool> targetNodePool) {
+        if (!configuration.getPodAssignPolicy().isMatch(KubernetesConstants.RUN_ID_LABEL)) {
+            log.debug("Pod assign policy for run #{} doesn't match RUN_ID_LABEL policy. " +
+                    "Pause functionality will be disabled.", run.getId());
+            return true;
+        }
+        if (targetNodePool.map(NodePoolUtils::targetsCapacityReservation).orElse(false)) {
+            log.debug("Run #{} is bound to a node pool that launches into a capacity reservation. " +
+                    "Pause functionality will be disabled.", run.getId());
+            return true;
+        }
+        return false;
     }
 
     private static void calculateDynamicParameterValues(final PipelineConfiguration configuration) {
