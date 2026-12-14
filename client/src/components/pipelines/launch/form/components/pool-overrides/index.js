@@ -54,7 +54,13 @@ function Value ({text, pool}) {
   return (
     <span className={styles.value}>
       <span className={styles.part}>{text}</span>
-      {pool && pool.name && <span className={styles.part}>({pool.name})</span>}
+      {
+        pool && pool.name && (
+          <span className={classNames(styles.part, 'cp-text-not-important')}>
+            ({pool.name})
+          </span>
+        )
+      }
     </span>
   );
 }

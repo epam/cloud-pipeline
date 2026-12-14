@@ -43,9 +43,10 @@ describe('PoolOverridesList', () => {
     expect(rowText('Cloud Region')).toBe('Cloud Region:eu-west-1eu-central-1');
   });
 
-  it('names the pool after its node type', () => {
+  it('names the pool after its node type, in the faded text colour', () => {
     render(<PoolOverridesList overrides={overrides} pool={{id: 7, name: 'gpu-pool'}} />);
     expect(rowText('Node type')).toBe('Node type:c5.largem5.xlarge(gpu-pool)');
+    expect(screen.getByText('(gpu-pool)')).toHaveClass('cp-text-not-important');
   });
 
   it('names the previous pool when the form had one', () => {
