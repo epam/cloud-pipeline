@@ -141,19 +141,23 @@ export function getInstanceResourcesRestrictions (
     ramRequestsUnit = DEFAULT_RAM_REQUESTS_UNIT
   } = config;
   const ramReserved = parseRAMRequest(ramReservedRaw, ramRequestsUnit);
+  // RAM is held in bytes, so its smallest request is one step of the unit, not 1.
+  const ramStep = parseRAMRequest(DEFAULT_RAM_REQUESTS_STEP, ramRequestsUnit);
   let maxRam = Number.isFinite(maxRamRaw)
     ? parseRAMRequest(maxRamRaw, ramRequestsUnit)
     : maxRamRaw;
-  const subReserved = (value, reserved) => Number.isFinite(value) && Number.isFinite(reserved)
-    ? Math.max(1, value - reserved)
-    : value;
+  const subReserved = (value, reserved, floor = 1) =>
+    Number.isFinite(value) && Number.isFinite(reserved)
+      ? Math.max(floor, value - reserved)
+      : value;
   maxCpu = subReserved(maxCpu, cpuReserved);
   maxGpu = subReserved(maxGpu, gpuReserved);
-  maxRam = subReserved(maxRam, ramReserved);
+  // A floor of 1 here would be one byte: with no RAM left over, nothing is requested.
+  maxRam = subReserved(maxRam, ramReserved, 0);
   return {
     cpu: [Math.min(1, maxCpu), maxCpu],
     gpu: [Math.min(1, maxGpu), maxGpu],
-    ram: [Math.min(1, maxRam), maxRam]
+    ram: [Math.min(ramStep, maxRam), maxRam]
   };
 }
 
@@ -263,9 +267,7 @@ export async function buildLaunchParametersFromReservationParameters (
     result[CP_CAP_REQUESTS_GPU] = {value: String(gpu)};
   }
   if (ramEnabled) {
-    result[CP_CAP_REQUESTS_RAM] = {
-      value: ram
-    };
+    result[CP_CAP_REQUESTS_RAM] = {value: String(ram)};
   }
   return {parameters: result};
 }
