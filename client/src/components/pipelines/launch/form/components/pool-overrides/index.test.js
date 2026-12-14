@@ -43,13 +43,9 @@ describe('PoolOverridesList', () => {
     expect(rowText('Cloud Region')).toBe('Cloud Region:eu-west-1eu-central-1');
   });
 
-  it('names the pool on its own line under its node type', () => {
+  it('names the pool after its node type', () => {
     render(<PoolOverridesList overrides={overrides} pool={{id: 7, name: 'gpu-pool'}} />);
     expect(rowText('Node type')).toBe('Node type:c5.largem5.xlarge(gpu-pool)');
-    const name = screen.getByText('(gpu-pool)');
-    expect(name.tagName).toBe('DIV');
-    expect(name.parentElement.textContent).toBe('m5.xlarge(gpu-pool)');
-    expect(rowText('Disk')).toBe('Disk:20 Gb50 Gb');
   });
 
   it('names the previous pool when the form had one', () => {

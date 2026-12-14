@@ -16,6 +16,7 @@
 
 import React from 'react';
 import {Icon, Modal} from 'antd';
+import classNames from 'classnames';
 import {getSpotTypeName} from '../../../../../special/spot-instance-names';
 import {isSet, POOL_OVERRIDE_KEYS} from '../../utilities/pool-overrides';
 import styles from './pool-overrides.css';
@@ -48,11 +49,14 @@ function formatValue (key, value, {regions = [], provider} = {}) {
   }
 }
 
-function PoolName ({pool}) {
-  if (!pool || !pool.name) {
-    return null;
-  }
-  return <div>({pool.name})</div>;
+// The pool name stays beside the value, and moves under it as a whole when the cell is too narrow.
+function Value ({text, pool}) {
+  return (
+    <span className={styles.value}>
+      <span className={styles.part}>{text}</span>
+      {pool && pool.name && <span className={styles.part}>({pool.name})</span>}
+    </span>
+  );
 }
 
 /**
@@ -75,16 +79,25 @@ export function PoolOverridesList ({overrides = [], pool, previousPool, regions,
             return (
               <tr key={key} className={styles.row}>
                 <td className={styles.label}>{LABELS[key] || key}:</td>
-                <td className={fromText ? undefined : 'cp-text-not-important'}>
-                  {fromText || 'not set'}
-                  {isInstanceType && fromText && <PoolName pool={previousPool} />}
+                <td
+                  className={classNames(
+                    styles.from,
+                    {'cp-text-not-important': !fromText}
+                  )}
+                >
+                  <Value
+                    text={fromText || 'not set'}
+                    pool={isInstanceType && fromText ? previousPool : undefined}
+                  />
                 </td>
                 <td className={styles.arrow}>
                   <Icon type="arrow-right" />
                 </td>
                 <td>
-                  {formatValue(key, to, options)}
-                  {isInstanceType && <PoolName pool={pool} />}
+                  <Value
+                    text={formatValue(key, to, options)}
+                    pool={isInstanceType ? pool : undefined}
+                  />
                 </td>
               </tr>
             );
@@ -111,7 +124,7 @@ export default function confirmPoolOverrides (options = {}) {
   const {overrides, pool, previousPool, regions, provider, onOk, onCancel} = options;
   return Modal.confirm({
     title: POOL_OVERRIDES_TITLE,
-    width: 520,
+    width: 650,
     content: (
       <PoolOverridesList
         overrides={overrides}
