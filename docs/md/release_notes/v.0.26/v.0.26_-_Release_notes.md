@@ -105,7 +105,7 @@ Picking a node pool on the **Launch** page now hides the **Fallback node types**
 
 [#4591](https://github.com/epam/cloud-pipeline/issues/4591)
 
-Picking a node pool on the **Launch** page now applies the pool's **Node type**, **Disk**, **Price type** and **Cloud Region**. If any of them differs from the form, a pop-up lists each change before it is applied. While the pool is selected, **Price type** and **Cloud Region** are read-only, and **Disk** may not exceed the pool's disk. See [Manage Pipeline](../../manual/06_Manage_Pipeline/6._Manage_Pipeline.md#configuration).
+Picking a node pool on the **Launch** page now applies the pool's **Node type**, **Disk**, **Price type** and **Cloud Region**. If any of them differs from the form, a pop-up lists each change before it is applied. While the pool is selected, **Disk**, **Price type** and **Cloud Region** are read-only. See [Manage Pipeline](../../manual/06_Manage_Pipeline/6._Manage_Pipeline.md#configuration).
 
 ***
 
