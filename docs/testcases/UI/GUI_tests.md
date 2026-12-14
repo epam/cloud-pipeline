@@ -888,7 +888,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Run_tools_in_sandbox</b> (156 tests, 75 automated)</summary>
+<summary><b>Run_tools_in_sandbox</b> (157 tests, 75 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
@@ -1022,6 +1022,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**4591_15**](Run_tools_in_sandbox/Launch_parameters/4591_pool_settings/4591_15.md) | [Negative] The disk of a run on a node pool cannot be changed | |
 | [**4591_16**](Run_tools_in_sandbox/Launch_parameters/4591_pool_settings/4591_16.md) | A node pool that matches the launch form locks its parameters without a pop-up | |
 | [**4591_17**](Run_tools_in_sandbox/Launch_parameters/4591_pool_settings/4591_17.md) | A run on a shareable node pool requests its RAM in bytes | |
+| [**4591_18**](Run_tools_in_sandbox/Launch_parameters/4591_pool_settings/4591_18.md) | The launch pop-up does not offer a larger disk for a run on a node pool | |
 | [**4682_1**](Run_tools_in_sandbox/Launch_parameters/4682/4682_1.md) | "Show optional parameters" checkbox is checked by default on the pipeline launch form | |
 | [**4682_2**](Run_tools_in_sandbox/Launch_parameters/4682/4682_2.md) | "Show optional parameters" checkbox overrides for a single pipeline | |
 | [**4682_3**](Run_tools_in_sandbox/Launch_parameters/4682/4682_3.md) | "Show optional parameters" checkbox overrides for a single tool | |
