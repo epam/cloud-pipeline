@@ -514,7 +514,10 @@ But this mechanism can be expanded and be a bit more flexible by another platfor
 <li>At the <strong>HOT NODE POOLS</strong> tab, click the "<strong>+ Create</strong>" button.</li>
 <li>The pop-up appears:<br />
 <img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_02.png" /></li>
-<li>Specify the pool name</li>
+<li>Specify the pool name.<br />
+<strong><em>Note</em></strong>: a pool's name has to be unique - creating or renaming a pool to a name another pool
+    already has is rejected. A pool may be left unnamed; an unnamed pool cannot be targeted by name
+    (e.g. <code>pipe run --pool</code>, see <a href="../../14_CLI/14.5._Manage_pipeline_executions_via_CLI/#launch-a-run-bound-to-a-node-pool">14.5. Manage pipeline executions via CLI</a>), only by ID.</li>
 <li>Specify the <strong>Pool type</strong>:<ul>
 <li><strong>Standard</strong> - a pool node runs one job at a time, as every pool does today.</li>
 <li><strong>Shareable node</strong> - several jobs may share one pool node, which the platform divides between them.<br />
@@ -886,6 +889,9 @@ pool's reservation window has already ended; or the pool's end date has passed a
 active.</p>
 <p><code>CP_CAP_POOL_ID</code> is an opportunity, not a requirement: a run that doesn't set it is unaffected, and
 keeps the soft, eligibility-only matching described below.</p>
+<p><code>pipe run</code>'s <code>--pool</code> (by name) and <code>--pool-id</code> (by ID) options set this parameter for a CLI launch,
+without having to name it as a plain run parameter - see
+<a href="../../14_CLI/14.5._Manage_pipeline_executions_via_CLI/#launch-a-run-bound-to-a-node-pool">14.5. Manage pipeline executions via CLI</a>.</p>
 <p>Most of this guarantee resolves on the autoscaler's own schedule, not at the moment the run is launched:
 a pool that currently has no free node only fails the run after <strong><code>cluster.occupied.node.pool.wait.sec</code></strong>
 seconds have elapsed since the run was submitted, not as an error from the launch call itself. The

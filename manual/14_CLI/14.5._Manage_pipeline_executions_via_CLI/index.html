@@ -281,6 +281,8 @@
         <ul>
     <li class="toctree-l4"><a class="reference internal" href="#change-execution-environment">Change execution environment</a>
     </li>
+    <li class="toctree-l4"><a class="reference internal" href="#launch-a-run-bound-to-a-node-pool">Launch a run bound to a node pool</a>
+    </li>
     <li class="toctree-l4"><a class="reference internal" href="#change-advanced-options">Change advanced options</a>
     </li>
     <li class="toctree-l4"><a class="reference internal" href="#setting-parameters-for-a-launch">Setting parameters for a launch</a>
@@ -468,6 +470,7 @@
 <li><a href="#view-pipeline-runs">View pipeline runs</a></li>
 <li><a href="#schedule-a-pipeline-execution">Schedule a pipeline execution</a><ul>
 <li><a href="#change-execution-environment">Change execution environment</a></li>
+<li><a href="#launch-a-run-bound-to-a-node-pool">Launch a run bound to a node pool</a></li>
 <li><a href="#change-advanced-options">Change advanced options</a></li>
 <li><a href="#setting-parameters-for-a-launch">Setting parameters for a launch</a></li>
 <li><a href="#launch-a-cluster">Launch a cluster</a></li>
@@ -634,6 +637,14 @@ By default it will print a list of active runs for the <strong>latest</strong> p
 <td>Instance Cloud region</td>
 </tr>
 <tr>
+<td><code>--pool</code></td>
+<td>Node pool name to bind the run to. The pool supplies the instance type and the cloud region. Mutually exclusive with <code>--pool-id</code></td>
+</tr>
+<tr>
+<td><code>--pool-id</code></td>
+<td>Node pool ID to bind the run to. The pool supplies the instance type and the cloud region. Mutually exclusive with <code>--pool</code></td>
+</tr>
+<tr>
 <td><code>-pt</code> / <code>--price-type</code> [spot | on-demand]</td>
 <td>Price type</td>
 </tr>
@@ -697,6 +708,15 @@ In the example below the pipeline <strong>simplepipeline</strong> will be launch
 <blockquote>
 <p><strong><em>Note</em></strong>: for the <code>-di</code> (<code>--docker-image</code>) option shall specify a full path to the Docker image including its version.<br />
 The version is checked before the launch, see <a href="#run-a-tool">Run a tool</a>.</p>
+</blockquote>
+<h3 id="launch-a-run-bound-to-a-node-pool">Launch a run bound to a node pool</h3>
+<p>You can bind a run to a specific node pool by the <code>--pool</code> (by name) or <code>--pool-id</code> (by ID) option. The two options are mutually exclusive - specifying both fails the command before it contacts the server.</p>
+<p>The pool supplies the instance type and the cloud region for the run, so <code>-it</code> (<code>--instance-type</code>) and <code>-r</code> (<code>--region-id</code>) may be omitted. If either is specified anyway, it must match the pool's own instance type or region - otherwise the command fails before contacting the server, since a run bound to a pool is only ever matched against that pool's own nodes.</p>
+<p>In the example below the pipeline <strong>simplepipeline</strong> will be launched on the node pool named <strong>reserved-pool</strong>, with no instance type or region given explicitly:</p>
+<pre><code class="language-bash">pipe run -n simplepipeline --pool reserved-pool -y
+</code></pre>
+<blockquote>
+<p><strong><em>Note</em></strong>: see <a href="../../09_Manage_Cluster_nodes/9.1._Hot_node_pools/">9.1. Hot node pools</a> for how node pools are managed. A pool's name has to be unique, so <code>--pool</code> always resolves to one pool or fails - it is never ambiguous.</p>
 </blockquote>
 <h3 id="change-advanced-options">Change advanced options</h3>
 <p>You can change advanced options for a pipeline execution by setting the following options: <code>-pt</code> (<code>--price-type</code>), <code>-t</code> (<code>--timeout</code>), <code>-cmd</code> (<code>--cmd-template</code>).<br />
