@@ -21,6 +21,7 @@ import com.epam.pipeline.controller.vo.cluster.capacityreservation.CapacityBlock
 import com.epam.pipeline.controller.vo.cluster.pool.CapacityReservationRequest;
 import com.epam.pipeline.controller.vo.cluster.pool.NodePoolVO;
 import com.epam.pipeline.controller.vo.cluster.pool.NodeScheduleVO;
+import com.epam.pipeline.dao.cluster.pool.NodePoolDao;
 import com.epam.pipeline.entity.cluster.InstanceOffer;
 import com.epam.pipeline.entity.cluster.PriceType;
 import com.epam.pipeline.entity.cluster.capacityreservation.CapacityBlockOffering;
@@ -62,6 +63,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -70,6 +73,7 @@ public class NodePoolValidatorTest {
 
     private static final Long REGION_ID = 1L;
     private static final Long POOL_ID = 2L;
+    private static final String POOL_NAME = "m5.large pool";
     private static final String INSTANCE_TYPE = "m5.large";
     private static final String FALLBACK_TYPE = "m5.xlarge";
     private static final String OUT_OF_FAMILY_TYPE = "c5.large";
@@ -108,6 +112,9 @@ public class NodePoolValidatorTest {
     @Mock
     private CapacityReservationCloudFacade reservationCloudFacade;
 
+    @Mock
+    private NodePoolDao poolDao;
+
     private final AwsRegion region = new AwsRegion();
 
     private NodePoolValidator validator;
@@ -144,8 +151,9 @@ public class NodePoolValidatorTest {
                     .capacityDurationHours(search.getCapacityDurationHours())
                     .build());
         });
+        when(poolDao.findByName(anyString())).thenReturn(Optional.empty());
         validator = new NodePoolValidator(messageHelper, regionManager, instanceOfferManager,
-                toolManager, cloudFacade, preferenceManager, reservationCloudFacade);
+                toolManager, cloudFacade, preferenceManager, reservationCloudFacade, poolDao);
     }
 
     @Test
@@ -337,6 +345,39 @@ public class NodePoolValidatorTest {
     @Test
     public void shouldAcceptAnUpdateOfAReservationPoolThatCarriesNoSchedule() {
         validator.validateReservationPoolUpdate(reservationPool(), baseVO());
+    }
+
+    @Test
+    public void shouldAcceptAPoolWithNoName() {
+        final NodePoolVO vo = baseVO();
+        vo.setName(null);
+
+        validator.validate(vo);
+
+        verify(poolDao, never()).findByName(any());
+    }
+
+    @Test
+    public void shouldRejectANameAlreadyTakenByAnotherPool() {
+        final NodePoolVO vo = baseVO();
+        vo.setName(POOL_NAME);
+        final NodePool clashing = new NodePool();
+        clashing.setId(POOL_ID);
+        when(poolDao.findByName(POOL_NAME)).thenReturn(Optional.of(clashing));
+
+        assertThatThrownBy(() -> validator.validate(vo)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    public void shouldAcceptAPoolKeepingItsOwnNameOnUpdate() {
+        final NodePoolVO vo = baseVO();
+        vo.setId(POOL_ID);
+        vo.setName(POOL_NAME);
+        final NodePool unchanged = new NodePool();
+        unchanged.setId(POOL_ID);
+        when(poolDao.findByName(POOL_NAME)).thenReturn(Optional.of(unchanged));
+
+        validator.validate(vo);
     }
 
     private static NodePool reservationPool() {

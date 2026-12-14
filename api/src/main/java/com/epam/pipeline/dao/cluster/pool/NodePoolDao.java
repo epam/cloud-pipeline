@@ -68,6 +68,7 @@ public class NodePoolDao extends NamedParameterJdbcDaoSupport {
     private final String updateNodePoolOwnerQuery;
     private final String updateNodePoolReservationStateQuery;
     private final String loadNodePoolByIdForUpdateQuery;
+    private final String loadNodePoolByNameQuery;
 
     @Autowired
     private DaoHelper daoHelper;
@@ -128,6 +129,12 @@ public class NodePoolDao extends NamedParameterJdbcDaoSupport {
     public Optional<NodePool> find(final Long poolId) {
         final List<NodePool> result = getJdbcTemplate()
                 .query(loadNodePoolByIdQuery, NodePoolParameters.getExtractor(), poolId);
+        return ListUtils.emptyIfNull(result).stream().findFirst();
+    }
+
+    public Optional<NodePool> findByName(final String name) {
+        final List<NodePool> result = getJdbcTemplate()
+                .query(loadNodePoolByNameQuery, NodePoolParameters.getExtractor(), name);
         return ListUtils.emptyIfNull(result).stream().findFirst();
     }
 
