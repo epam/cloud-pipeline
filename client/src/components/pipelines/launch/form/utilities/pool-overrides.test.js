@@ -15,7 +15,6 @@
  */
 
 import {
-  getPoolDiskLimitError,
   getPoolOverrides,
   getPoolSelection,
   getPoolSettings
@@ -96,28 +95,6 @@ describe('getPoolOverrides', () => {
   });
 });
 
-describe('getPoolDiskLimitError', () => {
-  it('accepts a disk up to the pool disk', () => {
-    expect(getPoolDiskLimitError('50', pool)).toBeUndefined();
-    expect(getPoolDiskLimitError('20', pool)).toBeUndefined();
-  });
-
-  it('rejects a disk above the pool disk', () => {
-    expect(getPoolDiskLimitError('51', pool))
-      .toBe('Maximum value is 50 for the selected pool');
-  });
-
-  it('has no limit without a pool, or a pool disk', () => {
-    expect(getPoolDiskLimitError('500', undefined)).toBeUndefined();
-    expect(getPoolDiskLimitError('500', {...pool, instanceDisk: undefined})).toBeUndefined();
-  });
-
-  it('leaves an empty or invalid disk to the other rules', () => {
-    expect(getPoolDiskLimitError('', pool)).toBeUndefined();
-    expect(getPoolDiskLimitError('abc', pool)).toBeUndefined();
-  });
-});
-
 describe('getPoolSelection', () => {
   const pools = [pool, {...pool, id: 8, instanceDisk: 100}];
 
@@ -134,7 +111,6 @@ describe('getPoolSelection', () => {
 
   it('lists the overrides of a pool, and the field values that apply them', () => {
     const selection = getPoolSelection('pool:7', 'c5.large', options());
-    expect(selection.involvesPool).toBe(true);
     expect(selection.pool).toBe(pool);
     expect(selection.previousPool).toBeUndefined();
     expect(selection.overrides.map(({key}) => key)).toEqual(['instanceType', 'disk', 'isSpot']);
@@ -159,7 +135,7 @@ describe('getPoolSelection', () => {
         'exec.cloudRegionId': '1'
       })
     });
-    expect(selection.involvesPool).toBe(true);
+    expect(selection.pool).toBe(pool);
     expect(selection.overrides).toEqual([]);
   });
 
@@ -176,21 +152,23 @@ describe('getPoolSelection', () => {
     expect(selection.previousPool).toBe(pool);
   });
 
-  it('involves a pool when leaving one for a plain node type', () => {
+  it('overrides nothing when leaving a pool for a plain node type', () => {
     const selection = getPoolSelection('c5.large', 'pool:7', options());
-    expect(selection.involvesPool).toBe(true);
+    expect(selection.pool).toBeUndefined();
+    expect(selection.previousPool).toBe(pool);
     expect(selection.overrides).toEqual([]);
   });
 
-  it('involves no pool between plain node types', () => {
+  it('overrides nothing between plain node types', () => {
     const selection = getPoolSelection('c5.large', 'm5.large', options());
-    expect(selection.involvesPool).toBe(false);
+    expect(selection.pool).toBeUndefined();
+    expect(selection.previousPool).toBeUndefined();
     expect(selection.overrides).toEqual([]);
   });
 
   it('treats a pool no longer loaded as a plain value', () => {
     const selection = getPoolSelection('pool:99', 'c5.large', options());
-    expect(selection.involvesPool).toBe(false);
+    expect(selection.pool).toBeUndefined();
     expect(selection.overrides).toEqual([]);
   });
 });

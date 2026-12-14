@@ -164,7 +164,7 @@ import ReservationParameters from './components/reservation-parameters';
 import NodeUpRetryCountFormItem from './components/node-up-retry-count';
 import InstanceTypeSuggestion from './components/instance-type-suggestion';
 import confirmPoolOverrides from './components/pool-overrides';
-import {getPoolDiskLimitError, getPoolSelection} from './utilities/pool-overrides';
+import {getPoolSelection} from './utilities/pool-overrides';
 import createFieldValueHold from './utilities/field-value-hold';
 import {
   applyNodeUpRetryCountDefault,
@@ -2788,16 +2788,6 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
     }
   };
 
-  revalidateDisk = () => {
-    if (this.state.isDts && this.props.detached) {
-      return;
-    }
-    // Deferred: the node type field is stored after its onChange returns.
-    setTimeout(() => {
-      this.props.form.validateFields([`${EXEC_ENVIRONMENT}.disk`], {force: true}, () => {});
-    }, 0);
-  };
-
   // Returns true when the node type waits for the user to accept the pool settings.
   confirmPoolSettings = (value) => {
     if (!formOffersCapacityBlocks(this.props)) {
@@ -2809,9 +2799,6 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
       {pools: capacityBlocks.pools, getFieldValue: this.props.form.getFieldValue}
     );
     if (!selection.overrides.length) {
-      if (selection.involvesPool) {
-        this.revalidateDisk();
-      }
       return false;
     }
     confirmPoolOverrides({
@@ -2823,7 +2810,6 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
       onOk: () => {
         this.props.form.setFieldsValue(selection.acceptValues);
         this.instanceTypeChanged(value);
-        this.revalidateDisk();
       }
     });
     return true;
@@ -3425,14 +3411,8 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
                     callback('Instance disk is required');
                     return;
                   }
-                  if (v !== undefined && !isNaN(v)) {
-                    const poolDiskError = this.getIsInstanceTypeWithReservation()
-                      ? getPoolDiskLimitError(v, this.selectedCapacityBlockPool)
-                      : undefined;
-                    if (poolDiskError) {
-                      callback(poolDiskError);
-                      return;
-                    }
+                  // A pool's disk is read-only here, so a range error could not be fixed.
+                  if (v !== undefined && !isNaN(v) && !this.getIsInstanceTypeWithReservation()) {
                     if (+v > 15360) {
                       // eslint-disable-next-line
                       callback('Maximum value is 15360');
@@ -3452,6 +3432,7 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
         )(
           <Input
             disabled={
+              this.getIsInstanceTypeWithReservation() ||
               (this.props.readOnly && !this.props.canExecute)
             }
             onChange={this.diskSizeChanged} />

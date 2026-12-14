@@ -107,7 +107,6 @@ export function getPoolOverrides (pool, current = {}) {
  * @returns {{
  *   pool: Object|undefined,
  *   previousPool: Object|undefined,
- *   involvesPool: boolean,
  *   overrides: Object[],
  *   acceptValues: Object
  * }}
@@ -134,24 +133,7 @@ export function getPoolSelection (value, previousValue, options = {}) {
   return {
     pool,
     previousPool: previous.pool,
-    involvesPool: !!pool || !!previous.pool,
     overrides,
     acceptValues
   };
-}
-
-/**
- * @param {*} disk - the Disk field's value
- * @param {Object} [pool] - the selected pool, if any
- * @returns {string|undefined} the error, or `undefined` when the disk fits
- */
-export function getPoolDiskLimitError (disk, pool) {
-  const limit = poolDisk(pool);
-  if (limit === undefined || !isSet(disk) || Number.isNaN(Number(disk))) {
-    return undefined;
-  }
-  if (Number(disk) > limit) {
-    return `Maximum value is ${limit} for the selected pool`;
-  }
-  return undefined;
 }
