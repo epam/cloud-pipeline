@@ -1,0 +1,18 @@
+.table {
+  margin-top: 8px;
+  border-collapse: collapse;
+}
+
+.row td {
+  padding: 2px 8px 2px 0;
+  vertical-align: top;
+}
+
+.label {
+  font-weight: bold;
+  white-space: nowrap;
+}
+
+.arrow {
+  white-space: nowrap;
+}
