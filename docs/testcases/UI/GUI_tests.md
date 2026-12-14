@@ -1019,7 +1019,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**3971_4**](Run_tools_in_sandbox/Launch_parameters/3971_cloud_region/3971_4.md) | Mount rules: check filter storages for cloud region in Launch confirmation | |
 | [**4591_13**](Run_tools_in_sandbox/Launch_parameters/4591_pool_settings/4591_13.md) | Selecting a node pool shows the parameters it overrides | |
 | [**4591_14**](Run_tools_in_sandbox/Launch_parameters/4591_pool_settings/4591_14.md) | Cancelling the node pool overrides keeps the launch form as it was | |
-| [**4591_15**](Run_tools_in_sandbox/Launch_parameters/4591_pool_settings/4591_15.md) | [Negative] The disk of a run on a node pool cannot exceed the pool disk | |
+| [**4591_15**](Run_tools_in_sandbox/Launch_parameters/4591_pool_settings/4591_15.md) | [Negative] The disk of a run on a node pool cannot be changed | |
 | [**4591_16**](Run_tools_in_sandbox/Launch_parameters/4591_pool_settings/4591_16.md) | A node pool that matches the launch form locks its parameters without a pop-up | |
 | [**4591_17**](Run_tools_in_sandbox/Launch_parameters/4591_pool_settings/4591_17.md) | A run on a shareable node pool requests its RAM in bytes | |
 | [**4682_1**](Run_tools_in_sandbox/Launch_parameters/4682/4682_1.md) | "Show optional parameters" checkbox is checked by default on the pipeline launch form | |
