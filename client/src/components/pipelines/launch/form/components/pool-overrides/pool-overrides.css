@@ -13,6 +13,10 @@
   white-space: nowrap;
 }
 
+.pool-name {
+  margin-left: 4px;
+}
+
 .arrow {
   white-space: nowrap;
 }

@@ -2816,6 +2816,8 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
     }
     confirmPoolOverrides({
       overrides: selection.overrides,
+      pool: selection.pool,
+      previousPool: selection.previousPool,
       regions: this.awsRegions,
       provider: this.currentCloudRegionProvider,
       onOk: () => {

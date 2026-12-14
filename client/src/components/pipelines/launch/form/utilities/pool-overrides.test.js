@@ -135,6 +135,8 @@ describe('getPoolSelection', () => {
   it('lists the overrides of a pool, and the field values that apply them', () => {
     const selection = getPoolSelection('pool:7', 'c5.large', options());
     expect(selection.involvesPool).toBe(true);
+    expect(selection.pool).toBe(pool);
+    expect(selection.previousPool).toBeUndefined();
     expect(selection.overrides.map(({key}) => key)).toEqual(['instanceType', 'disk', 'isSpot']);
     expect(selection.acceptValues).toEqual({
       'exec.type': 'pool:7',
@@ -171,6 +173,7 @@ describe('getPoolSelection', () => {
       })
     });
     expect(selection.overrides).toEqual([{key: 'disk', from: '50', to: 100}]);
+    expect(selection.previousPool).toBe(pool);
   });
 
   it('involves a pool when leaving one for a plain node type', () => {

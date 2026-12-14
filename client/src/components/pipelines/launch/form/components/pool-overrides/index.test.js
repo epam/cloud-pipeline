@@ -43,6 +43,23 @@ describe('PoolOverridesList', () => {
     expect(rowText('Cloud Region')).toBe('Cloud Region:eu-west-1eu-central-1');
   });
 
+  it('names the pool after its node type', () => {
+    render(<PoolOverridesList overrides={overrides} pool={{id: 7, name: 'gpu-pool'}} />);
+    expect(rowText('Node type')).toBe('Node type:c5.largem5.xlarge(gpu-pool)');
+    expect(rowText('Disk')).toBe('Disk:20 Gb50 Gb');
+  });
+
+  it('names the previous pool when the form had one', () => {
+    render(
+      <PoolOverridesList
+        overrides={[overrides[0]]}
+        pool={{id: 7, name: 'new-pool'}}
+        previousPool={{id: 6, name: 'old-pool'}}
+      />
+    );
+    expect(rowText('Node type')).toBe('Node type:c5.large(old-pool)m5.xlarge(new-pool)');
+  });
+
   it('lists only the parameters it is given', () => {
     render(<PoolOverridesList overrides={[overrides[1]]} />);
     expect(screen.getAllByRole('row')).toHaveLength(1);

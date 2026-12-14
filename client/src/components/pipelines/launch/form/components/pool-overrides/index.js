@@ -48,13 +48,22 @@ function formatValue (key, value, {regions = [], provider} = {}) {
   }
 }
 
+function PoolName ({pool}) {
+  if (!pool || !pool.name) {
+    return null;
+  }
+  return <span className={styles.poolName}>({pool.name})</span>;
+}
+
 /**
  * @param {Object} props
  * @param {{key: string, from: *, to: *}[]} props.overrides - from `getPoolOverrides`
+ * @param {Object} [props.pool] - the pool being selected
+ * @param {Object} [props.previousPool] - the pool the form had before, if any
  * @param {Object[]} [props.regions] - the cloud regions, to name a region id
  * @param {string} [props.provider] - the cloud provider, to name a price type
  */
-export function PoolOverridesList ({overrides = [], regions, provider}) {
+export function PoolOverridesList ({overrides = [], pool, previousPool, regions, provider}) {
   const options = {regions, provider};
   return (
     <table className={styles.table}>
@@ -62,16 +71,21 @@ export function PoolOverridesList ({overrides = [], regions, provider}) {
         {
           overrides.map(({key, from, to}) => {
             const fromText = formatValue(key, from, options);
+            const isInstanceType = key === POOL_OVERRIDE_KEYS.instanceType;
             return (
               <tr key={key} className={styles.row}>
                 <td className={styles.label}>{LABELS[key] || key}:</td>
                 <td className={fromText ? undefined : 'cp-text-not-important'}>
                   {fromText || 'not set'}
+                  {isInstanceType && fromText && <PoolName pool={previousPool} />}
                 </td>
                 <td className={styles.arrow}>
                   <Icon type="arrow-right" />
                 </td>
-                <td>{formatValue(key, to, options)}</td>
+                <td>
+                  {formatValue(key, to, options)}
+                  {isInstanceType && <PoolName pool={pool} />}
+                </td>
               </tr>
             );
           })
@@ -86,19 +100,23 @@ export function PoolOverridesList ({overrides = [], regions, provider}) {
  *
  * @param {Object} options
  * @param {{key: string, from: *, to: *}[]} options.overrides
+ * @param {Object} [options.pool]
+ * @param {Object} [options.previousPool]
  * @param {Object[]} [options.regions]
  * @param {string} [options.provider]
  * @param {Function} options.onOk
  * @param {Function} [options.onCancel]
  */
 export default function confirmPoolOverrides (options = {}) {
-  const {overrides, regions, provider, onOk, onCancel} = options;
+  const {overrides, pool, previousPool, regions, provider, onOk, onCancel} = options;
   return Modal.confirm({
     title: POOL_OVERRIDES_TITLE,
     width: 520,
     content: (
       <PoolOverridesList
         overrides={overrides}
+        pool={pool}
+        previousPool={previousPool}
         regions={regions}
         provider={provider}
       />

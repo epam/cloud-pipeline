@@ -104,7 +104,13 @@ export function getPoolOverrides (pool, current = {}) {
  * @param {Object} options
  * @param {Object[]} options.pools
  * @param {Function} options.getFieldValue - the form's own
- * @returns {{involvesPool: boolean, overrides: Object[], acceptValues: Object}}
+ * @returns {{
+ *   pool: Object|undefined,
+ *   previousPool: Object|undefined,
+ *   involvesPool: boolean,
+ *   overrides: Object[],
+ *   acceptValues: Object
+ * }}
  */
 export function getPoolSelection (value, previousValue, options = {}) {
   const {pools = [], getFieldValue = () => undefined} = options;
@@ -126,6 +132,8 @@ export function getPoolSelection (value, previousValue, options = {}) {
       {[fields.instanceType]: value}
     );
   return {
+    pool,
+    previousPool: previous.pool,
     involvesPool: !!pool || !!previous.pool,
     overrides,
     acceptValues
