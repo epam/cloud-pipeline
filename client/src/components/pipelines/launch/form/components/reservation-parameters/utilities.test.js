@@ -356,6 +356,32 @@ describe('buildLaunchParametersFromReservationParameters with an explicit poolId
       expect(payloads[1].fallbackInstanceTypes).toEqual(['m5.xlarge']);
     });
 
+  it('sends the pool\'s disk for a run on a pool, and keeps the disk of a plain run',
+    async () => {
+      stubApi({'/cluster/pool/filter': [{...higherIdPool, instanceDisk: 50}]});
+
+      const payloads = [
+        {
+          instanceType: 'm5.2xlarge',
+          params: {},
+          cloudRegionId: 1,
+          hddSize: 200,
+          capacityBlockPoolId: higherIdPool.id
+        },
+        {
+          instanceType: 'm5.2xlarge',
+          params: {},
+          cloudRegionId: 1,
+          hddSize: 200
+        }
+      ];
+
+      await ensureValidReservationParametersForLaunchPayloads(payloads);
+
+      expect(payloads[0].hddSize).toBe(50);
+      expect(payloads[1].hddSize).toBe(200);
+    });
+
   it('drops that empty list once the confirmation dialog replaces the pool with a plain type',
     async () => {
       stubApi({'/cluster/pool/filter': [lowerIdPool, higherIdPool]});

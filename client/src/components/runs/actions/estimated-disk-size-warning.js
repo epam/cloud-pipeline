@@ -78,7 +78,13 @@ class EstimatedDiskSizeWarning extends React.Component {
     parameters: PropTypes.object,
     nodeCount: PropTypes.number,
     hddSize: PropTypes.number,
+    // A run on a node pool takes the pool's disk, so no larger disk is offered.
+    resizable: PropTypes.bool,
     onDiskSizeChanged: PropTypes.func
+  };
+
+  static defaultProps = {
+    resizable: true
   };
 
   state = {
@@ -116,7 +122,7 @@ class EstimatedDiskSizeWarning extends React.Component {
   };
 
   render () {
-    const {sizeRequest} = this.props;
+    const {sizeRequest, resizable} = this.props;
     if (!sizeRequest) {
       return null;
     }
@@ -150,7 +156,7 @@ class EstimatedDiskSizeWarning extends React.Component {
       return null;
     }
     const {suggestionAccepted} = this.state;
-    if (suggestionAccepted) {
+    if (suggestionAccepted && resizable) {
       return (
         <Alert
           type="info"
@@ -181,20 +187,28 @@ class EstimatedDiskSizeWarning extends React.Component {
                 <b>{displaySize(MAXIMUM)}</b>
                 <span> (which is a hard limit). Please use the cluster run configuration to scale the disks horizontally or reduce the input data volume.</span>
               </p>
-              <p>
-                <span>Do you want to use the maximum disk size </span>
-                <b>{displaySize(MAXIMUM, false)}</b>
-                <span> anyway?</span>
-              </p>
-              <Row type="flex" justify="space-around">
-                <Button
-                  type="primary"
-                  size="small"
-                  onClick={this.acceptSuggestion}
-                >
-                  Set maximum disk size ({displaySize(MAXIMUM, false)})
-                </Button>
-              </Row>
+              {
+                resizable && (
+                  <p>
+                    <span>Do you want to use the maximum disk size </span>
+                    <b>{displaySize(MAXIMUM, false)}</b>
+                    <span> anyway?</span>
+                  </p>
+                )
+              }
+              {
+                resizable && (
+                  <Row type="flex" justify="space-around">
+                    <Button
+                      type="primary"
+                      size="small"
+                      onClick={this.acceptSuggestion}
+                    >
+                      Set maximum disk size ({displaySize(MAXIMUM, false)})
+                    </Button>
+                  </Row>
+                )
+              }
             </div>
           )}
         />
@@ -214,20 +228,28 @@ class EstimatedDiskSizeWarning extends React.Component {
               <b>{displaySize(this.totalSize, false)}</b>
               <span>). This may cause run to fail with "Out Of Disk" error.</span>
             </p>
-            <p>
-              <span>Do you want to use the suggested disk size </span>
-              <b>{displaySize(this.suggestedSize, false)}</b>
-              <span> (which also considers interim and resulting datasets)?</span>
-            </p>
-            <Row type="flex" justify="space-around">
-              <Button
-                type="primary"
-                size="small"
-                onClick={this.acceptSuggestion}
-              >
-                Set suggested disk size ({displaySize(this.suggestedSize, false)})
-              </Button>
-            </Row>
+            {
+              resizable && (
+                <p>
+                  <span>Do you want to use the suggested disk size </span>
+                  <b>{displaySize(this.suggestedSize, false)}</b>
+                  <span> (which also considers interim and resulting datasets)?</span>
+                </p>
+              )
+            }
+            {
+              resizable && (
+                <Row type="flex" justify="space-around">
+                  <Button
+                    type="primary"
+                    size="small"
+                    onClick={this.acceptSuggestion}
+                  >
+                    Set suggested disk size ({displaySize(this.suggestedSize, false)})
+                  </Button>
+                </Row>
+              )
+            }
           </div>
         )}
       />

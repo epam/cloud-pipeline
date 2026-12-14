@@ -9,6 +9,7 @@ import {
   CP_CAP_POOL_ID
 } from '../../utilities/parameters';
 import capacityBlocks from '../../../../../../models/cluster/capacity-blocks';
+import {getPoolRunDiskSize} from '../../../../../../models/cluster/capacity-blocks/utilities';
 import InstanceTypes from '../../../../../../models/utils/InstanceTypes';
 import {ClusterNodeResources} from '../../../../../../models/cluster/NodeResources';
 
@@ -291,6 +292,9 @@ export async function ensureValidReservationParametersForLaunchPayloads (payload
       // A run on a pool takes the pool's own instance type. An empty list rather than no field:
       // without the field, the API takes the default configuration's fallback types.
       payloads[i].fallbackInstanceTypes = [];
+      const pool = (capacityBlocks.pools || [])
+        .find((aPool) => aPool && aPool.id === payloads[i].capacityBlockPoolId);
+      payloads[i].hddSize = getPoolRunDiskSize(pool, payloads[i].hddSize);
     } else if (
       Array.isArray(payloads[i].fallbackInstanceTypes) &&
       payloads[i].fallbackInstanceTypes.length === 0
