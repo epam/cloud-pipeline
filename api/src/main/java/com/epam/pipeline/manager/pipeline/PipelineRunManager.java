@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2025 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -178,7 +178,6 @@ public class PipelineRunManager {
     public static final String CP_CAP_REQUESTS_CPU = "CP_CAP_REQUESTS_CPU";
     public static final String CP_CAP_REQUESTS_GPU = "CP_CAP_REQUESTS_GPU";
     public static final String CP_CAP_REQUESTS_RAM = "CP_CAP_REQUESTS_RAM";
-    public static final String CP_CAP_POOL_ID = "CP_CAP_POOL_ID";
     public static final long BYTES_PER_GIB = 1024L * 1024L * 1024L;
     public static final String GIB_UNIT = "GiB";
     private static final String RESOLVE_ACTION_MSG =
@@ -559,7 +558,7 @@ public class PipelineRunManager {
     }
 
     /**
-     * Rejects a run that names a pool with {@link #CP_CAP_POOL_ID} right away, for the things that are known
+     * Rejects a run that names a pool with {@link PipelineRun#CP_CAP_POOL_ID} right away, for the things that are known
      * without a live free node: the pool id is not a number, the pool does not exist, or the run explicitly asked
      * for an instance type or a region that the pool's nodes do not provide. Every node of a pool is created the
      * same way, from the static config of the pool, so no live node is needed to check this.
@@ -598,7 +597,7 @@ public class PipelineRunManager {
      */
     private void checkCapacityPoolCompatibility(final PipelineConfiguration configuration) {
         final Map<String, PipeConfValueVO> parameters = MapUtils.emptyIfNull(configuration.getParameters());
-        final PipeConfValueVO poolIdParam = parameters.get(CP_CAP_POOL_ID);
+        final PipeConfValueVO poolIdParam = parameters.get(PipelineRun.CP_CAP_POOL_ID);
         if (poolIdParam == null || StringUtils.isBlank(poolIdParam.getValue())) {
             return;
         }

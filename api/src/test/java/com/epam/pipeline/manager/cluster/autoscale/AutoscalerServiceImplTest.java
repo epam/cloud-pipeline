@@ -15,6 +15,9 @@
 
 package com.epam.pipeline.manager.cluster.autoscale;
 
+import com.epam.pipeline.entity.cluster.pool.InstanceRequest;
+import com.epam.pipeline.entity.cluster.pool.NodePool;
+import com.epam.pipeline.entity.cluster.pool.RunningInstance;
 import com.epam.pipeline.entity.configuration.PipelineConfiguration;
 import com.epam.pipeline.entity.pipeline.RunInstance;
 import com.epam.pipeline.entity.region.AwsRegion;
@@ -34,6 +37,7 @@ import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
 import java.util.Arrays;
+import java.util.Collections;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
@@ -45,6 +49,12 @@ public class AutoscalerServiceImplTest {
     private static final String FALLBACK_TYPE_1 = "c5.large";
     private static final String FALLBACK_TYPE_2 = "r4.large";
     private static final int DEFAULT_INSTANCE_HDD = 30;
+    private static final Long POOL_ID = 5L;
+    private static final Long OTHER_POOL_ID = 6L;
+    private static final int POOL_DISK = 500;
+    private static final int RUN_DISK = 50;
+    private static final int DISK_DELTA = 100;
+    private static final String IMAGE = "library/tool:latest";
 
     @Mock
     private PreferenceManager preferenceManager;
@@ -77,6 +87,29 @@ public class AutoscalerServiceImplTest {
         defaultRegion.setId(1L);
         when(cloudRegionManager.loadDefaultRegion()).thenReturn(defaultRegion);
         when(preferenceManager.getPreference(SystemPreferences.CLUSTER_INSTANCE_HDD)).thenReturn(DEFAULT_INSTANCE_HDD);
+        when(preferenceManager.getPreference(SystemPreferences.CLUSTER_REASSIGN_DISK_DELTA)).thenReturn(DISK_DELTA);
+    }
+
+    @Test
+    public void shouldMatchANodeOfTheRequiredPoolWhateverItsRequirementsSay() {
+        assertThat(autoscalerService.requirementsMatch(poolNode(), request(POOL_ID))).isTrue();
+    }
+
+    @Test
+    public void shouldMatchANodeOfAnotherPoolByItsRequirements() {
+        assertThat(autoscalerService.requirementsMatch(poolNode(), request(OTHER_POOL_ID))).isFalse();
+        assertThat(autoscalerService.requirementsMatch(poolNode(), request(null))).isFalse();
+    }
+
+    @Test
+    public void shouldStillPreferANodeOfTheRequiredPoolWithTheImagePulled() {
+        final InstanceRequest request = request(POOL_ID);
+        request.setRequestedImage(IMAGE);
+        final RunningInstance withImage = poolNode();
+        withImage.setPrePulledImages(Collections.singleton(IMAGE));
+
+        assertThat(autoscalerService.requirementsMatchWithImages(withImage, request)).isTrue();
+        assertThat(autoscalerService.requirementsMatchWithImages(poolNode(), request)).isFalse();
     }
 
     @Test
@@ -119,5 +152,28 @@ public class AutoscalerServiceImplTest {
         final RunInstance instance = autoscalerService.configurationToInstance(configuration);
 
         assertThat(instance.getFallbackInstanceTypes()).isNullOrEmpty();
+    }
+
+    /** A node of pool {@link #POOL_ID} whose disk is too big for {@link #request} by the delta rule. */
+    private static RunningInstance poolNode() {
+        final NodePool pool = new NodePool();
+        pool.setId(POOL_ID);
+        pool.setInstanceType(INSTANCE_TYPE);
+        pool.setInstanceDisk(POOL_DISK);
+        pool.setRegionId(1L);
+        pool.setDockerImages(Collections.emptySet());
+        return pool.toRunningInstance();
+    }
+
+    private static InstanceRequest request(final Long requiredPoolId) {
+        final RunInstance instance = new RunInstance();
+        instance.setNodeType(INSTANCE_TYPE);
+        instance.setEffectiveNodeDisk(RUN_DISK);
+        instance.setCloudRegionId(1L);
+        instance.setSpot(false);
+        final InstanceRequest request = new InstanceRequest();
+        request.setInstance(instance);
+        request.setRequiredPoolId(requiredPoolId);
+        return request;
     }
 }
