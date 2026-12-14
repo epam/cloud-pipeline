@@ -52,7 +52,7 @@ function PoolName ({pool}) {
   if (!pool || !pool.name) {
     return null;
   }
-  return <span className={styles.poolName}>({pool.name})</span>;
+  return <div>({pool.name})</div>;
 }
 
 /**
