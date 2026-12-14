@@ -163,6 +163,8 @@ import ParametersPayloadSelector from './parameters/payload/selector';
 import ReservationParameters from './components/reservation-parameters';
 import NodeUpRetryCountFormItem from './components/node-up-retry-count';
 import InstanceTypeSuggestion from './components/instance-type-suggestion';
+import confirmPoolOverrides from './components/pool-overrides';
+import {getPoolDiskLimitError, getPoolSelection} from './utilities/pool-overrides';
 import {
   applyNodeUpRetryCountDefault,
   getDefaultNodeUpRetryCount,
@@ -2766,10 +2768,66 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
   instanceTypeSuggestionSelected = (instanceType, pool) => {
     // Selects the suggested pool's own option, so the run launches on that pool.
     const value = (pool && encodeCapacityBlockValue(pool)) || instanceType;
+    const selection = this.getPoolSelection(value);
     this.props.form.setFieldsValue({
       [`${EXEC_ENVIRONMENT}.type`]: value
     });
     this.instanceTypeChanged(value);
+    this.applyPoolSettings(selection);
+  };
+
+  // rc-form calls a Select's onChange before it stores the new value, so the form still holds
+  // the previous one here.
+  instanceTypeSelected = (value) => {
+    const selection = this.getPoolSelection(value);
+    this.instanceTypeChanged(value);
+    this.applyPoolSettings(selection);
+  };
+
+  // Read before the node type changes: picking a pool unmounts the fallback types control,
+  // and rc-form drops an unmounted field's value.
+  getPoolSelection = (value) => getPoolSelection(
+    value,
+    this.props.form.getFieldValue(`${EXEC_ENVIRONMENT}.type`),
+    {pools: capacityBlocks.pools, getFieldValue: this.props.form.getFieldValue}
+  );
+
+  revalidateDisk = () => {
+    if (this.state.isDts && this.props.detached) {
+      return;
+    }
+    // Deferred: the node type field is stored after its onChange returns.
+    setTimeout(() => {
+      this.props.form.validateFields([`${EXEC_ENVIRONMENT}.disk`], {force: true}, () => {});
+    }, 0);
+  };
+
+  applyPoolSettings = (selection) => {
+    if (!formOffersCapacityBlocks(this.props)) {
+      return;
+    }
+    const {setFieldsValue} = this.props.form;
+    if (!selection.overrides.length) {
+      if (selection.involvesPool) {
+        this.revalidateDisk();
+      }
+      return;
+    }
+    confirmPoolOverrides({
+      overrides: selection.overrides,
+      regions: this.awsRegions,
+      provider: this.currentCloudRegionProvider,
+      onOk: () => {
+        setFieldsValue(selection.acceptValues);
+        this.revalidateDisk();
+      },
+      onCancel: () => {
+        setFieldsValue(selection.cancelValues);
+        this.instanceTypeChanged(selection.previousValue);
+        setTimeout(() => setFieldsValue(selection.restoreValues), 0);
+        this.revalidateDisk();
+      }
+    });
   };
 
   get instanceTypeSelectionDisabled () {
@@ -2815,7 +2873,7 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
             allowClear={!!this.props.launchProfile}
             placeholder="Node type"
             optionFilterProp="children"
-            onChange={this.instanceTypeChanged}
+            onChange={this.instanceTypeSelected}
             filterOption={
               (input, option) =>
                 (option.props.searchValue || option.props.value)
@@ -3088,6 +3146,7 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
           <Select
             disabled={
               this.regionDisabledByToolSettings ||
+              this.getIsInstanceTypeWithReservation() ||
               (this.props.readOnly && !this.props.canExecute) ||
               (
                 this.props.allowedInstanceTypes &&
@@ -3367,6 +3426,13 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
                     return;
                   }
                   if (v !== undefined && !isNaN(v)) {
+                    const poolDiskError = this.getIsInstanceTypeWithReservation()
+                      ? getPoolDiskLimitError(v, this.selectedCapacityBlockPool)
+                      : undefined;
+                    if (poolDiskError) {
+                      callback(poolDiskError);
+                      return;
+                    }
                     if (+v > 15360) {
                       // eslint-disable-next-line
                       callback('Maximum value is 15360');
