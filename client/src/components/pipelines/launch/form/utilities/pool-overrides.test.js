@@ -129,37 +129,23 @@ describe('getPoolSelection', () => {
   const differentForm = formValues({
     'exec.disk': '20',
     'advanced.is_spot': 'true',
-    'exec.cloudRegionId': '1',
-    'exec.fallbackInstanceTypes': ['m5.large', 'm5.2xlarge']
+    'exec.cloudRegionId': '1'
   });
 
   it('lists the overrides of a pool, and the field values that apply them', () => {
     const selection = getPoolSelection('pool:7', 'c5.large', options());
     expect(selection.involvesPool).toBe(true);
     expect(selection.overrides.map(({key}) => key)).toEqual(['instanceType', 'disk', 'isSpot']);
-    expect(selection.acceptValues).toEqual({'exec.disk': '50', 'advanced.is_spot': 'false'});
-  });
-
-  it('restores the previous node type and fallback types on cancel', () => {
-    const selection = getPoolSelection('pool:7', 'c5.large', options());
-    expect(selection.previousValue).toBe('c5.large');
-    expect(selection.cancelValues).toEqual({'exec.type': 'c5.large'});
-    expect(selection.restoreValues)
-      .toEqual({'exec.fallbackInstanceTypes': ['m5.large', 'm5.2xlarge']});
-  });
-
-  it('restores an empty node type', () => {
-    const selection = getPoolSelection('pool:7', undefined, options());
-    expect(selection.cancelValues).toEqual({'exec.type': undefined});
-    expect(selection.overrides[0]).toEqual({key: 'instanceType', from: undefined, to: 'm5.xlarge'});
-  });
-
-  it('restores no fallback types where the form has no such field', () => {
-    const selection = getPoolSelection('pool:7', 'c5.large', {
-      pools,
-      getFieldValue: formValues({'exec.disk': '20'})
+    expect(selection.acceptValues).toEqual({
+      'exec.type': 'pool:7',
+      'exec.disk': '50',
+      'advanced.is_spot': 'false'
     });
-    expect(selection.restoreValues).toEqual({});
+  });
+
+  it('lists the node type when the form has none yet', () => {
+    const selection = getPoolSelection('pool:7', undefined, options());
+    expect(selection.overrides[0]).toEqual({key: 'instanceType', from: undefined, to: 'm5.xlarge'});
   });
 
   it('has no overrides for a pool the form already matches', () => {
@@ -173,7 +159,6 @@ describe('getPoolSelection', () => {
     });
     expect(selection.involvesPool).toBe(true);
     expect(selection.overrides).toEqual([]);
-    expect(selection.acceptValues).toEqual({});
   });
 
   it('compares one pool with another by their settings', () => {

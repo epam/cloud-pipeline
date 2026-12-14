@@ -89,7 +89,7 @@ export function PoolOverridesList ({overrides = [], regions, provider}) {
  * @param {Object[]} [options.regions]
  * @param {string} [options.provider]
  * @param {Function} options.onOk
- * @param {Function} options.onCancel
+ * @param {Function} [options.onCancel]
  */
 export default function confirmPoolOverrides (options = {}) {
   const {overrides, regions, provider, onOk, onCancel} = options;

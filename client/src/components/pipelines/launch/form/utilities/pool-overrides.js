@@ -28,8 +28,7 @@ export const POOL_SELECTION_FIELDS = {
   [POOL_OVERRIDE_KEYS.instanceType]: `${EXEC_ENVIRONMENT}.type`,
   [POOL_OVERRIDE_KEYS.disk]: `${EXEC_ENVIRONMENT}.disk`,
   [POOL_OVERRIDE_KEYS.isSpot]: `${ADVANCED}.is_spot`,
-  [POOL_OVERRIDE_KEYS.cloudRegionId]: `${EXEC_ENVIRONMENT}.cloudRegionId`,
-  fallbackInstanceTypes: `${EXEC_ENVIRONMENT}.fallbackInstanceTypes`
+  [POOL_OVERRIDE_KEYS.cloudRegionId]: `${EXEC_ENVIRONMENT}.cloudRegionId`
 };
 
 export function isSet (value) {
@@ -98,22 +97,14 @@ export function getPoolOverrides (pool, current = {}) {
 
 /**
  * What selecting the node type `value` over `previousValue` does to the launch form.
- * `acceptValues` and `cancelValues` are `setFieldsValue` arguments; `restoreValues` must wait
- * until the fallback types control remounts, as rc-form ignores a value for an unmounted field.
+ * `acceptValues` is the `setFieldsValue` argument that applies the pool, node type included.
  *
  * @param {string} value - the node type field's new raw value
  * @param {string} previousValue - its value before the change
  * @param {Object} options
  * @param {Object[]} options.pools
  * @param {Function} options.getFieldValue - the form's own
- * @returns {{
- *   previousValue: string,
- *   involvesPool: boolean,
- *   overrides: {key: string, from: *, to: *}[],
- *   acceptValues: Object,
- *   cancelValues: Object,
- *   restoreValues: Object
- * }}
+ * @returns {{involvesPool: boolean, overrides: Object[], acceptValues: Object}}
  */
 export function getPoolSelection (value, previousValue, options = {}) {
   const {pools = [], getFieldValue = () => undefined} = options;
@@ -130,17 +121,14 @@ export function getPoolSelection (value, previousValue, options = {}) {
     : [];
   const acceptValues = overrides
     .filter(({key}) => key !== POOL_OVERRIDE_KEYS.instanceType)
-    .reduce((values, {key, to}) => ({...values, [fields[key]]: `${to}`}), {});
-  const fallbackInstanceTypes = getFieldValue(fields.fallbackInstanceTypes);
+    .reduce(
+      (values, {key, to}) => ({...values, [fields[key]]: `${to}`}),
+      {[fields.instanceType]: value}
+    );
   return {
-    previousValue,
     involvesPool: !!pool || !!previous.pool,
     overrides,
-    acceptValues,
-    cancelValues: {[fields.instanceType]: previousValue},
-    restoreValues: fallbackInstanceTypes !== undefined
-      ? {[fields.fallbackInstanceTypes]: fallbackInstanceTypes}
-      : {}
+    acceptValues
   };
 }
 

@@ -165,6 +165,7 @@ import NodeUpRetryCountFormItem from './components/node-up-retry-count';
 import InstanceTypeSuggestion from './components/instance-type-suggestion';
 import confirmPoolOverrides from './components/pool-overrides';
 import {getPoolDiskLimitError, getPoolSelection} from './utilities/pool-overrides';
+import createFieldValueHold from './utilities/field-value-hold';
 import {
   applyNodeUpRetryCountDefault,
   getDefaultNodeUpRetryCount,
@@ -2768,29 +2769,24 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
   instanceTypeSuggestionSelected = (instanceType, pool) => {
     // Selects the suggested pool's own option, so the run launches on that pool.
     const value = (pool && encodeCapacityBlockValue(pool)) || instanceType;
-    const selection = this.getPoolSelection(value);
+    if (this.confirmPoolSettings(value)) {
+      return;
+    }
     this.props.form.setFieldsValue({
       [`${EXEC_ENVIRONMENT}.type`]: value
     });
     this.instanceTypeChanged(value);
-    this.applyPoolSettings(selection);
   };
 
-  // rc-form calls a Select's onChange before it stores the new value, so the form still holds
-  // the previous one here.
-  instanceTypeSelected = (value) => {
-    const selection = this.getPoolSelection(value);
-    this.instanceTypeChanged(value);
-    this.applyPoolSettings(selection);
-  };
-
-  // Read before the node type changes: picking a pool unmounts the fallback types control,
-  // and rc-form drops an unmounted field's value.
-  getPoolSelection = (value) => getPoolSelection(
-    value,
-    this.props.form.getFieldValue(`${EXEC_ENVIRONMENT}.type`),
-    {pools: capacityBlocks.pools, getFieldValue: this.props.form.getFieldValue}
+  instanceTypeHold = createFieldValueHold(
+    () => this.props.form.getFieldValue(`${EXEC_ENVIRONMENT}.type`)
   );
+
+  instanceTypeSelected = (value) => {
+    if (!this.instanceTypeHold.hold(this.confirmPoolSettings(value))) {
+      this.instanceTypeChanged(value);
+    }
+  };
 
   revalidateDisk = () => {
     if (this.state.isDts && this.props.detached) {
@@ -2802,32 +2798,33 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
     }, 0);
   };
 
-  applyPoolSettings = (selection) => {
+  // Returns true when the node type waits for the user to accept the pool settings.
+  confirmPoolSettings = (value) => {
     if (!formOffersCapacityBlocks(this.props)) {
-      return;
+      return false;
     }
-    const {setFieldsValue} = this.props.form;
+    const selection = getPoolSelection(
+      value,
+      this.props.form.getFieldValue(`${EXEC_ENVIRONMENT}.type`),
+      {pools: capacityBlocks.pools, getFieldValue: this.props.form.getFieldValue}
+    );
     if (!selection.overrides.length) {
       if (selection.involvesPool) {
         this.revalidateDisk();
       }
-      return;
+      return false;
     }
     confirmPoolOverrides({
       overrides: selection.overrides,
       regions: this.awsRegions,
       provider: this.currentCloudRegionProvider,
       onOk: () => {
-        setFieldsValue(selection.acceptValues);
-        this.revalidateDisk();
-      },
-      onCancel: () => {
-        setFieldsValue(selection.cancelValues);
-        this.instanceTypeChanged(selection.previousValue);
-        setTimeout(() => setFieldsValue(selection.restoreValues), 0);
+        this.props.form.setFieldsValue(selection.acceptValues);
+        this.instanceTypeChanged(value);
         this.revalidateDisk();
       }
     });
+    return true;
   };
 
   get instanceTypeSelectionDisabled () {
@@ -2864,7 +2861,8 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
                 message: 'Node type is required'
               }
             ],
-            initialValue: this.correctInstanceTypeValue(this.getDefaultValue('instance_size'))
+            initialValue: this.correctInstanceTypeValue(this.getDefaultValue('instance_size')),
+            getValueFromEvent: this.instanceTypeHold.getValueFromEvent
           }
         )(
           <Select
