@@ -26,6 +26,7 @@
     - [#5054 Disk autoscaling could never attach a disk by node name for a shareable node pool](#5054-disk-autoscaling-could-never-attach-a-disk-by-node-name-for-a-shareable-node-pool)
     - [#5098 A node pool shared by permission could not be saved at all if it had a schedule](#5098-a-node-pool-shared-by-permission-could-not-be-saved-at-all-if-it-had-a-schedule)
     - [#5017 An empty kube node token stopped every node launch, on every cloud](#5017-an-empty-kube-node-token-stopped-every-node-launch-on-every-cloud)
+    - [#5117 A run on a node pool backed by a capacity reservation could be paused, and then never resumed](#5117-a-run-on-a-node-pool-backed-by-a-capacity-reservation-could-be-paused-and-then-never-resumed)
 
 ***
 
@@ -273,3 +274,11 @@ See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._H
 The kube node token - the `kube.node.token` application property, set by the installer from the `CP_KUBE_NODE_TOKEN` parameter - is read by Windows nodes only. It was nevertheless passed to the node launch script unconditionally. The arguments of that script are joined into a single command line, so an empty token collapsed into nothing and the next argument was read as its value: the script refused the whole launch, and **no node started at all**, Linux nodes included.  
 Now the token is passed only when it is set, and the launch script accepts its absence. A **Windows** node still needs it, and its launch is refused with `Kube node token is required to create a new windows node` when it is missing, rather than failing later inside the node.  
 See details in [Windows runs support](../../operation/support_windows_runs.md#kube-node-token).
+
+### #5117 A run on a node pool backed by a capacity reservation could be paused, and then never resumed
+
+[#5117](https://github.com/epam/cloud-pipeline/issues/5117)
+
+A node pool backed by a capacity reservation runs at exactly the reserved size, and it keeps itself at that size: a node that leaves the cluster is replaced at once. Pausing a run stops its instance, which hands the reserved capacity back, so the pool launched a replacement node into that capacity while the run was still being paused - and the resume then had nothing left to start into. The run stayed `Paused` with a failed resume, for as long as the pool held the reservation, and its disks kept being paid for until it was stopped.  
+Now such a run is not paused at all. This covers every pool whose launch configuration carries a `CapacityReservationSpecification` in its `additional_spec` - a pool backed by a capacity reservation while the reservation is scheduled or live, and also a pool an administrator pointed at a reservation by hand. A run that names such a pool in `CP_CAP_POOL_ID` is launched with pause disabled, the same way a run that does not own its node is: the **PAUSE** button is not offered for it, and neither an automatic action after an idle notification nor a maintenance rule pauses it. A request to pause a run that holds a node of such a pool is also rejected, which covers a run that was given one of those nodes without naming the pool, as well as a run launched before this release; for those runs an automatic action after an idle notification skips the pause instead of failing over it, and a maintenance rule that pauses them is refused. Once a reservation ends its specification is taken off the pool, so a run that was refused only at request time can be paused as before. Resuming a run that is already paused is unchanged.  
+See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pools-backed-by-a-capacity-reservation).
