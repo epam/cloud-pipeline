@@ -27,6 +27,7 @@
     - [#5054 Disk autoscaling could never attach a disk by node name for a shareable node pool](#5054-disk-autoscaling-could-never-attach-a-disk-by-node-name-for-a-shareable-node-pool)
     - [#5098 A node pool shared by permission could not be saved at all if it had a schedule](#5098-a-node-pool-shared-by-permission-could-not-be-saved-at-all-if-it-had-a-schedule)
     - [#5017 An empty kube node token stopped every node launch, on every cloud](#5017-an-empty-kube-node-token-stopped-every-node-launch-on-every-cloud)
+    - [#4591 A run on a shareable node pool requested 1 byte of RAM unless its RAM request was changed](#4591-a-run-on-a-shareable-node-pool-requested-1-byte-of-ram-unless-its-ram-request-was-changed)
 
 ***
 
@@ -280,3 +281,10 @@ See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._H
 The kube node token - the `kube.node.token` application property, set by the installer from the `CP_KUBE_NODE_TOKEN` parameter - is read by Windows nodes only. It was nevertheless passed to the node launch script unconditionally. The arguments of that script are joined into a single command line, so an empty token collapsed into nothing and the next argument was read as its value: the script refused the whole launch, and **no node started at all**, Linux nodes included.  
 Now the token is passed only when it is set, and the launch script accepts its absence. A **Windows** node still needs it, and its launch is refused with `Kube node token is required to create a new windows node` when it is missing, rather than failing later inside the node.  
 See details in [Windows runs support](../../operation/support_windows_runs.md#kube-node-token).
+
+### #4591 A run on a shareable node pool requested 1 byte of RAM unless its RAM request was changed
+
+[#4591](https://github.com/epam/cloud-pipeline/issues/4591)
+
+The **Launch** form holds the RAM request of a run on a shareable node pool in bytes, which is what the platform expects for the `CP_CAP_REQUESTS_RAM` parameter. Its smallest and default value, however, was the number `1`, a leftover from when the form held it in GiB. So a run whose RAM request was left as the form filled it in was launched with `CP_CAP_REQUESTS_RAM` set to `1` - one byte - while the RAM slider showed `1` GiB, so its container reserved practically no memory on the shared node. Only a value set by hand was sent in bytes.  
+Now the smallest RAM request is one unit of the pool's `ramRequestsUnit`, `1 GiB` by default, and the form always sends the request in bytes.
