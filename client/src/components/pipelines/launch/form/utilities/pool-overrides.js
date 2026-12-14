@@ -21,7 +21,8 @@ export const POOL_OVERRIDE_KEYS = {
   instanceType: 'instanceType',
   disk: 'disk',
   isSpot: 'isSpot',
-  cloudRegionId: 'cloudRegionId'
+  cloudRegionId: 'cloudRegionId',
+  rescheduleRun: 'rescheduleRun'
 };
 
 export const POOL_SELECTION_FIELDS = {
@@ -81,18 +82,27 @@ function sameValue (key, a, b) {
 
 /**
  * The settings of `pool` that differ from the form's `current` values, in
- * `POOL_OVERRIDE_KEYS` order.
+ * `POOL_OVERRIDE_KEYS` order. A run on a pool is never rescheduled to another region.
  *
  * @param {Object} pool
- * @param {{instanceType?: string, disk?: *, isSpot?: *, cloudRegionId?: *}} current
+ * @param {{
+ *   instanceType?: string, disk?: *, isSpot?: *, cloudRegionId?: *, rescheduleRun?: boolean
+ * }} current
  * @returns {{key: string, from: *, to: *}[]}
  */
 export function getPoolOverrides (pool, current = {}) {
+  if (!pool) {
+    return [];
+  }
   const settings = getPoolSettings(pool);
   const values = current || {};
-  return Object.values(POOL_OVERRIDE_KEYS)
+  const overrides = Object.values(POOL_OVERRIDE_KEYS)
     .filter((key) => settings[key] !== undefined && !sameValue(key, values[key], settings[key]))
     .map((key) => ({key, from: values[key], to: settings[key]}));
+  if (values[POOL_OVERRIDE_KEYS.rescheduleRun] === true) {
+    overrides.push({key: POOL_OVERRIDE_KEYS.rescheduleRun, from: true, to: false});
+  }
+  return overrides;
 }
 
 /**
@@ -104,6 +114,7 @@ export function getPoolOverrides (pool, current = {}) {
  * @param {Object} options
  * @param {Object[]} options.pools
  * @param {Function} options.getFieldValue - the form's own
+ * @param {boolean} [options.rescheduleRun] - whether the reschedule checkbox is on
  * @returns {{
  *   pool: Object|undefined,
  *   previousPool: Object|undefined,
@@ -112,7 +123,7 @@ export function getPoolOverrides (pool, current = {}) {
  * }}
  */
 export function getPoolSelection (value, previousValue, options = {}) {
-  const {pools = [], getFieldValue = () => undefined} = options;
+  const {pools = [], getFieldValue = () => undefined, rescheduleRun} = options;
   const {pool} = decodeInstanceTypeValue(value, pools);
   const previous = decodeInstanceTypeValue(previousValue, pools);
   const fields = POOL_SELECTION_FIELDS;
@@ -121,11 +132,13 @@ export function getPoolSelection (value, previousValue, options = {}) {
       [POOL_OVERRIDE_KEYS.instanceType]: previous.instanceType,
       [POOL_OVERRIDE_KEYS.disk]: getFieldValue(fields.disk),
       [POOL_OVERRIDE_KEYS.isSpot]: getFieldValue(fields.isSpot),
-      [POOL_OVERRIDE_KEYS.cloudRegionId]: getFieldValue(fields.cloudRegionId)
+      [POOL_OVERRIDE_KEYS.cloudRegionId]: getFieldValue(fields.cloudRegionId),
+      [POOL_OVERRIDE_KEYS.rescheduleRun]: rescheduleRun
     })
     : [];
   const acceptValues = overrides
-    .filter(({key}) => key !== POOL_OVERRIDE_KEYS.instanceType)
+    // The reschedule checkbox is no form field: it follows the selected pool by itself.
+    .filter(({key}) => fields[key] && key !== POOL_OVERRIDE_KEYS.instanceType)
     .reduce(
       (values, {key, to}) => ({...values, [fields[key]]: `${to}`}),
       {[fields.instanceType]: value}

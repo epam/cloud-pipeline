@@ -93,6 +93,22 @@ describe('getPoolOverrides', () => {
     const {instanceDisk, ...noDisk} = pool;
     expect(getPoolOverrides(noDisk, {...matchingForm, disk: '20'})).toEqual([]);
   });
+
+  it('turns off rescheduling to another region, last, when it is on', () => {
+    expect(getPoolOverrides(pool, {...matchingForm, disk: '20', rescheduleRun: true})).toEqual([
+      {key: 'disk', from: '20', to: 50},
+      {key: 'rescheduleRun', from: true, to: false}
+    ]);
+  });
+
+  it('lists no reschedule change when it is off or not configured', () => {
+    expect(getPoolOverrides(pool, {...matchingForm, rescheduleRun: false})).toEqual([]);
+    expect(getPoolOverrides(pool, {...matchingForm, rescheduleRun: undefined})).toEqual([]);
+  });
+
+  it('lists nothing without a pool', () => {
+    expect(getPoolOverrides(undefined, {rescheduleRun: true})).toEqual([]);
+  });
 });
 
 describe('getPoolSelection', () => {
@@ -163,6 +179,26 @@ describe('getPoolSelection', () => {
     const selection = getPoolSelection('c5.large', 'm5.large', options());
     expect(selection.pool).toBeUndefined();
     expect(selection.previousPool).toBeUndefined();
+    expect(selection.overrides).toEqual([]);
+  });
+
+  it('asks to turn off rescheduling even when the form matches the pool, and sets no field for it',
+    () => {
+      const selection = getPoolSelection('pool:7', 'm5.xlarge', {
+        pools,
+        rescheduleRun: true,
+        getFieldValue: formValues({
+          'exec.disk': '50',
+          'advanced.is_spot': 'false',
+          'exec.cloudRegionId': '1'
+        })
+      });
+      expect(selection.overrides).toEqual([{key: 'rescheduleRun', from: true, to: false}]);
+      expect(selection.acceptValues).toEqual({'exec.type': 'pool:7'});
+    });
+
+  it('asks nothing about rescheduling when leaving a pool', () => {
+    const selection = getPoolSelection('c5.large', 'pool:7', {...options(), rescheduleRun: true});
     expect(selection.overrides).toEqual([]);
   });
 

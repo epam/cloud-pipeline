@@ -28,7 +28,8 @@ const LABELS = {
   [POOL_OVERRIDE_KEYS.instanceType]: 'Node type',
   [POOL_OVERRIDE_KEYS.disk]: 'Disk',
   [POOL_OVERRIDE_KEYS.isSpot]: 'Price type',
-  [POOL_OVERRIDE_KEYS.cloudRegionId]: 'Cloud Region'
+  [POOL_OVERRIDE_KEYS.cloudRegionId]: 'Cloud Region',
+  [POOL_OVERRIDE_KEYS.rescheduleRun]: 'Region reschedule'
 };
 
 function formatValue (key, value, {regions = [], provider} = {}) {
@@ -40,6 +41,8 @@ function formatValue (key, value, {regions = [], provider} = {}) {
       return `${value} Gb`;
     case POOL_OVERRIDE_KEYS.isSpot:
       return getSpotTypeName(`${value}` === 'true', provider) || `${value}`;
+    case POOL_OVERRIDE_KEYS.rescheduleRun:
+      return value ? 'Enabled' : 'Disabled';
     case POOL_OVERRIDE_KEYS.cloudRegionId: {
       const region = (regions || []).find((r) => r && `${r.id}` === `${value}`);
       return region ? region.name : `${value}`;

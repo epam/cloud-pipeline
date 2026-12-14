@@ -382,6 +382,26 @@ describe('buildLaunchParametersFromReservationParameters with an explicit poolId
       expect(payloads[1].hddSize).toBe(200);
     });
 
+  it('turns off rescheduling to another region for a run on a pool only', async () => {
+    stubApi({'/cluster/pool/filter': [lowerIdPool, higherIdPool]});
+
+    const reschedule = {CP_CAP_RESCHEDULE_RUN: {type: 'boolean', value: true}};
+    const payloads = [
+      {
+        instanceType: 'm5.2xlarge',
+        params: {...reschedule},
+        cloudRegionId: 1,
+        capacityBlockPoolId: higherIdPool.id
+      },
+      {instanceType: 'm5.2xlarge', params: {...reschedule}, cloudRegionId: 1}
+    ];
+
+    await ensureValidReservationParametersForLaunchPayloads(payloads);
+
+    expect(payloads[0].params.CP_CAP_RESCHEDULE_RUN).toEqual({type: 'boolean', value: false});
+    expect(payloads[1].params.CP_CAP_RESCHEDULE_RUN).toEqual({type: 'boolean', value: true});
+  });
+
   it('drops that empty list once the confirmation dialog replaces the pool with a plain type',
     async () => {
       stubApi({'/cluster/pool/filter': [lowerIdPool, higherIdPool]});

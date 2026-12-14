@@ -134,7 +134,8 @@ import {
 } from './utilities/enable-gpu-scaling';
 import {mapObservableNotification} from '../dialogs/job-notifications/job-notification';
 import RescheduleRunControl, {
-  rescheduleRunParameterValue
+  rescheduleRunParameterValue,
+  rescheduleRunValue
 } from './utilities/reschedule-run-control';
 import {getSelectOptions} from '../../../special/instance-type-info';
 import {FallbackInstanceTypesInput} from '../../../special/fallback-instance-types-input';
@@ -1357,10 +1358,11 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
         value: true
       };
     }
-    if (this.rescheduleRun !== undefined) {
+    const rescheduleRun = rescheduleRunValue(this.rescheduleRun, capacityBlockPoolId !== undefined);
+    if (rescheduleRun !== undefined) {
       payload.parameters[CP_CAP_RESCHEDULE_RUN] = {
         type: 'boolean',
-        value: this.rescheduleRun
+        value: rescheduleRun
       };
     }
     payload.parameters = getParametersFromFsConfig(
@@ -1590,10 +1592,11 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
         value: true
       };
     }
-    if (this.rescheduleRun !== undefined) {
+    const rescheduleRun = rescheduleRunValue(this.rescheduleRun, capacityBlockPoolId !== undefined);
+    if (rescheduleRun !== undefined) {
       payload.params[CP_CAP_RESCHEDULE_RUN] = {
         type: 'boolean',
-        value: !!this.rescheduleRun
+        value: !!rescheduleRun
       };
     }
     payload.params = getParametersFromFsConfig(
@@ -2796,7 +2799,14 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
     const selection = getPoolSelection(
       value,
       this.props.form.getFieldValue(`${EXEC_ENVIRONMENT}.type`),
-      {pools: capacityBlocks.pools, getFieldValue: this.props.form.getFieldValue}
+      {
+        pools: capacityBlocks.pools,
+        getFieldValue: this.props.form.getFieldValue,
+        rescheduleRun: rescheduleRunValue(
+          this.rescheduleRun,
+          this.getIsInstanceTypeWithReservation()
+        )
+      }
     );
     if (!selection.overrides.length) {
       return false;
@@ -3187,15 +3197,13 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
     if (this.props.detached || this.props.editConfigurationMode || this.props.launchProfile) {
       return undefined;
     }
-    const {
-      rescheduleRun,
-      rescheduleRunInitialValue
-    } = this;
+    const poolSelected = this.getIsInstanceTypeWithReservation();
+    const rescheduleRun = rescheduleRunValue(this.rescheduleRun, poolSelected);
     const onChange = (value) => {
       this.rescheduleRun = value;
       (this.formFieldsChanged)();
     };
-    const disabled = rescheduleRunInitialValue !== undefined || (
+    const disabled = poolSelected || this.rescheduleRunInitialValue !== undefined || (
       this.regionDisabledByToolSettings ||
       (this.props.readOnly && !this.props.canExecute) ||
       (

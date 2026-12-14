@@ -6,7 +6,8 @@ import {
   CP_CAP_REQUESTS_CPU,
   CP_CAP_REQUESTS_GPU,
   CP_CAP_REQUESTS_RAM,
-  CP_CAP_POOL_ID
+  CP_CAP_POOL_ID,
+  CP_CAP_RESCHEDULE_RUN
 } from '../../utilities/parameters';
 import capacityBlocks from '../../../../../../models/cluster/capacity-blocks';
 import {getPoolRunDiskSize} from '../../../../../../models/cluster/capacity-blocks/utilities';
@@ -295,6 +296,11 @@ export async function ensureValidReservationParametersForLaunchPayloads (payload
       const pool = (capacityBlocks.pools || [])
         .find((aPool) => aPool && aPool.id === payloads[i].capacityBlockPoolId);
       payloads[i].hddSize = getPoolRunDiskSize(pool, payloads[i].hddSize);
+      // A pool lives in one region. Left unset, the API falls back to a preference.
+      payloads[i].params = {
+        ...payloads[i].params,
+        [CP_CAP_RESCHEDULE_RUN]: {type: 'boolean', value: false}
+      };
     } else if (
       Array.isArray(payloads[i].fallbackInstanceTypes) &&
       payloads[i].fallbackInstanceTypes.length === 0

@@ -71,6 +71,11 @@ describe('PoolOverridesList', () => {
     expect(rowText('Disk')).toBe('Disk:not set50 Gb');
   });
 
+  it('names the reschedule setting Enabled and Disabled', () => {
+    render(<PoolOverridesList overrides={[{key: 'rescheduleRun', from: true, to: false}]} />);
+    expect(rowText('Region reschedule')).toBe('Region reschedule:EnabledDisabled');
+  });
+
   it('falls back to the region id for an unknown region', () => {
     render(<PoolOverridesList overrides={[overrides[3]]} regions={[]} />);
     expect(rowText('Cloud Region')).toBe('Cloud Region:21');
