@@ -1,6 +1,7 @@
 # Cloud Pipeline v.0.26 - Release notes
 
 - [Fallback node types are not offered for a node pool](#fallback-node-types-are-not-offered-for-a-node-pool)
+- [A node pool sets the launch parameters it needs](#a-node-pool-sets-the-launch-parameters-it-needs)
 
 ***
 
@@ -98,6 +99,12 @@ Before heapster is removed, the collector can run beside it under another index 
 [#5024](https://github.com/epam/cloud-pipeline/issues/5024)
 
 Picking a node pool on the **Launch** page now hides the **Fallback node types** control, since a run on a pool takes the pool's own instance type. The resume-run dialog of a run on a pool hides it too. See [Manage Pipeline](../../manual/06_Manage_Pipeline/6._Manage_Pipeline.md#configuration).
+
+## A node pool sets the launch parameters it needs
+
+[#4591](https://github.com/epam/cloud-pipeline/issues/4591)
+
+Picking a node pool on the **Launch** page now applies the pool's **Node type**, **Disk**, **Price type** and **Cloud Region**. If any of them differs from the form, a pop-up lists each change before it is applied. While the pool is selected, **Price type** and **Cloud Region** are read-only, and **Disk** may not exceed the pool's disk. See [Manage Pipeline](../../manual/06_Manage_Pipeline/6._Manage_Pipeline.md#configuration).
 
 ***
 
