@@ -48,6 +48,7 @@ import com.epam.pipeline.manager.scheduling.AbstractSchedulingManager;
 import io.fabric8.kubernetes.api.model.Node;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.client.Config;
+import io.fabric8.kubernetes.client.ConfigBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClientException;
 import lombok.extern.slf4j.Slf4j;
@@ -182,7 +183,7 @@ public class AutoscaleManager extends AbstractSchedulingManager implements Initi
         @SchedulerLock(name = "AutoscaleManager_runAutoscaling", lockAtMostForString = "PT10M")
         public void runAutoscaling() {
             log.debug("Starting autoscaling job.");
-            Config config = new Config();
+            Config config = new ConfigBuilder().build();
             Set<String> scheduledRuns = new HashSet<>();
 
             Boolean disableReassign = preferenceManager.getPreference(SystemPreferences.CLUSTER_DISABLE_REASSIGN);

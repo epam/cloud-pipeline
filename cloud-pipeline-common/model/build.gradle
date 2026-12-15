@@ -66,7 +66,7 @@ dependencies {
     implementation 'org.slf4j:slf4j-api'
 
     // Kubernetes model + Retrofit clients
-    implementation 'io.fabric8:kubernetes-model:3.0.3'
+    implementation "io.fabric8:kubernetes-model-core:$k8sLibraryVersion"
     implementation 'com.squareup.retrofit2:retrofit:2.3.0'
     implementation 'com.squareup.retrofit2:converter-jackson:2.3.0'
     implementation 'com.squareup.okhttp3:okhttp:3.9.1'

@@ -22,8 +22,8 @@ import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodSpec;
 import io.fabric8.kubernetes.api.model.PodStatus;
 import io.fabric8.kubernetes.client.ConfigBuilder;
-import io.fabric8.kubernetes.client.DefaultKubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClient;
+import io.fabric8.kubernetes.client.KubernetesClientBuilder;
 import org.apache.commons.collections4.ListUtils;
 
 import java.util.List;
@@ -36,9 +36,9 @@ public final class KubernetesUtils {
     private static final String UNRESOLVED_NODE = "unresolved node";
 
     public static KubernetesClient getKubernetesClient() {
-        return new DefaultKubernetesClient(new ConfigBuilder()
-                .withConnectionTimeout(CONNECTION_TIMEOUT_MS)
-                .build());
+        return new KubernetesClientBuilder()
+                .withConfig(new ConfigBuilder().withConnectionTimeout(CONNECTION_TIMEOUT_MS).build())
+                .build();
     }
 
     public static String getPodName(final Pod pod) {

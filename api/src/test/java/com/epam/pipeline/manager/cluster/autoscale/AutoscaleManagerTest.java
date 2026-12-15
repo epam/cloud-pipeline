@@ -37,8 +37,6 @@ import com.epam.pipeline.manager.preference.PreferenceManager;
 import com.epam.pipeline.manager.preference.SystemPreferences;
 import com.epam.pipeline.util.CurrentThreadExecutorService;
 import com.epam.pipeline.util.KubernetesTestUtils;
-import io.fabric8.kubernetes.api.model.DoneableNode;
-import io.fabric8.kubernetes.api.model.DoneablePod;
 import io.fabric8.kubernetes.api.model.Node;
 import io.fabric8.kubernetes.api.model.NodeList;
 import io.fabric8.kubernetes.api.model.ObjectMeta;
@@ -194,7 +192,7 @@ public class AutoscaleManagerTest {
         when(kubernetesManager.getKubernetesClient(any(Config.class))).thenReturn(kubernetesClient);
 
         // Mock no nodes in cluster
-        NonNamespaceOperation<Node, NodeList, DoneableNode, Resource<Node, DoneableNode>> mockNodes =
+        NonNamespaceOperation<Node, NodeList, Resource<Node>> mockNodes =
             new KubernetesTestUtils.MockNodes()
                 .mockWithLabel(KubernetesConstants.RUN_ID_LABEL)
                     .mockWithoutLabel(KubernetesConstants.PAUSED_NODE_LABEL)
@@ -234,7 +232,7 @@ public class AutoscaleManagerTest {
             .thenAnswer(invocation -> invocation.getArguments()[0]);
         when(cloudFacade.instanceScalingSupported(any())).thenReturn(true);
 
-        MixedOperation<Pod, PodList, DoneablePod, PodResource<Pod, DoneablePod>> mockPods =
+        MixedOperation<Pod, PodList, PodResource> mockPods =
             new KubernetesTestUtils.MockPods()
                 .mockNamespace(TEST_KUBE_NAMESPACE)
                     .mockWithLabel("type", "pipeline")

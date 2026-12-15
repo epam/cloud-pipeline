@@ -16,7 +16,7 @@
 
 package com.epam.pipeline.manager.kube;
 
-import io.fabric8.kubernetes.api.model.networking.NetworkPolicy;
+import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicy;
 import org.springframework.stereotype.Service;
 
 @Service

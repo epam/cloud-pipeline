@@ -160,8 +160,13 @@ dependencies {
     implementation 'org.flywaydb:flyway-core:10.0.0'
 
     // Kubernetes
-    implementation 'io.fabric8:kubernetes-client:3.0.3'
-    implementation 'io.fabric8:kubernetes-model:3.0.3'
+    implementation("io.fabric8:kubernetes-client:$k8sLibraryVersion") {
+        exclude group: 'io.fabric8', module: 'kubernetes-httpclient-vertx'
+    }
+    implementation "io.fabric8:kubernetes-httpclient-jdk:$k8sLibraryVersion"
+    implementation 'com.squareup.okhttp3:okhttp'
+    implementation 'com.squareup.retrofit2:retrofit:2.4.0'
+    implementation 'com.squareup.retrofit2:converter-jackson:2.4.0'
 
     // Lombok
     implementation 'org.projectlombok:lombok:1.18.36'

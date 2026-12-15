@@ -15,7 +15,7 @@
  */
 package com.epam.pipeline.manager.kube;
 
-import io.fabric8.kubernetes.api.model.networking.NetworkPolicy;
+import io.fabric8.kubernetes.api.model.networking.v1.NetworkPolicy;
 import retrofit2.Call;
 import retrofit2.http.Body;
 import retrofit2.http.GET;

@@ -25,10 +25,14 @@ public final class QuantitiesConverter {
     private QuantitiesConverter() {
     }
 
+    /**
+     * Keeps the unit together with the number: since fabric8 5 {@code Quantity.getAmount()} returns the number
+     * alone, while the consumers of these maps expect values like {@code 32939196Ki} or {@code 3920m}.
+     */
     public static Map<String, String> convertQuantityMap(Map<String, Quantity> map) {
         if (map != null) {
             Map<String, String> result = new HashMap<>();
-            map.forEach((key, quantity) -> result.put(key, quantity.getAmount()));
+            map.forEach((key, quantity) -> result.put(key, quantity.toString()));
             return result;
         }
         return null;
