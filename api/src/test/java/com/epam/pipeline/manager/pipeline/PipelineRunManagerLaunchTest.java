@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2021 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -130,6 +130,8 @@ public class PipelineRunManagerLaunchTest {
     private static final String INSTANCE_TYPE = "m5.large";
     private static final long PARENT_RUN_ID = 5L;
     private static final String INSTANCE_DISK = "1";
+    private static final int POOL_DISK = 100;
+    private static final String POOL_AMI = "ami-pool";
     private static final String PARENT_RUN_ID_PARAMETER = "parent-id";
     private static final String PERMISSION_NAME = "READ";
     private static final String SPOT = PriceType.SPOT.getLiteral();
@@ -654,6 +656,50 @@ public class PipelineRunManagerLaunchTest {
     }
 
     @Test
+    public void launchPipelineRejectsAPoolWhoseDiskIsSmallerThanTheRunRequests() {
+        configuration.setInstanceDisk(String.valueOf(POOL_DISK + 1));
+        setPoolIdParameter(configuration, String.valueOf(ID_2));
+        doReturn(Optional.of(poolWithRegion(REGION_ID))).when(nodePoolManager).find(ID_2);
+
+        assertThrows(IllegalArgumentException.class, () -> launchPipeline(configuration, INSTANCE_TYPE));
+    }
+
+    @Test
+    public void launchPipelineSucceedsWhenThePoolsDiskIsAsBigAsTheRunRequests() {
+        configuration.setInstanceDisk(String.valueOf(POOL_DISK));
+        setPoolIdParameter(configuration, String.valueOf(ID_2));
+        doReturn(Optional.of(poolWithRegion(REGION_ID))).when(nodePoolManager).find(ID_2);
+
+        assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
+    }
+
+    @Test
+    public void launchPipelineRejectsAPoolWhoseImageIsNotTheOneTheRunRequests() {
+        configuration.setInstanceImage("ami-other");
+        setPoolIdParameter(configuration, String.valueOf(ID_2));
+        doReturn(Optional.of(poolWithAmi(POOL_AMI))).when(nodePoolManager).find(ID_2);
+
+        assertThrows(IllegalArgumentException.class, () -> launchPipeline(configuration, INSTANCE_TYPE));
+    }
+
+    @Test
+    public void launchPipelineSucceedsWhenThePoolsImageIsTheOneTheRunRequests() {
+        configuration.setInstanceImage(POOL_AMI);
+        setPoolIdParameter(configuration, String.valueOf(ID_2));
+        doReturn(Optional.of(poolWithAmi(POOL_AMI))).when(nodePoolManager).find(ID_2);
+
+        assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
+    }
+
+    @Test
+    public void launchPipelineDoesNotCheckTheImageWhenTheRunDoesNotRequestOne() {
+        setPoolIdParameter(configuration, String.valueOf(ID_2));
+        doReturn(Optional.of(poolWithAmi(POOL_AMI))).when(nodePoolManager).find(ID_2);
+
+        assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
+    }
+
+    @Test
     public void launchPipelineRejectsAMalformedPoolId() {
         setPoolIdParameter(configuration, "not-a-number");
 
@@ -714,7 +760,7 @@ public class PipelineRunManagerLaunchTest {
         final PipelineRun run = launchPipeline(configuration, INSTANCE_TYPE);
 
         assertThat(configuration.getParameters().get(POOL_PARAMETER).getValue(), is(POOL_PARAMETER_VALUE));
-        assertThat(configuration.getParameters().get(PipelineRunManager.CP_CAP_POOL_ID).getValue(),
+        assertThat(configuration.getParameters().get(PipelineRun.CP_CAP_POOL_ID).getValue(),
                 is(String.valueOf(ID_2)));
         assertThat(runParameterValue(run, POOL_PARAMETER), is(POOL_PARAMETER_VALUE));
     }
@@ -763,7 +809,7 @@ public class PipelineRunManagerLaunchTest {
     @Test
     public void launchPipelineDoesNotMutateTheParameterMapItWasGiven() {
         configuration.setParameters(Collections.singletonMap(
-                PipelineRunManager.CP_CAP_POOL_ID, new PipeConfValueVO(String.valueOf(ID_2))));
+                PipelineRun.CP_CAP_POOL_ID, new PipeConfValueVO(String.valueOf(ID_2))));
         doReturn(Optional.of(poolWithAdditionalParameters(
                 Collections.singletonMap(POOL_PARAMETER, POOL_PARAMETER_VALUE))))
                 .when(nodePoolManager).find(ID_2);
@@ -797,7 +843,7 @@ public class PipelineRunManagerLaunchTest {
         assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
 
         assertThat(configuration.getParameters().keySet(),
-                is(Collections.singleton(PipelineRunManager.CP_CAP_POOL_ID)));
+                is(Collections.singleton(PipelineRun.CP_CAP_POOL_ID)));
     }
 
     @Test
@@ -809,7 +855,7 @@ public class PipelineRunManagerLaunchTest {
         assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
 
         assertThat(configuration.getParameters().keySet(),
-                is(new HashSet<>(asList(PipelineRunManager.CP_CAP_POOL_ID, POOL_PARAMETER))));
+                is(new HashSet<>(asList(PipelineRun.CP_CAP_POOL_ID, POOL_PARAMETER))));
         assertThat(configuration.getParameters().get(POOL_PARAMETER).getValue(), is(CALLER_PARAMETER_VALUE));
     }
 
@@ -823,12 +869,13 @@ public class PipelineRunManagerLaunchTest {
 
     private void setPoolIdParameter(final PipelineConfiguration configuration, final String value) {
         final Map<String, PipeConfValueVO> parameters = new HashMap<>();
-        parameters.put(PipelineRunManager.CP_CAP_POOL_ID, new PipeConfValueVO(value));
+        parameters.put(PipelineRun.CP_CAP_POOL_ID, new PipeConfValueVO(value));
         configuration.setParameters(parameters);
     }
 
     private NodePool poolWithInstanceType(final String instanceType) {
         final NodePool pool = new NodePool();
+        pool.setInstanceDisk(POOL_DISK);
         pool.setId(ID_2);
         pool.setName("pool");
         pool.setInstanceType(instanceType);
@@ -847,8 +894,17 @@ public class PipelineRunManagerLaunchTest {
         return pool;
     }
 
+    private NodePool poolWithAmi(final String ami) {
+        final NodePool pool = poolWithRegion(REGION_ID);
+        final AMIConfiguration amiConfiguration = new AMIConfiguration();
+        amiConfiguration.setAmi(ami);
+        pool.setAmiConfiguration(amiConfiguration);
+        return pool;
+    }
+
     private NodePool poolWithRegion(final Long regionId) {
         final NodePool pool = new NodePool();
+        pool.setInstanceDisk(POOL_DISK);
         pool.setId(ID_2);
         pool.setName("pool");
         pool.setRegionId(regionId);
@@ -866,6 +922,7 @@ public class PipelineRunManagerLaunchTest {
     private NodePool poolWithLaunchConfig(final RunContainerSpec policy,
                                           final Map<String, String> additionalParameters) {
         final NodePool pool = new NodePool();
+        pool.setInstanceDisk(POOL_DISK);
         pool.setId(ID_2);
         pool.setName("pool");
         final NodePoolLaunchConfig launchConfig = new NodePoolLaunchConfig();

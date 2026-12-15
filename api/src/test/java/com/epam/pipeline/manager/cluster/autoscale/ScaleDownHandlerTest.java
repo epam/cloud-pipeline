@@ -42,6 +42,7 @@ import io.fabric8.kubernetes.client.KubernetesClient;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Optional;
 
@@ -228,6 +229,28 @@ public class ScaleDownHandlerTest {
                 .requirementsMatch(any(RunningInstance.class), any(InstanceRequest.class));
         pendingRun.setPipelineRunParameters(Collections.singletonList(
                 new PipelineRunParameter(CP_CAP_POOL_ID, "5")));
+
+        checkFreeNodes();
+
+        verify(cloudFacade, never()).scaleDownPoolNode(anyString());
+    }
+
+    @Test
+    public void shouldKeepPoolNodeForARunBoundToThePoolThatReassignWouldOtherwiseRefuse() {
+        final String poolNodeLabel = AutoscaleContants.NODE_POOL_PREFIX + "5";
+        final NodePool pool = new NodePool();
+        pool.setId(5L);
+        final NodeList nodes = new NodeList();
+        nodes.setItems(Collections.singletonList(getNode(poolNodeLabel)));
+        doReturn(nodes).when(kubernetesManager).getAvailableNodes(client);
+        doReturn(Optional.of(pool)).when(autoscalerService).findPool(poolNodeLabel, client);
+        doReturn(true).when(autoscalerService)
+                .requirementsMatch(any(RunningInstance.class), any(InstanceRequest.class));
+        doReturn(true).when(iamProfileVerifier).isImageRestricted(pendingRun);
+        doReturn(true).when(preferenceManager).getPreference(SystemPreferences.CLUSTER_DISABLE_REASSIGN);
+        pendingRun.setPipelineRunParameters(Arrays.asList(
+                new PipelineRunParameter(CP_CAP_POOL_ID, "5"),
+                new PipelineRunParameter(CP_CREATE_NEW_NODE, "true")));
 
         checkFreeNodes();
 
