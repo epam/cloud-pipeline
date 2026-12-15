@@ -487,7 +487,7 @@ public class ScaleDownHandler {
                     final InstanceRequest instanceRequest = new InstanceRequest();
                     instanceRequest.setRequestedImage(pipelineRun.getActualDockerImage());
                     instanceRequest.setInstance(autoscalerService.fillInstance(pipelineRun.getInstance()));
-                    instanceRequest.setRequiredPoolId(reassignHandler.requiredPoolId(pipelineRun).orElse(null));
+                    instanceRequest.setRequiredPoolId(pipelineRun.getRequiredPoolId().orElse(null));
                     return instanceRequest;
                 })
                 .collect(Collectors.toList());

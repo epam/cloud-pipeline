@@ -636,6 +636,14 @@ def view_cluster_for_node(node_name, output_format=None):
               required=False,
               help='Fallback instance type to try if the primary instance type has no capacity. '
                    'The option can be specified several times. Order is preserved.')
+@click.option('--pool', help='Node pool name to bind the run to. The pool supplies the instance type '
+                             'and the cloud region, so -it (--instance-type) and -r (--region-id) may be '
+                             'omitted, and must match the pool when given. Mutually exclusive with --pool-id',
+              type=str, required=False)
+@click.option('--pool-id', help='Node pool ID to bind the run to. The pool supplies the instance type '
+                                'and the cloud region, so -it (--instance-type) and -r (--region-id) may be '
+                                'omitted, and must match the pool when given. Mutually exclusive with --pool',
+              type=int, required=False)
 @click.option('-di', '--docker-image', help='Docker image', type=str)
 @click.option('-cmd', '--cmd-template', help='Command template', type=str)
 @click.option('-t', '--timeout', type=int,
@@ -699,6 +707,8 @@ def run(pipeline,
         instance_disk,
         instance_type,
         fallback_instance_types,
+        pool,
+        pool_id,
         docker_image,
         cmd_template,
         timeout,
@@ -762,7 +772,8 @@ def run(pipeline,
                               status_notifications_status, status_notifications_recipient,
                               status_notifications_subject, status_notifications_body,
                               user, output_format,
-                              fallback_instance_types=fallback_instance_types)
+                              fallback_instance_types=fallback_instance_types,
+                              pool=pool, pool_id=pool_id)
 
 
 @cli.command(name='stop')

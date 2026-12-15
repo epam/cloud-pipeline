@@ -340,7 +340,7 @@ public class AutoscaleManager extends AbstractSchedulingManager implements Initi
             try {
                 final PipelineRun run = pipelineRunManager.findRun(longId)
                         .orElseThrow(() -> new IllegalArgumentException("Failed to find run " + longId));
-                final Optional<Long> requiredPoolId = reassignHandler.requiredPoolId(run);
+                final Optional<Long> requiredPoolId = run.getRequiredPoolId();
                 // A pool-bound run waits by time, not by attempt count. So skip the attempt budget for it.
                 int retryCount = nodeUpAttempts.getOrDefault(longId, 0); // TODO: should we lock here?
                 if (!requiredPoolId.isPresent() && retryCount >= getNodeUpRetryCount(run, nodeUpRetryCount)) {
@@ -359,11 +359,13 @@ public class AutoscaleManager extends AbstractSchedulingManager implements Initi
                     createNodeForRun(tasks, runId, requiredInstance);
                     return;
                 }
-                List<String> freeNodes = disableReassign ? Collections.emptyList()
+                // A pool-bound run can only ever get a free node of its pool, so it is reassigned regardless.
+                final boolean reassign = !disableReassign || requiredPoolId.isPresent();
+                List<String> freeNodes = !reassign ? Collections.emptyList()
                         : getFreeNodes(nodes, allPods, reassignedNodes,
                             nodeId -> kubernetesManager.isNodeReady(client, nodeId));
 
-                if (!disableReassign) {
+                if (reassign) {
                     log.debug("Found {} free nodes.", freeNodes.size());
                     if (reassignHandler.tryReassignNode(client, scheduledRuns, reassignedNodes, runId,
                             longId, requiredInstance, freeNodes)) {
@@ -820,6 +822,7 @@ public class AutoscaleManager extends AbstractSchedulingManager implements Initi
             instanceRequest.setRequestedImage(run.getActualDockerImage());
             instanceRequest.setRuntimeParameters(buildRuntimeParameters(run, parametersMapping));
             instanceRequest.setTags(metadataManager.prepareCloudResourceTags(run));
+            instanceRequest.setRequiredPoolId(run.getRequiredPoolId().orElse(null));
             return instanceRequest;
         }
 

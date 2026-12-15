@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2021 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -52,6 +52,7 @@ public class PipelineRun extends AbstractSecuredEntity {
     public static final String PARAM_DELIMITER = "|";
     public static final String DEFAULT_PIPELINE_NAME = "pipeline";
     public static final String GE_AUTOSCALING = "CP_CAP_AUTOSCALE";
+    public static final String CP_CAP_POOL_ID = "CP_CAP_POOL_ID";
 
     // Describes the user who actually launch this run, in common case will be the same as owner field,
     // but in case of runAs functionality will hold a name of the user who initially initiate a launch process
@@ -187,6 +188,23 @@ public class PipelineRun extends AbstractSecuredEntity {
                 .filter(param -> parameterName.equals(param.getName()) && param.getValue() != null)
                 .map(PipelineRunParameter::getValue)
                 .findFirst();
+    }
+
+    /**
+     * The node pool the run is bound to by {@code CP_CAP_POOL_ID}: only that pool's free nodes may take it.
+     * The launch refuses a value that is not a pool id, so such a value just leaves the run unbound here.
+     */
+    @JsonIgnore
+    public Optional<Long> getRequiredPoolId() {
+        return getParameterValue(CP_CAP_POOL_ID)
+                .filter(StringUtils::isNotBlank)
+                .flatMap(value -> {
+                    try {
+                        return Optional.of(Long.valueOf(value));
+                    } catch (NumberFormatException e) {
+                        return Optional.empty();
+                    }
+                });
     }
 
     public void parseParameters() {

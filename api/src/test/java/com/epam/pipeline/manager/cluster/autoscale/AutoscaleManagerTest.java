@@ -182,8 +182,6 @@ public class AutoscaleManagerTest {
         when(preferenceManager.getPreference(SystemPreferences.CLUSTER_DISABLE_REASSIGN))
                 .thenReturn(false);
 
-        // By default every run here is an ordinary one. The pool-bound tests below override this.
-        when(reassignHandler.requiredPoolId(any())).thenReturn(Optional.empty());
         when(nodePoolManager.find(anyLong())).thenReturn(Optional.empty());
         when(messageHelper.getMessage(any(), (Object[]) any())).thenReturn("test message");
         when(preferenceManager.getPreference(SystemPreferences.CLUSTER_OCCUPIED_NODE_POOL_WAIT_SEC))
@@ -352,7 +350,7 @@ public class AutoscaleManagerTest {
     @Test
     public void testExclusivePoolRunNeverFallsBackToGenericNode() {
         when(kubernetesManager.isPodUnscheduled(any())).thenReturn(true);
-        when(reassignHandler.requiredPoolId(testRun)).thenReturn(Optional.of(TEST_POOL_ID));
+        bindToPool(testRun);
 
         autoscaleManagerCore.runAutoscaling();
 
@@ -364,7 +362,7 @@ public class AutoscaleManagerTest {
     @Test
     public void testExclusivePoolRunSetsPoolPendingTagOnFirstBlockedCycle() {
         when(kubernetesManager.isPodUnscheduled(any())).thenReturn(true);
-        when(reassignHandler.requiredPoolId(testRun)).thenReturn(Optional.of(TEST_POOL_ID));
+        bindToPool(testRun);
 
         autoscaleManagerCore.runAutoscaling();
 
@@ -377,7 +375,7 @@ public class AutoscaleManagerTest {
     @Test
     public void testExclusivePoolRunTimesOutWhenPoolRemainsOccupied() {
         when(kubernetesManager.isPodUnscheduled(any())).thenReturn(true);
-        when(reassignHandler.requiredPoolId(testRun)).thenReturn(Optional.of(TEST_POOL_ID));
+        bindToPool(testRun);
         testRun.setStartDate(new Date(System.currentTimeMillis() - (POOL_WAIT_SEC + 1) * MILLIS_IN_SECOND));
         final Map<String, String> tags = new HashMap<>();
         tags.put(POOL_PENDING_TAG, KubernetesConstants.TRUE_LABEL_VALUE);
@@ -393,7 +391,7 @@ public class AutoscaleManagerTest {
     @Test
     public void testExclusivePoolRunDoesNotTimeOutBeforeDeadline() {
         when(kubernetesManager.isPodUnscheduled(any())).thenReturn(true);
-        when(reassignHandler.requiredPoolId(testRun)).thenReturn(Optional.of(TEST_POOL_ID));
+        bindToPool(testRun);
         testRun.setStartDate(new Date(System.currentTimeMillis() - (POOL_WAIT_SEC / 2) * MILLIS_IN_SECOND));
         final Map<String, String> tags = new HashMap<>();
         tags.put(POOL_PENDING_TAG, KubernetesConstants.TRUE_LABEL_VALUE);
@@ -408,7 +406,7 @@ public class AutoscaleManagerTest {
     @Test
     public void testExclusivePoolRunWaitsForeverWhenWaitSecIsZero() {
         when(kubernetesManager.isPodUnscheduled(any())).thenReturn(true);
-        when(reassignHandler.requiredPoolId(testRun)).thenReturn(Optional.of(TEST_POOL_ID));
+        bindToPool(testRun);
         when(preferenceManager.getPreference(SystemPreferences.CLUSTER_OCCUPIED_NODE_POOL_WAIT_SEC))
                 .thenReturn(0);
         testRun.setStartDate(new Date(0));
@@ -425,7 +423,7 @@ public class AutoscaleManagerTest {
     @Test
     public void testExclusivePoolRunFailsImmediatelyWhenPoolEnded() {
         when(kubernetesManager.isPodUnscheduled(any())).thenReturn(true);
-        when(reassignHandler.requiredPoolId(testRun)).thenReturn(Optional.of(TEST_POOL_ID));
+        bindToPool(testRun);
         final NodePool endedPool = new NodePool();
         endedPool.setEndDate(DateUtils.nowUTC().minusHours(1));
         when(nodePoolManager.find(TEST_POOL_ID)).thenReturn(Optional.of(endedPool));
@@ -438,10 +436,10 @@ public class AutoscaleManagerTest {
     }
 
     @Test
-    public void testExclusivePoolRunFailsImmediatelyWhenPoolsOwnNodeIsIncompatible() {
+    public void testExclusivePoolRunFailsImmediatelyWhenItFailsThePoolsOwnFilter() {
         when(kubernetesManager.isPodUnscheduled(any())).thenReturn(true);
-        when(reassignHandler.requiredPoolId(testRun)).thenReturn(Optional.of(TEST_POOL_ID));
-        final String reason = "The run does not match the reserved instance of node pool 'ml-pool'.";
+        bindToPool(testRun);
+        final String reason = "The run does not satisfy the DOCKER_IMAGE filter of node pool 'ml-pool'.";
         doThrow(new PoolReservationIncompatibleException(reason))
                 .when(reassignHandler).tryReassignNode(any(), any(), any(), any(), anyLong(), any(), any());
 
@@ -455,7 +453,7 @@ public class AutoscaleManagerTest {
     @Test
     public void testExclusivePoolRunClearsWaitingMessageWhenPoolBecomesAvailable() {
         when(kubernetesManager.isPodUnscheduled(any())).thenReturn(true);
-        when(reassignHandler.requiredPoolId(testRun)).thenReturn(Optional.of(TEST_POOL_ID));
+        bindToPool(testRun);
         when(reassignHandler.tryReassignNode(any(), any(), any(), any(), anyLong(), any(), any()))
                 .thenReturn(true);
         final Map<String, String> tags = new HashMap<>();
@@ -465,6 +463,35 @@ public class AutoscaleManagerTest {
         autoscaleManagerCore.runAutoscaling();
 
         verify(pipelineRunManager).updateStateReasonMessageById(eq(TEST_RUN_ID), isNull());
+    }
+
+    @Test
+    public void testExclusivePoolRunIsReassignedWhenReassignIsDisabled() {
+        when(kubernetesManager.isPodUnscheduled(any())).thenReturn(true);
+        when(preferenceManager.getPreference(SystemPreferences.CLUSTER_DISABLE_REASSIGN)).thenReturn(true);
+        bindToPool(testRun);
+        when(kubernetesManager.getSchedulableNodesIds(kubernetesClient))
+                .thenReturn(Collections.singleton(READY_FREE_NODE_ID));
+        when(kubernetesManager.isNodeReady(kubernetesClient, READY_FREE_NODE_ID)).thenReturn(true);
+        when(reassignHandler.tryReassignNode(any(), any(), any(), any(), anyLong(), any(), any()))
+                .thenReturn(true);
+
+        autoscaleManagerCore.runAutoscaling();
+
+        verify(reassignHandler).tryReassignNode(eq(kubernetesClient), any(), any(), eq(TEST_RUN_ID.toString()),
+                eq(TEST_RUN_ID), argThat(hasProperty("requiredPoolId", Matchers.is(TEST_POOL_ID))),
+                eq(Collections.singletonList(READY_FREE_NODE_ID)));
+    }
+
+    @Test
+    public void testOrdinaryRunIsNotReassignedWhenReassignIsDisabled() {
+        when(kubernetesManager.isPodUnscheduled(any())).thenReturn(true);
+        when(preferenceManager.getPreference(SystemPreferences.CLUSTER_DISABLE_REASSIGN)).thenReturn(true);
+        when(cloudFacade.scaleUpNode(any(), any(), any(), any())).thenReturn(new RunInstance());
+
+        autoscaleManagerCore.runAutoscaling();
+
+        verify(reassignHandler, never()).tryReassignNode(any(), any(), any(), any(), anyLong(), any(), any());
     }
 
     @Test
@@ -678,5 +705,10 @@ public class AutoscaleManagerTest {
 
     private void runAutoscaling(final int times) {
         IntStream.range(0, times).forEach(i -> autoscaleManagerCore.runAutoscaling());
+    }
+
+    private static void bindToPool(final PipelineRun run) {
+        run.setPipelineRunParameters(Collections.singletonList(
+                new PipelineRunParameter(PipelineRun.CP_CAP_POOL_ID, String.valueOf(TEST_POOL_ID))));
     }
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2019 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,7 +21,9 @@ import org.junit.jupiter.api.Test;
 import org.apache.commons.lang3.StringUtils;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -91,6 +93,32 @@ public class PipelineRunTest {
         assertThat(pipelineRunParameters.size(), is(1));
         assertThat(pipelineRunParameters.get(0).getName(), is(PARAM1_NAME));
         assertThat(pipelineRunParameters.get(0).getValue(), is(multiValue));
+    }
+
+    @Test
+    public void shouldReadTheRequiredPoolIdFromTheCpCapPoolIdParameter() {
+        assertThat(runWithPoolId("5").getRequiredPoolId(), is(Optional.of(5L)));
+    }
+
+    @Test
+    public void shouldHaveNoRequiredPoolIdForAnOrdinaryRun() {
+        final PipelineRun run = new PipelineRun();
+        run.setPipelineRunParameters(Collections.emptyList());
+
+        assertThat(run.getRequiredPoolId(), is(Optional.empty()));
+        assertThat(runWithPoolId(" ").getRequiredPoolId(), is(Optional.empty()));
+    }
+
+    @Test
+    public void shouldHaveNoRequiredPoolIdForAMalformedValueRatherThanThrowing() {
+        assertThat(runWithPoolId("not-a-number").getRequiredPoolId(), is(Optional.empty()));
+    }
+
+    private PipelineRun runWithPoolId(final String value) {
+        final PipelineRun run = new PipelineRun();
+        run.setPipelineRunParameters(Collections.singletonList(
+                new PipelineRunParameter(PipelineRun.CP_CAP_POOL_ID, value)));
+        return run;
     }
 
     private String glueParams(String... param) {

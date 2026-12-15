@@ -199,6 +199,47 @@ public class NodePoolApiServiceTest extends AbstractAclTest {
         assertThat(nodePoolApiService.load(ID).getMask()).isEqualTo(READ_MASK);
     }
 
+    @Test
+    @WithMockUser(roles = ADMIN_ROLE)
+    public void shouldFindAnyPoolByNameOrIdForAnAdministrator() {
+        doReturn(pool).when(mockNodePoolManager).loadByNameOrId(pool.getName());
+
+        assertThat(nodePoolApiService.findByNameOrId(pool.getName())).isEqualTo(pool);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
+    public void shouldMaskAPoolFoundByNameOrIdWithTheGrantOfTheCaller() {
+        final NodePool granted = poolOwnedBy(ID, ANOTHER_SIMPLE_USER);
+        initAclEntity(granted, AclPermission.READ);
+        mockAuthUser(SIMPLE_USER);
+        doReturn(granted).when(mockNodePoolManager).loadByNameOrId(granted.getName());
+
+        assertThat(nodePoolApiService.findByNameOrId(granted.getName()).getMask()).isEqualTo(READ_MASK);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
+    public void shouldDenyFindByNameOrIdToACallerWithNoPermissionOnThePool() {
+        final NodePool unshared = poolOwnedBy(ID, ANOTHER_SIMPLE_USER);
+        initAclEntity(unshared);
+        mockAuthUser(SIMPLE_USER);
+        doReturn(unshared).when(mockNodePoolManager).loadByNameOrId(unshared.getName());
+
+        assertThrows(AccessDeniedException.class, () -> nodePoolApiService.findByNameOrId(unshared.getName()));
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER, roles = CLUSTER_READER_ROLE)
+    public void shouldFindAPoolByNameOrIdWithReadAloneForAClusterReader() {
+        final NodePool unshared = poolOwnedBy(ID, ANOTHER_SIMPLE_USER);
+        initAclEntity(unshared);
+        mockAuthUser(SIMPLE_USER);
+        doReturn(unshared).when(mockNodePoolManager).loadByNameOrId(unshared.getName());
+
+        assertThat(nodePoolApiService.findByNameOrId(unshared.getName()).getMask()).isEqualTo(READ_MASK);
+    }
+
     private static NodePool poolOwnedBy(final Long id, final String owner) {
         final NodePool pool = NodePoolCreatorUtils.getPoolWithoutSchedule(id);
         pool.setOwner(owner);
