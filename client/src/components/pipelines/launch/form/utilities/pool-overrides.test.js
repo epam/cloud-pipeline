@@ -195,7 +195,24 @@ describe('getPoolSelection', () => {
       });
       expect(selection.overrides).toEqual([{key: 'rescheduleRun', from: true, to: false}]);
       expect(selection.acceptValues).toEqual({'exec.type': 'pool:7'});
+      expect(selection.acceptRescheduleRun).toBe(false);
     });
+
+  it('lists the reschedule change but keeps the value a tool locks', () => {
+    const selection = getPoolSelection('pool:7', 'c5.large', {
+      ...options(),
+      rescheduleRun: true,
+      rescheduleRunLocked: true
+    });
+    expect(selection.overrides.map(({key}) => key)).toContain('rescheduleRun');
+    expect(selection.acceptRescheduleRun).toBeUndefined();
+  });
+
+  it('leaves rescheduling alone on Accept when it is off', () => {
+    const selection = getPoolSelection('pool:7', 'c5.large', {...options(), rescheduleRun: false});
+    expect(selection.overrides.map(({key}) => key)).not.toContain('rescheduleRun');
+    expect(selection.acceptRescheduleRun).toBeUndefined();
+  });
 
   it('asks nothing about rescheduling when leaving a pool', () => {
     const selection = getPoolSelection('c5.large', 'pool:7', {...options(), rescheduleRun: true});

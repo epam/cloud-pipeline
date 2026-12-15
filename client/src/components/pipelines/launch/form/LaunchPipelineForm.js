@@ -2805,7 +2805,8 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
         rescheduleRun: rescheduleRunValue(
           this.rescheduleRun,
           this.getIsInstanceTypeWithReservation()
-        )
+        ),
+        rescheduleRunLocked: this.rescheduleRunInitialValue !== undefined
       }
     );
     if (!selection.overrides.length) {
@@ -2819,6 +2820,9 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
       provider: this.currentCloudRegionProvider,
       onOk: () => {
         this.props.form.setFieldsValue(selection.acceptValues);
+        if (selection.acceptRescheduleRun !== undefined) {
+          this.rescheduleRun = selection.acceptRescheduleRun;
+        }
         this.instanceTypeChanged(value);
       }
     });

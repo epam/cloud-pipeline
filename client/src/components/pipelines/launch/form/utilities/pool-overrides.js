@@ -108,6 +108,7 @@ export function getPoolOverrides (pool, current = {}) {
 /**
  * What selecting the node type `value` over `previousValue` does to the launch form.
  * `acceptValues` is the `setFieldsValue` argument that applies the pool, node type included.
+ * `acceptRescheduleRun` is the reschedule value Accept sets, `undefined` to leave it.
  *
  * @param {string} value - the node type field's new raw value
  * @param {string} previousValue - its value before the change
@@ -115,15 +116,22 @@ export function getPoolOverrides (pool, current = {}) {
  * @param {Object[]} options.pools
  * @param {Function} options.getFieldValue - the form's own
  * @param {boolean} [options.rescheduleRun] - whether the reschedule checkbox is on
+ * @param {boolean} [options.rescheduleRunLocked] - the tool sets it, so Accept keeps it
  * @returns {{
  *   pool: Object|undefined,
  *   previousPool: Object|undefined,
  *   overrides: Object[],
- *   acceptValues: Object
+ *   acceptValues: Object,
+ *   acceptRescheduleRun: boolean|undefined
  * }}
  */
 export function getPoolSelection (value, previousValue, options = {}) {
-  const {pools = [], getFieldValue = () => undefined, rescheduleRun} = options;
+  const {
+    pools = [],
+    getFieldValue = () => undefined,
+    rescheduleRun,
+    rescheduleRunLocked = false
+  } = options;
   const {pool} = decodeInstanceTypeValue(value, pools);
   const previous = decodeInstanceTypeValue(previousValue, pools);
   const fields = POOL_SELECTION_FIELDS;
@@ -137,7 +145,7 @@ export function getPoolSelection (value, previousValue, options = {}) {
     })
     : [];
   const acceptValues = overrides
-    // The reschedule checkbox is no form field: it follows the selected pool by itself.
+    // The reschedule checkbox is no form field, so it goes in `acceptRescheduleRun`.
     .filter(({key}) => fields[key] && key !== POOL_OVERRIDE_KEYS.instanceType)
     .reduce(
       (values, {key, to}) => ({...values, [fields[key]]: `${to}`}),
@@ -147,6 +155,10 @@ export function getPoolSelection (value, previousValue, options = {}) {
     pool,
     previousPool: previous.pool,
     overrides,
-    acceptValues
+    acceptValues,
+    acceptRescheduleRun: !rescheduleRunLocked &&
+      overrides.some(({key}) => key === POOL_OVERRIDE_KEYS.rescheduleRun)
+      ? false
+      : undefined
   };
 }
