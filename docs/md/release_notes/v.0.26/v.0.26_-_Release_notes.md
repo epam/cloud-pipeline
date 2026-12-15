@@ -98,7 +98,7 @@ Before heapster is removed, the collector can run beside it under another index 
 
 [#4997](https://github.com/epam/cloud-pipeline/issues/4997)
 
-The API, `monitoring-service` and `vm-monitor` talked to Kubernetes through two old versions of the fabric8 client, 3.0.3 and 4.6.1. In the current version all of them, and the shared model, use **7.9.0**.
+The API, `monitoring-service` and `vm-monitor` talked to Kubernetes through two old versions of the fabric8 client, 3.0.3 and 4.6.1. In the current version all of them use **7.9.0**. The shared model no longer depends on fabric8 at all, so the billing, search, data transfer and data sharing services no longer carry it either.
 
 The API now sends all its Kubernetes calls through that client, including the two it made by its own HTTP client before: the update of the NFS network policy (`networking.k8s.io/v1`) and the restart of a deployment (`apps/v1`). Both API versions are served by Kubernetes **1.15** and by current releases. As a result, the `kube.deployment.api.url.prefix` property of the API, set by the `CP_API_KUBE_DEPLOYMENT_API_URL_PREFIX` variable, is removed: a deployment is always restarted through `apps/v1`, which was the property's default.
 
