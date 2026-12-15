@@ -220,7 +220,10 @@ public abstract class AbstractIdleRunMonitor extends AbstractRunMonitor {
     }
 
     private void performPause(final PipelineRun run, final double usageRate) {
-        if (run.isNonPause() || run.isClusterRun()) {
+        // A run holding a node of a capacity reservation pool is asked about rather than attempted: pausing it is
+        // refused, and the refusal would otherwise end this cycle for every run left in it.
+        if (run.isNonPause() || run.isClusterRun()
+                || pipelineRunDockerOperationManager.isOnReservedCapacityNode(run)) {
             log.debug(messageHelper.getMessage(MessageConstants.DEBUG_RUN_IDLE_SKIP_CHECK, run.getPodId()));
             return;
         }
