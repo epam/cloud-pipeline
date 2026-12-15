@@ -16,8 +16,11 @@
 
 package com.epam.pipeline.manager.pipeline;
 
+import com.epam.pipeline.common.MessageConstants;
 import com.epam.pipeline.common.MessageHelper;
 import com.epam.pipeline.dao.pipeline.PipelineRunDao;
+import com.epam.pipeline.entity.cluster.AMIConfiguration;
+import com.epam.pipeline.entity.cluster.pool.NodePool;
 import com.epam.pipeline.entity.pipeline.PipelineRun;
 import com.epam.pipeline.entity.pipeline.RunLog;
 import com.epam.pipeline.entity.pipeline.TaskStatus;
@@ -26,7 +29,9 @@ import com.epam.pipeline.entity.pipeline.run.RunStatus;
 import com.epam.pipeline.entity.utils.ConditionCheck;
 import com.epam.pipeline.entity.utils.TwoBoundaryLimit;
 import com.epam.pipeline.manager.ObjectCreatorUtils;
+import com.epam.pipeline.manager.cloud.aws.capacityreservation.AwsCapacityReservationService;
 import com.epam.pipeline.manager.cluster.performancemonitoring.UsageMonitoringManager;
+import com.epam.pipeline.manager.cluster.pool.NodePoolManager;
 import com.epam.pipeline.manager.docker.DockerContainerOperationManager;
 import com.epam.pipeline.manager.docker.DockerRegistryManager;
 import com.epam.pipeline.manager.preference.PreferenceManager;
@@ -34,16 +39,20 @@ import com.epam.pipeline.manager.preference.SystemPreferences;
 import com.epam.pipeline.manager.credits.PlatformUsageCreditsLaunchService;
 import com.epam.pipeline.manager.quota.RunLimitsService;
 import org.apache.commons.lang.time.DateUtils;
-import org.junit.Assert;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
 import java.util.*;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import static com.epam.pipeline.entity.utils.DateUtils.convertDateToLocalDateTime;
-import static org.mockito.Matchers.any;
-import static org.mockito.Matchers.anyBoolean;
-import static org.mockito.Matchers.eq;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -56,6 +65,9 @@ public class PipelineRunDockerOperationManagerTest {
     private static final Long TEST_ID = 3L;
     private static final List<String> TEST_NAMES = Collections.singletonList(TEST_NAME);
     private static final String PAUSE_TASK_NAME = "PausePipelineRun";
+    private static final Long POOL_ID = 5L;
+    private static final String POOL_NAME = "reserved-pool";
+    private static final String RESERVED_NODE_MESSAGE = "run holds a reserved node";
     private static final Date DATE_1 = new Date();
     private static final Date DATE_2 = DateUtils.addMinutes(DATE_1, 1);
     private static final Date DATE_3 = DateUtils.addMinutes(DATE_2, 1);
@@ -74,6 +86,7 @@ public class PipelineRunDockerOperationManagerTest {
     private final RunLimitsService runLimitsService = mock(RunLimitsService.class);
     private final PlatformUsageCreditsLaunchService platformUsageCreditsLaunchService =
             mock(PlatformUsageCreditsLaunchService.class);
+    private final NodePoolManager nodePoolManager = mock(NodePoolManager.class);
     private final PipelineRunDockerOperationManager pipelineRunDockerOperationManager =
             new PipelineRunDockerOperationManager(
                     dockerContainerOperationManager,
@@ -88,7 +101,8 @@ public class PipelineRunDockerOperationManagerTest {
                     messageHelper,
                     preferenceManager,
                     runLimitsService,
-                    platformUsageCreditsLaunchService);
+                    platformUsageCreditsLaunchService,
+                    nodePoolManager);
 
     @Test
     public void pauseRunShouldBeRelaunched() {
@@ -161,7 +175,7 @@ public class PipelineRunDockerOperationManagerTest {
         verify(dockerContainerOperationManager).resumeRun(eq(runToResume), eq(TEST_NAMES));
     }
 
-    @Test(expected = IllegalStateException.class)
+    @Test
     public void shouldNotPauseIfPauseDisabled() {
         final PipelineRun runToPause = pauseDisabledRun();
         runToPause.setId(TEST_ID);
@@ -172,51 +186,116 @@ public class PipelineRunDockerOperationManagerTest {
                 .thenReturn(Optional.of(false));
         when(pipelineRunDao.loadPipelineRun(TEST_ID))
                 .thenReturn(runToPause);
+        assertThrows(IllegalStateException.class,
+                () -> pipelineRunDockerOperationManager.pauseRun(TEST_ID, false));
+    }
+
+    @Test
+    public void shouldNotPauseRunOnACapacityReservationPoolNode() {
+        final PipelineRun runToPause = pausableRunOnPool();
+        mockPause(runToPause);
+        when(nodePoolManager.find(POOL_ID)).thenReturn(Optional.of(pool(true)));
+        when(messageHelper.getMessage(MessageConstants.ERROR_RUN_CANNOT_BE_PAUSED_RESERVED_NODE, TEST_ID))
+                .thenReturn(RESERVED_NODE_MESSAGE);
+
+        final IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> pipelineRunDockerOperationManager.pauseRun(TEST_ID, false));
+
+        assertEquals(RESERVED_NODE_MESSAGE, error.getMessage());
+        verify(dockerContainerOperationManager, never()).pauseRun(any(), anyBoolean());
+    }
+
+    @Test
+    public void shouldPauseRunOnAnOrdinaryPoolNode() {
+        final PipelineRun runToPause = pausableRunOnPool();
+        mockPause(runToPause);
+        when(nodePoolManager.find(POOL_ID)).thenReturn(Optional.of(pool(false)));
+
         pipelineRunDockerOperationManager.pauseRun(TEST_ID, false);
 
+        verify(dockerContainerOperationManager).pauseRun(runToPause, false);
+    }
+
+    @Test
+    public void shouldPauseRunOnANodeOfAReservationPoolWhoseReservationHasEnded() {
+        final PipelineRun runToPause = pausableRunOnPool();
+        mockPause(runToPause);
+        when(nodePoolManager.find(POOL_ID)).thenReturn(Optional.of(pool(false, true)));
+
+        pipelineRunDockerOperationManager.pauseRun(TEST_ID, false);
+
+        verify(dockerContainerOperationManager).pauseRun(runToPause, false);
+    }
+
+    @Test
+    public void shouldReportARunOnACapacityReservationPoolNodeAsHoldingReservedCapacity() {
+        final PipelineRun run = pausableRunOnPool();
+        when(nodePoolManager.find(POOL_ID)).thenReturn(Optional.of(pool(true)));
+
+        assertTrue(pipelineRunDockerOperationManager.isOnReservedCapacityNode(run));
+    }
+
+    @Test
+    public void shouldNotReportARunOnAnOrdinaryPoolNodeAsHoldingReservedCapacity() {
+        final PipelineRun run = pausableRunOnPool();
+        when(nodePoolManager.find(POOL_ID)).thenReturn(Optional.of(pool(false)));
+
+        assertFalse(pipelineRunDockerOperationManager.isOnReservedCapacityNode(run));
+    }
+
+    @Test
+    public void shouldNotLookUpAnyPoolForRunOnANodeOfNoPool() {
+        final PipelineRun runToPause = pausableRunOnPool();
+        runToPause.getInstance().setPoolId(0L);
+        mockPause(runToPause);
+
+        pipelineRunDockerOperationManager.pauseRun(TEST_ID, false);
+
+        verify(nodePoolManager, never()).find(any());
+        verify(dockerContainerOperationManager).pauseRun(runToPause, false);
     }
 
 
     @Test
     public void shouldCorrectlyCalculateContainerSizeAgainstLimits() {
         TwoBoundaryLimit limit = TwoBoundaryLimit.builder().soft(Long.MAX_VALUE / 2).hard(Long.MAX_VALUE).build();
-        Assert.assertEquals(
+        assertEquals(
                 ConditionCheck.Result.OK,
                 PipelineRunDockerOperationManager.mapContainerSizeOnLimits(Long.MAX_VALUE / 4, limit).getKey()
         );
 
         limit = TwoBoundaryLimit.builder().soft(Long.MAX_VALUE / 2).hard(Long.MAX_VALUE).build();
-        Assert.assertEquals(
+        assertEquals(
                 ConditionCheck.Result.WARN,
                 PipelineRunDockerOperationManager.mapContainerSizeOnLimits(Long.MAX_VALUE / 2 + 1, limit).getKey()
         );
 
         limit = TwoBoundaryLimit.builder().soft(Long.MAX_VALUE / 2).hard(Long.MAX_VALUE - 1).build();
-        Assert.assertEquals(
+        assertEquals(
                 ConditionCheck.Result.FAIL,
                 PipelineRunDockerOperationManager.mapContainerSizeOnLimits(Long.MAX_VALUE, limit).getKey()
         );
 
         limit = TwoBoundaryLimit.builder().hard(Long.MAX_VALUE).build();
-        Assert.assertEquals(
+        assertEquals(
                 ConditionCheck.Result.OK,
                 PipelineRunDockerOperationManager.mapContainerSizeOnLimits(Long.MAX_VALUE - 1, limit).getKey()
         );
 
         limit = TwoBoundaryLimit.builder().soft(0L).hard(Long.MAX_VALUE).build();
-        Assert.assertEquals(
+        assertEquals(
                 ConditionCheck.Result.OK,
                 PipelineRunDockerOperationManager.mapContainerSizeOnLimits(Long.MAX_VALUE - 1, limit).getKey()
         );
 
         limit = TwoBoundaryLimit.builder().hard(Long.MAX_VALUE / 2).build();
-        Assert.assertEquals(
+        assertEquals(
                 ConditionCheck.Result.OK,
                 PipelineRunDockerOperationManager.mapContainerSizeOnLimits(Long.MAX_VALUE / 4, limit).getKey()
         );
 
         limit = TwoBoundaryLimit.builder().hard(Long.MAX_VALUE / 2).build();
-        Assert.assertEquals(
+        assertEquals(
                 ConditionCheck.Result.FAIL,
                 PipelineRunDockerOperationManager.mapContainerSizeOnLimits(Long.MAX_VALUE / 2 + 1, limit).getKey()
         );
@@ -243,6 +322,44 @@ public class PipelineRunDockerOperationManagerTest {
         run.setPauseDisabled(true);
         run.getInstance().setSpot(false);
         return run;
+    }
+
+    private PipelineRun pausableRunOnPool() {
+        final PipelineRun run = pipelineRun();
+        run.setId(TEST_ID);
+        run.setDockerImage(TEST_NAME);
+        run.setInitialized(true);
+        run.getInstance().setSpot(false);
+        run.getInstance().setPoolId(POOL_ID);
+        return run;
+    }
+
+    private void mockPause(final PipelineRun run) {
+        when(preferenceManager.findPreference(SystemPreferences.SYSTEM_MAINTENANCE_MODE))
+                .thenReturn(Optional.of(false));
+        when(pipelineRunDao.loadPipelineRun(TEST_ID)).thenReturn(run);
+    }
+
+    private NodePool pool(final boolean targetsReservation) {
+        return pool(targetsReservation, false);
+    }
+
+    /**
+     * A pool launches into a reservation when its launch configuration says so, whatever its reservation mark: a
+     * pool whose reservation has ended keeps the mark but has had the specification taken off.
+     */
+    private NodePool pool(final boolean targetsReservation, final boolean capacityReservationMark) {
+        final NodePool pool = new NodePool();
+        pool.setId(POOL_ID);
+        pool.setName(POOL_NAME);
+        pool.setCapacityReservation(capacityReservationMark);
+        if (targetsReservation) {
+            final AMIConfiguration amiConfiguration = new AMIConfiguration();
+            amiConfiguration.setAdditionalSpec(Collections.singletonMap(
+                    AwsCapacityReservationService.CAPACITY_RESERVATION_SPECIFICATION, Collections.emptyMap()));
+            pool.setAmiConfiguration(amiConfiguration);
+        }
+        return pool;
     }
 
     private PipelineRun resumingRun() {

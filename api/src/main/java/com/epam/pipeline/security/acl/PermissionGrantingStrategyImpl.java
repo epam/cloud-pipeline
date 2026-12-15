@@ -16,6 +16,7 @@
 
 package com.epam.pipeline.security.acl;
 
+import com.epam.pipeline.entity.cluster.pool.NodePool;
 import com.epam.pipeline.entity.configuration.RunConfiguration;
 import com.epam.pipeline.entity.datastorage.aws.S3bucketDataStorage;
 import com.epam.pipeline.entity.datastorage.azure.AzureBlobStorage;
@@ -44,7 +45,6 @@ import org.springframework.security.acls.model.Sid;
 import org.springframework.util.Assert;
 
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -64,6 +64,8 @@ public class PermissionGrantingStrategyImpl implements PermissionGrantingStrateg
     );
     private static final Set<String> PIPELINE_CLASSES = new HashSet<>(
             Arrays.asList(Pipeline.class.getName(), RunConfiguration.class.getName()));
+    // versioned storages are pipelines as well
+    private static final String PIPELINE_CLASS = Pipeline.class.getName();
 
     private static final Set<String> TOOL_CLASSES = new HashSet<>(
             Arrays.asList(Tool.class.getName(), ToolGroup.class.getName(), DockerRegistry.class.getName()));
@@ -71,7 +73,10 @@ public class PermissionGrantingStrategyImpl implements PermissionGrantingStrateg
     private static final Set<String> USER_CLASSES = new HashSet<>(
             Arrays.asList(PipelineUser.class.getName(), Role.class.getName()));
 
-    private static final Set<String> RUN_CLASSES = Collections.singleton(PipelineRun.class.getName());
+    // what ROLE_RUN_ADMIN administers - the runs themselves and the node pools they land on
+    private static final Set<String> RUN_ADMIN_CLASSES = new HashSet<>(
+            Arrays.asList(PipelineRun.class.getName(), NodePool.class.getName()));
+    private static final String NODE_POOL_CLASS = NodePool.class.getName();
 
     @Autowired
     private PermissionsService permissionsService;
@@ -129,7 +134,12 @@ public class PermissionGrantingStrategyImpl implements PermissionGrantingStrateg
             return true;
         }
 
-        if (isScopedReader(acl, sidsByType.get(SidType.ROLE)) && containsRead(permission)) {
+        if (isScopedReader(acl, sidsByType.get(SidType.ROLE)) && containsPermission(permission, AclPermission.READ)) {
+            return true;
+        }
+
+        if (isScopedExecutor(acl, sidsByType.get(SidType.ROLE))
+                && containsPermission(permission, AclPermission.EXECUTE)) {
             return true;
         }
 
@@ -222,20 +232,34 @@ public class PermissionGrantingStrategyImpl implements PermissionGrantingStrateg
             return hasRole(roleSids, DefaultRoles.ROLE_TOOL_ADMIN);
         } else if (USER_CLASSES.contains(objectType)) {
             return hasRole(roleSids, DefaultRoles.ROLE_USER_ADMIN);
-        } else if (RUN_CLASSES.contains(objectType)) {
+        } else if (RUN_ADMIN_CLASSES.contains(objectType)) {
             return hasRole(roleSids, DefaultRoles.ROLE_RUN_ADMIN);
         }
         return false;
     }
 
     private boolean isScopedReader(final Acl acl, final List<Sid> roleSids) {
-        final String objectType = Optional.ofNullable(acl).map(Acl::getObjectIdentity)
-                .map(ObjectIdentity::getType).orElse(null);
-        return STORAGE_CLASSES.contains(objectType) && hasRole(roleSids, DefaultRoles.ROLE_STORAGE_READER);
+        final String objectType = getObjectType(acl);
+        if (STORAGE_CLASSES.contains(objectType)) {
+            return hasRole(roleSids, DefaultRoles.ROLE_STORAGE_READER);
+        } else if (PIPELINE_CLASS.equals(objectType)) {
+            return hasRole(roleSids, DefaultRoles.ROLE_PIPELINE_READER);
+        } else if (NODE_POOL_CLASS.equals(objectType)) {
+            return hasRole(roleSids, DefaultRoles.ROLE_CLUSTER_READER);
+        }
+        return false;
     }
 
-    private static boolean containsRead(final List<Permission> permissions) {
-        return permissions.stream().anyMatch(p -> p.getMask() == AclPermission.READ.getMask());
+    private boolean isScopedExecutor(final Acl acl, final List<Sid> roleSids) {
+        return PIPELINE_CLASS.equals(getObjectType(acl)) && hasRole(roleSids, DefaultRoles.ROLE_PIPELINE_EXECUTOR);
+    }
+
+    private static String getObjectType(final Acl acl) {
+        return Optional.ofNullable(acl).map(Acl::getObjectIdentity).map(ObjectIdentity::getType).orElse(null);
+    }
+
+    private static boolean containsPermission(final List<Permission> permissions, final Permission permission) {
+        return permissions.stream().anyMatch(p -> p.getMask() == permission.getMask());
     }
 
     @Getter

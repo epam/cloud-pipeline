@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2020 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,20 +21,24 @@ import com.epam.pipeline.controller.vo.FilterNodesVO;
 import com.epam.pipeline.entity.cluster.AllowedInstanceAndPriceTypes;
 import com.epam.pipeline.entity.cluster.FilterPodsRequest;
 import com.epam.pipeline.entity.cluster.InstanceType;
+import com.epam.pipeline.entity.cluster.MachineType;
 import com.epam.pipeline.entity.cluster.MasterNode;
 import com.epam.pipeline.entity.cluster.NodeDisk;
 import com.epam.pipeline.entity.cluster.NodeInstance;
 import com.epam.pipeline.entity.cluster.NodeInstanceAddress;
 import com.epam.pipeline.entity.cluster.monitoring.MonitoringStats;
+import com.epam.pipeline.manager.cluster.KubernetesConstants;
 import com.epam.pipeline.test.creator.pipeline.PipelineCreatorUtils;
 import com.fasterxml.jackson.core.type.TypeReference;
 import io.fabric8.kubernetes.api.model.Node;
+import io.fabric8.kubernetes.api.model.NodeCondition;
 import io.fabric8.kubernetes.api.model.NodeSpec;
 import io.fabric8.kubernetes.api.model.NodeStatus;
 import io.fabric8.kubernetes.api.model.ObjectMeta;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -94,6 +98,20 @@ public final class NodeCreatorUtils {
         return nodeInstance;
     }
 
+    /**
+     * An idle pool node: it has a pool and no run. A pool node spends most of its life in this state, and the
+     * pool is the only thing its permissions can be checked against.
+     */
+    public static NodeInstance getPoolNodeInstance(final String name, final Long poolId) {
+        final NodeInstance nodeInstance = new NodeInstance();
+        nodeInstance.setName(name);
+        nodeInstance.setMachineType(MachineType.KUBE);
+        nodeInstance.setPoolId(poolId);
+        nodeInstance.setLabels(Collections.singletonMap(
+                KubernetesConstants.NODE_POOL_ID_LABEL, String.valueOf(poolId)));
+        return nodeInstance;
+    }
+
     public static InstanceType getDefaultInstanceType() {
         return InstanceType.builder()
                 .name(TEST_STRING)
@@ -118,6 +136,27 @@ public final class NodeCreatorUtils {
 
     public static Node getEmptyNode() {
         return new Node();
+    }
+
+    public static Node getNodeWithConditions(final Map<String, String> labels, final NodeCondition... conditions) {
+        final ObjectMeta objectMeta = new ObjectMeta();
+        objectMeta.setUid(UUID);
+        objectMeta.setName(TEST_STRING);
+        objectMeta.setLabels(labels);
+        final NodeStatus nodeStatus = new NodeStatus();
+        nodeStatus.setConditions(Arrays.asList(conditions));
+        return new Node(TEST_STRING, TEST_STRING, objectMeta, new NodeSpec(), nodeStatus);
+    }
+
+    public static NodeCondition getNodeCondition(final String type, final String status, final String reason,
+                                                 final String lastHeartbeatTime, final String lastTransitionTime) {
+        final NodeCondition condition = new NodeCondition();
+        condition.setType(type);
+        condition.setStatus(status);
+        condition.setReason(reason);
+        condition.setLastHeartbeatTime(lastHeartbeatTime);
+        condition.setLastTransitionTime(lastTransitionTime);
+        return condition;
     }
 
     public static MasterNode getDefaultMasterNode() {

@@ -21,6 +21,7 @@ import com.epam.pipeline.entity.docker.ImageDescription;
 import com.epam.pipeline.entity.docker.ImageHistoryLayer;
 import com.epam.pipeline.entity.docker.ToolDescription;
 import com.epam.pipeline.entity.docker.ToolVersion;
+import com.epam.pipeline.entity.docker.ToolVersionDeletionMode;
 import com.epam.pipeline.entity.pipeline.Tool;
 import com.epam.pipeline.entity.pipeline.ToolGroup;
 import com.epam.pipeline.entity.scan.ToolScanPolicy;
@@ -39,7 +40,7 @@ import com.epam.pipeline.test.acl.AbstractAclTest;
 import com.epam.pipeline.test.creator.docker.DockerCreatorUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.Pair;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.test.context.support.WithMockUser;
@@ -61,6 +62,7 @@ import static org.mockito.Mockito.verify;
 
 public class ToolApiServiceTest extends AbstractAclTest {
 
+    private static final ToolVersionDeletionMode DELETION_MODE = ToolVersionDeletionMode.TAG;
     private static final String TOOL_GROUP_MANAGER = "TOOL_GROUP_MANAGER";
     private static final List<ConfigurationEntry> CONFIG_LIST = Collections.singletonList(new ConfigurationEntry());
     private final Tool tool = DockerCreatorUtils.getTool(ANOTHER_SIMPLE_USER);
@@ -172,6 +174,82 @@ public class ToolApiServiceTest extends AbstractAclTest {
         mockSecurityContext();
 
         assertThrows(AccessDeniedException.class, () -> toolApiService.updateTool(tool));
+    }
+
+    @Test
+    @WithMockUser(roles = ADMIN_ROLE)
+    public void shouldUpdateToolDefaultVersionForAdmin() {
+        doReturn(tool).when(mockToolManager).updateToolDefaultVersion(ID, TEST_STRING);
+
+        assertThat(toolApiService.updateToolDefaultVersion(ID, TEST_STRING)).isEqualTo(tool);
+    }
+
+    @Test
+    @WithMockUser(roles = TOOL_ADMIN_ROLE)
+    public void shouldUpdateToolDefaultVersionForToolAdmin() {
+        doReturn(tool).when(mockToolManager).updateToolDefaultVersion(ID, TEST_STRING);
+
+        assertThat(toolApiService.updateToolDefaultVersion(ID, TEST_STRING)).isEqualTo(tool);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
+    public void shouldUpdateToolDefaultVersionWhenPermissionIsGranted() {
+        doReturn(tool).when(mockToolManager).updateToolDefaultVersion(ID, TEST_STRING);
+        initAclEntity(tool, AclPermission.WRITE);
+        mockSecurityContext();
+
+        final Tool returnedTool = toolApiService.updateToolDefaultVersion(ID, TEST_STRING);
+
+        assertThat(returnedTool.getMask()).isEqualTo(WRITE_PERMISSION);
+        assertThat(returnedTool).isEqualTo(tool);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
+    public void shouldDenyUpdateToolDefaultVersionWhenPermissionIsNotGranted() {
+        initAclEntity(tool, AclPermission.READ);
+        mockSecurityContext();
+
+        assertThrows(AccessDeniedException.class, () -> toolApiService.updateToolDefaultVersion(ID, TEST_STRING));
+    }
+
+    @Test
+    @WithMockUser(roles = ADMIN_ROLE)
+    public void shouldDeleteToolDefaultVersionForAdmin() {
+        doReturn(tool).when(mockToolManager).deleteToolDefaultVersion(ID);
+
+        assertThat(toolApiService.deleteToolDefaultVersion(ID)).isEqualTo(tool);
+    }
+
+    @Test
+    @WithMockUser(roles = TOOL_ADMIN_ROLE)
+    public void shouldDeleteToolDefaultVersionForToolAdmin() {
+        doReturn(tool).when(mockToolManager).deleteToolDefaultVersion(ID);
+
+        assertThat(toolApiService.deleteToolDefaultVersion(ID)).isEqualTo(tool);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
+    public void shouldDeleteToolDefaultVersionWhenPermissionIsGranted() {
+        doReturn(tool).when(mockToolManager).deleteToolDefaultVersion(ID);
+        initAclEntity(tool, AclPermission.WRITE);
+        mockSecurityContext();
+
+        final Tool returnedTool = toolApiService.deleteToolDefaultVersion(ID);
+
+        assertThat(returnedTool.getMask()).isEqualTo(WRITE_PERMISSION);
+        assertThat(returnedTool).isEqualTo(tool);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
+    public void shouldDenyDeleteToolDefaultVersionWhenPermissionIsNotGranted() {
+        initAclEntity(tool, AclPermission.READ);
+        mockSecurityContext();
+
+        assertThrows(AccessDeniedException.class, () -> toolApiService.deleteToolDefaultVersion(ID));
     }
 
     @Test
@@ -337,28 +415,31 @@ public class ToolApiServiceTest extends AbstractAclTest {
     @Test
     @WithMockUser(roles = ADMIN_ROLE)
     public void shouldDeleteToolVersionForAdmin() {
-        doReturn(tool).when(mockToolManager).deleteToolVersion(TEST_STRING, TEST_STRING, TEST_STRING);
+        doReturn(tool).when(mockToolManager).deleteToolVersion(TEST_STRING, TEST_STRING, TEST_STRING, DELETION_MODE);
 
-        assertThat(toolApiService.deleteToolVersion(TEST_STRING, TEST_STRING, TEST_STRING)).isEqualTo(tool);
+        assertThat(toolApiService.deleteToolVersion(TEST_STRING, TEST_STRING, TEST_STRING, DELETION_MODE))
+                .isEqualTo(tool);
     }
 
     @Test
     @WithMockUser(roles = TOOL_ADMIN_ROLE)
     public void shouldDeleteToolVersionForToolAdmin() {
-        doReturn(tool).when(mockToolManager).deleteToolVersion(TEST_STRING, TEST_STRING, TEST_STRING);
+        doReturn(tool).when(mockToolManager).deleteToolVersion(TEST_STRING, TEST_STRING, TEST_STRING, DELETION_MODE);
 
-        assertThat(toolApiService.deleteToolVersion(TEST_STRING, TEST_STRING, TEST_STRING)).isEqualTo(tool);
+        assertThat(toolApiService.deleteToolVersion(TEST_STRING, TEST_STRING, TEST_STRING, DELETION_MODE))
+                .isEqualTo(tool);
     }
 
     @Test
     @WithMockUser(SIMPLE_USER)
     public void shouldDeleteToolVersionWhenPermissionIsGranted() {
-        doReturn(tool).when(mockToolManager).deleteToolVersion(TEST_STRING, TEST_STRING, TEST_STRING);
+        doReturn(tool).when(mockToolManager).deleteToolVersion(TEST_STRING, TEST_STRING, TEST_STRING, DELETION_MODE);
         doReturn(tool).when(mockToolManager).loadTool(TEST_STRING, TEST_STRING);
         initAclEntity(tool, AclPermission.WRITE);
         mockSecurityContext();
 
-        assertThat(toolApiService.deleteToolVersion(TEST_STRING, TEST_STRING, TEST_STRING)).isEqualTo(tool);
+        assertThat(toolApiService.deleteToolVersion(TEST_STRING, TEST_STRING, TEST_STRING, DELETION_MODE))
+                .isEqualTo(tool);
     }
 
     @Test
@@ -369,7 +450,7 @@ public class ToolApiServiceTest extends AbstractAclTest {
         mockSecurityContext();
 
         assertThrows(AccessDeniedException.class,
-            () -> toolApiService.deleteToolVersion(TEST_STRING, TEST_STRING, TEST_STRING));
+            () -> toolApiService.deleteToolVersion(TEST_STRING, TEST_STRING, TEST_STRING, DELETION_MODE));
     }
 
     @Test

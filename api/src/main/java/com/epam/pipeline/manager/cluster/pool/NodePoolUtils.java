@@ -16,6 +16,9 @@
 
 package com.epam.pipeline.manager.cluster.pool;
 
+import com.epam.pipeline.entity.cluster.AMIConfiguration;
+import com.epam.pipeline.entity.cluster.pool.NodePool;
+import com.epam.pipeline.manager.cloud.aws.capacityreservation.AwsCapacityReservationService;
 import com.epam.pipeline.manager.cluster.KubernetesConstants;
 import io.fabric8.kubernetes.api.model.Node;
 import org.apache.commons.collections4.ListUtils;
@@ -25,6 +28,7 @@ import org.apache.commons.lang3.math.NumberUtils;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 public interface NodePoolUtils {
@@ -44,5 +48,18 @@ public interface NodePoolUtils {
                             activePodIds.contains(labels.get(KubernetesConstants.RUN_ID_LABEL));
                 })
                 .count();
+    }
+
+    /**
+     * Whether the pool's nodes are launched into a capacity reservation: its own launch configuration carries a
+     * capacity reservation specification. That is the case for a pool a reservation request backs, while the
+     * reservation is scheduled or live - its end takes the specification off again - and for a pool an
+     * administrator pointed at a reservation by hand.
+     */
+    static boolean targetsCapacityReservation(final NodePool pool) {
+        return Optional.ofNullable(pool.getAmiConfiguration())
+                .map(AMIConfiguration::getAdditionalSpec)
+                .map(spec -> spec.containsKey(AwsCapacityReservationService.CAPACITY_RESERVATION_SPECIFICATION))
+                .orElse(false);
     }
 }

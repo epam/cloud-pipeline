@@ -154,25 +154,22 @@ function attach_new_disk_to_node() {
   call_api "$_API" "$_API_TOKEN" "cluster/node/$_NODE/disk/attach" "POST" '{"size": "'"$_SIZE"'"}'
 }
 
-function is_capacity_block_context() {
+function is_shareable_node_pool() {
   _API="$1"
   _API_TOKEN="$2"
-  _INSTANCE_TYPE="$3"
-  _PREFERENCE_NAME="$4"
-  if [[ -z "$_INSTANCE_TYPE" ]]
+  _POOL_ID="$3"
+  if [[ -z "$_POOL_ID" ]]
   then
     return 1
   fi
-  _RESERVATION_PARAMS=$(call_api "$_API" "$_API_TOKEN" "preferences/$_PREFERENCE_NAME" "GET" | jq -r '.payload.value')
-  if [[ -z "$_RESERVATION_PARAMS" ]]
+  _POOL_TYPE=$(call_api "$_API" "$_API_TOKEN" "cluster/pool/$_POOL_ID" "GET" | jq -r ".payload.poolType")
+  if [[ -z "$_POOL_TYPE" ]] || [[ "$_POOL_TYPE" == "null" ]]
   then
+    pipe_log_error "Type of node pool $_POOL_ID cannot be resolved. Disk will be attached by run id."
     return 1
   fi
-  if echo "$_RESERVATION_PARAMS" | jq -e --arg t "$_INSTANCE_TYPE" 'type == "object" and has($t)' >/dev/null 2>&1
-  then
-    return 0
-  fi
-  return 1
+  [[ "$_POOL_TYPE" == "$SHAREABLE_POOL_TYPE" ]]
+  return "$?"
 }
 
 function get_matching_devices() {
@@ -299,8 +296,8 @@ do
     shift
     shift
     ;;
-  -i | --instance-type)
-    INSTANCE_TYPE="$2"
+  -p | --pool-id)
+    POOL_ID="$2"
     shift
     shift
     ;;
@@ -325,6 +322,7 @@ LOG_TASK="${LOG_TASK:-FilesystemAutoscaling}"
 MONITORING_DELAY="${MONITORING_DELAY:-10}"
 DISK_AVAILABILITY_TIMEOUT="${DISK_AVAILABILITY_TIMEOUT:-10}"
 SCALABLE_FILESYSTEM_TYPE="${SCALABLE_FILESYSTEM_TYPE:-btrfs}"
+SHAREABLE_POOL_TYPE="${SHAREABLE_POOL_TYPE:-SHAREABLE_NODE}"
 
 AUTOSCALE_PREFERENCE="${AUTOSCALE_PREFERENCE:-cluster.instance.hdd.scale.enabled}"
 AUTOSCALE_PREFERENCE_DEFAULT="${AUTOSCALE_PREFERENCE_DEFAULT:-false}"
@@ -342,7 +340,6 @@ MIN_DISK_SIZE_PREFERENCE="${MIN_DISK_SIZE_PREFERENCE:-cluster.instance.hdd.scale
 MIN_DISK_SIZE_PREFERENCE_DEFAULT="${MIN_DISK_SIZE_PREFERENCE_DEFAULT:-10}"
 MAX_DISK_SIZE_PREFERENCE="${MAX_DISK_SIZE_PREFERENCE:-cluster.instance.hdd.scale.disk.max.size}"
 MAX_DISK_SIZE_PREFERENCE_DEFAULT="${MAX_DISK_SIZE_PREFERENCE_DEFAULT:-16384}"
-LAUNCH_RESERVATION_PREFERENCE="${LAUNCH_RESERVATION_PREFERENCE:-launch.reservation.parameters}"
 
 if ! is_filesystem_scalable "$MOUNT_POINT" "$SCALABLE_FILESYSTEM_TYPE"
 then
@@ -351,14 +348,6 @@ then
 fi
 
 pipe_log_debug "Starting filesystem $MOUNT_POINT autoscaling process for node $NODE..."
-
-if is_capacity_block_context "$API" "$API_TOKEN" "$INSTANCE_TYPE" "$LAUNCH_RESERVATION_PREFERENCE"
-then
-  pipe_log_debug "Capacity block context detected for instance type $INSTANCE_TYPE; attaching disk by node name."
-  CAPACITY_BLOCK_CONTEXT=0
-else
-  CAPACITY_BLOCK_CONTEXT=1
-fi
 
 while true
 do
@@ -401,8 +390,9 @@ do
       ADDITIONAL_DISK_SIZE=$(get_additional_disk_size "$TOTAL_SIZE" "$REQUIRED_SIZE" "$MIN_DISK_SIZE" "$MAX_DISK_SIZE")
       RESULTING_SIZE=$((TOTAL_SIZE + ADDITIONAL_DISK_SIZE))
       pipe_log_debug "Scaling filesystem $MOUNT_POINT ${TOTAL_SIZE}G + ${ADDITIONAL_DISK_SIZE}G = ${RESULTING_SIZE}G..."
-      if [[ "$CAPACITY_BLOCK_CONTEXT" -eq 0 ]]
+      if is_shareable_node_pool "$API" "$API_TOKEN" "$POOL_ID"
       then
+        pipe_log_debug "Node $NODE belongs to shareable node pool $POOL_ID. Disk will be attached by node name."
         if attach_new_disk_to_node "$API" "$API_TOKEN" "$NODE" "$ADDITIONAL_DISK_SIZE"
         then
           pipe_log_debug "New disk ${ADDITIONAL_DISK_SIZE}G was attached to the node."

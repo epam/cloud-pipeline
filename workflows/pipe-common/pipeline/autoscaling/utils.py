@@ -28,6 +28,7 @@ MIN_SWAP_DEVICE_SIZE = 5
 
 DEFAULT_FS_TYPE = 'btrfs'
 SUPPORTED_FS_TYPES = [DEFAULT_FS_TYPE, 'ext4']
+WINDOWS_PLATFORM = 'windows'
 
 current_run_id = 0
 api_url = None
@@ -310,10 +311,17 @@ def replace_docker_images(pre_pull_images, user_data_script):
         raise RuntimeError("Pre-pulled docker initialization failed: unable to parse JWT token for docker auth.")
 
 
+def validate_kube_node_token(ins_platform, kube_node_token):
+    # the token is written into the node's kubeconfig by the windows init script only,
+    # a linux node never reads it, so it is required for windows and optional everywhere else
+    if ins_platform == WINDOWS_PLATFORM and not kube_node_token:
+        raise RuntimeError('Kube node token is required to create a new %s node' % WINDOWS_PLATFORM)
+
+
 def get_user_data_script(cloud_region, ins_type, ins_img, ins_platform, kube_ip,
                          kubeadm_token, kubeadm_cert_hash, kube_node_token,
                          global_distribution_url, swap_size, pre_pull_images=[], docker_data_root='/ebs/docker',
-                         docker_storage_driver='', skip_system_images_load=''):
+                         docker_storage_driver='', skip_system_images_load='', pool_id=None):
     allowed_instance = get_allowed_instance_image(cloud_region, ins_type, ins_platform, ins_img)
     if allowed_instance and allowed_instance["init_script"]:
         init_script = open(allowed_instance["init_script"], 'r')
@@ -345,12 +353,13 @@ def get_user_data_script(cloud_region, ins_type, ins_img, ins_platform, kube_ip,
                                            .replace('@SKIP_SYSTEM_IMAGES_LOAD@', skip_system_images_load) \
                                            .replace('@GLOBAL_DISTRIBUTION_URL@', global_distribution_url) \
                                            .replace('@KUBE_RESERVED_MEM@', os.getenv('KUBE_RESERVED_MEM', '')) \
-                                           .replace('@SYSTEM_RESERVED_MEM@', os.getenv('SYSTEM_RESERVED_MEM', ''))
+                                           .replace('@SYSTEM_RESERVED_MEM@', os.getenv('SYSTEM_RESERVED_MEM', '')) \
+                                           .replace('@POOL_ID@', pool_id or '')
         embedded_scripts = {}
         if allowed_instance["embedded_scripts"]:
             for embedded_name, embedded_path in allowed_instance["embedded_scripts"].items():
                 embedded_scripts[embedded_name] = open(embedded_path, 'r').read()
-        if ins_platform == 'windows':
+        if ins_platform == WINDOWS_PLATFORM:
             return pack_powershell_script_contents(user_data_script, embedded_scripts)
         else:
             return pack_script_contents(user_data_script, embedded_scripts)

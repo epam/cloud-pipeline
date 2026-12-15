@@ -45,6 +45,7 @@ import com.epam.pipeline.manager.preference.SystemPreferences;
 import com.epam.pipeline.manager.region.CloudRegionManager;
 import com.epam.pipeline.manager.security.AuthManager;
 import com.epam.pipeline.utils.CommonUtils;
+import com.google.common.collect.ImmutableSet;
 import io.fabric8.kubernetes.api.model.Node;
 import io.fabric8.kubernetes.client.Config;
 import io.fabric8.kubernetes.client.KubernetesClient;
@@ -56,6 +57,7 @@ import org.apache.commons.collections4.MapUtils;
 import org.apache.commons.collections4.map.HashedMap;
 import org.apache.commons.lang.StringUtils;
 import org.apache.commons.lang.math.NumberUtils;
+import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.AccessDeniedException;
@@ -64,7 +66,6 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.Assert;
 
-import javax.annotation.PostConstruct;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -82,9 +83,10 @@ import java.util.stream.Collectors;
 @Service
 @Slf4j
 @SuppressWarnings("PMD.AvoidCatchingGenericException")
-public class NodesManager {
+public class NodesManager implements InitializingBean {
 
-    private static final String MASTER_LABEL = "node-role.kubernetes.io/master";
+    private static final Set<String> MASTER_LABELS = ImmutableSet
+            .of("node-role.kubernetes.io/master", "node-role.kubernetes.io/control-plane");
     private static final int NODE_DOWN_ATTEMPTS = 10;
     private static final String ACCESS_DENIED_MSG = "Access is denied.";
 
@@ -123,10 +125,10 @@ public class NodesManager {
 
     private Map<String, String> protectedNodeLabels;
 
-    @PostConstruct
-    public void init() {
+    @Override
+    public void afterPropertiesSet() throws Exception {
         protectedNodeLabels = new HashMap<>();
-        protectedNodeLabels.put(MASTER_LABEL, null);
+        MASTER_LABELS.forEach(label -> protectedNodeLabels.put(label, null));
         if (StringUtils.isBlank(protectedNodesString)) {
             return;
         }
@@ -145,7 +147,6 @@ public class NodesManager {
                 protectedNodeLabels.put(labelAndValue[0], labelAndValue[1]);
             }
         });
-
     }
 
     public List<NodeInstance> filterNodes(final FilterNodesVO filterNodesVO, final MachineType machineType) {
@@ -303,11 +304,12 @@ public class NodesManager {
         final String defMasterPort =
                 String.valueOf(preferenceManager.getPreference(SystemPreferences.CLUSTER_KUBE_MASTER_PORT));
         try (KubernetesClient client = kubernetesManager.getKubernetesClient()) {
-            return client.nodes().withLabel(MASTER_LABEL).list().getItems()
-                    .stream()
+            return MASTER_LABELS.stream()
+                    .flatMap(label -> client.nodes().withLabel(label).list().getItems().stream())
                     .filter(this::nodeIsReady)
                     .map(node -> MasterNode.fromNode(node, defMasterPort))
-                    .collect(Collectors.toList());
+                    .distinct()
+                    .toList();
         }
     }
 
@@ -473,10 +475,10 @@ public class NodesManager {
      * Intended for workloads such as AWS Capacity Blocks where the instance is not tagged by run id.
      */
     public NodeInstance attachDiskToNode(final String nodeId, final DiskAttachRequest request) {
-        Assert.notNull(request.getSize(),
+        Assert.notNull(request.size(),
                 messageHelper.getMessage(MessageConstants.ERROR_RUN_DISK_SIZE_NOT_FOUND));
-        Assert.isTrue(request.getSize() > 0,
-                messageHelper.getMessage(MessageConstants.ERROR_INSTANCE_DISK_IS_INVALID, request.getSize()));
+        Assert.isTrue(request.size() > 0,
+                messageHelper.getMessage(MessageConstants.ERROR_INSTANCE_DISK_IS_INVALID, request.size()));
         final NodeInstance nodeInstance = getNode(nodeId);
         final AbstractCloudRegion region = loadRegionFromLabels(nodeInstance);
         cloudFacade.attachDiskToNode(region.getId(), nodeId, request, Collections.emptyMap());

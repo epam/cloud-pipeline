@@ -1066,6 +1066,10 @@ export default `
 @THEME .ant-table-small .ant-table-title {
   border-bottom-color: @table-border-color;
 }
+@THEME .cp-storage-items-table .ant-table-title {
+  background-color: @card-background-color;
+  border-top-color: @table-border-color;
+}
 @THEME .ant-table-thead > tr > th .anticon-filter:hover,
 @THEME .ant-table-thead > tr > th .ant-table-filter-icon:hover,
 @THEME .ant-table-column-sorter-up:hover .anticon,
@@ -2088,6 +2092,13 @@ export default `
 
 @THEME .ant-alert {
   color: @application-color;
+}
+@THEME .ant-alert.ant-alert-with-description,
+@THEME .ant-alert.ant-alert-with-description .ant-alert-description {
+  color: @application-color;
+}
+@THEME .ant-alert.ant-alert-with-description .ant-alert-message {
+  color: @application-color-accent;
 }
 @THEME .ant-alert.ant-alert-success {
   background-color: @alert-success-background;

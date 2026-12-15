@@ -22,6 +22,7 @@ import com.epam.pipeline.entity.docker.ImageDescription;
 import com.epam.pipeline.entity.docker.ImageHistoryLayer;
 import com.epam.pipeline.entity.docker.ToolDescription;
 import com.epam.pipeline.entity.docker.ToolVersion;
+import com.epam.pipeline.entity.docker.ToolVersionDeletionMode;
 import com.epam.pipeline.entity.pipeline.Tool;
 import com.epam.pipeline.entity.scan.ToolScanPolicy;
 import com.epam.pipeline.entity.scan.ToolScanResultView;
@@ -33,8 +34,7 @@ import com.epam.pipeline.test.creator.docker.DockerCreatorUtils;
 import com.epam.pipeline.test.web.AbstractControllerTest;
 import org.apache.commons.lang3.tuple.ImmutablePair;
 import org.apache.commons.lang3.tuple.Pair;
-import org.junit.Assert;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.http.MediaType;
@@ -51,12 +51,16 @@ import java.util.List;
 import static com.epam.pipeline.test.creator.CommonCreatorConstants.ID;
 import static com.epam.pipeline.test.creator.CommonCreatorConstants.TEST_STRING;
 import static com.epam.pipeline.test.creator.CommonCreatorConstants.TEST_STRING_LIST;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.junit.jupiter.api.Assertions.*;
 
 @WebMvcTest(controllers = ToolController.class)
 public class ToolControllerTest extends AbstractControllerTest {
@@ -68,6 +72,7 @@ public class ToolControllerTest extends AbstractControllerTest {
     private static final String UPDATE_BLACK_LIST_URL = TOOL_URL + "/updateBlackList";
     private static final String LOAD_TOOL_URL = TOOL_URL + "/load";
     private static final String DELETE_TOOL_URL = TOOL_URL + "/delete";
+    private static final String MODE = "mode";
     private static final String LOAD_IMAGE_TAGS_URL = TOOL_URL + "/%d/tags";
     private static final String LOAD_IMAGE_DESCRIPTIONS_URL = TOOL_URL + "/%d/description";
     private static final String LOAD_IMAGE_HISTORY_URL = TOOL_URL + "/%d/history";
@@ -78,6 +83,7 @@ public class ToolControllerTest extends AbstractControllerTest {
     private static final String ICON_TOOL_URL = TOOL_URL + "/%d/icon";
     private static final String ATTRIBUTES_TOOL_URL = TOOL_URL + "/%d/attributes";
     private static final String SETTINGS_TOOL_URL = TOOL_URL + "/%d/settings";
+    private static final String DEFAULT_VERSION_TOOL_URL = TOOL_URL + "/%d/defaultVersion";
     private static final String SYMLINK_TOOL_URL = TOOL_URL + "/symlink";
 
     private static final String ID_AS_STRING = String.valueOf(ID);
@@ -230,12 +236,48 @@ public class ToolControllerTest extends AbstractControllerTest {
         params.add(IMAGE, TEST_STRING);
         params.add(VERSION, TEST_STRING);
         params.add(HARD, TRUE_AS_STRING);
-        doReturn(tool).when(mockToolApiService).deleteToolVersion(TEST_STRING, TEST_STRING, TEST_STRING);
+        doReturn(tool).when(mockToolApiService)
+                .deleteToolVersion(TEST_STRING, TEST_STRING, TEST_STRING, ToolVersionDeletionMode.DIGEST);
 
         final MvcResult mvcResult = performRequest(delete(DELETE_TOOL_URL).params(params));
 
-        verify(mockToolApiService).deleteToolVersion(TEST_STRING, TEST_STRING, TEST_STRING);
+        verify(mockToolApiService)
+                .deleteToolVersion(TEST_STRING, TEST_STRING, TEST_STRING, ToolVersionDeletionMode.DIGEST);
         assertResponse(mvcResult, tool, DockerCreatorUtils.TOOL_INSTANCE_TYPE);
+    }
+
+    @Test
+    @WithMockUser
+    public void shouldDeleteOnlyToolVersionTagIfRequested() {
+        final MultiValueMap<String, String> params = new LinkedMultiValueMap<>();
+        params.add(REGISTRY, TEST_STRING);
+        params.add(IMAGE, TEST_STRING);
+        params.add(VERSION, TEST_STRING);
+        params.add(MODE, ToolVersionDeletionMode.TAG.name());
+        doReturn(tool).when(mockToolApiService)
+                .deleteToolVersion(TEST_STRING, TEST_STRING, TEST_STRING, ToolVersionDeletionMode.TAG);
+
+        final MvcResult mvcResult = performRequest(delete(DELETE_TOOL_URL).params(params));
+
+        verify(mockToolApiService)
+                .deleteToolVersion(TEST_STRING, TEST_STRING, TEST_STRING, ToolVersionDeletionMode.TAG);
+        assertResponse(mvcResult, tool, DockerCreatorUtils.TOOL_INSTANCE_TYPE);
+    }
+
+    @Test
+    @WithMockUser
+    public void shouldDeleteWholeToolWhateverDeletionModeIsRequested() {
+        final MultiValueMap<String, String> params = new LinkedMultiValueMap<>();
+        params.add(REGISTRY, TEST_STRING);
+        params.add(IMAGE, TEST_STRING);
+        params.add(MODE, ToolVersionDeletionMode.TAG.name());
+        doReturn(tool).when(mockToolApiService).delete(TEST_STRING, TEST_STRING, false);
+
+        performRequest(delete(DELETE_TOOL_URL).params(params));
+
+        verify(mockToolApiService).delete(TEST_STRING, TEST_STRING, false);
+        verify(mockToolApiService, never()).deleteToolVersion(anyString(), anyString(), anyString(),
+                any(ToolVersionDeletionMode.class));
     }
 
     @Test
@@ -439,7 +481,7 @@ public class ToolControllerTest extends AbstractControllerTest {
                 MediaType.IMAGE_PNG_VALUE);
 
         verify(mockToolApiService).loadToolIcon(ID);
-        Assert.assertEquals(TEST_STRING, mvcResult.getResponse().getContentAsString());
+        assertEquals(TEST_STRING, mvcResult.getResponse().getContentAsString());
         assertFileResponse(mvcResult, FILE_NAME, TEST_STRING.getBytes());
     }
 
@@ -520,6 +562,41 @@ public class ToolControllerTest extends AbstractControllerTest {
     @Test
     public void shouldFailLoadToolVersionSettings() {
         performUnauthorizedRequest(get(String.format(SETTINGS_TOOL_URL, ID)));
+    }
+
+    @Test
+    @WithMockUser
+    public void shouldUpdateToolDefaultVersion() {
+        final MultiValueMap<String, String> params = new LinkedMultiValueMap<>();
+        params.add(VERSION, TEST_STRING);
+        doReturn(tool).when(mockToolApiService).updateToolDefaultVersion(ID, TEST_STRING);
+
+        final MvcResult mvcResult = performRequest(post(String.format(DEFAULT_VERSION_TOOL_URL, ID))
+                .params(params));
+
+        verify(mockToolApiService).updateToolDefaultVersion(ID, TEST_STRING);
+        assertResponse(mvcResult, tool, DockerCreatorUtils.TOOL_INSTANCE_TYPE);
+    }
+
+    @Test
+    public void shouldFailUpdateToolDefaultVersion() {
+        performUnauthorizedRequest(post(String.format(DEFAULT_VERSION_TOOL_URL, ID)));
+    }
+
+    @Test
+    @WithMockUser
+    public void shouldDeleteToolDefaultVersion() {
+        doReturn(tool).when(mockToolApiService).deleteToolDefaultVersion(ID);
+
+        final MvcResult mvcResult = performRequest(delete(String.format(DEFAULT_VERSION_TOOL_URL, ID)));
+
+        verify(mockToolApiService).deleteToolDefaultVersion(ID);
+        assertResponse(mvcResult, tool, DockerCreatorUtils.TOOL_INSTANCE_TYPE);
+    }
+
+    @Test
+    public void shouldFailDeleteToolDefaultVersion() {
+        performUnauthorizedRequest(delete(String.format(DEFAULT_VERSION_TOOL_URL, ID)));
     }
 
     @Test

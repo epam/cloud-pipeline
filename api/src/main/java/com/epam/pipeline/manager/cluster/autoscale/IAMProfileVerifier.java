@@ -1,5 +1,5 @@
 /*
- * Copyright 2025 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2025-2026 EPAM Systems, Inc. (https://www.epam.com/)
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -24,7 +24,7 @@ import com.epam.pipeline.entity.user.Role;
 import com.epam.pipeline.manager.preference.PreferenceManager;
 import com.epam.pipeline.manager.preference.SystemPreferences;
 import com.epam.pipeline.manager.region.CloudRegionManager;
-import com.epam.pipeline.manager.security.AuthManager;
+import com.epam.pipeline.manager.user.UserManager;
 import com.fasterxml.jackson.core.type.TypeReference;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -51,7 +51,7 @@ public class IAMProfileVerifier {
 
     private final PreferenceManager preferenceManager;
     private final CloudRegionManager regionManager;
-    private final AuthManager authManager;
+    private final UserManager userManager;
 
     @SuppressWarnings("PMD.AvoidCatchingGenericException")
     public boolean isImageRestricted(final PipelineRun run) {
@@ -78,11 +78,7 @@ public class IAMProfileVerifier {
                 return false;
             }
             log.debug("Found '{}' IAM instance profiles found for region '{}'", amiConfigurations.size(), runRegion);
-            final PipelineUser currentUser = authManager.getCurrentUser();
-            final Set<String> roles = Stream.concat(
-                            ListUtils.emptyIfNull(currentUser.getRoles()).stream().map(Role::getName),
-                            ListUtils.emptyIfNull(currentUser.getGroups()).stream())
-                    .collect(Collectors.toSet());
+            final Set<String> roles = loadOwnerRoles(run);
             return amiConfigurations.stream()
                     .filter(c -> checkPermissions(c.getPermissions(), roles))
                     .filter(c -> checkDockerImages(c.getDockerImages(), targetImage))
@@ -92,6 +88,22 @@ public class IAMProfileVerifier {
             log.error("Failed to check AMI: ", e);
             return false;
         }
+    }
+
+    /**
+     * The run's owner, not the current user: this check runs on the autoscaler thread, as the service admin.
+     */
+    private Set<String> loadOwnerRoles(final PipelineRun run) {
+        final PipelineUser owner = StringUtils.isBlank(run.getOwner())
+                ? null : userManager.loadUserByName(run.getOwner());
+        if (Objects.isNull(owner)) {
+            log.warn("Cannot find owner '{}' of run '{}'", run.getOwner(), run.getId());
+            return Collections.emptySet();
+        }
+        return Stream.concat(
+                        ListUtils.emptyIfNull(owner.getRoles()).stream().map(Role::getName),
+                        ListUtils.emptyIfNull(owner.getGroups()).stream())
+                .collect(Collectors.toSet());
     }
 
     private boolean checkPlatform(final String configurationPlatform, final String runPlatform) {

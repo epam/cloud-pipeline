@@ -4,6 +4,13 @@ import * as path from 'path';
 import { Client, ConnectConfig } from 'ssh2';
 import { getBrandName } from './extensionEnv';
 import { applyRemoteMachineSettings, MachineSettingsRequest } from './remoteMachineSettings';
+import { parseRunEnvProbe, RemoteRunEnv, RUN_ENV_PROBE_COMMAND, WORKSPACE_DIR_PARAMETER } from './remoteWorkspacePath';
+
+/**
+ * How long the probe of the run's environment may take. It checks a folder the run names, which may be
+ * on a storage mount that does not answer; the connect then goes on with the default folder.
+ */
+export const RUN_ENV_PROBE_TIMEOUT_MS = 10_000;
 
 function randomKeyName(runId: number): string {
   return `vscode-cp-${runId}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
@@ -16,6 +23,8 @@ export interface KeyProvisionResult {
   sshConfigUser: string;
   /** One line OpenSSH format for host key (key type + base64), without [host]:port prefix */
   hostRsaPubKeyBody: string;
+  /** What the run's environment holds for picking the folder to open; undefined when it could not be read */
+  runEnv?: RemoteRunEnv;
 }
 
 function execCommand(client: Client, cmd: string): Promise<{ code: number; stdout: string; stderr: string }> {
@@ -53,16 +62,103 @@ function sftpReadFile(client: Client, remotePath: string): Promise<Buffer> {
   });
 }
 
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`no answer in ${timeoutMs} ms`)), timeoutMs);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Reads `$OWNER`, `$OWNER_HOME` and `$CP_VSCODE_WORKSPACE_DIR` in the SSH user's session; undefined, and
+ * logged, on any failure, or if there is no answer in `timeoutMs`.
+ */
+export async function readRunEnv(
+  client: Client,
+  runId: number,
+  timeoutMs: number = RUN_ENV_PROBE_TIMEOUT_MS
+): Promise<RemoteRunEnv | undefined> {
+  try {
+    const { code, stdout, stderr } = await withTimeout(execCommand(client, RUN_ENV_PROBE_COMMAND), timeoutMs);
+    if (code !== 0) {
+      throw new Error(`exit ${code}: ${stderr || stdout}`);
+    }
+    return parseRunEnvProbe(stdout);
+  } catch (e) {
+    console.warn(
+      `[${getBrandName()}] Could not read OWNER_HOME and ${WORKSPACE_DIR_PARAMETER} of run ${runId}, ` +
+        `the default home folder opens: ` +
+        (e instanceof Error ? e.message : String(e))
+    );
+    return undefined;
+  }
+}
+
 /** Safe for embedding in a double-quoted remote shell fragment. */
 function shellEscapeDoubleQuoted(s: string): string {
   return s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\$/g, '\\$').replace(/`/g, '\\`');
 }
 
 /**
+ * The folder on the run that holds an `authorized_keys` file per user, `<dir>/<user>/authorized_keys`,
+ * out of the home folders. The run's sshd reads it besides `~/.ssh/authorized_keys`, so a key works
+ * even where the home folder is on an NFS share that squashes root or fails sshd's StrictModes.
+ */
+export const LOCAL_AUTHORIZED_KEYS_DIR = '/var/run/cp_auth_keys';
+
+/**
+ * The remote script that generates the key pair at `remotePrivate` / `remotePublic` and authorizes the
+ * public key for each of `users`: in `localKeysDir`, if the run has a store for that user, and in the
+ * user's `~/.ssh/authorized_keys`. Only the key generation may fail the script: either place may not be
+ * writable, e.g. a home folder on NFS with root squash, and the other place still lets the user in.
+ */
+export function authorizeKeyScript(
+  remotePrivate: string,
+  remotePublic: string,
+  users: string[],
+  localKeysDir: string = LOCAL_AUTHORIZED_KEYS_DIR
+): string {
+  const qRemotePrivate = `"${shellEscapeDoubleQuoted(remotePrivate)}"`;
+  const qRemotePublic = `"${shellEscapeDoubleQuoted(remotePublic)}"`;
+  const qLocalKeysDir = `"${shellEscapeDoubleQuoted(localKeysDir)}"`;
+  return `
+set -e
+mkdir -p "$(dirname ${qRemotePrivate})"
+ssh-keygen -t rsa -f ${qRemotePrivate} -N "" -q
+for authorized_user in ${users.map((u) => `"${shellEscapeDoubleQuoted(u)}"`).join(' ')}; do
+  (
+    set -e
+    _cp_local_keys=${qLocalKeysDir}"/$authorized_user/authorized_keys"
+    touch "$_cp_local_keys"
+    chmod 600 "$_cp_local_keys"
+    cat ${qRemotePublic} >> "$_cp_local_keys"
+  ) || true
+  user_home_path="$(getent passwd "$authorized_user" | cut -d: -f6)"
+  user_openssh_path="$user_home_path/.ssh"
+  user_authorized_keys_path="$user_openssh_path/authorized_keys"
+  (
+    set -e
+    mkdir -p "$user_openssh_path"
+    touch "$user_authorized_keys_path"
+    if [ "$(id -u)" -eq 0 ]; then
+      chown -R "$authorized_user:$authorized_user" "$user_openssh_path"
+    fi
+    chmod 700 "$user_openssh_path"
+    chmod 600 "$user_authorized_keys_path"
+    cat ${qRemotePublic} >> "$user_authorized_keys_path"
+  ) || true
+done
+`.trim();
+}
+
+/**
  * Provisions a throwaway RSA key on the run, adds to authorized_keys for sshUsers, downloads private key.
  * Mirrors pipe-cli generate_remote_openssh_and_putty_keys + copy keys (OpenSSH path only, no putty).
  * When `machineSettings` is given, also merges them into the editor server's machine settings
- * in the SSH user's home; a failure there is logged and does not fail the key provisioning.
+ * in the SSH user's home. Also reads the run's `$OWNER`, `$OWNER_HOME` and `$CP_VSCODE_WORKSPACE_DIR`,
+ * to pick the folder to open.
+ * A failure in either of these two is logged and does not fail the key provisioning.
  */
 export async function provisionPasswordlessKey(
   connect: ConnectConfig,
@@ -111,39 +207,10 @@ export async function provisionPasswordlessKey(
   const remoteKeysPath = `${remoteHome}/.pipe/.keys`;
   const remotePrivate = `${remoteKeysPath}/${keyName}`;
   const remotePublic = `${remotePrivate}.pub`;
-  const qRemotePrivate = `"${shellEscapeDoubleQuoted(remotePrivate)}"`;
-  const qRemotePublic = `"${shellEscapeDoubleQuoted(remotePublic)}"`;
-
-  const script = `
-set -e
-mkdir -p "$(dirname ${qRemotePrivate})"
-ssh-keygen -t rsa -f ${qRemotePrivate} -N "" -q
-for authorized_user in ${users.map((u) => `"${shellEscapeDoubleQuoted(u)}"`).join(' ')}; do
-  (
-    set -e
-    _cp_local_keys="/var/run/cp_auth_keys/$authorized_user/authorized_keys"
-    touch "$_cp_local_keys"
-    chmod 600 "$_cp_local_keys"
-    cat ${qRemotePublic} >> "$_cp_local_keys"
-  ) || true
-  user_home_path="$(getent passwd "$authorized_user" | cut -d: -f6)"
-  user_openssh_path="$user_home_path/.ssh"
-  user_authorized_keys_path="$user_openssh_path/authorized_keys"
-  (
-    set -e
-    mkdir -p "$user_openssh_path"
-    touch "$user_authorized_keys_path"
-    if [ "$(id -u)" -eq 0 ]; then
-      chown -R "$authorized_user:$authorized_user" "$user_openssh_path"
-    fi
-    chmod 700 "$user_openssh_path"
-    chmod 600 "$user_authorized_keys_path"
-    cat ${qRemotePublic} >> "$user_authorized_keys_path"
-  ) || true
-done
-`.trim();
+  const script = authorizeKeyScript(remotePrivate, remotePublic, users);
 
   let hostRsaPubKeyBody = '';
+  let runEnv: RemoteRunEnv | undefined;
   try {
     const { code, stdout, stderr } = await execCommand(client, script);
     if (code !== 0) {
@@ -169,6 +236,8 @@ done
         );
       }
     }
+
+    runEnv = await readRunEnv(client, runId);
   } finally {
     client.end();
   }
@@ -178,5 +247,6 @@ done
     publicKeyPath: localPublic,
     sshConfigUser,
     hostRsaPubKeyBody,
+    runEnv,
   };
 }

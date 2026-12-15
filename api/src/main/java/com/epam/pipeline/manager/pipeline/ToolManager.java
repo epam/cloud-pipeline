@@ -30,6 +30,7 @@ import com.epam.pipeline.entity.docker.ToolDescription;
 import com.epam.pipeline.entity.docker.ToolImageDockerfile;
 import com.epam.pipeline.entity.docker.ToolVersion;
 import com.epam.pipeline.entity.docker.ToolVersionAttributes;
+import com.epam.pipeline.entity.docker.ToolVersionDeletionMode;
 import com.epam.pipeline.entity.execution.OSSpecificLaunchCommandTemplate;
 import com.epam.pipeline.entity.pipeline.DockerRegistry;
 import com.epam.pipeline.entity.pipeline.Tool;
@@ -76,6 +77,7 @@ import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
@@ -90,6 +92,9 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static com.epam.pipeline.manager.docker.DockerParsingUtils.processCommands;
+import static com.epam.pipeline.manager.pipeline.ToolUtils.PATH_DELIMITER;
+import static com.epam.pipeline.manager.pipeline.ToolUtils.REPOSITORY_AND_IMAGE;
+import static com.epam.pipeline.manager.pipeline.ToolUtils.TAG_DELIMITER;
 import static com.epam.pipeline.manager.pipeline.ToolUtils.getImageWithoutTag;
 
 @Slf4j
@@ -99,9 +104,9 @@ public class ToolManager implements SecuredEntityManager {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ToolManager.class);
 
-    private static final Pattern REPOSITORY_AND_IMAGE = Pattern.compile("^(.*)\\/(.*\\/.*)$");
-    private static final String TAG_DELIMITER = ":";
-    private static final String TOOL_DELIMETER = "/";
+    // a digest as the OCI image specification defines it, e.g. sha256:6c3c62...
+    private static final Pattern DIGEST_PATTERN =
+            Pattern.compile("^[a-z0-9]+(?:[+._-][a-z0-9]+)*:[a-zA-Z0-9=_-]+$");
     private static final String LATEST_TAG = "latest";
     private static final int KB_SIZE = 1000;
     private static final long SECONDS_IN_HOUR = 3600;
@@ -226,6 +231,40 @@ public class ToolManager implements SecuredEntityManager {
 
         toolDao.updateTool(loadedTool);
         return loadedTool;
+    }
+
+    /**
+     * Sets a tool's default version: it is used in place of the "latest" one, f.i. it is launched,
+     * if a tool's image is specified without a tag
+     * @param id tool's id
+     * @param version an existing tool's version
+     * @return the updated tool
+     */
+    @Transactional(propagation = Propagation.REQUIRED)
+    public Tool updateToolDefaultVersion(final Long id, final String version) {
+        final Tool tool = loadExisting(id);
+        validateToolCanBeModified(tool);
+        Assert.isTrue(StringUtils.hasText(version), messageHelper.getMessage(
+                MessageConstants.ERROR_PARAMETER_REQUIRED, "version", Tool.class.getSimpleName()));
+        Assert.isTrue(loadTags(tool).contains(version), messageHelper.getMessage(
+                MessageConstants.ERROR_TOOL_DEFAULT_VERSION_NOT_FOUND, version, tool.getImage()));
+        toolDao.updateDefaultVersion(tool.getId(), version);
+        tool.setDefaultVersion(version);
+        return tool;
+    }
+
+    /**
+     * Removes a tool's default version, so that the "latest" one is used again
+     * @param id tool's id
+     * @return the updated tool
+     */
+    @Transactional(propagation = Propagation.REQUIRED)
+    public Tool deleteToolDefaultVersion(final Long id) {
+        final Tool tool = loadExisting(id);
+        validateToolCanBeModified(tool);
+        toolDao.updateDefaultVersion(tool.getId(), null);
+        tool.setDefaultVersion(null);
+        return tool;
     }
 
 
@@ -369,10 +408,10 @@ public class ToolManager implements SecuredEntityManager {
 
     private String getFullImageNameWithSameTag(final Tool tool, final String image) {
         return tool.getRegistry()
-                + TOOL_DELIMETER
+                + PATH_DELIMITER
                 + getImageWithoutTag(tool.getImage())
                 + TAG_DELIMITER
-                + getTagFromImageName(image);
+                + getTagFromImageName(image, resolveDefaultVersion(tool));
     }
 
     @Override
@@ -490,7 +529,8 @@ public class ToolManager implements SecuredEntityManager {
     }
 
     /**
-     * Deletes Tool's version (a tag) from Docker Registry
+     * Deletes Tool's version (a tag) from Docker Registry by the digest of its manifest,
+     * see {@link #deleteToolVersion(String, String, String, ToolVersionDeletionMode)}.
      *
      * @param registry registry identifier
      * @param image Tool's image
@@ -498,18 +538,78 @@ public class ToolManager implements SecuredEntityManager {
      * @return Tool entity, which version was deleted
      */
     @Transactional(propagation = Propagation.REQUIRED)
-    public Tool deleteToolVersion(String registry, final String image, String version) {
-        Tool tool = loadTool(registry, image);
+    public Tool deleteToolVersion(final String registry, final String image, final String version) {
+        return deleteToolVersion(registry, image, version, ToolVersionDeletionMode.DIGEST);
+    }
+
+    /**
+     * Deletes Tool's version (a tag) from Docker Registry.
+     *
+     * In {@link ToolVersionDeletionMode#DIGEST} mode the manifest, the tag points to, is deleted. A registry
+     * removes every other tag, that points to the same manifest, as well, therefore such tags are deleted
+     * from the database together with the selected one.
+     *
+     * In {@link ToolVersionDeletionMode#TAG} mode only the selected tag is removed, while the manifest
+     * and the other tags, that point to it, are kept.
+     *
+     * The default version of the tool is reset, if it is among the deleted tags.
+     *
+     * @param registry registry identifier
+     * @param image Tool's image
+     * @param version tag from registry
+     * @param mode defines what is removed from a registry
+     * @return Tool entity, which version was deleted
+     */
+    @Transactional(propagation = Propagation.REQUIRED)
+    public Tool deleteToolVersion(final String registry, final String image, final String version,
+                                  final ToolVersionDeletionMode mode) {
+        final Tool tool = loadTool(registry, image);
         validateToolNotNull(tool, image);
         validateToolCanBeModified(tool);
-        deleteToolVersionFromRegistry(tool, version);
-        deleteToolVersionScan(tool.getId(), version);
-        toolVersionManager.deleteToolVersion(tool.getId(), version);
+        final boolean tagOnly = mode == ToolVersionDeletionMode.TAG;
+        // the digests are compared before the deletion removes them from the database
+        final boolean sharesDefaultVersionManifest = !tagOnly && isDefaultVersionDeletedWith(tool, version);
+        // a default version, that shares the manifest by the recorded digests, is deleted along with it,
+        // even if a registry fails to report it as a sharing tag
+        final List<String> deletedVersions = tagOnly
+                ? deleteToolTagFromRegistry(tool, version)
+                : deleteToolVersionFromRegistry(tool, version, sharesDefaultVersionManifest
+                        ? tool.getDefaultVersion() : null);
+        deletedVersions.forEach(deletedVersion -> {
+            deleteToolVersionScan(tool.getId(), deletedVersion);
+            toolVersionManager.deleteToolVersion(tool.getId(), deletedVersion);
+        });
+        if (sharesDefaultVersionManifest || deletedVersions.contains(tool.getDefaultVersion())) {
+            toolDao.updateDefaultVersion(tool.getId(), null);
+            tool.setDefaultVersion(null);
+        }
         return tool;
     }
 
     /**
-     * Removes a tool version (a tag) from a docker registry.
+     * A registry deletes a version by its manifest, so the default version is deleted along with any version,
+     * which refers to the same manifest
+     */
+    private boolean isDefaultVersionDeletedWith(final Tool tool, final String version) {
+        final String defaultVersion = tool.getDefaultVersion();
+        if (!StringUtils.hasText(defaultVersion)) {
+            return false;
+        }
+        if (defaultVersion.equals(version)) {
+            return true;
+        }
+        final Optional<String> digest = findVersionDigest(tool, version);
+        return digest.isPresent() && digest.equals(findVersionDigest(tool, defaultVersion));
+    }
+
+    private Optional<String> findVersionDigest(final Tool tool, final String version) {
+        return toolVersionManager.findToolVersion(tool.getId(), version)
+                .map(ToolVersion::getDigest)
+                .filter(StringUtils::hasText);
+    }
+
+    /**
+     * Removes a tool version (a tag) from a docker registry by deleting the manifest it points to.
      *
      * It shall be done before the corresponding version data is removed from the database: if a version cannot
      * be deleted from a registry, the whole operation is rolled back. Otherwise a version, that is still listed
@@ -520,16 +620,57 @@ public class ToolManager implements SecuredEntityManager {
      * The outcome is derived from the registry responses rather than from a repeated tag listing: a listing
      * is the only way to detect a tag, that a registry has not removed along with its manifest, but it may lag
      * behind the deletion, and a lagging listing must not turn a successful deletion into a failure.
+     *
+     * @param knownSharingTag a tag, that is known to share the manifest, even if a registry does not report it
+     * @return the deleted tag followed by the other tags, that a registry removes together with the manifest
      */
-    private void deleteToolVersionFromRegistry(final Tool tool, final String version) {
+    private List<String> deleteToolVersionFromRegistry(final Tool tool, final String version,
+                                                       final String knownSharingTag) {
         final DockerRegistry dockerRegistry = dockerRegistryManager.load(tool.getRegistryId());
         final String image = tool.getImage();
-        dockerRegistryManager.deleteImage(dockerRegistry, image, version);
-        if (!dockerRegistryManager.findImageTags(dockerRegistry, image).contains(version)) {
-            return;
+        final List<String> sharingTags = dockerRegistryManager.findTagsSharingManifest(
+                dockerRegistry, image, version);
+        if (!sharingTags.isEmpty()) {
+            LOGGER.info("Version {} of tool {} shares its manifest with versions {}, they will be deleted as well",
+                    version, image, sharingTags);
         }
+        dockerRegistryManager.deleteImage(dockerRegistry, image, version);
+        final List<String> deletedVersions = new ArrayList<>();
+        deletedVersions.add(version);
+        deletedVersions.addAll(sharingTags);
+        if (StringUtils.hasText(knownSharingTag) && !deletedVersions.contains(knownSharingTag)) {
+            deletedVersions.add(knownSharingTag);
+        }
+        final List<String> listedTags = dockerRegistryManager.findImageTags(dockerRegistry, image);
+        deletedVersions.stream()
+                .filter(listedTags::contains)
+                .forEach(danglingVersion -> removeDanglingTag(dockerRegistry, image, danglingVersion));
+        return deletedVersions;
+    }
+
+    private void removeDanglingTag(final DockerRegistry dockerRegistry, final String image, final String version) {
         LOGGER.warn("Version {} of tool {} is still listed by registry {} after the deletion of its manifest, "
                 + "trying to remove a dangling tag", version, image, dockerRegistry.getPath());
+        removeTag(dockerRegistry, image, version);
+    }
+
+    /**
+     * Removes only a tool version (a tag) from a docker registry, the manifest it points to is kept.
+     *
+     * The tag is repointed to the same empty manifest list as any other removed tag, and that list is deleted,
+     * see {@link DockerRegistryManager#untagImage(DockerRegistry, String, String)}. So two tags of the same image,
+     * removed at the same time, may be removed by one deletion: the other one then fails, and its version is kept
+     * in the database, while the registry no longer lists it.
+     *
+     * @return the removed tag
+     */
+    private List<String> deleteToolTagFromRegistry(final Tool tool, final String version) {
+        final DockerRegistry dockerRegistry = dockerRegistryManager.load(tool.getRegistryId());
+        removeTag(dockerRegistry, tool.getImage(), version);
+        return Collections.singletonList(version);
+    }
+
+    private void removeTag(final DockerRegistry dockerRegistry, final String image, final String version) {
         Assert.isTrue(dockerRegistryManager.untagImage(dockerRegistry, image, version),
                 messageHelper.getMessage(MessageConstants.ERROR_TOOL_VERSION_DELETE_FAILED, version, image));
     }
@@ -568,7 +709,7 @@ public class ToolManager implements SecuredEntityManager {
 
         final List<String> commandsPatternsToFilter = StreamUtils.appended(
                 preferenceManager.getPreference(SystemPreferences.LAUNCH_POD_CMD_TEMPLATE_LINUX)
-                        .stream().map(OSSpecificLaunchCommandTemplate::getCommand),
+                        .stream().map(OSSpecificLaunchCommandTemplate::command),
                 preferenceManager.getPreference(SystemPreferences.LAUNCH_POD_CMD_TEMPLATE_WINDOWS)
         ).map(DockerParsingUtils::getLaunchPodPattern).collect(Collectors.toList());
 
@@ -790,17 +931,71 @@ public class ToolManager implements SecuredEntityManager {
 
     /**
      * Cuts tag value from a image string. f.i. : repo/image:tag, image:tag
-     * @return a docker tag for a tool
+     * @param image the image, with or without a tag
+     * @param defaultVersion the version to be used, if the image is specified without a tag: shall not be
+     *                       empty, see {@link #resolveDefaultVersion(Tool)}
+     * @return a docker tag for a tool: an image without a tag stands for the given default version
      */
-    public String getTagFromImageName(String image) {
+    public String getTagFromImageName(final String image, final String defaultVersion) {
         Matcher matcher = REPOSITORY_AND_IMAGE.matcher(image);
         String imageWithTag;
 
         if (matcher.find()) {
             imageWithTag = matcher.group(2);
-            return getImageTag(imageWithTag);
         } else {
-            return getImageTag(image);
+            imageWithTag = image;
+        }
+        return findImageTag(imageWithTag).orElse(defaultVersion);
+    }
+
+    /**
+     * @return a tool's version, which is used, if a tool's image is specified without a tag: the tool's
+     * default version, or the "latest" one, if a default version is not set
+     */
+    public String resolveDefaultVersion(final Tool tool) {
+        return StringUtils.hasText(tool.getDefaultVersion()) ? tool.getDefaultVersion() : LATEST_TAG;
+    }
+
+    /**
+     * Resolves the digest, which a docker image tag points to.
+     * <p>
+     * The digest is resolved in the registry the given image names, so it always belongs to that repository.
+     * A digest, which cannot be resolved, is not an error: an empty value is returned, and it is up to a caller
+     * to fall back to the image tag.
+     *
+     * @param dockerImage    a docker image, in the registry/group/tool:tag form
+     * @param defaultVersion default version tag of the corresponding tool
+     * @return the digest, or an empty value if it cannot be resolved
+     */
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    public Optional<String> resolveImageDigest(final String dockerImage, final String defaultVersion) {
+        try {
+            final Matcher matcher = REPOSITORY_AND_IMAGE.matcher(dockerImage);
+            if (!matcher.find()) {
+                LOGGER.warn("Digest of docker image {} is not resolved: it names no registry.", dockerImage);
+                return Optional.empty();
+            }
+            final DockerRegistry registry = dockerRegistryManager.loadByNameOrId(matcher.group(1));
+            if (registry == null) {
+                LOGGER.warn("Digest of docker image {} is not resolved: its registry is not found.", dockerImage);
+                return Optional.empty();
+            }
+            final String imageWithTag = matcher.group(2);
+            final String image = getImageWithoutTag(imageWithTag);
+            final String tag = getTagFromImageName(imageWithTag, defaultVersion);
+            final Optional<String> digest = dockerRegistryManager.getDockerClient(registry, image)
+                    .getManifest(registry, image, tag)
+                    .map(ManifestV2::getDigest)
+                    .filter(value -> DIGEST_PATTERN.matcher(value).matches());
+            if (!digest.isPresent()) {
+                LOGGER.warn("Digest of docker image {} is not resolved: the registry reports no valid digest.",
+                        dockerImage);
+            }
+            return digest;
+        } catch (RuntimeException e) {
+            LOGGER.warn("Digest of docker image {} cannot be resolved. {}", dockerImage, e.getMessage());
+            LOGGER.debug(e.getMessage(), e);
+            return Optional.empty();
         }
     }
 
@@ -919,7 +1114,7 @@ public class ToolManager implements SecuredEntityManager {
     private long getCurrentImageSize(final Tool tool) {
         DockerRegistry dockerRegistry = dockerRegistryManager.load(tool.getRegistryId());
         String imageWithoutTag = getImageWithoutTag(tool.getImage());
-        String tag = getTagFromImageName(tool.getImage());
+        String tag = getTagFromImageName(tool.getImage(), resolveDefaultVersion(tool));
         DockerClient dockerClient = dockerRegistryManager.getDockerClient(dockerRegistry,
                 imageWithoutTag);
         try {
@@ -943,18 +1138,18 @@ public class ToolManager implements SecuredEntityManager {
      */
     @Transactional(propagation = Propagation.REQUIRED)
     public Tool symlink(final ToolSymlinkRequest request) {
-        Assert.notNull(request.getToolId(), messageHelper.getMessage(
+        Assert.notNull(request.toolId(), messageHelper.getMessage(
                 MessageConstants.ERROR_TOOL_SYMLINK_SOURCE_TOOL_ID_MISSING));
-        Assert.notNull(request.getGroupId(), messageHelper.getMessage(
+        Assert.notNull(request.groupId(), messageHelper.getMessage(
                 MessageConstants.ERROR_TOOL_SYMLINK_TARGET_GROUP_ID_MISSING));
 
-        final Tool sourceTool = load(request.getToolId());
-        final ToolGroup targetGroup = toolGroupManager.load(request.getGroupId());
+        final Tool sourceTool = load(request.toolId());
+        final ToolGroup targetGroup = toolGroupManager.load(request.groupId());
 
         Assert.notNull(sourceTool, messageHelper.getMessage(MessageConstants.ERROR_TOOL_SYMLINK_SOURCE_TOOL_NOT_FOUND,
-                request.getToolId()));
+                request.toolId()));
         Assert.notNull(targetGroup, messageHelper.getMessage(MessageConstants.ERROR_TOOL_SYMLINK_TARGET_GROUP_NOT_FOUND,
-                request.getGroupId()));
+                request.groupId()));
         Assert.isTrue(!sourceTool.isSymlink(), messageHelper.getMessage(
                 MessageConstants.ERROR_TOOL_SYMLINK_TARGET_SYMLINK));
 
@@ -985,7 +1180,7 @@ public class ToolManager implements SecuredEntityManager {
     }
 
     private String getSymlinkTargetImage(final Tool sourceTool, final ToolGroup targetGroup) {
-        return targetGroup.getName() + TOOL_DELIMETER +
+        return targetGroup.getName() + PATH_DELIMITER +
                 toolGroupManager.getGroupAndTool(sourceTool.getImage()).getRight();
     }
 
@@ -1023,12 +1218,12 @@ public class ToolManager implements SecuredEntityManager {
         return tool;
     }
 
-    private String getImageTag(String imageWithTag) {
+    private Optional<String> findImageTag(String imageWithTag) {
         String[] nameAndTag = imageWithTag.split(TAG_DELIMITER);
         if (nameAndTag.length == 2) {
-            return nameAndTag[1];
+            return Optional.of(nameAndTag[1]);
         } else {
-            return LATEST_TAG;
+            return Optional.empty();
         }
     }
 
@@ -1099,7 +1294,8 @@ public class ToolManager implements SecuredEntityManager {
     }
 
     public Optional<ToolVersion> findToolVersion(final Tool tool) {
-        return toolVersionManager.findToolVersion(tool.getId(), getTagFromImageName(tool.getImage()));
+        return toolVersionManager.findToolVersion(tool.getId(),
+                getTagFromImageName(tool.getImage(), resolveDefaultVersion(tool)));
     }
 
     private Optional<ToolVersionScanResult> prepareToolVersionScanForUpdate(final Tool tool, final Long toolId,

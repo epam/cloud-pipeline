@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2025 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -34,6 +34,8 @@ import com.epam.pipeline.entity.cluster.InstanceDisk;
 import com.epam.pipeline.entity.cluster.InstanceOffer;
 import com.epam.pipeline.entity.cluster.InstancePrice;
 import com.epam.pipeline.entity.cluster.PriceType;
+import com.epam.pipeline.entity.cluster.pool.NodePool;
+import com.epam.pipeline.entity.cluster.pool.NodePoolLaunchConfig;
 import com.epam.pipeline.entity.configuration.ConfigurationEntry;
 import com.epam.pipeline.entity.configuration.ExecutionEnvironment;
 import com.epam.pipeline.entity.configuration.PipeConfValueVO;
@@ -84,6 +86,7 @@ import com.epam.pipeline.manager.cluster.KubernetesConstants;
 import com.epam.pipeline.manager.cluster.NodesManager;
 import com.epam.pipeline.manager.cluster.performancemonitoring.monitor.RunMonitor;
 import com.epam.pipeline.manager.cluster.pool.NodePoolManager;
+import com.epam.pipeline.manager.cluster.pool.NodePoolUtils;
 import com.epam.pipeline.manager.datastorage.DataStorageManager;
 import com.epam.pipeline.manager.docker.DockerRegistryManager;
 import com.epam.pipeline.manager.docker.scan.ToolSecurityPolicyCheck;
@@ -472,6 +475,7 @@ public class PipelineRunManager {
                     messageHelper.getMessage(MessageConstants.ERROR_INSTANCE_DISK_IS_INVALID, instanceDisk));
         }
 
+        final Optional<NodePool> targetNodePool = checkCapacityPoolCompatibility(configuration);
         calculateDynamicParameterValues(configuration);
         adjustInstanceDisk(configuration);
         final Optional<InstanceOffer> instance = instanceOfferManager.findOffer(instanceType, region.getId());
@@ -489,6 +493,7 @@ public class PipelineRunManager {
         final PipelineRun run = createPipelineRun(pipelineVersion.orElse(null), configuration, pipeline,
                 tool, toolVersion.orElse(null),
                 region, parentRun.orElse(null), entityIds, configurationId, sensitive);
+        run.setActualDockerImageDigest(findDigestToPin(run.getActualDockerImage(), tool));
 
         // If there is no podAssignPolicy, then run is scheduled to a dedicated node
         if (configuration.getPodAssignPolicy() == null || !configuration.getPodAssignPolicy().isValid()) {
@@ -504,12 +509,7 @@ public class PipelineRunManager {
                     }
                 });
 
-        if (!configuration.getPodAssignPolicy().isMatch(KubernetesConstants.RUN_ID_LABEL)) {
-            log.debug(String.format(
-                    "Pod assign policy for run #%d doesn't match RUN_ID_LABEL policy. " +
-                            "Pause functionality will be disabled.",
-                    run.getId())
-            );
+        if (isPauseDisabled(run, configuration, targetNodePool)) {
             run.setPauseDisabled(true);
             run.setNonPause(true);
         }
@@ -551,6 +551,134 @@ public class PipelineRunManager {
             }
             Assert.isTrue(violations.isEmpty(), String.join("; ", violations));
         });
+    }
+
+    /**
+     * Rejects a run that names a pool with {@link PipelineRun#CP_CAP_POOL_ID} right away, for the things that are
+     * known without a live free node: the pool id is not a number, the pool does not exist, or the run asks for
+     * an instance type, a region, a bigger disk or a node image that the pool's nodes do not provide - its own
+     * values, or the defaults of its tool or pipeline.
+     * Every node of a pool is created the same way, from the static config of the pool, so no live node is needed
+     * to check this.
+     *
+     * <p>These are plain field comparisons. The default-filling of {@code AutoscalerService}
+     * ({@code configurationToInstance}) is not reused on purpose: a run that did not ask for a type or a region
+     * has nothing concrete to compare, and it must not be rejected because of a platform default it never
+     * requested.
+     *
+     * <p>Two things are not checked here: a pool that has no free node right now, and a pool whose filter the
+     * run does not match. Both stay the job of the autoscaler ({@code ReassignHandler}), which works
+     * asynchronously and limits the retries. "No free node yet" is often temporary - a reservation pool is
+     * legitimately empty before its window starts - and filter matching lives there, not here.
+     *
+     * <p>Once the pool passes every check above, the launch configuration of the pool is applied to
+     * {@code configuration}. Only a shareable pool has one, see {@code NodePoolLaunchConfigBuilder}. Every
+     * other pool type has no launch configuration, so this step does nothing for them and the caller's own
+     * policy and parameters stay as they are.
+     *
+     * <p>Its two parts are applied with opposite precedence. {@code kubeAssignPolicy} names the node selector
+     * of the pool ({@code pool_id}) and is the authoritative source for it, so it overrides any
+     * {@code podAssignPolicy} the caller sent - the launch form works the same way for a pool it offers.
+     * {@code additionalParameters} are defaults instead: a parameter the request already carries keeps the
+     * value the request gave it, so a caller can still override what the pool suggests. An entry with no value
+     * is skipped, on the same rule {@code PipelineConfigurationManager} applies to an empty-valued parameter
+     * the request sent, so the two paths agree on what an empty entry means.
+     *
+     * <p>This runs ahead of {@code calculateDynamicParameterValues} and {@code checkCapacityRequirements} so
+     * that a parameter the pool supplies is resolved and validated like one the request sent. The one step it
+     * cannot reach is custom-capability expansion: {@code PipelineConfigurationLaunchCapabilitiesProcessor}
+     * runs in {@code PipelineConfigurationManager}, before the configuration arrives here, so a
+     * {@code CP_CAP_CUSTOM_*} flag coming from a pool does not pull in that capability's declared
+     * {@code params}. Its {@code commands} still run - the job container reads {@code launch.capabilities}
+     * itself, in {@code workflows/pipe-common/shell/custom_cap_setup} - and every other {@code CP_CAP_*}
+     * parameter, handled inside the container, is unaffected.
+     */
+    private Optional<NodePool> checkCapacityPoolCompatibility(final PipelineConfiguration configuration) {
+        final Map<String, PipeConfValueVO> parameters = MapUtils.emptyIfNull(configuration.getParameters());
+        final PipeConfValueVO poolIdParam = parameters.get(PipelineRun.CP_CAP_POOL_ID);
+        if (poolIdParam == null || StringUtils.isBlank(poolIdParam.getValue())) {
+            return Optional.empty();
+        }
+        final String poolIdValue = poolIdParam.getValue();
+        final Long poolId = parsePoolId(poolIdValue);
+        Assert.notNull(poolId, messageHelper.getMessage(MessageConstants.ERROR_CAPACITY_POOL_ID_INVALID, poolIdValue));
+        final NodePool pool = nodePoolManager.find(poolId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        messageHelper.getMessage(MessageConstants.ERROR_NODE_POOL_NOT_FOUND, poolId)));
+        final String instanceType = configuration.getInstanceType();
+        Assert.isTrue(StringUtils.isBlank(instanceType) || StringUtils.equals(instanceType, pool.getInstanceType()),
+                messageHelper.getMessage(MessageConstants.ERROR_NODE_POOL_INSTANCE_MISMATCH, pool.getName()));
+        final Long regionId = configuration.getCloudRegionId();
+        Assert.isTrue(regionId == null || pool.getRegionId() == null || regionId.equals(pool.getRegionId()),
+                messageHelper.getMessage(MessageConstants.ERROR_NODE_POOL_REGION_MISMATCH, pool.getName()));
+        // the run takes the pool's node as it is, so it must not need more disk or another image than the node has
+        final String instanceDisk = configuration.getInstanceDisk();
+        Assert.isTrue(StringUtils.isBlank(instanceDisk) || Integer.parseInt(instanceDisk) <= pool.getInstanceDisk(),
+                messageHelper.getMessage(MessageConstants.ERROR_NODE_POOL_DISK_MISMATCH, pool.getName(),
+                        instanceDisk, String.valueOf(pool.getInstanceDisk())));
+        final String instanceImage = configuration.getInstanceImage();
+        Assert.isTrue(StringUtils.isBlank(instanceImage)
+                        || StringUtils.equals(instanceImage, pool.resolveInstanceImage()),
+                messageHelper.getMessage(MessageConstants.ERROR_NODE_POOL_IMAGE_MISMATCH, pool.getName(),
+                        instanceImage));
+        final NodePoolLaunchConfig launchConfig = pool.getLaunchConfig();
+        if (launchConfig == null) {
+            return Optional.of(pool);
+        }
+        Optional.ofNullable(launchConfig.getKubeAssignPolicy()).ifPresent(configuration::setPodAssignPolicy);
+        final Map<String, String> additionalParameters = MapUtils.emptyIfNull(
+                launchConfig.getAdditionalParameters());
+        if (additionalParameters.isEmpty()) {
+            return Optional.of(pool);
+        }
+        final Map<String, PipeConfValueVO> merged = new LinkedHashMap<>(parameters);
+        additionalParameters.entrySet().stream()
+                .filter(entry -> StringUtils.isNotEmpty(entry.getValue()))
+                .forEach(entry -> merged.putIfAbsent(entry.getKey(), new PipeConfValueVO(entry.getValue())));
+        configuration.setParameters(merged);
+        return Optional.of(pool);
+    }
+
+    private Long parsePoolId(final String value) {
+        if (!NumberUtils.isDigits(value)) {
+            return null;
+        }
+        try {
+            return Long.valueOf(value);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Whether the run may never be paused.
+     *
+     * <p>A run that does not own its node may not: its container is placed by a selector other than its own run id,
+     * so the node keeps serving other runs and a pause would stop it under them.
+     *
+     * <p>A run bound to a pool that launches its nodes into a capacity reservation may not either. A pause stops
+     * the instance, which gives the reserved capacity back - the pool launches a replacement node into that
+     * capacity, and the run is then left with none to resume into. The mark is for the run's whole life, whatever
+     * the pool's launch configuration does later, the same way the policy mark above is. The pause a run is
+     * refused at the moment it asks is the narrower test - {@code PipelineRunDockerOperationManager} asks it of
+     * the node the run ended up holding, and of the pool as it is then.
+     *
+     * @param targetNodePool the pool the run is bound to, as {@link #checkCapacityPoolCompatibility} resolved
+     *                       and validated it earlier in this launch
+     */
+    private boolean isPauseDisabled(final PipelineRun run, final PipelineConfiguration configuration,
+                                    final Optional<NodePool> targetNodePool) {
+        if (!configuration.getPodAssignPolicy().isMatch(KubernetesConstants.RUN_ID_LABEL)) {
+            log.debug("Pod assign policy for run #{} doesn't match RUN_ID_LABEL policy. " +
+                    "Pause functionality will be disabled.", run.getId());
+            return true;
+        }
+        if (targetNodePool.map(NodePoolUtils::targetsCapacityReservation).orElse(false)) {
+            log.debug("Run #{} is bound to a node pool that launches into a capacity reservation. " +
+                    "Pause functionality will be disabled.", run.getId());
+            return true;
+        }
+        return false;
     }
 
     private static void calculateDynamicParameterValues(final PipelineConfiguration configuration) {
@@ -784,6 +912,17 @@ public class PipelineRunManager {
     }
 
     @Transactional(propagation = Propagation.REQUIRED)
+    public PipelineRun updateRunInstanceAndPrices(Long id, RunInstance instance) {
+        PipelineRun pipelineRun = pipelineRunDao.loadPipelineRun(id);
+        if (!instance.isEmpty()) {
+            pipelineRun.setInstance(instance);
+            setRunPrice(instance, pipelineRun);
+            pipelineRunDao.updateRunInstanceAndPrices(pipelineRun);
+        }
+        return pipelineRun;
+    }
+
+    @Transactional(propagation = Propagation.REQUIRED)
     public void applyRunInstanceConfig(final Long runId, final RunInstanceConfigVO vo) {
         Assert.notNull(vo, "RunInstanceConfigVO must not be null");
         final PipelineRun pipelineRun = loadPipelineRun(runId);
@@ -804,7 +943,7 @@ public class PipelineRunManager {
                 pipelineRun.getPipelineId() != null,
                 true
         );
-        updateRunInstance(pipelineRun.getId(), instance);
+        updateRunInstanceAndPrices(pipelineRun.getId(), instance);
     }
 
     private void validateCPURunIsNotUpgradedToGPU(final RunInstance instance, final RunInstanceConfigVO vo) {
@@ -1289,10 +1428,10 @@ public class PipelineRunManager {
         Assert.notNull(run,
                 messageHelper.getMessage(MessageConstants.ERROR_PIPELINE_NOT_FOUND, runId));
         if (overwrite) {
-            run.setTags(newTags.getTags());
+            run.setTags(newTags.tags());
         } else {
             final Map<String, String> currentTags = new HashMap<>(MapUtils.emptyIfNull(run.getTags()));
-            currentTags.putAll(MapUtils.emptyIfNull(newTags.getTags()));
+            currentTags.putAll(MapUtils.emptyIfNull(newTags.tags()));
             run.setTags(currentTags);
         }
         pipelineRunDao.updateRunTags(run);
@@ -1367,6 +1506,7 @@ public class PipelineRunManager {
         final PipelineConfiguration configuration = configurationManager.getConfigurationFromRun(run);
         final PipelineRun restartedRun = createRestartRun(run);
         final Tool tool = getToolForRun(configuration);
+        restartedRun.setActualDockerImageDigest(findDigestToInherit(run));
         final List<String> endpoints = configuration.isEraseRunEndpoints() ?
                 Collections.emptyList() : tool.getEndpoints();
         configuration.setSecretName(tool.getSecretName());
@@ -1428,10 +1568,10 @@ public class PipelineRunManager {
         Assert.state(pipelineRun.getStatus() == TaskStatus.RUNNING || pipelineRun.getStatus().isPause(),
                 messageHelper.getMessage(MessageConstants.ERROR_RUN_DISK_ATTACHING_WRONG_STATUS, runId,
                         pipelineRun.getStatus()));
-        Assert.notNull(request.getSize(),
+        Assert.notNull(request.size(),
                 messageHelper.getMessage(MessageConstants.ERROR_RUN_DISK_SIZE_NOT_FOUND));
-        Assert.isTrue(request.getSize() > 0,
-                messageHelper.getMessage(MessageConstants.ERROR_INSTANCE_DISK_IS_INVALID, request.getSize()));
+        Assert.isTrue(request.size() > 0,
+                messageHelper.getMessage(MessageConstants.ERROR_INSTANCE_DISK_IS_INVALID, request.size()));
         final Map<String, String> resourceTags = metadataManager.prepareCloudResourceTags(pipelineRun);
         nodesManager.attachDisk(pipelineRun, request, resourceTags);
         return pipelineRun;
@@ -1471,20 +1611,6 @@ public class PipelineRunManager {
     @Transactional(propagation = Propagation.SUPPORTS)
     public List<PipelineRun> loadRunsByStatuses(final List<TaskStatus> statuses) {
         return pipelineRunDao.loadRunsByStatuses(statuses);
-    }
-
-    /**
-     * Adjusts run price per hour including provided node disks.
-     *
-     * @param runId of {@link PipelineRun} to update price for.
-     * @param disks of {@link PipelineRun} instance.
-     * @return Updated pipeline run.
-     */
-    @Transactional(propagation = Propagation.REQUIRED)
-    public PipelineRun updateRunPrice(final Long runId, final RunInstance instance) {
-        final PipelineRun run = loadPipelineRun(runId, false);
-        setRunPrice(instance, run);
-        return updateRunInfo(run);
     }
 
     @Transactional(propagation = Propagation.REQUIRED)
@@ -1645,7 +1771,7 @@ public class PipelineRunManager {
     }
 
     private int getTotalSize(final List<InstanceDisk> disks) {
-        return (int) disks.stream().mapToLong(InstanceDisk::getSize).sum();
+        return (int) disks.stream().mapToLong(InstanceDisk::size).sum();
     }
 
     private void adjustInstanceDisk(final PipelineConfiguration configuration) {
@@ -1691,6 +1817,57 @@ public class PipelineRunManager {
         List<PipelineRun> runs = pipelineRunDao.searchPipelineRuns(filter, projectFilter);
         int totalCount = pipelineRunDao.countFilteredPipelineRuns(filter, projectFilter);
         return new PagedResult<>(runs, totalCount);
+    }
+
+    /**
+     * Resolves the digest to pin a run's pod to, if the pinning is enabled.
+     * <p>
+     * The digest is resolved for the very image the pod is created with, so the pinned image always names
+     * the repository the digest belongs to. A digest, which cannot be resolved, is not a launch error:
+     * such a run is launched with the docker image tag, just as it is launched while the pinning is disabled.
+     *
+     * @param dockerImage the run's docker image, in the registry/group/tool:tag form
+     * @param tool object corresponded to dockerImage
+     * @return the digest, or {@code null} if the pinning is disabled or the digest cannot be resolved
+     */
+    private String findDigestToPin(final String dockerImage, Tool tool) {
+        if (!isImageDigestPinningEnabled()) {
+            return null;
+        }
+        final Optional<String> digest = toolManager.resolveImageDigest(
+                dockerImage,  toolManager.resolveDefaultVersion(tool)
+        );
+        if (!digest.isPresent()) {
+            log.warn("Docker image {} will be pulled by the tag: its digest is not resolved.", dockerImage);
+        }
+        return digest.orElse(null);
+    }
+
+    /**
+     * Resolves the digest to pin a restarted run's pod to, if the pinning is enabled.
+     *
+     * A restarted run continues the run it restarts, so it keeps the very digest that run was pinned to,
+     * rather than the digest its image tag points to now. A restarted run, whose parent run carries no digest,
+     * is launched with the docker image tag.
+     *
+     * @param parentRun the run being restarted
+     * @return the digest, or {@code null} if the pinning is disabled or the parent run carries no digest
+     */
+    private String findDigestToInherit(final PipelineRun parentRun) {
+        if (!isImageDigestPinningEnabled()) {
+            return null;
+        }
+        final String digest = parentRun.getActualDockerImageDigest();
+        if (StringUtils.isBlank(digest)) {
+            log.debug("Docker image {} will be pulled by the tag: run {}, which is being restarted, "
+                    + "is not pinned to a digest.", parentRun.getActualDockerImage(), parentRun.getId());
+            return null;
+        }
+        return digest;
+    }
+
+    private boolean isImageDigestPinningEnabled() {
+        return Boolean.TRUE.equals(preferenceManager.getPreference(SystemPreferences.LAUNCH_DOCKER_IMAGE_PIN_DIGEST));
     }
 
     private void setParentInstance(PipelineRun run, Long parentNodeId) {
@@ -2326,7 +2503,7 @@ public class PipelineRunManager {
         final Tool tool = toolManager.loadByNameOrId(dockerImage);
         // tool version setting has single default configuration
         final ConfigurationEntry toolConfiguration = configurationManager
-                .getConfigurationForToolVersion(tool.getId(), dockerImage, null);
+                .getConfigurationForToolVersion(tool, dockerImage, null);
         if (Objects.isNull(toolConfiguration)) {
             return;
         }

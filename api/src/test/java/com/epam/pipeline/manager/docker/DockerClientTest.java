@@ -20,8 +20,8 @@ import com.epam.pipeline.entity.docker.ManifestV2;
 import com.epam.pipeline.entity.pipeline.DockerRegistry;
 import com.epam.pipeline.exception.docker.DockerConnectionException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.junit.Before;
-import org.junit.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -36,9 +36,9 @@ import java.util.Collections;
 import java.util.Optional;
 
 import static com.epam.pipeline.util.CustomAssertions.assertThrows;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
@@ -91,13 +91,18 @@ public class DockerClientTest {
     private static final String ARM_ARCHITECTURE = "arm64";
     private static final String UNKNOWN_PLATFORM = "unknown";
     private static final String TAGS_BODY = "{\"name\":\"library/image\",\"tags\":[\"1.0\"]}";
+    private static final String LATEST_TAG = "latest";
+    private static final String OTHER_TAG = "2.0";
+    private static final String DANGLING_TAG = "dangling";
+    private static final String SHARED_TAGS_BODY =
+            "{\"name\":\"library/image\",\"tags\":[\"1.0\",\"latest\",\"2.0\",\"dangling\"]}";
     private static final String CONNECTION_ERROR = "Connection refused";
     private static final String DOCKER_CONTENT_DIGEST = "Docker-Content-Digest";
 
     private DockerClient dockerClient;
     private MockRestServiceServer server;
 
-    @Before
+    @BeforeEach
     public void setUp() {
         dockerClient = new DockerClient(registry(), new ObjectMapper(), TOKEN);
         final RestTemplate restTemplate = (RestTemplate) ReflectionTestUtils.getField(dockerClient, "restTemplate");
@@ -418,6 +423,62 @@ public class DockerClientTest {
                 .andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));
 
         assertThrows(DockerConnectionException.class, () -> dockerClient.untagImage(registry(), IMAGE, TAG));
+        server.verify();
+    }
+
+    @Test
+    public void shouldFindOtherTagsPointingToTheSameManifest() {
+        server.expect(requestTo(MANIFEST_URL))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(manifestResponse(MANIFEST_MEDIA_TYPE, DIGEST, MANIFEST_BODY));
+        server.expect(requestTo(TAGS_URL))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(SHARED_TAGS_BODY, MediaType.APPLICATION_JSON));
+        server.expect(requestTo(digestUrl(LATEST_TAG)))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(manifestResponse(MANIFEST_MEDIA_TYPE, DIGEST, MANIFEST_BODY));
+        server.expect(requestTo(digestUrl(OTHER_TAG)))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(manifestResponse(MANIFEST_MEDIA_TYPE, AMD_DIGEST, MANIFEST_BODY));
+        server.expect(requestTo(digestUrl(DANGLING_TAG)))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+
+        assertEquals(Collections.singletonList(LATEST_TAG),
+                dockerClient.findTagsSharingManifest(registry(), IMAGE, TAG));
+        server.verify();
+    }
+
+    @Test
+    public void shouldNotFailToFindTagsSharingManifestIfOtherTagCannotBeRead() {
+        server.expect(requestTo(MANIFEST_URL))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(manifestResponse(MANIFEST_MEDIA_TYPE, DIGEST, MANIFEST_BODY));
+        server.expect(requestTo(TAGS_URL))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(SHARED_TAGS_BODY, MediaType.APPLICATION_JSON));
+        server.expect(requestTo(digestUrl(LATEST_TAG)))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));
+        server.expect(requestTo(digestUrl(OTHER_TAG)))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(manifestResponse(MANIFEST_MEDIA_TYPE, DIGEST, MANIFEST_BODY));
+        server.expect(requestTo(digestUrl(DANGLING_TAG)))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(manifestResponse(MANIFEST_MEDIA_TYPE, AMD_DIGEST, MANIFEST_BODY));
+
+        assertEquals(Collections.singletonList(OTHER_TAG),
+                dockerClient.findTagsSharingManifest(registry(), IMAGE, TAG));
+        server.verify();
+    }
+
+    @Test
+    public void shouldFindNoTagsSharingManifestIfManifestCannotBeResolved() {
+        server.expect(requestTo(MANIFEST_URL))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+
+        assertTrue(dockerClient.findTagsSharingManifest(registry(), IMAGE, TAG).isEmpty());
         server.verify();
     }
 

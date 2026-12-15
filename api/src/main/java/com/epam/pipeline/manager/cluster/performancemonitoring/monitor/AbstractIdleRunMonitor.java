@@ -81,22 +81,22 @@ public abstract class AbstractIdleRunMonitor extends AbstractRunMonitor {
     protected IdleMonitoringConfig getIdleConfig(final IdleMonitoringType monitoringType) {
         return ListUtils.emptyIfNull(preferenceManager.getPreference(SYSTEM_IDLE_MONITORING_CONFIG))
                 .stream()
-                .filter(config -> config.getType() == monitoringType)
+                .filter(config -> config.type() == monitoringType)
                 .findFirst()
                 .orElse(null);
     }
 
     protected boolean isIdleConfigReadyForProcessing(final IdleMonitoringConfig config,
                                                       final IdleMonitoringType type) {
-        if (config == null || !config.isEnabled()) {
+        if (config == null || !config.enabled()) {
             log.debug("{} idle monitoring config is not configured or disabled, skipping idle check.", type.name());
             return false;
         }
-        if (Objects.isNull(config.getActionTimeoutMinutes())) {
+        if (Objects.isNull(config.actionTimeoutMinutes())) {
             log.warn("{} idle monitoring config misses action timeout, skipping idle check.", type.name());
             return false;
         }
-        if (type != IdleMonitoringType.ABSOLUTE && Objects.isNull(config.getGracePeriodMinutes())) {
+        if (type != IdleMonitoringType.ABSOLUTE && Objects.isNull(config.gracePeriodMinutes())) {
             log.warn("{} idle monitoring config misses grace period, skipping idle check.", type.name());
             return false;
         }
@@ -220,7 +220,10 @@ public abstract class AbstractIdleRunMonitor extends AbstractRunMonitor {
     }
 
     private void performPause(final PipelineRun run, final double usageRate) {
-        if (run.isNonPause() || run.isClusterRun()) {
+        // A run holding a node of a capacity reservation pool is asked about rather than attempted: pausing it is
+        // refused, and the refusal would otherwise end this cycle for every run left in it.
+        if (run.isNonPause() || run.isClusterRun()
+                || pipelineRunDockerOperationManager.isOnReservedCapacityNode(run)) {
             log.debug(messageHelper.getMessage(MessageConstants.DEBUG_RUN_IDLE_SKIP_CHECK, run.getPodId()));
             return;
         }

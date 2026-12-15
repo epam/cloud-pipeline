@@ -22,7 +22,7 @@ import AdaptedLink from '../special/AdaptedLink';
 import styles from './Cluster.css';
 import roleModel from '../../utils/roleModel';
 import 'highlight.js/styles/github.css';
-import {isAdmin, isClusterReader} from './utilities/access-permissinos';
+import {isAdmin, isClusterReader, canReadNodePools} from './utilities/access-permissions';
 
 const Tabs = [
   {
@@ -47,12 +47,14 @@ const Tabs = [
     key: 'hot',
     path: '/cluster/hot',
     title: 'Hot Node Pools',
-    available: isClusterReader
+    available: canReadNodePools
   },
   {
     key: 'usage',
     path: '/cluster/usage',
     title: 'Pools Usage',
+    // `POST /report/pools` behind it is ADMIN_OR_CLUSTER_READER, with no per-pool grant
+    // to fall back on, so this tab cannot open as widely as the one above.
     available: isClusterReader
   }
 ];

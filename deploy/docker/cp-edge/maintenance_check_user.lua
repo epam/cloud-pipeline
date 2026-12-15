@@ -49,7 +49,6 @@ if token == nil and ngx.var.http_authorization ~= nil then
     local index = string.find(authorization_token_lower, "bearer ", 1, true)
     if index ~= nil and index > 0 then
         token = string.sub(ngx.var.http_authorization, index + 7)
-        ngx.log(ngx.WARN, "maintenance authorization header " .. token)
     end
 end
 

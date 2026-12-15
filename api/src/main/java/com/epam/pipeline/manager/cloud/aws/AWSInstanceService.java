@@ -282,14 +282,14 @@ public class AWSInstanceService implements CloudInstanceService<AwsRegion> {
     @Override
     public void attachDisk(final AwsRegion region, final Long runId, final DiskAttachRequest request,
                            final Map<String, String> tags) {
-        ec2Helper.createAndAttachVolume(String.valueOf(runId), request.getSize(), region,
+        ec2Helper.createAndAttachVolume(String.valueOf(runId), request.size(), region,
                 region.getKmsKeyArn(), tags);
     }
 
     @Override
     public void attachDiskToInstance(final AwsRegion region, final String nodeName, final DiskAttachRequest request,
                                      final Map<String, String> tags) {
-        ec2Helper.createAndAttachVolumeToInstance(nodeName, request.getSize(), region,
+        ec2Helper.createAndAttachVolumeToInstance(nodeName, request.size(), region,
                 region.getKmsKeyArn(), tags);
     }
 
@@ -492,7 +492,12 @@ public class AWSInstanceService implements CloudInstanceService<AwsRegion> {
         nodeInstance.setMachineType(MachineType.CLOUD);
         nodeInstance.setName(cloudInstance.getInstanceId());
         nodeInstance.setProvider(CloudProvider.AWS);
-        nodeInstance.setLabels(buildNodeLabels(cloudInstance, region));
+        final Map<String, String> labels = buildNodeLabels(cloudInstance, region);
+        nodeInstance.setLabels(labels);
+        // a pool node also has pool_id as an instance tag, so we can report the pool for a node that
+        // kubernetes has never seen. We only report it: the labels of a cloud node are its instance tags,
+        // so the cloud sets this value, and only admins may read cloud nodes
+        nodeInstance.setPoolId(NodeInstance.resolvePoolId(labels));
         nodeInstance.setAddresses(buildKubeStyleAddresses(cloudInstance));
         nodeInstance.setRegion(region.getRegionCode());
         return nodeInstance;

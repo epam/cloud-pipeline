@@ -1,5 +1,5 @@
 /*
- * Copyright 2025 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2025-2026 EPAM Systems, Inc. (https://www.epam.com/)
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -25,14 +25,14 @@ import com.epam.pipeline.entity.user.PipelineUser;
 import com.epam.pipeline.entity.user.Role;
 import com.epam.pipeline.manager.preference.PreferenceManager;
 import com.epam.pipeline.manager.region.CloudRegionManager;
-import com.epam.pipeline.manager.security.AuthManager;
-import org.junit.Test;
+import com.epam.pipeline.manager.user.UserManager;
+import org.junit.jupiter.api.Test;
 
 import java.util.Collections;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Matchers.any;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 
@@ -50,15 +50,16 @@ public class IAMProfileVerifierTest {
     private static final String ALLOWED_DOCKER_IMAGE = "centos:latest";
     private static final String LINUX = "linux";
     private static final String WINDOWS = "windows";
+    private static final String OWNER = "OWNER";
 
     private final PreferenceManager preferenceManager = mock(PreferenceManager.class);
     private final CloudRegionManager regionManager = mock(CloudRegionManager.class);
-    private final AuthManager authManager = mock(AuthManager.class);
+    private final UserManager userManager = mock(UserManager.class);
 
     private final IAMProfileVerifier iamProfileVerifier = new IAMProfileVerifier(
             preferenceManager,
             regionManager,
-            authManager);
+            userManager);
 
     @Test
     public void shouldRestrict() {
@@ -69,10 +70,18 @@ public class IAMProfileVerifierTest {
 
         final PipelineUser pipelineUser = new PipelineUser();
         pipelineUser.setGroups(Collections.singletonList(RESTRICTED_ROLE));
-        doReturn(pipelineUser).when(authManager).getCurrentUser();
+        doReturn(pipelineUser).when(userManager).loadUserByName(OWNER);
 
         final boolean result = iamProfileVerifier.isImageRestricted(run);
         assertThat(result).isTrue();
+    }
+
+    @Test
+    public void shouldAllowIfRunOwnerIsNotFound() {
+        doReturn(getNetworksConfig()).when(preferenceManager).getObjectPreferenceAs(any(), any());
+        doReturn(getRestrictedRegion()).when(regionManager).loadOrDefault(RESTRICTED_REGION_ID);
+
+        assertThat(iamProfileVerifier.isImageRestricted(getRestrictedRun())).isFalse();
     }
 
     @Test
@@ -83,7 +92,7 @@ public class IAMProfileVerifierTest {
 
         final PipelineUser pipelineUser = new PipelineUser();
         pipelineUser.setGroups(Collections.singletonList(ALLOWED_ROLE));
-        doReturn(pipelineUser).when(authManager).getCurrentUser();
+        doReturn(pipelineUser).when(userManager).loadUserByName(OWNER);
 
         final boolean result = iamProfileVerifier.isImageRestricted(run);
         assertThat(result).isFalse();
@@ -96,7 +105,7 @@ public class IAMProfileVerifierTest {
         final PipelineRun run = getRestrictedRun();
 
         final PipelineUser pipelineUser = new PipelineUser();
-        doReturn(pipelineUser).when(authManager).getCurrentUser();
+        doReturn(pipelineUser).when(userManager).loadUserByName(OWNER);
 
         final boolean result = iamProfileVerifier.isImageRestricted(run);
         assertThat(result).isFalse();
@@ -110,7 +119,7 @@ public class IAMProfileVerifierTest {
 
         final PipelineUser pipelineUser = new PipelineUser();
         pipelineUser.setRoles(Collections.singletonList(new Role(ALLOWED_ROLE)));
-        doReturn(pipelineUser).when(authManager).getCurrentUser();
+        doReturn(pipelineUser).when(userManager).loadUserByName(OWNER);
 
         final boolean result = iamProfileVerifier.isImageRestricted(run);
         assertThat(result).isFalse();
@@ -125,7 +134,7 @@ public class IAMProfileVerifierTest {
 
         final PipelineUser pipelineUser = new PipelineUser();
         pipelineUser.setGroups(Collections.singletonList(RESTRICTED_ROLE));
-        doReturn(pipelineUser).when(authManager).getCurrentUser();
+        doReturn(pipelineUser).when(userManager).loadUserByName(OWNER);
 
         final boolean result = iamProfileVerifier.isImageRestricted(run);
         assertThat(result).isFalse();
@@ -140,7 +149,7 @@ public class IAMProfileVerifierTest {
 
         final PipelineUser pipelineUser = new PipelineUser();
         pipelineUser.setGroups(Collections.singletonList(RESTRICTED_ROLE));
-        doReturn(pipelineUser).when(authManager).getCurrentUser();
+        doReturn(pipelineUser).when(userManager).loadUserByName(OWNER);
 
         final boolean result = iamProfileVerifier.isImageRestricted(run);
         assertThat(result).isFalse();
@@ -155,7 +164,7 @@ public class IAMProfileVerifierTest {
 
         final PipelineUser pipelineUser = new PipelineUser();
         pipelineUser.setGroups(Collections.singletonList(RESTRICTED_ROLE));
-        doReturn(pipelineUser).when(authManager).getCurrentUser();
+        doReturn(pipelineUser).when(userManager).loadUserByName(OWNER);
 
         final boolean result = iamProfileVerifier.isImageRestricted(run);
         assertThat(result).isFalse();
@@ -170,7 +179,7 @@ public class IAMProfileVerifierTest {
 
         final PipelineUser pipelineUser = new PipelineUser();
         pipelineUser.setGroups(Collections.singletonList(RESTRICTED_ROLE));
-        doReturn(pipelineUser).when(authManager).getCurrentUser();
+        doReturn(pipelineUser).when(userManager).loadUserByName(OWNER);
 
         final boolean result = iamProfileVerifier.isImageRestricted(run);
         assertThat(result).isFalse();
@@ -184,7 +193,7 @@ public class IAMProfileVerifierTest {
 
         final PipelineUser pipelineUser = new PipelineUser();
         pipelineUser.setGroups(Collections.singletonList(RESTRICTED_ROLE));
-        doReturn(pipelineUser).when(authManager).getCurrentUser();
+        doReturn(pipelineUser).when(userManager).loadUserByName(OWNER);
 
         final boolean result = iamProfileVerifier.isImageRestricted(run);
         assertThat(result).isFalse();
@@ -201,7 +210,7 @@ public class IAMProfileVerifierTest {
 
         final PipelineUser pipelineUser = new PipelineUser();
         pipelineUser.setGroups(Collections.singletonList(RESTRICTED_ROLE));
-        doReturn(pipelineUser).when(authManager).getCurrentUser();
+        doReturn(pipelineUser).when(userManager).loadUserByName(OWNER);
 
         final boolean result = iamProfileVerifier.isImageRestricted(run);
         assertThat(result).isTrue();
@@ -217,7 +226,7 @@ public class IAMProfileVerifierTest {
 
         final PipelineUser pipelineUser = new PipelineUser();
         pipelineUser.setGroups(Collections.singletonList(RESTRICTED_ROLE));
-        doReturn(pipelineUser).when(authManager).getCurrentUser();
+        doReturn(pipelineUser).when(userManager).loadUserByName(OWNER);
 
         final boolean result = iamProfileVerifier.isImageRestricted(run);
         assertThat(result).isTrue();
@@ -233,7 +242,7 @@ public class IAMProfileVerifierTest {
 
         final PipelineUser pipelineUser = new PipelineUser();
         pipelineUser.setGroups(Collections.singletonList(RESTRICTED_ROLE));
-        doReturn(pipelineUser).when(authManager).getCurrentUser();
+        doReturn(pipelineUser).when(userManager).loadUserByName(OWNER);
 
         final boolean result = iamProfileVerifier.isImageRestricted(run);
         assertThat(result).isTrue();
@@ -247,7 +256,7 @@ public class IAMProfileVerifierTest {
         final PipelineRun run = getRestrictedRun(ALLOWED_DOCKER_IMAGE, LINUX);
 
         final PipelineUser pipelineUser = new PipelineUser();
-        doReturn(pipelineUser).when(authManager).getCurrentUser();
+        doReturn(pipelineUser).when(userManager).loadUserByName(OWNER);
 
         final boolean result = iamProfileVerifier.isImageRestricted(run);
         assertThat(result).isFalse();
@@ -263,7 +272,7 @@ public class IAMProfileVerifierTest {
         final PipelineRun run = getRestrictedRun(RESTRICTED_PLATFORM_DOCKER_IMAGE, WINDOWS);
 
         final PipelineUser pipelineUser = new PipelineUser();
-        doReturn(pipelineUser).when(authManager).getCurrentUser();
+        doReturn(pipelineUser).when(userManager).loadUserByName(OWNER);
 
         final boolean result = iamProfileVerifier.isImageRestricted(run);
         assertThat(result).isTrue();
@@ -314,6 +323,7 @@ public class IAMProfileVerifierTest {
         run.setInstance(instance);
         run.setPlatform(platform);
         run.setDockerImage(image);
+        run.setOwner(OWNER);
 
         return run;
     }

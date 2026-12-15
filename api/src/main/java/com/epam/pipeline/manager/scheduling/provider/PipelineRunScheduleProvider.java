@@ -21,8 +21,10 @@ import com.epam.pipeline.common.MessageHelper;
 import com.epam.pipeline.entity.pipeline.PipelineRun;
 import com.epam.pipeline.entity.pipeline.run.RunScheduledAction;
 import com.epam.pipeline.entity.pipeline.run.ScheduleType;
+import com.epam.pipeline.manager.pipeline.PipelineRunDockerOperationManager;
 import com.epam.pipeline.manager.pipeline.PipelineRunManager;
 import com.epam.pipeline.manager.scheduling.RunScheduleJob;
+import org.quartz.Job;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.Assert;
@@ -35,6 +37,9 @@ public class PipelineRunScheduleProvider implements ScheduleProvider {
 
     @Autowired
     private PipelineRunManager pipelineRunManager;
+
+    @Autowired
+    private PipelineRunDockerOperationManager pipelineRunDockerOperationManager;
 
     @Override
     public ScheduleType getScheduleType() {
@@ -59,10 +64,15 @@ public class PipelineRunScheduleProvider implements ScheduleProvider {
                 MessageConstants.ERROR_PIPELINE_RUN_FINISHED, schedulableId));
         Assert.isTrue(!pipelineRun.isClusterRun() && !pipelineRun.isNonPause(),
                 messageHelper.getMessage(MessageConstants.DEBUG_RUN_IDLE_SKIP_CHECK));
+        // A run holding a node of a capacity reservation pool is refused a pause, so a schedule that pauses it
+        // would do nothing at every fire. Refused here instead, where the user is there to be told.
+        Assert.isTrue(!pipelineRunDockerOperationManager.isOnReservedCapacityNode(pipelineRun),
+                messageHelper.getMessage(MessageConstants.ERROR_RUN_CANNOT_BE_PAUSED_RESERVED_NODE,
+                        schedulableId));
     }
 
     @Override
-    public Class<?> getScheduleJobClass() {
+    public Class<? extends Job> getScheduleJobClass() {
         return RunScheduleJob.class;
     }
 

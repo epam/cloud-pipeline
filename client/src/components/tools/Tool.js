@@ -65,6 +65,16 @@ import roleModel from '../../utils/roleModel';
 import localization from '../../utils/localization';
 import displayDate from '../../utils/displayDate';
 import displaySize from '../../utils/displaySize';
+import {
+  getToolDefaultVersion,
+  isCustomDefaultVersion,
+  LATEST_VERSION
+} from '../../utils/tool-default-version';
+import {
+  DefaultVersionButton,
+  DefaultVersionLabel,
+  MissingDefaultVersionAlert
+} from './default-version';
 import LoadToolAttributes from '../../models/tools/LoadToolInfo';
 import LoadToolScanPolicy from '../../models/tools/LoadToolScanPolicy';
 import UpdateToolVersionWhiteList from '../../models/tools/UpdateToolVersionWhiteList';
@@ -81,6 +91,7 @@ import {
 import InstanceTypesManagementForm
 from '../settings/forms/InstanceTypesManagementForm';
 import deleteToolConfirmModal from './tool-deletion-warning';
+import {versionDeletionAllowed} from './tool-deletion-warning/version-deletion-modes';
 import ToolLink from './elements/ToolLink';
 import CreateLinkForm from './forms/CreateLinkForm';
 import PlatformIcon from './platform-icon';
@@ -333,25 +344,38 @@ export default class Tool extends localization.LocalizedReactComponent {
       });
   };
 
-  deleteToolVersionConfirm = (version) => {
+  deleteToolVersionConfirm = (version, aliases) => {
     const deleteToolVersion = this.deleteToolVersion;
-    deleteToolConfirmModal({tool: this.props.toolId, version}, this.props.router)
+    deleteToolConfirmModal(
+      {tool: this.props.toolId, version, aliases, versions: this.versionNames},
+      this.props.router
+    )
       .then((confirm) => {
         if (confirm) {
-          return deleteToolVersion(version);
+          const mode = typeof confirm === 'string' ? confirm : undefined;
+          return deleteToolVersion(version, mode, aliases);
         }
         return Promise.resolve();
       });
   };
 
-  deleteToolVersion = async (version) => {
-    if (version && this.isLastVersion) {
-      message.warning('It is unable to delete the only version of the tool', 5);
+  deleteToolVersion = async (version, mode, sharingVersions = []) => {
+    if (
+      version &&
+      this.props.versions.loaded &&
+      !versionDeletionAllowed(mode, sharingVersions, this.versionsCount)
+    ) {
+      message.warning(
+        this.isLastVersion
+          ? 'It is unable to delete the only version of the tool'
+          : 'It is unable to delete the image every version of the tool points to',
+        5
+      );
       return;
     }
     const hide =
       message.loading(version ? `Removing version '${version}'...` : 'Removing tool...', 0);
-    const request = new ToolDelete(this.props.toolId, null, version);
+    const request = new ToolDelete(this.props.toolId, null, version, mode);
     await request.fetch();
     hide();
     if (request.error) {
@@ -360,6 +384,8 @@ export default class Tool extends localization.LocalizedReactComponent {
       if (!version) {
         this.navigateBack();
       } else {
+        // a deleted version is no longer the default one
+        await this.onDefaultVersionChanged();
         await this.fetchVersions();
       }
     }
@@ -865,6 +891,14 @@ export default class Tool extends localization.LocalizedReactComponent {
   }
 
   @computed
+  get versionsCount () {
+    if (this.props.versions.loaded) {
+      return (this.props.versions.value.versions || []).length;
+    }
+    return 0;
+  }
+
+  @computed
   get toolVersionScanResults () {
     const data = [];
     if (this.props.versions.loaded &&
@@ -1097,6 +1131,10 @@ export default class Tool extends localization.LocalizedReactComponent {
               <tr>
                 <th className={styles.versionName}>
                   {name}
+                  <DefaultVersionLabel
+                    tool={this.props.tool.loaded ? this.props.tool.value : undefined}
+                    version={name}
+                  />
                 </th>
                 <td className={styles.versionScanningInfoGraph}>
                   {
@@ -1182,6 +1220,16 @@ export default class Tool extends localization.LocalizedReactComponent {
       render: (version) => {
         return (
           <Row type="flex" justify="end" className={styles.toolVersionActions}>
+            {
+              roleModel.writeAllowed(this.props.tool.value) && !this.link &&
+              (
+                <DefaultVersionButton
+                  tool={this.props.tool.value}
+                  version={version.name}
+                  onChange={this.onDefaultVersionChanged}
+                />
+              )
+            }
             {this.renderVersionListToggle(version)}
             {
               !/^windows$/i.test(version.platform) &&
@@ -1220,7 +1268,7 @@ export default class Tool extends localization.LocalizedReactComponent {
                   onClick={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    this.deleteToolVersionConfirm(version.name);
+                    this.deleteToolVersionConfirm(version.name, version.digestAliases);
                   }}
                   style={{lineHeight: 1}}
                 >
@@ -1253,6 +1301,16 @@ export default class Tool extends localization.LocalizedReactComponent {
             type="error"
             message={this.props.versions.error}
             style={{margin: '5px 0 10px 0'}} />
+        }
+        {
+          this.props.versions.loaded && this.props.tool.loaded &&
+          <MissingDefaultVersionAlert
+            tool={this.props.tool.value}
+            versions={this.versionNames}
+            disabled={!roleModel.writeAllowed(this.props.tool.value) || this.link}
+            onChange={this.onDefaultVersionChanged}
+            style={{margin: '5px 0 10px 0'}}
+          />
         }
         <Input
           value={versionFilterValue}
@@ -1342,26 +1400,34 @@ export default class Tool extends localization.LocalizedReactComponent {
             message={
               <div>
                 <Row>
-                  <b>{image}</b> has no default <b><i>latest</i></b> version.
+                  <b>{image}</b> has no default version.
                 </Row>
                 <Row>
-                  To edit instance configuration, default parameters and cluster configuration, please create <b><i>latest</i></b> version or modify specific version settings.
+                  To edit instance configuration, default parameters and cluster configuration,
+                  please set a default version, create the <b><i>latest</i></b> version
+                  or modify specific version settings.
                 </Row>
               </div>
             } />
         }
         {
-          this.defaultTag && this.defaultTag !== 'latest' &&
+          this.defaultTag && (this.hasCustomDefaultVersion || this.defaultTag !== LATEST_VERSION) &&
           <Alert
             style={{marginBottom: 10, marginTop: 5}}
             type="info"
             message={
               <div>
+                {
+                  !this.hasCustomDefaultVersion && (
+                    <Row>
+                      <b>{image}</b> has no default version and no <b><i>latest</i></b> version.
+                    </Row>
+                  )
+                }
                 <Row>
-                  <b>{image}</b> has no (<b><i>latest</i></b>) version.
-                </Row>
-                <Row>
-                  Execution environment settings will be applied to version <b>{this.defaultTag}</b>.
+                  Execution environment settings will be applied
+                  to {this.hasCustomDefaultVersion ? 'the default' : 'the only'} version{' '}
+                  <b>{this.defaultTag}</b>.
                 </Row>
               </div>
             } />
@@ -1765,15 +1831,35 @@ export default class Tool extends localization.LocalizedReactComponent {
   };
 
   @computed
+  get versionNames () {
+    if (this.props.versions.loaded &&
+      this.props.versions.value && this.props.versions.value.versions) {
+      return Object.keys(this.versionsScanResObject);
+    }
+    return [];
+  }
+
+  @computed
+  get hasCustomDefaultVersion () {
+    return isCustomDefaultVersion(
+      this.props.tool.loaded ? this.props.tool.value : undefined,
+      this.versionNames
+    );
+  }
+
+  onDefaultVersionChanged = async () => {
+    // the registries tree, which other pages pick tools from, holds the default version as well
+    await Promise.all([this.props.tool.fetch(), this.props.docker.fetch()]);
+  };
+
+  @computed
   get defaultTag () {
     if (this.props.versions.loaded &&
       this.props.versions.value && this.props.versions.value.versions) {
-      const versions = this.versionsScanResObject;
-      if (versions['latest']) {
-        return 'latest';
-      } else if (Object.keys(versions).length === 1) {
-        return Object.keys(versions)[0];
-      }
+      return getToolDefaultVersion(
+        this.props.tool.loaded ? this.props.tool.value : undefined,
+        this.versionNames
+      ) || null;
     }
     return null;
   }
@@ -1798,7 +1884,8 @@ export default class Tool extends localization.LocalizedReactComponent {
       this.props.scanPolicy.loaded ? this.props.scanPolicy.value : null,
       this.isAdmin(),
       this.props.preferences,
-      this.dockerRegistry
+      this.dockerRegistry,
+      this.props.tool.loaded ? this.props.tool.value : undefined
     );
   };
 
@@ -2318,9 +2405,19 @@ export default class Tool extends localization.LocalizedReactComponent {
     } else if (!this.hasPendingScanning && this.props.versions.isUpdating) {
       this.props.versions.clearInterval();
     }
-    if (!this.defaultVersionSettings && this.defaultTag) {
-      this.defaultVersionSettings = new LoadToolVersionSettings(this.props.tool.value.id, this.defaultTag);
-      this.defaultVersionSettings.fetch();
+    // the default version changes, once it is set, removed or deleted;
+    // it is not known, while the versions are loading
+    if (
+      this.props.versions.loaded &&
+      this.defaultVersionSettingsTag !== (this.defaultTag || undefined)
+    ) {
+      this.defaultVersionSettingsTag = this.defaultTag || undefined;
+      this.defaultVersionSettings = this.defaultTag
+        ? new LoadToolVersionSettings(this.props.tool.value.id, this.defaultTag)
+        : undefined;
+      if (this.defaultVersionSettings) {
+        this.defaultVersionSettings.fetch();
+      }
     }
     if (
       this.props.tool.loaded &&

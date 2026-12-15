@@ -11,9 +11,10 @@ import {
   sshConfigFragmentPath,
 } from './config';
 import { getBrandName } from './extensionEnv';
-import { provisionPasswordlessKey } from './keyProvisioning';
+import { KeyProvisionResult, provisionPasswordlessKey } from './keyProvisioning';
 import { MachineSettingsRequest } from './remoteMachineSettings';
 import { ensureRemoteSshForConnect, remoteServerDirName } from './remoteSshExtension';
+import { RemoteRunEnv, remoteWorkspacePath, WORKSPACE_DIR_PARAMETER, workspaceDirNotOpenedReason } from './remoteWorkspacePath';
 import { isSshBlockedByPauseState } from './runPauseResume';
 import {
   isSshInitialized,
@@ -49,16 +50,39 @@ const HEALTH_CHECK_INTERVAL_MS = 60_000;
 
 /**
  * Remote-SSH folder URI built with {@link vscode.Uri.from} so `ssh-remote+<host>` is not
- * misparsed by {@link vscode.Uri.parse}.
+ * misparsed by {@link vscode.Uri.parse}. The folder is picked by {@link remoteWorkspacePath}.
  */
-function remoteSshWorkspaceUri(hostAlias: string, remoteUser: string): vscode.Uri {
-  const u = (remoteUser.trim() || 'root').split('@')[0];
-  const remotePath = u === 'root' ? '/root' : `/home/${u}`;
+function remoteSshWorkspaceUri(hostAlias: string, remoteUser: string, runEnv?: RemoteRunEnv): vscode.Uri {
   return vscode.Uri.from({
     scheme: 'vscode-remote',
     authority: `ssh-remote+${hostAlias}`,
-    path: remotePath,
+    path: remoteWorkspacePath(remoteUser, runEnv),
   });
+}
+
+/**
+ * Opens a new Remote-SSH window to `hostAlias`, in the folder picked for the SSH user of `keyResult`.
+ * If the run asks for a folder (`requestedWorkspaceDir`, the run parameter) that is not opened, says why,
+ * in a warning and in the log; the warning is not awaited, so it does not hold up the connect.
+ * `vscode.openFolder` stays in-process (Cursor or VS Code).
+ */
+export async function openRemoteWindow(
+  hostAlias: string,
+  keyResult: KeyProvisionResult,
+  runId: number,
+  requestedWorkspaceDir?: string
+): Promise<void> {
+  const reason = workspaceDirNotOpenedReason(keyResult.runEnv, requestedWorkspaceDir);
+  if (reason) {
+    const workspaceDir = keyResult.runEnv ? keyResult.runEnv.workspaceDir : requestedWorkspaceDir;
+    const message =
+      `${WORKSPACE_DIR_PARAMETER} of run ${runId} (${workspaceDir}) is not opened ` +
+      `for ${keyResult.sshConfigUser}: ${reason}. The home folder opens.`;
+    console.warn(`[${getBrandName()}] ${message}`);
+    void vscode.window.showWarningMessage(message);
+  }
+  const remoteUri = remoteSshWorkspaceUri(hostAlias, keyResult.sshConfigUser, keyResult.runEnv);
+  await vscode.commands.executeCommand('vscode.openFolder', remoteUri, true);
 }
 
 export function getActiveTunnel(runId: number): ActiveTunnel | undefined {
@@ -210,6 +234,20 @@ async function runHealthCheck(runId: number): Promise<void> {
   }
 }
 
+/**
+ * The settings to add to the run's Remote [SSH] machine settings on connect, from
+ * `cloudPipeline.remoteMachineSettings.*`; none, if that is turned off or holds no values.
+ */
+export function remoteMachineSettingsRequest(
+  cfg: Pick<vscode.WorkspaceConfiguration, 'get'>
+): MachineSettingsRequest | undefined {
+  const values = cfg.get<Record<string, unknown>>('remoteMachineSettings.values') ?? {};
+  if (!(cfg.get<boolean>('remoteMachineSettings.enabled') ?? true) || Object.keys(values).length === 0) {
+    return undefined;
+  }
+  return { serverDirName: remoteServerDirName(), settings: values };
+}
+
 export async function connectToRun(auth: ResolvedAuth, runId: number): Promise<void> {
   if (!(await ensureRemoteSshForConnect(getBrandName()))) {
     return;
@@ -220,11 +258,7 @@ export async function connectToRun(auth: ResolvedAuth, runId: number): Promise<v
   const directTunnel = cfg.get<boolean>('directTunnel') ?? false;
   const hostPrefix = (cfg.get<string>('sshHostAliasPrefix') ?? 'cp-run-').trim() || 'cp-run-';
   const hostAlias = `${hostPrefix}${runId}`;
-  const machineSettingsValues = cfg.get<Record<string, unknown>>('remoteMachineSettings.values') ?? {};
-  const machineSettings: MachineSettingsRequest | undefined =
-    (cfg.get<boolean>('remoteMachineSettings.enabled') ?? true) && Object.keys(machineSettingsValues).length > 0
-      ? { serverDirName: remoteServerDirName(), settings: machineSettingsValues }
-      : undefined;
+  const machineSettings = remoteMachineSettingsRequest(cfg);
 
   const api = new CloudPipelineApi(auth.apiUrl, auth.accessKey);
   const run = await api.getRunWithTasks(runId);
@@ -426,9 +460,7 @@ export async function connectToRun(auth: ResolvedAuth, runId: number): Promise<v
           void runHealthCheck(runId);
         }, HEALTH_CHECK_INTERVAL_MS);
 
-        // Open remote in this app. `vscode.openFolder` stays in-process (Cursor or VS Code).
-        const remoteUri = remoteSshWorkspaceUri(hostAlias, keyResult.sshConfigUser);
-        await vscode.commands.executeCommand('vscode.openFolder', remoteUri, true);
+        await openRemoteWindow(hostAlias, keyResult, runId, params[WORKSPACE_DIR_PARAMETER]);
         vscode.window.showInformationMessage(
           `Tunnel active on 127.0.0.1:${server.localPort} for run ${runId}. Use "Stop SSH Tunnel" when done.`
         );

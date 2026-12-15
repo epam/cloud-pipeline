@@ -21,8 +21,12 @@ import com.epam.pipeline.elasticsearchagent.service.impl.converter.AbstractCloud
 import com.epam.pipeline.entity.docker.ToolDescription;
 import com.epam.pipeline.entity.pipeline.Tool;
 import com.epam.pipeline.entity.security.acl.AclClass;
+import com.epam.pipeline.exception.PipelineResponseApiException;
+import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
 
+@Slf4j
 @Component
 public class ToolLoader extends AbstractCloudPipelineEntityLoader<ToolWithDescription> {
 
@@ -33,8 +37,27 @@ public class ToolLoader extends AbstractCloudPipelineEntityLoader<ToolWithDescri
     @Override
     protected ToolWithDescription fetchEntity(final Long id) {
         final Tool tool = getApiClient().loadTool(String.valueOf(id));
-        final ToolDescription toolDescription = getApiClient().loadToolDescription(tool.getId());
-        return new ToolWithDescription(tool, toolDescription);
+        return new ToolWithDescription(tool, loadToolDescription(tool));
+    }
+
+    /**
+     * The versions of a tool are read from its docker registry. If the registry answers that the image is not
+     * there (404), the tool is indexed without versions. Any other error, e.g. the registry cannot be reached,
+     * fails the tool, as it may pass.
+     */
+    private ToolDescription loadToolDescription(final Tool tool) {
+        try {
+            return getApiClient().loadToolDescription(tool.getId());
+        } catch (PipelineResponseApiException e) {
+            if (!isImageNotFound(e)) {
+                throw e;
+            }
+            log.warn("Cannot load the versions of tool {} ({}), so it is indexed without versions: {}",
+                    tool.getId(), tool.getImage(), e.getMessage());
+            final ToolDescription description = new ToolDescription();
+            description.setToolId(tool.getId());
+            return description;
+        }
     }
 
     @Override
@@ -45,5 +68,20 @@ public class ToolLoader extends AbstractCloudPipelineEntityLoader<ToolWithDescri
     @Override
     protected AclClass getAclClass(final ToolWithDescription entity) {
         return entity.getTool().getAclClass();
+    }
+
+    private static boolean isImageNotFound(final PipelineResponseApiException e) {
+        final String message = StringUtils.defaultString(e.getMessage());
+        return message.contains("404 Not Found") || message.contains("NAME_UNKNOWN")
+                || message.contains("MANIFEST_UNKNOWN");
+    }
+
+    /**
+     * The answer of the API for a deleted entity ({@code error.tool.not.found}). The default one would also match
+     * the answer for another entity it refers to, e.g. a deleted pipeline with the same ID.
+     */
+    @Override
+    protected String buildNotFoundErrorMessage(final Long id) {
+        return String.format("Tool with requested id: '%d' was not found", id);
     }
 }

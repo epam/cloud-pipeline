@@ -532,6 +532,11 @@ function api_register_gitlab {
     if [ "$CP_GITLAB_VERSION" != "9" ]; then
         api_preference_append_array "$(api_preference_get_templated "git.gitlab.api.version" "v4" "false")"
     fi
+    # From GitLab 14.0 every repository is in hashed storage, and git-reader finds it there only with this preference on.
+    # It is set for GitLab 17 and later only, so that the 9 and 15 installs keep their behaviour
+    if [[ "$CP_GITLAB_VERSION" =~ ^[0-9]+$ ]] && [ "$CP_GITLAB_VERSION" -ge 17 ]; then
+        api_preference_append_array "$(api_preference_get_templated "git.gitlab.hashed.repo.support" "true" "false")"
+    fi
     api_set_preference "$(api_preference_get_array)"
     api_preference_drop_array
 }
@@ -1043,7 +1048,6 @@ function api_register_search {
     api_set_preference "search.elastic.host" "${CP_SEARCH_ELK_INTERNAL_HOST:-cp-search-elk.default.svc.cluster.local}" "true"
     api_set_preference "search.elastic.port" "${CP_SEARCH_ELK_ELASTIC_INTERNAL_PORT:-30091}" "false"
     api_set_preference "search.elastic.search.fields" "[]" "false"
-    api_set_preference "search.elastic.index.common.prefix" "cp-*" "false"
     api_set_preference "search.elastic.allowed.groups.field" "allowed_groups" "false"
 
 local search_elastic_index_type_prefix="{}"
@@ -1051,7 +1055,7 @@ read -r -d '' search_elastic_index_type_prefix <<-EOF
 {
     "PIPELINE_RUN": "cp-pipeline-run",
     "S3_FILE": "cp-s3-file*",
-    "AZ_BLOB_FILE": "cp-az-file*",
+    "AZ_BLOB_FILE": "cp-az-blob*",
     "NFS_FILE": "cp-nfs-file*",
     "S3_STORAGE": "cp-s3-storage",
     "AZ_BLOB_STORAGE": "cp-az-storage",
