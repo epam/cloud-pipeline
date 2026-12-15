@@ -91,14 +91,21 @@ public class AuthManager {
      * @return true if current logged in user is an admin user
      */
     public boolean isAdmin() {
-        Object principal = getPrincipal();
+        return hasRole(DefaultRoles.ROLE_ADMIN);
+    }
+
+    /**
+     * @return true if current logged in user has the role, given to the user directly
+     */
+    public boolean hasRole(final DefaultRoles defaultRole) {
+        final Object principal = getPrincipal();
         if (principal instanceof UserContext) {
-            UserContext user = (UserContext)principal;
+            final UserContext user = (UserContext)principal;
             return user.getRoles().stream()
-                    .anyMatch(role -> role.getName().equals(DefaultRoles.ROLE_ADMIN.getName()));
+                    .anyMatch(role -> role.getName().equals(defaultRole.getName()));
         } else if (principal instanceof User) {
             return ((User) principal).getAuthorities().stream()
-                .anyMatch(role -> role.getAuthority().equals(DefaultRoles.ROLE_ADMIN.getName()));
+                .anyMatch(role -> role.getAuthority().equals(defaultRole.getName()));
         } else {
             return false;
         }

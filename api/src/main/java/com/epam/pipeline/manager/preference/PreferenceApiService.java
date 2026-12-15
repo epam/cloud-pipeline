@@ -19,6 +19,7 @@ package com.epam.pipeline.manager.preference;
 import com.epam.pipeline.common.MessageConstants;
 import com.epam.pipeline.common.MessageHelper;
 import com.epam.pipeline.entity.preference.Preference;
+import com.epam.pipeline.entity.user.DefaultRoles;
 import com.epam.pipeline.manager.security.AuthManager;
 import com.epam.pipeline.security.acl.AclExpressions;
 import lombok.RequiredArgsConstructor;
@@ -38,7 +39,7 @@ public class PreferenceApiService {
     private final MessageHelper messageHelper;
 
     public Collection<Preference> loadAll() {
-        if (authManager.isAdmin()) {
+        if (authManager.isAdmin() || authManager.hasRole(DefaultRoles.ROLE_SETTINGS_READER)) {
             return preferenceManager.loadAll();
         } else {
             return preferenceManager.loadVisible();
@@ -50,7 +51,7 @@ public class PreferenceApiService {
         return preferenceManager.update(preference);
     }
 
-    @PostAuthorize("hasRole('ADMIN') OR (returnObject != null AND returnObject.visible)")
+    @PostAuthorize(AclExpressions.ADMIN_OR_SETTINGS_READER + " OR (returnObject != null AND returnObject.visible)")
     public Preference load(String name) {
         return preferenceManager.load(name)
                 .orElseThrow(() -> new IllegalArgumentException(messageHelper

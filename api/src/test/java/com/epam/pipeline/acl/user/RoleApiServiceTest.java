@@ -126,6 +126,30 @@ public class RoleApiServiceTest extends AbstractAclTest {
     }
 
     @Test
+    @WithMockUser(roles = SETTINGS_READER_ROLE)
+    public void shouldLoadRolesWithUsersForSettingsReader() {
+        doReturn(roleList).when(mockRoleManager).loadAllRoles(true);
+
+        assertThat(roleApiService.loadRolesWithUsers()).isEqualTo(roleList);
+    }
+
+    @Test
+    @WithMockUser(roles = SETTINGS_READER_ROLE)
+    public void shouldLoadRoleForSettingsReader() {
+        doReturn(extendedRole).when(mockRoleManager).loadRoleWithUsers(ID);
+
+        assertThat(roleApiService.loadRole(ID)).isEqualTo(extendedRole);
+    }
+
+    @Test
+    @WithMockUser(roles = SETTINGS_READER_ROLE)
+    public void shouldDenyCreateRoleForSettingsReader() {
+        doReturn(role).when(mockRoleManager).create(TEST_STRING, false, true, ID);
+
+        assertThrows(AccessDeniedException.class, () -> roleApiService.createRole(TEST_STRING, true, ID));
+    }
+
+    @Test
     @WithMockUser(username = SIMPLE_USER)
     public void shouldLoadRoleWhenPermissionIsGranted() {
         initAclEntity(
