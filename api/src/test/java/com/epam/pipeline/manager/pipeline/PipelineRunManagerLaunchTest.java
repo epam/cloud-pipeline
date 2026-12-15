@@ -20,6 +20,7 @@ import com.epam.pipeline.acl.folder.FolderApiService;
 import com.epam.pipeline.common.MessageHelper;
 import com.epam.pipeline.dao.pipeline.PipelineRunDao;
 import com.epam.pipeline.entity.BaseEntity;
+import com.epam.pipeline.entity.cluster.AMIConfiguration;
 import com.epam.pipeline.entity.cluster.InstanceOffer;
 import com.epam.pipeline.entity.cluster.InstancePrice;
 import com.epam.pipeline.entity.cluster.PriceType;
@@ -40,6 +41,7 @@ import com.epam.pipeline.entity.cluster.pool.NodePool;
 import com.epam.pipeline.entity.cluster.pool.NodePoolLaunchConfig;
 import com.epam.pipeline.entity.region.AwsRegion;
 import com.epam.pipeline.entity.security.acl.AclClass;
+import com.epam.pipeline.manager.cloud.aws.capacityreservation.AwsCapacityReservationService;
 import com.epam.pipeline.manager.cluster.InstanceOfferManager;
 import com.epam.pipeline.manager.cluster.KubernetesConstants;
 import com.epam.pipeline.manager.cluster.pool.NodePoolManager;
@@ -527,6 +529,28 @@ public class PipelineRunManagerLaunchTest {
     }
 
     @Test
+    public void pipelineRunShouldDisablePauseIfRunIsBoundToAPoolLaunchingIntoAReservation() {
+        setPoolIdParameter(configuration, String.valueOf(ID_2));
+        doReturn(Optional.of(poolTargetingReservation())).when(nodePoolManager).find(ID_2);
+
+        final PipelineRun pipelineRun = launchPipeline(configuration, INSTANCE_TYPE);
+
+        assertThat(pipelineRun.isPauseDisabled(), is(true));
+        assertThat(pipelineRun.isNonPause(), is(true));
+    }
+
+    @Test
+    public void pipelineRunShouldNotDisablePauseIfRunIsBoundToAnOrdinaryPool() {
+        setPoolIdParameter(configuration, String.valueOf(ID_2));
+        doReturn(Optional.of(poolWithInstanceType(INSTANCE_TYPE))).when(nodePoolManager).find(ID_2);
+
+        final PipelineRun pipelineRun = launchPipeline(configuration, INSTANCE_TYPE);
+
+        assertThat(pipelineRun.isPauseDisabled(), is(false));
+        assertThat(pipelineRun.isNonPause(), is(false));
+    }
+
+    @Test
     public void launchPipelineShouldRegisterNotificationsRequestsIfSpecified() {
         final PipelineRun pipelineRun = launchPipelineWithNotificationRequests(configuration);
 
@@ -808,6 +832,18 @@ public class PipelineRunManagerLaunchTest {
         pool.setId(ID_2);
         pool.setName("pool");
         pool.setInstanceType(instanceType);
+        return pool;
+    }
+
+    /**
+     * A pool pointed at a reservation through its launch configuration alone, as an administrator may do by hand.
+     */
+    private NodePool poolTargetingReservation() {
+        final NodePool pool = poolWithInstanceType(INSTANCE_TYPE);
+        final AMIConfiguration amiConfiguration = new AMIConfiguration();
+        amiConfiguration.setAdditionalSpec(Collections.singletonMap(
+                AwsCapacityReservationService.CAPACITY_RESERVATION_SPECIFICATION, Collections.emptyMap()));
+        pool.setAmiConfiguration(amiConfiguration);
         return pool;
     }
 
