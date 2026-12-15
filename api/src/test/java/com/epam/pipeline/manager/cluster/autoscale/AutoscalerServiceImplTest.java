@@ -15,6 +15,7 @@
 
 package com.epam.pipeline.manager.cluster.autoscale;
 
+import com.epam.pipeline.entity.cluster.AMIConfiguration;
 import com.epam.pipeline.entity.cluster.pool.InstanceRequest;
 import com.epam.pipeline.entity.cluster.pool.NodePool;
 import com.epam.pipeline.entity.cluster.pool.RunningInstance;
@@ -55,6 +56,7 @@ public class AutoscalerServiceImplTest {
     private static final int RUN_DISK = 50;
     private static final int DISK_DELTA = 100;
     private static final String IMAGE = "library/tool:latest";
+    private static final String POOL_AMI = "ami-0123456789abcdef0";
 
     @Mock
     private PreferenceManager preferenceManager;
@@ -99,6 +101,24 @@ public class AutoscalerServiceImplTest {
     public void shouldMatchANodeOfAnotherPoolByItsRequirements() {
         assertThat(autoscalerService.requirementsMatch(poolNode(), request(OTHER_POOL_ID))).isFalse();
         assertThat(autoscalerService.requirementsMatch(poolNode(), request(null))).isFalse();
+    }
+
+    @Test
+    public void shouldMatchANodeOfTheRequiredPoolWithItsOwnAmiToARunThatAsksForNone() {
+        final RunningInstance node = poolNodeWithAmi();
+        final InstanceRequest request = request(POOL_ID);
+        request.getInstance().setEffectiveNodeDisk(POOL_DISK);
+
+        assertThat(autoscalerService.requirementsMatch(node, request)).isTrue();
+    }
+
+    @Test
+    public void shouldNotMatchANodeOfAPoolWithItsOwnAmiToAnUnboundRunThatAsksForNone() {
+        final RunningInstance node = poolNodeWithAmi();
+        final InstanceRequest request = request(null);
+        request.getInstance().setEffectiveNodeDisk(POOL_DISK);
+
+        assertThat(autoscalerService.requirementsMatch(node, request)).isFalse();
     }
 
     @Test
@@ -162,6 +182,20 @@ public class AutoscalerServiceImplTest {
         pool.setInstanceDisk(POOL_DISK);
         pool.setRegionId(1L);
         pool.setDockerImages(Collections.emptySet());
+        return pool.toRunningInstance();
+    }
+
+    /** A node of pool {@link #POOL_ID} that fits {@link #request} by disk, but runs the pool's own AMI. */
+    private static RunningInstance poolNodeWithAmi() {
+        final NodePool pool = new NodePool();
+        pool.setId(POOL_ID);
+        pool.setInstanceType(INSTANCE_TYPE);
+        pool.setInstanceDisk(POOL_DISK);
+        pool.setRegionId(1L);
+        pool.setDockerImages(Collections.emptySet());
+        final AMIConfiguration amiConfiguration = new AMIConfiguration();
+        amiConfiguration.setAmi(POOL_AMI);
+        pool.setAmiConfiguration(amiConfiguration);
         return pool.toRunningInstance();
     }
 
