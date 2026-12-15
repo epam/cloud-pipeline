@@ -43,7 +43,9 @@ test('shows the routes to a settings reader, with nothing to change them', async
   expect(await screen.findByText('Example')).toBeTruthy();
   expect(screen.queryByText('ADD ROUTE')).toBeNull();
   expect(screen.queryByText('SAVE')).toBeNull();
-  expect(document.querySelector('.anticon-delete')).toBeNull();
+  // REFRESH only: no button to remove a route
+  expect(screen.getAllByRole('button')).toHaveLength(1);
+  expect(screen.getByRole('button').textContent).toBe('REFRESH');
 });
 
 test('lets an admin change the routes', async () => {
@@ -52,4 +54,6 @@ test('lets an admin change the routes', async () => {
   expect(await screen.findByText('Example')).toBeTruthy();
   expect(screen.getByText('ADD ROUTE')).toBeTruthy();
   expect(screen.getByText('SAVE')).toBeTruthy();
+  // REFRESH, ADD ROUTE, REVERT, SAVE and the button removing the route
+  expect(screen.getAllByRole('button')).toHaveLength(5);
 });

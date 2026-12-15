@@ -323,6 +323,7 @@ class PreferenceControl extends React.Component {
         <ExcludeParametersControl
           parameters={value}
           pending={pending}
+          readOnly={this.props.readOnly}
           onChange={this.onExcludedParametersChange}
           onAdd={this.onAddExcludedParameter}
           onRemove={this.onRemoveExcludedParameter}

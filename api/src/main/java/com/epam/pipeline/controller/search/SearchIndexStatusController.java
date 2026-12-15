@@ -50,7 +50,7 @@ public class SearchIndexStatusController extends AbstractRestController {
             summary = "Returns the search indexing status of the platform.",
             description = "Returns the running search services, which sync types each one handles, the status "
                     + "of the last pass per sync type, the count of storages per index status, and the entities "
-                    + "that failed to be indexed. Admins only.")
+                    + "that failed to be indexed. Admins and settings readers only.")
     @ApiResponses(value = {@ApiResponse(description = API_STATUS_DESCRIPTION)})
     public Result<SearchIndexStatusSummary> getSearchIndexStatus() {
         return Result.success(searchIndexStatusApiService.getSummary());
@@ -60,7 +60,7 @@ public class SearchIndexStatusController extends AbstractRestController {
     @Operation(
             summary = "Returns a page of the storages' search index statuses.",
             description = "Filters the storages by index status, storage type, search service and a part "
-                    + "of the name, and returns one page of them. Admins only.")
+                    + "of the name, and returns one page of them. Admins and settings readers only.")
     @ApiResponses(value = {@ApiResponse(description = API_STATUS_DESCRIPTION)})
     public Result<PagedResult<List<SearchIndexStorageStatus>>> filterStorageIndexStatuses(
             @RequestBody final SearchIndexStorageFilter filter) {

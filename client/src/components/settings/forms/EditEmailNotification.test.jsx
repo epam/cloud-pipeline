@@ -75,3 +75,35 @@ test('lets an admin change a notification', async () => {
   expect(screen.getByDisplayValue('Run is long').disabled).toBe(false);
   expect(screen.getByText('Save')).toBeTruthy();
 });
+
+function renderIdleRunForm (readOnly) {
+  const excluded = JSON.stringify({CP_CAP_TEST: {value: 'true', operator: '=='}});
+  stubApi({})
+    .reply('/preferences/system.notifications.exclude.params',
+      {name: 'system.notifications.exclude.params', value: excluded, type: 'OBJECT'})
+    .reply(/\/preferences\/.*/, {name: 'x', value: '1', type: 'INTEGER', visible: false});
+  return renderWithStores(
+    <EditEmailNotification
+      template={{...TEMPLATE, type: 'IDLE_RUN'}}
+      users={[]}
+      readOnly={readOnly}
+    />,
+    {}
+  );
+}
+
+test('shows the excluded parameters to a settings reader, with no way to add or remove them',
+  async () => {
+    renderIdleRunForm(true);
+
+    expect(await screen.findByDisplayValue('CP_CAP_TEST')).toBeTruthy();
+    expect(screen.getByDisplayValue('CP_CAP_TEST').disabled).toBe(true);
+    expect(screen.queryByText('Add parameter')).toBeNull();
+  });
+
+test('lets an admin add an excluded parameter', async () => {
+  renderIdleRunForm(false);
+
+  expect(await screen.findByDisplayValue('CP_CAP_TEST')).toBeTruthy();
+  expect(screen.getByText('Add parameter')).toBeTruthy();
+});
