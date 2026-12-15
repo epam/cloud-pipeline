@@ -62,6 +62,8 @@ import io.fabric8.kubernetes.client.KubernetesClientBuilder;
 import io.fabric8.kubernetes.client.KubernetesClientException;
 import io.fabric8.kubernetes.client.dsl.FilterWatchListDeletable;
 import io.fabric8.kubernetes.client.dsl.Resource;
+import io.fabric8.kubernetes.client.dsl.base.PatchContext;
+import io.fabric8.kubernetes.client.dsl.base.PatchType;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.OkHttpClient;
 import org.apache.commons.codec.binary.Base64;
@@ -110,6 +112,7 @@ public class KubernetesManager {
     private static final Logger LOGGER = LoggerFactory.getLogger(KubernetesManager.class);
     private static final int NODE_PULL_TIMEOUT = 200;
     private static final String NEW_LINE = "\n";
+    private static final String DEPLOYMENT_UPDATED_LABEL = "cp-updated";
 
     private ObjectMapper mapper = new JsonMapper();
 
@@ -118,9 +121,6 @@ public class KubernetesManager {
 
     @Autowired
     private PreferenceManager preferenceManager;
-
-    @Autowired
-    private KubernetesDeploymentAPIClient deploymentAPIClient;
 
     @Value("${kube.namespace:default}")
     private String kubeNamespace;
@@ -382,17 +382,23 @@ public class KubernetesManager {
                                      final Map<String, String> labelSelector) {
         Assert.isTrue(StringUtils.isNotBlank(namespace),
                       messageHelper.getMessage(MessageConstants.ERROR_KUBE_NAMESPACE_NOT_SPECIFIED));
-        try {
-            deploymentAPIClient.updateDeployment(namespace, deploymentName);
-            try (KubernetesClient client = getKubernetesClient()) {
-                return waitForPodsStartup(client, namespace, labelSelector,
-                                          deploymentRefreshRetries, deploymentRefreshTimeoutSec);
-            }
+        try (KubernetesClient client = getKubernetesClient()) {
+            client.apps().deployments()
+                    .inNamespace(namespace)
+                    .withName(deploymentName)
+                    .patch(PatchContext.of(PatchType.STRATEGIC_MERGE), getUpdateTriggeringPatch());
+            return waitForPodsStartup(client, namespace, labelSelector,
+                                      deploymentRefreshRetries, deploymentRefreshTimeoutSec);
         } catch (RuntimeException e) {
             log.warn(messageHelper.getMessage(MessageConstants.ERROR_KUBE_DEPLOYMENT_REFRESH_FAILED,
                                               namespace, deploymentName, e.getMessage()));
             return false;
         }
+    }
+
+    private String getUpdateTriggeringPatch() {
+        return String.format("{\"spec\":{\"template\":{\"metadata\":{\"labels\":{\"%s\":\"%s\"}}}}}",
+                DEPLOYMENT_UPDATED_LABEL, LocalDateTime.now().format(KubernetesConstants.KUBE_LABEL_DATE_FORMATTER));
     }
 
     private boolean waitForPodsStartup(final KubernetesClient client, final String namespace,

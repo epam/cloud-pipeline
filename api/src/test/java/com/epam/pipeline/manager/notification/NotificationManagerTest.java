@@ -287,11 +287,11 @@ public class NotificationManagerTest extends AbstractManagerTest {
         PodStatus podStatus = new PodStatusBuilder()
                 .withHostIP("hostIp")
                 .withMessage("")
-                .withNominatedNodeName("")
-                .withPhase("podIp")
-                .withPodIP("bla-bla")
-                .withQosClass("5 o'clock")
-                .withReason("")
+                .withPhase("")
+                .withPodIP("podIp")
+                .withQosClass("bla-bla")
+                .withReason("5 o'clock")
+                .withStartTime("")
                 .build();
         podMetadata = new ObjectMeta();
         podMetadata.setLabels(Collections.emptyMap());
