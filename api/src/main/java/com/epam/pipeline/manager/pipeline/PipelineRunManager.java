@@ -554,10 +554,12 @@ public class PipelineRunManager {
     }
 
     /**
-     * Rejects a run that names a pool with {@link PipelineRun#CP_CAP_POOL_ID} right away, for the things that are known
-     * without a live free node: the pool id is not a number, the pool does not exist, or the run explicitly asked
-     * for an instance type or a region that the pool's nodes do not provide. Every node of a pool is created the
-     * same way, from the static config of the pool, so no live node is needed to check this.
+     * Rejects a run that names a pool with {@link PipelineRun#CP_CAP_POOL_ID} right away, for the things that are
+     * known without a live free node: the pool id is not a number, the pool does not exist, or the run asks for
+     * an instance type, a region, a bigger disk or a node image that the pool's nodes do not provide - its own
+     * values, or the defaults of its tool or pipeline.
+     * Every node of a pool is created the same way, from the static config of the pool, so no live node is needed
+     * to check this.
      *
      * <p>These are plain field comparisons. The default-filling of {@code AutoscalerService}
      * ({@code configurationToInstance}) is not reused on purpose: a run that did not ask for a type or a region
@@ -609,6 +611,16 @@ public class PipelineRunManager {
         final Long regionId = configuration.getCloudRegionId();
         Assert.isTrue(regionId == null || pool.getRegionId() == null || regionId.equals(pool.getRegionId()),
                 messageHelper.getMessage(MessageConstants.ERROR_NODE_POOL_REGION_MISMATCH, pool.getName()));
+        // the run takes the pool's node as it is, so it must not need more disk or another image than the node has
+        final String instanceDisk = configuration.getInstanceDisk();
+        Assert.isTrue(StringUtils.isBlank(instanceDisk) || Integer.parseInt(instanceDisk) <= pool.getInstanceDisk(),
+                messageHelper.getMessage(MessageConstants.ERROR_NODE_POOL_DISK_MISMATCH, pool.getName(),
+                        instanceDisk, String.valueOf(pool.getInstanceDisk())));
+        final String instanceImage = configuration.getInstanceImage();
+        Assert.isTrue(StringUtils.isBlank(instanceImage)
+                        || StringUtils.equals(instanceImage, pool.resolveInstanceImage()),
+                messageHelper.getMessage(MessageConstants.ERROR_NODE_POOL_IMAGE_MISMATCH, pool.getName(),
+                        instanceImage));
         final NodePoolLaunchConfig launchConfig = pool.getLaunchConfig();
         if (launchConfig == null) {
             return Optional.of(pool);

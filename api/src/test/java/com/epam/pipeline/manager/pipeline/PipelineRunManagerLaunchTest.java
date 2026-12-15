@@ -130,6 +130,8 @@ public class PipelineRunManagerLaunchTest {
     private static final String INSTANCE_TYPE = "m5.large";
     private static final long PARENT_RUN_ID = 5L;
     private static final String INSTANCE_DISK = "1";
+    private static final int POOL_DISK = 100;
+    private static final String POOL_AMI = "ami-pool";
     private static final String PARENT_RUN_ID_PARAMETER = "parent-id";
     private static final String PERMISSION_NAME = "READ";
     private static final String SPOT = PriceType.SPOT.getLiteral();
@@ -654,6 +656,50 @@ public class PipelineRunManagerLaunchTest {
     }
 
     @Test
+    public void launchPipelineRejectsAPoolWhoseDiskIsSmallerThanTheRunRequests() {
+        configuration.setInstanceDisk(String.valueOf(POOL_DISK + 1));
+        setPoolIdParameter(configuration, String.valueOf(ID_2));
+        doReturn(Optional.of(poolWithRegion(REGION_ID))).when(nodePoolManager).find(ID_2);
+
+        assertThrows(IllegalArgumentException.class, () -> launchPipeline(configuration, INSTANCE_TYPE));
+    }
+
+    @Test
+    public void launchPipelineSucceedsWhenThePoolsDiskIsAsBigAsTheRunRequests() {
+        configuration.setInstanceDisk(String.valueOf(POOL_DISK));
+        setPoolIdParameter(configuration, String.valueOf(ID_2));
+        doReturn(Optional.of(poolWithRegion(REGION_ID))).when(nodePoolManager).find(ID_2);
+
+        assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
+    }
+
+    @Test
+    public void launchPipelineRejectsAPoolWhoseImageIsNotTheOneTheRunRequests() {
+        configuration.setInstanceImage("ami-other");
+        setPoolIdParameter(configuration, String.valueOf(ID_2));
+        doReturn(Optional.of(poolWithAmi(POOL_AMI))).when(nodePoolManager).find(ID_2);
+
+        assertThrows(IllegalArgumentException.class, () -> launchPipeline(configuration, INSTANCE_TYPE));
+    }
+
+    @Test
+    public void launchPipelineSucceedsWhenThePoolsImageIsTheOneTheRunRequests() {
+        configuration.setInstanceImage(POOL_AMI);
+        setPoolIdParameter(configuration, String.valueOf(ID_2));
+        doReturn(Optional.of(poolWithAmi(POOL_AMI))).when(nodePoolManager).find(ID_2);
+
+        assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
+    }
+
+    @Test
+    public void launchPipelineDoesNotCheckTheImageWhenTheRunDoesNotRequestOne() {
+        setPoolIdParameter(configuration, String.valueOf(ID_2));
+        doReturn(Optional.of(poolWithAmi(POOL_AMI))).when(nodePoolManager).find(ID_2);
+
+        assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
+    }
+
+    @Test
     public void launchPipelineRejectsAMalformedPoolId() {
         setPoolIdParameter(configuration, "not-a-number");
 
@@ -829,6 +875,7 @@ public class PipelineRunManagerLaunchTest {
 
     private NodePool poolWithInstanceType(final String instanceType) {
         final NodePool pool = new NodePool();
+        pool.setInstanceDisk(POOL_DISK);
         pool.setId(ID_2);
         pool.setName("pool");
         pool.setInstanceType(instanceType);
@@ -847,8 +894,17 @@ public class PipelineRunManagerLaunchTest {
         return pool;
     }
 
+    private NodePool poolWithAmi(final String ami) {
+        final NodePool pool = poolWithRegion(REGION_ID);
+        final AMIConfiguration amiConfiguration = new AMIConfiguration();
+        amiConfiguration.setAmi(ami);
+        pool.setAmiConfiguration(amiConfiguration);
+        return pool;
+    }
+
     private NodePool poolWithRegion(final Long regionId) {
         final NodePool pool = new NodePool();
+        pool.setInstanceDisk(POOL_DISK);
         pool.setId(ID_2);
         pool.setName("pool");
         pool.setRegionId(regionId);
@@ -866,6 +922,7 @@ public class PipelineRunManagerLaunchTest {
     private NodePool poolWithLaunchConfig(final RunContainerSpec policy,
                                           final Map<String, String> additionalParameters) {
         final NodePool pool = new NodePool();
+        pool.setInstanceDisk(POOL_DISK);
         pool.setId(ID_2);
         pool.setName("pool");
         final NodePoolLaunchConfig launchConfig = new NodePoolLaunchConfig();
