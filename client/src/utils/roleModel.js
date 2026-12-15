@@ -383,7 +383,8 @@ const ROLES = {
   ROLE_USER_ADMIN: 'ROLE_USER_ADMIN',
   ROLE_PIPELINE_ADMIN: 'ROLE_PIPELINE_ADMIN',
   ROLE_USER_READER: 'ROLE_USER_READER',
-  ROLE_RUN_ADMIN: 'ROLE_RUN_ADMIN'
+  ROLE_RUN_ADMIN: 'ROLE_RUN_ADMIN',
+  ROLE_SETTINGS_READER: 'ROLE_SETTINGS_READER'
 };
 
 const userIs = {
@@ -403,7 +404,13 @@ const userIs = {
   toolAdmin: wrapUserIs(ROLES.ROLE_TOOL_ADMIN),
   userAdmin: wrapUserIs(ROLES.ROLE_USER_ADMIN),
   pipelineAdmin: wrapUserIs(ROLES.ROLE_PIPELINE_ADMIN),
-  runAdmin: wrapUserIs(ROLES.ROLE_RUN_ADMIN)
+  runAdmin: wrapUserIs(ROLES.ROLE_RUN_ADMIN),
+  settingsReader: wrapUserIs(ROLES.ROLE_SETTINGS_READER),
+  // reads the User management, as ROLE_USER_READER does: ROLE_SETTINGS_READER includes it
+  usersReader: (user) => !!(
+    userHasRole(user, ROLES.ROLE_USER_READER) ||
+    userHasRole(user, ROLES.ROLE_SETTINGS_READER)
+  )
 };
 
 const manager = {
@@ -443,7 +450,10 @@ const isManager = {
   toolAdmin: hasRole(ROLES.ROLE_TOOL_ADMIN),
   userAdmin: hasRole(ROLES.ROLE_USER_ADMIN),
   pipelineAdmin: hasRole(ROLES.ROLE_PIPELINE_ADMIN),
-  runAdmin: hasRole(ROLES.ROLE_RUN_ADMIN)
+  runAdmin: hasRole(ROLES.ROLE_RUN_ADMIN),
+  settingsReader: hasRole(ROLES.ROLE_SETTINGS_READER),
+  usersReader: (component) => hasRole(ROLES.ROLE_USER_READER)(component) ||
+    hasRole(ROLES.ROLE_SETTINGS_READER)(component)
 };
 
 export default {

@@ -55,6 +55,7 @@ export default class PreferenceGroup extends React.Component {
   static propTypes = {
     onSubmit: PropTypes.func,
     pending: PropTypes.bool,
+    readOnly: PropTypes.bool,
     group: PropTypes.string,
     preferences: PropTypes.array,
     search: PropTypes.string,
@@ -93,6 +94,9 @@ export default class PreferenceGroup extends React.Component {
 
   handleSubmit = (e) => {
     e.preventDefault();
+    if (this.props.readOnly) {
+      return;
+    }
     this.props.form.validateFieldsAndScroll((err, values) => {
       if (!err) {
         const payload = [];
@@ -164,7 +168,8 @@ export default class PreferenceGroup extends React.Component {
                         search={this.props.search}
                         isEven={index % 2 === 0}
                         isLast={index === array.length - 1}
-                        disabled={this.props.pending}
+                        disabled={this.props.pending || this.props.readOnly}
+                        readOnly={this.props.readOnly}
                         router={this.props.router}
                       />
                     )}
@@ -174,19 +179,23 @@ export default class PreferenceGroup extends React.Component {
             }
           </Form>
         </div>
-        <Row className={styles.actions} type="flex" justify="end">
-          <Button
-            id="edit-preference-form-cancel-button"
-            disabled={!this.modified}
-            size="small"
-            onClick={() => resetFields()}>Revert</Button>
-          <Button
-            id="edit-preference-form-ok-button"
-            disabled={!this.modified}
-            type="primary"
-            size="small"
-            onClick={this.handleSubmit}>Save</Button>
-        </Row>
+        {
+          !this.props.readOnly && (
+            <Row className={styles.actions} type="flex" justify="end">
+              <Button
+                id="edit-preference-form-cancel-button"
+                disabled={!this.modified}
+                size="small"
+                onClick={() => resetFields()}>Revert</Button>
+              <Button
+                id="edit-preference-form-ok-button"
+                disabled={!this.modified}
+                type="primary"
+                size="small"
+                onClick={this.handleSubmit}>Save</Button>
+            </Row>
+          )
+        }
       </div>
     );
   }
@@ -215,6 +224,7 @@ class PreferenceInput extends React.Component {
     }),
     onChange: PropTypes.func,
     disabled: PropTypes.bool,
+    readOnly: PropTypes.bool,
     isEven: PropTypes.bool,
     isLast: PropTypes.bool,
     search: PropTypes.string,
@@ -323,6 +333,7 @@ class PreferenceInput extends React.Component {
           language="application/json"
           onChange={code => this.onValueChange(code)}
           lineWrapping
+          readOnly={this.props.readOnly}
           defaultCode={this.props.value.value}
         />
       );
@@ -363,7 +374,7 @@ class PreferenceInput extends React.Component {
             type={this.state.visible ? 'eye' : 'eye-o'}
             onClick={() => !this.props.disabled && this.onVisibilityValueChanged(!this.state.visible)}
             style={{
-              cursor: 'pointer',
+              cursor: this.props.disabled ? 'default' : 'pointer',
               fontSize: 'large',
               marginRight: 5,
               marginBottom: 2
