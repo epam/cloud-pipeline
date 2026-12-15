@@ -33,7 +33,7 @@ public class NotificationSettingsApiService {
     @Autowired
     private NotificationSettingsManager notificationSettingsManager;
 
-    @PreAuthorize(AclExpressions.ADMIN_ONLY)
+    @PreAuthorize(AclExpressions.ADMIN_OR_SETTINGS_READER)
     public List<NotificationSettings> loadAll() {
         return notificationSettingsManager.loadAll();
     }
@@ -43,7 +43,7 @@ public class NotificationSettingsApiService {
         return notificationSettingsManager.createOrUpdate(settings);
     }
 
-    @PreAuthorize(AclExpressions.ADMIN_ONLY)
+    @PreAuthorize(AclExpressions.ADMIN_OR_SETTINGS_READER)
     public NotificationSettings load(long id) {
         return notificationSettingsManager.load(id);
     }

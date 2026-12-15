@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 
 import static com.epam.pipeline.security.acl.AclExpressions.ADMIN_ONLY;
+import static com.epam.pipeline.security.acl.AclExpressions.ADMIN_OR_SETTINGS_READER;
 import static com.epam.pipeline.security.acl.AclExpressions.ADMIN_OR_GENERAL_USER;
 
 @Service
@@ -37,7 +38,7 @@ public class LogApiService {
 
     private final LogManager manager;
 
-    @PreAuthorize(ADMIN_ONLY)
+    @PreAuthorize(ADMIN_OR_SETTINGS_READER)
     public LogPagination filter(final LogFilter logFilter) {
         return manager.filter(logFilter);
     }
@@ -47,7 +48,7 @@ public class LogApiService {
         return manager.group(logRequest);
     }
 
-    @PreAuthorize(ADMIN_ONLY)
+    @PreAuthorize(ADMIN_OR_SETTINGS_READER)
     public LogFilter getFilters() {
         return manager.getFilters();
     }

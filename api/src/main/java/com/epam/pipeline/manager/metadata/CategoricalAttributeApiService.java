@@ -35,12 +35,12 @@ public class CategoricalAttributeApiService {
         return categoricalAttributesManager.updateCategoricalAttributes(dict);
     }
 
-    @PreAuthorize(AclExpressions.ADMIN_ONLY)
+    @PreAuthorize(AclExpressions.ADMIN_OR_SETTINGS_READER)
     public List<CategoricalAttribute> loadAll() {
         return categoricalAttributesManager.loadAll();
     }
 
-    @PreAuthorize(AclExpressions.ADMIN_ONLY)
+    @PreAuthorize(AclExpressions.ADMIN_OR_SETTINGS_READER)
     public CategoricalAttribute loadAllValuesForKey(final String key) {
         return categoricalAttributesManager.loadAllValuesForKey(key);
     }

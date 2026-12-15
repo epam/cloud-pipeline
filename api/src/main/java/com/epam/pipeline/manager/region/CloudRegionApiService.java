@@ -18,6 +18,7 @@ package com.epam.pipeline.manager.region;
 
 import static com.epam.pipeline.security.acl.AclExpressions.ADMIN_ONLY;
 import static com.epam.pipeline.security.acl.AclExpressions.ADMIN_OR_GENERAL_USER;
+import static com.epam.pipeline.security.acl.AclExpressions.ADMIN_OR_SETTINGS_READER;
 
 import com.epam.pipeline.controller.vo.region.AbstractCloudRegionDTO;
 import com.epam.pipeline.entity.info.CloudRegionInfo;
@@ -37,7 +38,7 @@ public class CloudRegionApiService {
 
     private final CloudRegionManager cloudRegionManager;
 
-    @PostFilter("hasRole('ADMIN') OR hasPermission(filterObject,'READ')")
+    @PostFilter(ADMIN_OR_SETTINGS_READER + " OR hasPermission(filterObject,'READ')")
     public List<? extends AbstractCloudRegion> loadAll() {
         return cloudRegionManager.loadAll();
     }
@@ -47,7 +48,7 @@ public class CloudRegionApiService {
         return cloudRegionManager.loadAllRegionsInfo();
     }
 
-    @PostAuthorize("hasRole('ADMIN') OR hasPermission(returnObject, 'READ')")
+    @PostAuthorize(ADMIN_OR_SETTINGS_READER + " OR hasPermission(returnObject, 'READ')")
     public AbstractCloudRegion load(final Long id) {
         return cloudRegionManager.load(id);
     }
@@ -67,7 +68,7 @@ public class CloudRegionApiService {
         return cloudRegionManager.delete(id);
     }
 
-    @PreAuthorize(ADMIN_ONLY)
+    @PreAuthorize(ADMIN_OR_SETTINGS_READER)
     public List<String> loadAllAvailable(CloudProvider provider) {
         return cloudRegionManager.loadAllAvailable(provider);
     }

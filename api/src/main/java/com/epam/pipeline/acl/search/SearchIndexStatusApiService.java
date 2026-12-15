@@ -34,12 +34,12 @@ public class SearchIndexStatusApiService {
 
     private final SearchIndexStatusManager searchIndexStatusManager;
 
-    @PreAuthorize(AclExpressions.ADMIN_ONLY)
+    @PreAuthorize(AclExpressions.ADMIN_OR_SETTINGS_READER)
     public SearchIndexStatusSummary getSummary() {
         return searchIndexStatusManager.getSummary();
     }
 
-    @PreAuthorize(AclExpressions.ADMIN_ONLY)
+    @PreAuthorize(AclExpressions.ADMIN_OR_SETTINGS_READER)
     public PagedResult<List<SearchIndexStorageStatus>> filterStorages(final SearchIndexStorageFilter filter) {
         return searchIndexStatusManager.filterStorages(filter);
     }

@@ -217,6 +217,13 @@ public final class AclExpressions {
      */
     public static final String ADMIN_OR_SETTINGS_READER = ADMIN_ONLY + OR + SETTINGS_READER_ONLY;
 
+    /**
+     * The permissions of a cloud region, shown in its settings. Only the permissions are open to the role:
+     * READ on the region itself is what lets a user launch runs in it, so the role is never granted it.
+     */
+    public static final String SETTINGS_READER_ON_CLOUD_REGION = "(" + SETTINGS_READER_ONLY
+            + " AND #aclClass == T(com.epam.pipeline.entity.security.acl.AclClass).CLOUD_REGION)";
+
     public static final String ADMIN_OR_BILLING_MANAGER = ADMIN_ONLY + OR
             + "hasRole('ROLE_BILLING_MANAGER')";
 

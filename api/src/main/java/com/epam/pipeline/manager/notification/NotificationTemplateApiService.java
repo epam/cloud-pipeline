@@ -33,7 +33,7 @@ public class NotificationTemplateApiService {
     @Autowired
     private NotificationTemplateManager notificationTemplateManager;
 
-    @PreAuthorize(AclExpressions.ADMIN_ONLY)
+    @PreAuthorize(AclExpressions.ADMIN_OR_SETTINGS_READER)
     public List<NotificationTemplate> loadAll() {
         return notificationTemplateManager.loadAll();
     }
@@ -43,7 +43,7 @@ public class NotificationTemplateApiService {
         return notificationTemplateManager.create(template);
     }
 
-    @PreAuthorize(AclExpressions.ADMIN_ONLY)
+    @PreAuthorize(AclExpressions.ADMIN_OR_SETTINGS_READER)
     public NotificationTemplate load(long id) {
         return notificationTemplateManager.load(id);
     }
