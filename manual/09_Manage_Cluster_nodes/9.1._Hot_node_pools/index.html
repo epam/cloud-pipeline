@@ -804,7 +804,7 @@ pool can be deleted once its block has run out and its reservation has reached <
 <li>if <code>availability_zone</code> is set and no subnet fixes it, the pool's nodes are launched in that zone</li>
 </ul>
 <p>Currently, the launch configuration is applied to AWS pools only - except its <code>ami</code>, which is used as the pool's image on every Cloud Provider.</p>
-<p>A run uses a pool's node only if it asks for the same node image as the pool - the launch configuration's <code>ami</code>, or the image of a pool created with the former <strong>AMI</strong> field - or if neither the run nor the pool sets one: both then get the image of the region's matching <code>amis</code> entry.</p>
+<p>A run uses a pool's node only if it asks for the same node image as the pool - the launch configuration's <code>ami</code>, or the image of a pool created with the former <strong>AMI</strong> field - or if neither the run nor the pool sets one: both then get the image of the region's matching <code>amis</code> entry. A run bound to the pool by the <code>CP_CAP_POOL_ID</code> parameter is the exception: it takes the pool's node when it asks for no image, and one that asks for another image than the pool's is refused at launch (see <a href="#guaranteeing-a-runs-capacity">Guaranteeing a run's capacity</a>).</p>
 <h3 id="pools-backed-by-a-capacity-reservation">Pools backed by a capacity reservation</h3>
 <p>Capacity reservations are available in AWS regions only. A request that creates a pool backed by a capacity reservation in a region of another cloud provider is rejected.</p>
 <p>An administrator creates any pool. A user with the <strong>ROLE_NODE_POOL_MANAGER</strong> role creates a pool only when the request carries a capacity reservation: a request for an ordinary pool from such a user is refused as unauthorized, rather than rejected as invalid. Whether the reservation then needs an administrator's approval is for the policies below to say.</p>
@@ -884,11 +884,20 @@ will wait is governed by the <strong><code>cluster.occupied.node.pool.wait.sec</
 <strong>86400</strong> seconds, i.e. 24 hours). Once that limit is reached, the run fails with a message naming the
 pool and the elapsed time. Setting the preference to <strong><code>0</code></strong> removes the limit and lets the run wait
 indefinitely.</p>
+<p>The run takes a free node of the pool as it is: the node's instance type, disk and image are not
+compared with the ones the run requested, so the run gets the pool's disk even where it asked for a
+smaller one, and <strong><code>cluster.reassign.disk.delta</code></strong> does not apply. A run that asks for a bigger disk or
+another node image than the pool's is refused at launch instead (see below). Nor do the reasons that
+keep other runs off an active node (see
+<a href="../../Appendix_A/Appendix_A._Instance_and_Docker_container_lifecycles/">Appendix A</a>) - the
+<code>CP_CREATE_NEW_NODE</code> and <code>CP_CAP_DEDICATED_INSTANCE</code> parameters, an <code>IamInstanceProfile</code> in the image
+config of <code>cluster.networks.config</code> the run matches, and <strong><code>cluster.disable.reassign</code></strong> - since the
+pool's nodes are the only place the run may go. A Windows run is still never assigned a pool's node: pool
+nodes are Linux only, so such a run waits until <strong><code>cluster.occupied.node.pool.wait.sec</code></strong> runs out, and then fails.</p>
 <p>Where the pool's own node already exists, is free, and still cannot take the run, nothing later would
 change that - so the run fails immediately, on that same autoscaler cycle, rather than spending time on
-a certainty. This happens for four reasons, each named in the run's failure reason along with the pool:
-the run's requested instance type or disk does not match what the pool's own node actually offers; the
-pool's own filter (see <a href="#pool-launch-configuration">Pool launch configuration</a>) rejects the run; the
+a certainty. This happens for three reasons, each named in the run's failure reason along with the pool:
+the pool's own filter (see <a href="#pool-launch-configuration">Pool launch configuration</a>) rejects the run; the
 pool's reservation window has already ended; or the pool's end date has passed and the pool is no longer
 active.</p>
 <p><code>CP_CAP_POOL_ID</code> is an opportunity, not a requirement: a run that doesn't set it is unaffected, and
@@ -903,11 +912,16 @@ exception is the pool's own free node already failing one of the checks above, w
 immediately instead.</p>
 <p>A few things are checked immediately, at launch, instead of waiting for that: <code>CP_CAP_POOL_ID</code> must be a
 valid pool id, the named pool must exist, and if the run explicitly asks for an instance type or a
-region, it must be the pool's own - every node in a pool is provisioned alike, from the pool's own fixed
-configuration, so this much is already knowable without waiting for a live free node. The launch is
-rejected outright, naming which of these failed, in every case. A run that doesn't explicitly ask for an
-instance type or region is unaffected by that particular check either way - there is nothing concrete yet
-to compare against the pool.</p>
+region, it must be the pool's own. A disk the run asks for must be no bigger than the pool's disk, and a
+node image it asks for must be the pool's own - the <code>ami</code> of the pool's launch configuration, or the
+image of a pool created with the former <strong>AMI</strong> field. Every node in a pool is provisioned alike, from
+the pool's own fixed configuration, so this much is already knowable without waiting for a live free
+node. The launch is rejected outright, naming which of these failed, in every case. A run that doesn't
+ask for a region is unaffected by that particular check - there is nothing concrete yet to compare
+against the pool. A run that doesn't ask for an instance type, a disk or a node image gets the ones its
+tool, or its pipeline's configuration, declares, and those are checked against the pool the same way: a
+tool that declares its own node image is launched on a pool only if the pool runs that same image. A
+pool that sets no image of its own takes only runs that ask for none.</p>
 <p>A pipeline's own <code>config.json</code> may declare a default value for <code>CP_CAP_POOL_ID</code>, the same as for any
 other parameter: a launch request that doesn't set it gets the pipeline's default pool, and one that
 does set it overrides the default.</p>
