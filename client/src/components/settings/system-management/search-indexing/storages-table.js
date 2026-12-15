@@ -50,6 +50,8 @@ function Filter ({label, last = false, children}) {
 export default class StoragesTable extends React.Component {
   static propTypes = {
     onReindexRequested: PropTypes.func,
+    /** Shows the storages only, with no reindex to request. */
+    readOnly: PropTypes.bool,
     /** The filters and the page to start from: {statuses, storageTypes, name, page}. */
     initialQuery: PropTypes.object,
     /** Called with the filters and the page of every load, to restore them later. */
@@ -244,7 +246,7 @@ export default class StoragesTable extends React.Component {
           if (storage.reindexRequested) {
             return (<span className="cp-text-not-important">Requested</span>);
           }
-          if (NOT_REINDEXABLE_STATUSES.includes(storage.displayStatus)) {
+          if (this.props.readOnly || NOT_REINDEXABLE_STATUSES.includes(storage.displayStatus)) {
             return null;
           }
           return (

@@ -25,6 +25,11 @@ import LoadingView from '../special/LoadingView';
 import {Alert, message, Modal} from 'antd';
 import EditEmailNotification from './forms/EditEmailNotification';
 import SubSettings from './sub-settings';
+import {
+  adminSettingsReadOnly,
+  canViewAdminSettings,
+  getAuthenticatedUser
+} from './utilities/settings-access';
 
 const notificationSettingsRequest = new NotificationSettings();
 const emailTemplatesRequest = new NotificationTemplates();
@@ -207,6 +212,7 @@ export default class EmailNotificationSettings extends React.Component {
       return (
         <EditEmailNotification
           users={this.users}
+          readOnly={adminSettingsReadOnly(getAuthenticatedUser(this.props.authenticatedUserInfo))}
           onSubmit={(values) => this.updateTemplate(template, values)}
           wrappedComponentRef={this.initializeEditEmailNotificationForm}
           template={
@@ -226,7 +232,7 @@ export default class EmailNotificationSettings extends React.Component {
     if (!this.props.authenticatedUserInfo.loaded && this.props.authenticatedUserInfo.pending) {
       return null;
     }
-    if (!this.props.authenticatedUserInfo.value.admin) {
+    if (!canViewAdminSettings(getAuthenticatedUser(this.props.authenticatedUserInfo))) {
       return (
         <Alert type="error" message="Access is denied" />
       );

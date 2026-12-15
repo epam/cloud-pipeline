@@ -62,6 +62,11 @@ import CloudRegionContextualSetting, {
   updateContextualSettingValue,
   launchCommonMountsSetting
 } from './cloud-regions/contextual-setting';
+import {
+  adminSettingsReadOnly,
+  canViewAdminSettings,
+  getAuthenticatedUser
+} from './utilities/settings-access';
 
 const AWS_REGION_ITEM_TYPE = 'CLOUD_REGION';
 
@@ -182,6 +187,16 @@ export default class AWSRegionsForm extends React.Component {
         }).filter(searchFn);
     }
     return [];
+  }
+
+  @computed
+  get authenticatedUser () {
+    return getAuthenticatedUser(this.props.authenticatedUserInfo);
+  }
+
+  @computed
+  get readOnly () {
+    return adminSettingsReadOnly(this.authenticatedUser);
   }
 
   @computed
@@ -509,6 +524,9 @@ export default class AWSRegionsForm extends React.Component {
   awsRegionFormComponent = Form.create({onFieldsChange: this.onFieldsChanged})(AWSRegionForm);
 
   renderAddNewRegionButton = () => {
+    if (this.readOnly) {
+      return null;
+    }
     if (this.cloudProviders.length > 1) {
       const menu = (
         <Menu
@@ -558,6 +576,7 @@ export default class AWSRegionsForm extends React.Component {
       return (
         <ProviderForm
           provider={currentProvider}
+          readOnly={this.readOnly}
         />
       );
     }
@@ -572,6 +591,7 @@ export default class AWSRegionsForm extends React.Component {
         <AWSRegionFormComponent
           onInitialize={this.onInitializeAWSRegionForm}
           isNew={!!this.state.newRegion}
+          readOnly={this.readOnly}
           pending={this.props.awsRegions.pending || this.state.operationInProgress}
           onSubmit={this.operationWrapper(this.onSaveRegion)}
           onRemove={this.operationWrapper(this.onRemoveRegionConfirm)}
@@ -593,7 +613,7 @@ export default class AWSRegionsForm extends React.Component {
     if (!this.props.authenticatedUserInfo.loaded && this.props.authenticatedUserInfo.pending) {
       return null;
     }
-    if (!this.props.authenticatedUserInfo.value.admin) {
+    if (!canViewAdminSettings(this.authenticatedUser)) {
       return (
         <Alert type="error" message="Access is denied" />
       );
@@ -719,7 +739,8 @@ class AWSRegionForm extends React.Component {
     onCancelCreate: PropTypes.func,
     onSubmit: PropTypes.func,
     onRemove: PropTypes.func,
-    pending: PropTypes.bool
+    pending: PropTypes.bool,
+    readOnly: PropTypes.bool
   };
 
   contextualSettingsFetchToken = {};
@@ -887,6 +908,10 @@ class AWSRegionForm extends React.Component {
   @computed
   get provider () {
     return this.props.region ? this.props.region.provider : null;
+  }
+
+  get fieldsDisabled () {
+    return this.props.pending || this.props.readOnly;
   }
 
   static Section = ({
@@ -1517,6 +1542,7 @@ class AWSRegionForm extends React.Component {
         }
       }
     };
+    const {readOnly} = this.props;
     const columns = [
       {
         key: 'icon',
@@ -1534,7 +1560,7 @@ class AWSRegionForm extends React.Component {
         key: 'name',
         render: (name, item) => getSidName(name, item.sid.principal)
       },
-      {
+      !readOnly && {
         key: 'actions',
         className: `${styles.permissionActions} ${styles.permissionCell}`,
         render: (item) => (
@@ -1549,21 +1575,33 @@ class AWSRegionForm extends React.Component {
           </Row>
         )
       }
-    ];
+    ].filter(Boolean);
     const title = (
       <Row>
         <Col span={12}>
           <b>Groups and users</b>
         </Col>
         <Col span={12} style={{textAlign: 'right', paddingRight: 8}}>
-          <span className={styles.permissionTableActions}>
-            <Button disabled={this.props.pending} size="small" onClick={this.openFindUserDialog}>
-              <Icon type="user-add" />
-            </Button>
-            <Button disabled={this.props.pending} size="small" onClick={this.openFindGroupDialog}>
-              <Icon type="usergroup-add" />
-            </Button>
-          </span>
+          {
+            !readOnly && (
+              <span className={styles.permissionTableActions}>
+                <Button
+                  disabled={this.props.pending}
+                  size="small"
+                  onClick={this.openFindUserDialog}
+                >
+                  <Icon type="user-add" />
+                </Button>
+                <Button
+                  disabled={this.props.pending}
+                  size="small"
+                  onClick={this.openFindGroupDialog}
+                >
+                  <Icon type="usergroup-add" />
+                </Button>
+              </span>
+            )
+          }
         </Col>
       </Row>
     );
@@ -1652,6 +1690,7 @@ class AWSRegionForm extends React.Component {
       return (
         <CloudRegionContextualSetting
           disabled={this.props.pending}
+          readOnly={this.props.readOnly}
           regionId={this.props.region.id}
           setting={setting}
           value={contextualSettingValue ? (contextualSettingValue[setting] || '') : ''}
@@ -1733,7 +1772,7 @@ class AWSRegionForm extends React.Component {
               })(
                 <Input
                   size="small"
-                  disabled={this.props.pending} />
+                  disabled={this.fieldsDisabled} />
               )}
             </Form.Item>
             <Form.Item
@@ -1747,7 +1786,7 @@ class AWSRegionForm extends React.Component {
               })(
                 <Input
                   size="small"
-                  disabled={this.props.pending} />
+                  disabled={this.fieldsDisabled} />
               )}
             </Form.Item>
             <Form.Item
@@ -1757,7 +1796,7 @@ class AWSRegionForm extends React.Component {
                 initialValue: this.props.region.default
               })(
                 <Checkbox
-                  disabled={this.props.region.default}>
+                  disabled={this.props.region.default || this.props.readOnly}>
                   This is default cloud region
                 </Checkbox>
               )}
@@ -1776,7 +1815,7 @@ class AWSRegionForm extends React.Component {
               })(
                 <Input
                   size="small"
-                  disabled={this.props.pending} />
+                  disabled={this.fieldsDisabled} />
               )}
             </Form.Item>
             <Form.Item
@@ -1790,7 +1829,7 @@ class AWSRegionForm extends React.Component {
               })(
                 <Input
                   size="small"
-                  disabled={this.props.pending} />
+                  disabled={this.fieldsDisabled} />
               )}
             </Form.Item>
             <AWSRegionForm.Section
@@ -1811,6 +1850,7 @@ class AWSRegionForm extends React.Component {
                   <Select
                     size="small"
                     allowClear={false}
+                    disabled={this.props.readOnly}
                     style={{marginTop: 4}}
                   >
                     <Select.Option value="NONE">None</Select.Option>
@@ -1833,6 +1873,7 @@ class AWSRegionForm extends React.Component {
                   <Select
                     size="small"
                     allowClear={false}
+                    disabled={this.props.readOnly}
                     style={{marginTop: 4}}
                   >
                     <Select.Option value="NONE">None</Select.Option>
@@ -1855,6 +1896,7 @@ class AWSRegionForm extends React.Component {
                   <Select
                     size="small"
                     allowClear={false}
+                    disabled={this.props.readOnly}
                     style={{marginTop: 4}}
                   >
                     <Select.Option value="NONE">None</Select.Option>
@@ -1885,7 +1927,7 @@ class AWSRegionForm extends React.Component {
                 })(
                   <Input
                     size="small"
-                    disabled={this.props.pending}
+                    disabled={this.fieldsDisabled}
                   />
                 )}
               </Form.Item>
@@ -1902,7 +1944,7 @@ class AWSRegionForm extends React.Component {
                 })(
                   <Input
                     size="small"
-                    disabled={this.props.pending}
+                    disabled={this.fieldsDisabled}
                   />
                 )}
               </Form.Item>
@@ -1922,6 +1964,7 @@ class AWSRegionForm extends React.Component {
                   onMount={this.initializeCloudRegionFileShareMountsComponent}
                   onUnMount={this.unInitializeCloudRegionFileShareMountsComponent}
                   disabled={this.props.pending}
+                  readOnly={this.props.readOnly}
                   provider={this.provider} />
               )}
             </Form.Item>
@@ -1939,7 +1982,7 @@ class AWSRegionForm extends React.Component {
               })(
                 <Input
                   size="small"
-                  disabled={this.props.pending} />
+                  disabled={this.fieldsDisabled} />
               )}
             </Form.Item>
             <Form.Item
@@ -1953,7 +1996,7 @@ class AWSRegionForm extends React.Component {
               })(
                 <Input
                   size="small"
-                  disabled={this.props.pending} />
+                  disabled={this.fieldsDisabled} />
               )}
             </Form.Item>
             <Form.Item
@@ -1967,7 +2010,7 @@ class AWSRegionForm extends React.Component {
               })(
                 <Input
                   size="small"
-                  disabled={this.props.pending} />
+                  disabled={this.fieldsDisabled} />
               )}
             </Form.Item>
             <Form.Item
@@ -1981,7 +2024,7 @@ class AWSRegionForm extends React.Component {
               })(
                 <Input
                   size="small"
-                  disabled={this.props.pending} />
+                  disabled={this.fieldsDisabled} />
               )}
             </Form.Item>
             <Form.Item
@@ -1995,7 +2038,7 @@ class AWSRegionForm extends React.Component {
               })(
                 <Input
                   size="small"
-                  disabled={this.props.pending} />
+                  disabled={this.fieldsDisabled} />
               )}
             </Form.Item>
             <Form.Item
@@ -2007,7 +2050,7 @@ class AWSRegionForm extends React.Component {
               })(
                 <Input
                   size="small"
-                  disabled={this.props.pending}
+                  disabled={this.fieldsDisabled}
                 />
               )}
             </Form.Item>
@@ -2019,7 +2062,7 @@ class AWSRegionForm extends React.Component {
                 valuePropName: 'checked',
                 initialValue: this.props.region.enterpriseAgreements
               })(
-                <Checkbox>
+                <Checkbox disabled={this.props.readOnly}>
                   Enterprise Agreement
                 </Checkbox>
               )}
@@ -2033,7 +2076,7 @@ class AWSRegionForm extends React.Component {
               })(
                 <Input
                   size="small"
-                  disabled={this.props.pending} />
+                  disabled={this.fieldsDisabled} />
               )}
             </Form.Item>
             <Form.Item
@@ -2045,7 +2088,7 @@ class AWSRegionForm extends React.Component {
               })(
                 <Input
                   size="small"
-                  disabled={this.props.pending} />
+                  disabled={this.fieldsDisabled} />
               )}
             </Form.Item>
             <Form.Item
@@ -2059,7 +2102,7 @@ class AWSRegionForm extends React.Component {
               })(
                 <Input
                   size="small"
-                  disabled={this.props.pending} />
+                  disabled={this.fieldsDisabled} />
               )}
             </Form.Item>
             <Form.Item
@@ -2076,7 +2119,7 @@ class AWSRegionForm extends React.Component {
               })(
                 <Input
                   size="small"
-                  disabled={this.props.pending} />
+                  disabled={this.fieldsDisabled} />
               )}
             </Form.Item>
             <Form.Item
@@ -2093,7 +2136,7 @@ class AWSRegionForm extends React.Component {
               })(
                 <Input
                   size="small"
-                  disabled={this.props.pending} />
+                  disabled={this.fieldsDisabled} />
               )}
             </Form.Item>
             <Form.Item
@@ -2105,7 +2148,7 @@ class AWSRegionForm extends React.Component {
               })(
                 <Input
                   size="small"
-                  disabled={this.props.pending} />
+                  disabled={this.fieldsDisabled} />
               )}
             </Form.Item>
             <Form.Item
@@ -2119,7 +2162,7 @@ class AWSRegionForm extends React.Component {
               })(
                 <Input
                   size="small"
-                  disabled={this.props.pending} />
+                  disabled={this.fieldsDisabled} />
               )}
             </Form.Item>
             <Form.Item
@@ -2132,7 +2175,7 @@ class AWSRegionForm extends React.Component {
               })(
                 <Input
                   size="small"
-                  disabled={this.props.pending} />
+                  disabled={this.fieldsDisabled} />
               )}
             </Form.Item>
             <Form.Item
@@ -2145,7 +2188,7 @@ class AWSRegionForm extends React.Component {
               })(
                 <Input
                   size="small"
-                  disabled={this.props.pending} />
+                  disabled={this.fieldsDisabled} />
               )}
             </Form.Item>
             <Form.Item
@@ -2155,7 +2198,7 @@ class AWSRegionForm extends React.Component {
                 valuePropName: 'checked',
                 initialValue: this.props.region.versioningEnabled
               })(
-                <Checkbox>
+                <Checkbox disabled={this.props.readOnly}>
                   Versioning enabled
                 </Checkbox>
               )}
@@ -2181,7 +2224,7 @@ class AWSRegionForm extends React.Component {
                   style={{width: '100%'}}
                   min={0}
                   size="small"
-                  disabled={this.props.pending} />
+                  disabled={this.fieldsDisabled} />
               )}
             </Form.Item>
             <Form.Item
@@ -2195,7 +2238,7 @@ class AWSRegionForm extends React.Component {
               })(
                 <Input
                   size="small"
-                  disabled={this.props.pending} />
+                  disabled={this.fieldsDisabled} />
               )}
             </Form.Item>
             <Form.Item
@@ -2209,7 +2252,7 @@ class AWSRegionForm extends React.Component {
               })(
                 <Input
                   size="small"
-                  disabled={this.props.pending} />
+                  disabled={this.fieldsDisabled} />
               )}
             </Form.Item>
             <Form.Item
@@ -2227,6 +2270,7 @@ class AWSRegionForm extends React.Component {
                   ref={this.initializeCorsRulesEditor}
                   editorClassName={styles.codeEditor}
                   editorLanguage="application/json"
+                  readOnly={this.props.readOnly}
                   disabled={this.props.pending} />
               )}
             </Form.Item>
@@ -2238,7 +2282,7 @@ class AWSRegionForm extends React.Component {
                 initialValue: this.props.region.azurePolicy
               })(
                 <IPRangeFormItem
-                  disabled={this.props.pending} />
+                  disabled={this.fieldsDisabled} />
               )}
             </Form.Item>
             <Form.Item
@@ -2250,7 +2294,7 @@ class AWSRegionForm extends React.Component {
               })(
                 <Input
                   size="small"
-                  disabled={this.props.pending} />
+                  disabled={this.fieldsDisabled} />
               )}
             </Form.Item>
             <Form.Item
@@ -2262,7 +2306,7 @@ class AWSRegionForm extends React.Component {
               })(
                 <Input
                   size="small"
-                  disabled={this.props.pending} />
+                  disabled={this.fieldsDisabled} />
               )}
             </Form.Item>
             <Form.Item
@@ -2280,6 +2324,7 @@ class AWSRegionForm extends React.Component {
                   ref={this.initializePolicyEditor}
                   editorClassName={styles.codeEditor}
                   editorLanguage="application/json"
+                  readOnly={this.props.readOnly}
                   disabled={this.props.pending} />
               )}
             </Form.Item>
@@ -2298,7 +2343,7 @@ class AWSRegionForm extends React.Component {
                 initialValue: this.props.region.runShiftPolicy
               })(
                 <RunShiftPolicy
-                  disabled={this.props.pending}
+                  disabled={this.fieldsDisabled}
                 />
               )}
             </Form.Item>
@@ -2323,6 +2368,7 @@ class AWSRegionForm extends React.Component {
                   ref={this.initializePolicyEditor}
                   editorClassName={styles.codeEditor}
                   editorLanguage="application/json"
+                  readOnly={this.props.readOnly}
                   disabled={this.props.pending} />
               )}
             </Form.Item>
@@ -2341,6 +2387,7 @@ class AWSRegionForm extends React.Component {
                   ref={this.initializeCustomInstanceTypesEditor}
                   editorClassName={styles.codeEditor}
                   editorLanguage="application/json"
+                  readOnly={this.props.readOnly}
                   disabled={this.props.pending} />
               )}
             </Form.Item>
@@ -2359,7 +2406,7 @@ class AWSRegionForm extends React.Component {
               })(
                 <Input
                   size="small"
-                  disabled={this.props.pending} />
+                  disabled={this.fieldsDisabled} />
               )}
             </Form.Item>
             <Form.Item
@@ -2372,7 +2419,7 @@ class AWSRegionForm extends React.Component {
                 valuePropName: 'checked',
                 initialValue: this.props.region.clusterInclude
               })(
-                <Checkbox>
+                <Checkbox disabled={this.props.readOnly}>
                   Show standalone nodes in Cluster State
                 </Checkbox>
               )}
@@ -2398,6 +2445,7 @@ class AWSRegionForm extends React.Component {
                   ref={this.initializeClusterStateRegionPropertiesEditor}
                   editorClassName={styles.codeEditor}
                   editorLanguage="application/json"
+                  readOnly={this.props.readOnly}
                   disabled={this.props.pending} />
               )}
             </Form.Item>
@@ -2424,7 +2472,7 @@ class AWSRegionForm extends React.Component {
           </Form>
         </div>
         {
-          this.props.isNew &&
+          this.props.isNew && !this.props.readOnly &&
           <Row className={styles.actions} type="flex" justify="end">
             <Button
               id="edit-region-form-cancel-button"
@@ -2439,7 +2487,7 @@ class AWSRegionForm extends React.Component {
           </Row>
         }
         {
-          !this.props.isNew &&
+          !this.props.isNew && !this.props.readOnly &&
           <Row className={styles.actions} type="flex" justify="end">
             {
               this.props.region.default &&
@@ -2711,7 +2759,8 @@ class CloudRegionFileShareMountFormItem extends React.Component {
     disabled: PropTypes.bool,
     onMount: PropTypes.func,
     onUnMount: PropTypes.func,
-    provider: PropTypes.string
+    provider: PropTypes.string,
+    readOnly: PropTypes.bool
   };
 
   state = {
@@ -2852,7 +2901,7 @@ class CloudRegionFileShareMountFormItem extends React.Component {
                 }
               )
             }
-            disabled={this.props.disabled || !!this.state.id}
+            disabled={this.props.disabled || this.props.readOnly || !!this.state.id}
             placeholder={
               MountRootFormat.hasOwnProperty(this.props.provider)
                 ? MountRootFormat[this.props.provider].format
@@ -2870,7 +2919,7 @@ class CloudRegionFileShareMountFormItem extends React.Component {
                 }
               )
             }
-            disabled={this.props.disabled || !!this.state.id}
+            disabled={this.props.disabled || this.props.readOnly || !!this.state.id}
             value={this.state.mountType}
             onChange={this.onChangeMountType}>
             {
@@ -2885,14 +2934,18 @@ class CloudRegionFileShareMountFormItem extends React.Component {
             size="small">
             ...
           </Button>
-          <Button
-            style={{marginTop: 3, marginLeft: 5}}
-            disabled={this.props.disabled}
-            type="danger"
-            size="small"
-            onClick={this.props.onDelete}>
-            <Icon type="close" />
-          </Button>
+          {
+            !this.props.readOnly && (
+              <Button
+                style={{marginTop: 3, marginLeft: 5}}
+                disabled={this.props.disabled}
+                type="danger"
+                size="small"
+                onClick={this.props.onDelete}>
+                <Icon type="close" />
+              </Button>
+            )
+          }
         </Row>
         {
           this.state.mountRootError &&
@@ -2913,7 +2966,7 @@ class CloudRegionFileShareMountFormItem extends React.Component {
             <Input.TextArea
               style={{flex: 1}}
               rows={3}
-              disabled={this.props.disabled || !!this.state.id}
+              disabled={this.props.disabled || this.props.readOnly || !!this.state.id}
               value={this.state.mountOptions}
               onChange={this.onChangeMountOptions} />
           </Row>
@@ -2930,6 +2983,7 @@ class CloudRegionFileShareMountsFormItem extends React.Component {
     onChange: PropTypes.func,
     disabled: PropTypes.bool,
     provider: PropTypes.string,
+    readOnly: PropTypes.bool,
     onMount: PropTypes.func,
     onUnMount: PropTypes.func
   };
@@ -3053,6 +3107,7 @@ class CloudRegionFileShareMountsFormItem extends React.Component {
                   value={mount}
                   index={index}
                   disabled={this.props.disabled}
+                  readOnly={this.props.readOnly}
                   onChange={this.onFileShareMountChanged(index)}
                   onDelete={this.onFileShareMountDelete(index)}
                   onExpand={this.onExpand(index)}
@@ -3065,14 +3120,18 @@ class CloudRegionFileShareMountsFormItem extends React.Component {
             })
           }
         </div>
-        <Row type="flex" style={{minHeight: 32}} align="middle">
-          <Button
-            disabled={this.props.disabled}
-            size="small"
-            onClick={this.onAddFileShareMount}>
-            <Icon type="plus" />Add file share mount
-          </Button>
-        </Row>
+        {
+          !this.props.readOnly && (
+            <Row type="flex" style={{minHeight: 32}} align="middle">
+              <Button
+                disabled={this.props.disabled}
+                size="small"
+                onClick={this.onAddFileShareMount}>
+                <Icon type="plus" />Add file share mount
+              </Button>
+            </Row>
+          )
+        }
       </Row>
     );
   }

@@ -193,7 +193,8 @@ class PreferenceControl extends React.Component {
     if (!preference) {
       return null;
     }
-    const {value, pending} = this.state;
+    const {value} = this.state;
+    const pending = this.state.pending || this.props.readOnly;
     const onValueChange = (e) => {
       this.setState({
         value: wrapValue(e.target.value)
@@ -219,7 +220,8 @@ class PreferenceControl extends React.Component {
     if (!preference) {
       return null;
     }
-    const {value, pending} = this.state;
+    const {value} = this.state;
+    const pending = this.state.pending || this.props.readOnly;
     const onValueChange = (e) => {
       this.setState({
         value: e
@@ -253,7 +255,8 @@ class PreferenceControl extends React.Component {
     if (!preference) {
       return null;
     }
-    const {value, pending} = this.state;
+    const {value} = this.state;
+    const pending = this.state.pending || this.props.readOnly;
     const onValueChange = (e) => {
       this.setState({
         value: wrapValue(e)
@@ -307,7 +310,8 @@ class PreferenceControl extends React.Component {
     if (!preference) {
       return null;
     }
-    const {value, pending} = this.state;
+    const {value} = this.state;
+    const pending = this.state.pending || this.props.readOnly;
     return (
       <div
         className={styles.controlRow}
@@ -364,6 +368,7 @@ class PreferenceControl extends React.Component {
 PreferenceControl.propTypes = {
   preference: PropTypes.string,
   onChange: PropTypes.func,
+  readOnly: PropTypes.bool,
   session: PropTypes.number
 };
 

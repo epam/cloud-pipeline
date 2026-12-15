@@ -236,7 +236,7 @@ class SystemJobs extends React.Component {
               REFRESH
             </Button>
             {
-              isLaunching || this.currentJobHasRequiredParameters ? (
+              !this.props.readOnly && (isLaunching || this.currentJobHasRequiredParameters ? (
                 <Button
                   type="primary"
                   size="small"
@@ -259,7 +259,7 @@ class SystemJobs extends React.Component {
                 >
                   LAUNCH
                 </Dropdown.Button>
-              )
+              ))
             }
           </div>
         </div>
@@ -390,7 +390,8 @@ class SystemJobs extends React.Component {
 }
 
 SystemJobs.propTypes = {
-  router: PropTypes.object
+  router: PropTypes.object,
+  readOnly: PropTypes.bool
 };
 
 export default SystemJobs;
