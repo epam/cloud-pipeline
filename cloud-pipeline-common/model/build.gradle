@@ -65,8 +65,7 @@ dependencies {
     // Logging API used by @Slf4j / LoggerFactory (implementation provided by consumers)
     implementation 'org.slf4j:slf4j-api'
 
-    // Kubernetes model + Retrofit clients
-    implementation "io.fabric8:kubernetes-model-core:$k8sLibraryVersion"
+    // Retrofit clients
     implementation 'com.squareup.retrofit2:retrofit:2.3.0'
     implementation 'com.squareup.retrofit2:converter-jackson:2.3.0'
     implementation 'com.squareup.okhttp3:okhttp:3.9.1'

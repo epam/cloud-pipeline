@@ -20,7 +20,6 @@ import com.epam.pipeline.entity.AbstractSecuredEntity;
 import com.epam.pipeline.entity.pipeline.PipelineRun;
 import com.epam.pipeline.entity.security.acl.AclClass;
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import io.fabric8.kubernetes.api.model.*;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -58,32 +57,6 @@ public class NodeInstance extends AbstractSecuredEntity {
         this.allocatable = new HashMap<>();
         this.capacity = new HashMap<>();
     }
-
-    public NodeInstance(Node node) {
-        this();
-        ObjectMeta metadata = node.getMetadata();
-        if (metadata != null) {
-            this.setUid(UUID.fromString(metadata.getUid()));
-            this.setName(metadata.getName());
-            Map<String, String> labels = metadata.getLabels();
-            this.setLabels(labels);
-            if (labels != null) {
-                this.setRunId(labels.get(RUN_ID_LABEL));
-            }
-            this.setCreationTimestamp(metadata.getCreationTimestamp());
-        }
-        NodeStatus status = node.getStatus();
-        if (status != null) {
-            this.setAddresses(NodeInstanceAddress.convertToInstances(status.getAddresses()));
-            NodeSystemInfo info = status.getNodeInfo();
-            if (info != null) {
-                this.setSystemInfo(new NodeInstanceSystemInfo(info));
-            }
-            this.setAllocatable(QuantitiesConverter.convertQuantityMap(status.getAllocatable()));
-            this.setCapacity(QuantitiesConverter.convertQuantityMap(status.getCapacity()));
-        }
-    }
-
 
     @Override
     @JsonIgnore
