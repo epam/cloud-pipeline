@@ -4,6 +4,8 @@ contextBridge.exposeInMainWorld('cloudData', {
   getConfiguration: () => ipcRenderer.invoke('getConfiguration'),
   getAvailableAdapters: () => ipcRenderer.invoke('getAvailableAdapters'),
   saveConfiguration: (configuration) => ipcRenderer.invoke('saveConfiguration', configuration),
+  signIn: (payload) => ipcRenderer.invoke('signIn', payload),
+  cancelSignIn: () => ipcRenderer.invoke('cancelSignIn'),
 
   diagnoseApi: (payload) => ipcRenderer.invoke('diagnoseApi', payload),
   diagnoseFtp: (payload) => ipcRenderer.invoke('diagnoseFtp', payload),

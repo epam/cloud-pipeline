@@ -18,6 +18,7 @@ const DEFAULT_APP_NAME = 'Cloud Data';
  * @property {string} [extraPath]
  * @property {string} [username]
  * @property {string} [password]
+ * @property {'automatic'|'manual'} [authMode]
  * @property {string} [name]
  * @property {string[]} [adapters]
  * @property {{url: string, user: string?, password: string?}[]} [ftp]
@@ -92,6 +93,14 @@ class Configuration extends TokenExpirationChecker {
 
   get password() {
     return this.config?.password;
+  }
+
+  /**
+   * How the access token is obtained: by a sign-in in the browser (default), or entered by the user
+   * @returns {'automatic'|'manual'}
+   */
+  get authMode() {
+    return this.config?.authMode === 'manual' ? 'manual' : 'automatic';
   }
 
   get name() {
@@ -267,6 +276,7 @@ class Configuration extends TokenExpirationChecker {
       extra = this.extra,
       extraPath = this.extraPath,
       password = this.password,
+      authMode = this.authMode,
       name = this.name,
       ignoreCertificateErrors = this.ignoreCertificateErrors,
       updatePermissions = this.updatePermissions,
@@ -316,6 +326,7 @@ class Configuration extends TokenExpirationChecker {
       server,
       username,
       password,
+      authMode: authMode === 'manual' ? 'manual' : 'automatic',
       ignoreCertificateErrors,
       updatePermissions,
       name,
