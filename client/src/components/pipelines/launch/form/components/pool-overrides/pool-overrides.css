@@ -1,0 +1,33 @@
+.table {
+  margin-top: 8px;
+  border-collapse: collapse;
+}
+
+.row td {
+  padding: 2px 8px 2px 0;
+  vertical-align: middle;
+}
+
+.row td.label {
+  font-weight: bold;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.value {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 4px;
+}
+
+.from .value {
+  justify-content: flex-end;
+}
+
+.part {
+  white-space: nowrap;
+}
+
+.arrow {
+  white-space: nowrap;
+}

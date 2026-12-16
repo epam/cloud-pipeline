@@ -223,6 +223,11 @@ public class PipelineRunDao extends DryRunJdbcDaoSupport {
         return !items.isEmpty() ? items.get(0) : null;
     }
 
+    /**
+     * Loads the shares of every run as well, in one query for the whole list. Runs are read in a batch here,
+     * but their permissions are still checked one by one, for example to decide who may read the run on a
+     * cluster node. Without the shares such a run looks like a run shared with nobody.
+     */
     @Transactional(propagation = Propagation.SUPPORTS)
     public List<PipelineRun> loadPipelineRuns(List<Long> runIds) {
         if (runIds.isEmpty()) {
@@ -231,8 +236,9 @@ public class PipelineRunDao extends DryRunJdbcDaoSupport {
         MapSqlParameterSource params = new MapSqlParameterSource();
         params.addValue(LIST_PARAMETER, runIds);
         addTaskStatusParams(params);
-        return addServiceUrls(getNamedParameterJdbcTemplate()
-                .query(loadPipelineRunsWithPipelineByIdsQuery, params, PipelineRunParameters.getExtendedRowMapper()));
+        return loadSidsForRuns(addServiceUrls(getNamedParameterJdbcTemplate()
+                .query(loadPipelineRunsWithPipelineByIdsQuery, params,
+                        PipelineRunParameters.getExtendedRowMapper())));
     }
 
     @Transactional(propagation = Propagation.SUPPORTS)

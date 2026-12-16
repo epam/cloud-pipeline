@@ -1,11 +1,11 @@
 ---
 name: prepare-release
-description: Prepare the release of the version currently in development, in four stages that each stop at the user - draft this cycle's release notes and a report of where the published notes disagree, close the findings the user picks and push them, dispatch the final distribution build with alias=final, and record the artifacts it published. Use when asked to prepare a release, to draft, check or update release notes, to list what has gone into this release cycle so far, to build the release, or to list its artifacts.
+description: Prepare the release of the version currently in development, in five stages that each stop at the user - draft this cycle's release notes and a report of where the published notes disagree, close the findings the user picks and push them, dispatch the final distribution build with alias=final, record the artifacts it published, and bump the version to open the next cycle. Use when asked to prepare a release, to draft, check or update release notes, to list what has gone into this release cycle so far, to build the release, to list its artifacts, or to bump the platform version.
 ---
 
 # Preparing a release
 
-Four stages. **Each one ends at the user, and none starts before that answer**: from stage 2 on, what
+Five stages. **Each one ends at the user, and none starts before that answer**: from stage 2 on, what
 they lead to is published where the team cannot take it back.
 
 | Stage | Produces | The gate that ends it |
@@ -14,16 +14,17 @@ they lead to is published where the team cannot take it back.
 | 2 | those findings closed in the working tree, for the user to commit | their own commit and push |
 | 3 | the distribution build dispatched with `alias=final` | whether to dispatch it |
 | 4 | the artifacts of that run, listed in the draft | the GitHub release they create from it |
+| 5 | the version moved on, and the page it now names seeded, in the working tree | their own commit and push |
 
 **A stage may be asked for on its own**, and the earlier ones leave their work behind - the two files
 in `.agents/.temp/`, the user's release-notes commit on `develop`, the run recorded in the report.
 Look for that before redoing it.
 
-**Unattended, stage 1 is the whole deliverable.** The three gates after it are a person's to answer;
+**Unattended, stage 1 is the whole deliverable.** The four gates after it are a person's to answer;
 with no one to ask, report the draft and the report and stop.
 
-**Still not this skill's:** cutting the release branch, bumping the version in the root
-`build.gradle`, and tagging.
+**Still not this skill's:** cutting the release branch, bumping a release line to the version that
+line ships, and tagging.
 
 ## Stage 1 - The draft and the report
 
@@ -210,8 +211,9 @@ rerun has to reproduce the same file.
 Read the page the version names and fill in the report's findings.
 
 **No directory for the version is the finding itself**, not a reason to stop: the draft is then the
-new page, and `docs/mkdocs.yml` lists every notes page by hand, so it owes a nav line too. A release
-branch of its own may carry the same gap - a nav line whose page was never written.
+new page, and both `docs/mkdocs.yml` and `docs/README.md` list every notes page by hand, so it owes a
+line in each. A release branch of its own may carry the same gap - a nav line whose page was never
+written.
 
 Check the draft before showing it: every list anchor resolves to a heading, and every manual link
 resolves to a file and an anchor on disk.
@@ -222,7 +224,8 @@ scope; a finding the user did not pick stays in the report.
 ## Stage 2 - Closing the findings
 
 Each finding is the `docs/` edit its own Fix column names, and nothing wider. A move between pages
-changes both pages. A version with no page yet owes its line in `docs/mkdocs.yml` as well.
+changes both pages. A version with no page yet owes its line in `docs/mkdocs.yml` and in
+`docs/README.md` as well.
 
 Let the diff drive the edit rather than retyping the draft over the page:
 
@@ -364,3 +367,86 @@ command, and run neither:
 gh release create <tag> --title '<title>' --draft \
   --notes-file .agents/.temp/release_notes_v<version>_draft.md
 ```
+
+## Stage 5 - The next version
+
+The release is out, and the version in the tree is still the one it shipped. This stage moves it on,
+and commits nothing.
+
+### The number
+
+The current version is the read stage 1 makes from the root `build.gradle`. **Propose
+`<major>.<minor + 1>` and ask** - `0.25` proposes `0.26`. That is a proposal and not a rule: a major
+step to `1.0`, or a patch line, is the team's to name. Take whatever number comes back as given, and
+set `major`, `minor` and - where they name three parts - `patch` from it in the `Version(...)` line.
+The trailing build number is CI's and is never written here.
+
+**The bump opens the next cycle, so it belongs on `develop`.** A release line carrying a bump of its
+own, to match the version that line ships, is a different change and not this stage's.
+
+### Where the version lives
+
+Grep for its shapes rather than working from a list that drifts:
+
+```bash
+git grep -nIE "major: [0-9]+, minor: [0-9]+|__version__ *= *'0\.[0-9]+|CP_VERSION:-\"?0\.[0-9]+|cloud-pipeline:[a-z0-9.-]+-0\.[0-9]+|^version: 0\.[0-9]+\.\{build\}" -- ':!.agents/'
+```
+
+The grep is deliberately loose about the number, so **decide per hit, and move only what carries the
+platform's version**:
+
+- a hit already on the current version moves to the new one **in its own shape**. Some carry
+  `<major>.<minor>` and some `<major>.<minor>.<patch>`, and normalising them is a change of its own;
+- **the test for the rest is whether the number was ever a platform version.** One that never was
+  belongs to a service versioning itself independently, which has a `version.py` like any other, and
+  it stays;
+- one that **was**, in an earlier cycle, is a hit an earlier bump missed. Report it and ask, rather
+  than deciding it inside this stage.
+
+`.agents/` stays out of it: the `dev-sandbox` defaults name images the registry already has - its
+`scripts/lib/config.sh` says as much of its own - rather than the version the tree is moving to.
+
+### The page the new version names
+
+Stage 1 reads the version from `build.gradle`, so after the bump it names a page that does not exist.
+Write it as `docs/md/release_notes/v.<new>/v.<new>_-_Release_notes.md`, holding the shape
+`templates/release-notes.md` requires with nothing in it yet - which is the shape of
+`157744bfba`, the commit that seeded `v.0.25`, minus the one entry it already had:
+
+```markdown
+# Cloud Pipeline v.<new> - Release notes
+
+***
+
+- [Notable Bug fixes](#notable-bug-fixes)
+
+***
+
+## Notable Bug fixes
+```
+
+Both `***` are needed: the template puts one between the title block - the title line, and the
+feature list lines a cycle has yet to add - and the bug-fix block, and another before the first `##`.
+
+Then its line in each of the two indexes that list every notes page by hand:
+
+- `docs/mkdocs.yml`, under `Release notes`, after the version being left behind - a page missing
+  there is not in the built manual;
+- `docs/README.md`, which indexes the same pages for readers of the repository rather than of the
+  manual.
+
+`git add` the new page as you write it: untracked, it is invisible to the diff the user reviews.
+
+### The gate
+
+Record the new version, what you edited and what you left alone in the report's header table, then
+hand over as stage 2 does - a shared branch is not an agent's to write to:
+
+- the files the bump touched, and `git status` showing nothing else of theirs caught up in them;
+- the diff;
+- a subject line to use or discard - the `commit-changes` skill → §3 has the forms, and this change
+  carries no issue number;
+- every hit you left alone, and why.
+
+Cutting the line for the version just released, and tagging it, stay outside this skill. The bump
+implies neither.

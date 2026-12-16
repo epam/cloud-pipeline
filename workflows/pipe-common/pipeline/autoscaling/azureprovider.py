@@ -64,7 +64,7 @@ class AzureInstanceProvider(AbstractInstanceProvider):
             user_data_script = utils.get_user_data_script(self.zone, ins_type, ins_img, ins_platform, kube_ip,
                                                           kubeadm_token, kubeadm_cert_hash, kube_node_token,
                                                           global_distribution_url, swap_size, pre_pull_images, docker_data_root, docker_storage_driver,
-                                                          skip_system_images_load)
+                                                          skip_system_images_load, pool_id)
             instance_name = "az-" + uuid.uuid4().hex[0:16]
             access_config = utils.get_access_config(self.cloud_region)
             disable_external_access = False

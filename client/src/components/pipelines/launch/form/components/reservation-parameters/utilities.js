@@ -6,9 +6,11 @@ import {
   CP_CAP_REQUESTS_CPU,
   CP_CAP_REQUESTS_GPU,
   CP_CAP_REQUESTS_RAM,
-  CP_CAP_POOL_ID
+  CP_CAP_POOL_ID,
+  CP_CAP_RESCHEDULE_RUN
 } from '../../utilities/parameters';
 import capacityBlocks from '../../../../../../models/cluster/capacity-blocks';
+import {getPoolRunDiskSize} from '../../../../../../models/cluster/capacity-blocks/utilities';
 import InstanceTypes from '../../../../../../models/utils/InstanceTypes';
 import {ClusterNodeResources} from '../../../../../../models/cluster/NodeResources';
 
@@ -141,19 +143,23 @@ export function getInstanceResourcesRestrictions (
     ramRequestsUnit = DEFAULT_RAM_REQUESTS_UNIT
   } = config;
   const ramReserved = parseRAMRequest(ramReservedRaw, ramRequestsUnit);
+  // RAM is held in bytes, so its smallest request is one step of the unit, not 1.
+  const ramStep = parseRAMRequest(DEFAULT_RAM_REQUESTS_STEP, ramRequestsUnit);
   let maxRam = Number.isFinite(maxRamRaw)
     ? parseRAMRequest(maxRamRaw, ramRequestsUnit)
     : maxRamRaw;
-  const subReserved = (value, reserved) => Number.isFinite(value) && Number.isFinite(reserved)
-    ? Math.max(1, value - reserved)
-    : value;
+  const subReserved = (value, reserved, floor = 1) =>
+    Number.isFinite(value) && Number.isFinite(reserved)
+      ? Math.max(floor, value - reserved)
+      : value;
   maxCpu = subReserved(maxCpu, cpuReserved);
   maxGpu = subReserved(maxGpu, gpuReserved);
-  maxRam = subReserved(maxRam, ramReserved);
+  // A floor of 1 here would be one byte: with no RAM left over, nothing is requested.
+  maxRam = subReserved(maxRam, ramReserved, 0);
   return {
     cpu: [Math.min(1, maxCpu), maxCpu],
     gpu: [Math.min(1, maxGpu), maxGpu],
-    ram: [Math.min(1, maxRam), maxRam]
+    ram: [Math.min(ramStep, maxRam), maxRam]
   };
 }
 
@@ -263,9 +269,7 @@ export async function buildLaunchParametersFromReservationParameters (
     result[CP_CAP_REQUESTS_GPU] = {value: String(gpu)};
   }
   if (ramEnabled) {
-    result[CP_CAP_REQUESTS_RAM] = {
-      value: ram
-    };
+    result[CP_CAP_REQUESTS_RAM] = {value: String(ram)};
   }
   return {parameters: result};
 }
@@ -285,6 +289,25 @@ export async function ensureValidReservationParametersForLaunchPayloads (payload
       parameters: appliedReservationParameters
     } = reservationRequests[i];
     payloads[i].params = appliedReservationParameters;
+    if (payloads[i].capacityBlockPoolId) {
+      // A run on a pool takes the pool's own instance type. An empty list rather than no field:
+      // without the field, the API takes the default configuration's fallback types.
+      payloads[i].fallbackInstanceTypes = [];
+      const pool = (capacityBlocks.pools || [])
+        .find((aPool) => aPool && aPool.id === payloads[i].capacityBlockPoolId);
+      payloads[i].hddSize = getPoolRunDiskSize(pool, payloads[i].hddSize);
+      // A pool lives in one region. Left unset, the API falls back to a preference.
+      payloads[i].params = {
+        ...payloads[i].params,
+        [CP_CAP_RESCHEDULE_RUN]: {type: 'boolean', value: false}
+      };
+    } else if (
+      Array.isArray(payloads[i].fallbackInstanceTypes) &&
+      payloads[i].fallbackInstanceTypes.length === 0
+    ) {
+      // The list set above for a pool that the launch confirmation dialog has since replaced.
+      delete payloads[i].fallbackInstanceTypes;
+    }
     // A launch form field, removed before the request.
     delete payloads[i].capacityBlockPoolId;
   }

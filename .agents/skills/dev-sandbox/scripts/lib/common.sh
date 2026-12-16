@@ -1,10 +1,10 @@
 # shellcheck shell=bash
+# shellcheck disable=SC2034 # every constant here is read by another file, which shellcheck cannot see
 # Helpers shared by the host scripts and the ones that run in the tools image. The host may be
 # macOS, so keep this to bash 3.2: no associative arrays, no mapfile, no ${var,,}.
 
 NAME_PATTERN='^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$'
 # The sandbox's local state directory holds the master's kubeconfig under this name.
-# shellcheck disable=SC2034 # read by host.sh and state.sh
 KUBECONFIG_FILE_NAME=kubeconfig.secret
 
 log() {
@@ -85,9 +85,36 @@ service_volume() {
 # The platform's services that sandbox.sh services --with runs besides the API, and the
 # Elasticsearch they share, on the sandbox's network as ELASTICSEARCH_HOST.
 OPTIONAL_SERVICES='billing search monitoring'
-# shellcheck disable=SC2034 # read by services.sh, here and in the tools image
+
+# The identity provider sandbox.sh services --idp runs: the platform's own cp-idp image, on the
+# sandbox's network as IDP_HOST, serving HTTPS on IDP_PORT there and published on
+# IDP_PUBLISHED_PORT here, for the browser the sign-in happens in.
+IDP_IMAGE=quay.io/lifescience/cloud-pipeline:idp-0.25
+IDP_HOST=idp
+IDP_PORT=8080
+IDP_PUBLISHED_PORT=8443
+# Its users, in a profile database of its own, and the administrator its image adds, which the
+# platform's own admin already is.
+IDP_PROFILE_DB=/opt/idp/pdb/saml-idp-profiles.json
+IDP_ADMIN_USER=pipe_admin
+# Where its keys are, in the sandbox's local state, and where its container reads them.
+IDP_PKI_DIR_NAME=idp-pki
+IDP_PKI_IN_CONTAINER=/opt/idp/pki
+# The names its own init script requires of them, and the service provider's certificate beside
+# them, which its connection is registered with.
+IDP_SSL_KEY_NAME=ssl-private-key.pem
+IDP_SSL_CERT_NAME=ssl-public-cert.pem
+IDP_SIGNING_KEY_NAME=idp-private-key.pem
+IDP_SIGNING_CERT_NAME=idp-public-cert.pem
+IDP_SP_CERT_NAME=api-sso-public-cert.pem
+# What it leaves in the local state: its metadata, which the API reads in place of fetching any,
+# and the service provider's key pair, which the API signs its authentication requests with.
+# docker/api-entrypoint.sh carries these three names too, and api-entrypoint-test.sh checks that
+# the two agree.
+IDP_METADATA_NAME=idp-metadata.xml
+API_SSO_KEY_NAME=api-sso-private-key.pem
+API_SSO_CERT_NAME=api-sso-public-cert.pem
 ELASTICSEARCH_HOST=elasticsearch
-# shellcheck disable=SC2034 # read by services.sh, here and in the tools image
 ELASTICSEARCH_PORT=9200
 
 # service_module <service>: the Gradle module an optional service is built from. Its jar is

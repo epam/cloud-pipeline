@@ -40,6 +40,10 @@ export const DEFAULT_NODE_UP_RETRY_COUNT = 5;
 // (SystemPreferences.SYSTEM_ASYNC_TASKS_CONFIG)
 export const DEFAULT_ASYNC_TASKS_MAX_USER_TASKS = 3;
 
+// SystemPreferences.CLUSTER_CAPACITY_BLOCK_OFFERING_CANDIDATES_MAX_COUNT's default. The preference
+// is not visible to non-admins, so they always get this value.
+export const DEFAULT_CAPACITY_BLOCK_OFFERING_CANDIDATES_MAX_COUNT = 5;
+
 const SYSTEM_CAPABILITY_PARAMETER_TO_DISPLAY = Object.entries(RUN_CAPABILITIES_PARAMETERS)
   .reduce((acc, [name, parameter]) => ({
     ...acc,
@@ -125,6 +129,20 @@ class PreferencesLoad extends Remote {
   @computed
   get defaultNodeUpRetryCount () {
     return +this.getPreferenceValue('cluster.nodeup.retry.count') || DEFAULT_NODE_UP_RETRY_COUNT;
+  }
+
+  // The backend's `-1` (no limit) is returned as `Infinity`.
+  @computed
+  get capacityBlockOfferingCandidatesMaxCount () {
+    const value = Number(
+      this.getPreferenceValue('cluster.capacity.block.offering.candidates.max.count')
+    );
+    if (value === -1) {
+      return Infinity;
+    }
+    return Number.isInteger(value) && value > 0
+      ? value
+      : DEFAULT_CAPACITY_BLOCK_OFFERING_CANDIDATES_MAX_COUNT;
   }
 
   @computed

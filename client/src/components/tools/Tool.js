@@ -91,6 +91,7 @@ import {
 import InstanceTypesManagementForm
 from '../settings/forms/InstanceTypesManagementForm';
 import deleteToolConfirmModal from './tool-deletion-warning';
+import {versionDeletionAllowed} from './tool-deletion-warning/version-deletion-modes';
 import ToolLink from './elements/ToolLink';
 import CreateLinkForm from './forms/CreateLinkForm';
 import PlatformIcon from './platform-icon';
@@ -351,20 +352,30 @@ export default class Tool extends localization.LocalizedReactComponent {
     )
       .then((confirm) => {
         if (confirm) {
-          return deleteToolVersion(version);
+          const mode = typeof confirm === 'string' ? confirm : undefined;
+          return deleteToolVersion(version, mode, aliases);
         }
         return Promise.resolve();
       });
   };
 
-  deleteToolVersion = async (version) => {
-    if (version && this.isLastVersion) {
-      message.warning('It is unable to delete the only version of the tool', 5);
+  deleteToolVersion = async (version, mode, sharingVersions = []) => {
+    if (
+      version &&
+      this.props.versions.loaded &&
+      !versionDeletionAllowed(mode, sharingVersions, this.versionsCount)
+    ) {
+      message.warning(
+        this.isLastVersion
+          ? 'It is unable to delete the only version of the tool'
+          : 'It is unable to delete the image every version of the tool points to',
+        5
+      );
       return;
     }
     const hide =
       message.loading(version ? `Removing version '${version}'...` : 'Removing tool...', 0);
-    const request = new ToolDelete(this.props.toolId, null, version);
+    const request = new ToolDelete(this.props.toolId, null, version, mode);
     await request.fetch();
     hide();
     if (request.error) {
@@ -877,6 +888,14 @@ export default class Tool extends localization.LocalizedReactComponent {
       return this.props.versions.value.versions.length === 1;
     }
     return false;
+  }
+
+  @computed
+  get versionsCount () {
+    if (this.props.versions.loaded) {
+      return (this.props.versions.value.versions || []).length;
+    }
+    return 0;
   }
 
   @computed

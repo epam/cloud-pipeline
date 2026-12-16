@@ -63,6 +63,27 @@ const disableHyperThreadingParameter = RUN_CAPABILITIES_PARAMETERS[
   RUN_CAPABILITIES.disableHyperThreading
 ];
 
+// A run on a pool takes the pool's own instance type. A run on no pool has `poolId: 0`.
+function fallbackAvailableForRun (run, maximumCount) {
+  const {poolId} = (run && run.instance) || {};
+  return (maximumCount || 0) > 0 && !poolId;
+}
+
+/**
+ * The fallback instance types a resume request carries, or `undefined` to send no such field.
+ * @returns {string[]|undefined}
+ */
+export function resumeFallbackInstanceTypes (run, selected, maximumCount) {
+  if ((maximumCount || 0) <= 0) {
+    return undefined;
+  }
+  // An empty list rather than no field: the API leaves the run's own fallback types alone when
+  // the field is absent, and a run launched before this rule may still carry some.
+  return fallbackAvailableForRun(run, maximumCount)
+    ? toPlainArray(selected) || []
+    : [];
+}
+
 function isHyperThreadingDisabled (run) {
   const parameters = (run && run.pipelineRunParameters) || [];
   const parameter = parameters.find(
@@ -209,19 +230,24 @@ class ConfirmResumeContainer extends React.Component {
   onConfirm = () => {
     const {
       resolver,
+      run,
       instanceType,
       fallbackInstanceTypes
     } = this.state;
     if (typeof resolver !== 'function') {
       return;
     }
-    const fallbackDisabled = (preferences.maximumFallbackInstanceTypes || 0) <= 0;
     const payload = {};
     if (instanceType) {
       payload.instanceType = instanceType;
     }
-    if (!fallbackDisabled) {
-      payload.fallbackInstanceTypes = toPlainArray(fallbackInstanceTypes) || [];
+    const fallback = resumeFallbackInstanceTypes(
+      run,
+      fallbackInstanceTypes,
+      preferences.maximumFallbackInstanceTypes
+    );
+    if (fallback) {
+      payload.fallbackInstanceTypes = fallback;
     }
     resolver(payload);
   };
@@ -306,7 +332,10 @@ function ConfirmResumeModal (props) {
     return sortInstanceTypes(allowedInstanceTypes.value[key] || []);
   })();
   const hyperThreadingDisabled = isHyperThreadingDisabled(run);
-  const fallbackDisabled = !prefs || (prefs.maximumFallbackInstanceTypes || 0) <= 0;
+  const fallbackAvailable = fallbackAvailableForRun(
+    run,
+    prefs ? prefs.maximumFallbackInstanceTypes : undefined
+  );
   return (
     <Modal
       title={false}
@@ -359,7 +388,7 @@ function ConfirmResumeModal (props) {
             </Select>
           </div>
           {
-            !fallbackDisabled && (
+            fallbackAvailable && (
               <div className={styles.formItem}>
                 <span className={styles.formItemLabel}>Fallback node types:</span>
                 <FallbackInstanceTypesInput
@@ -411,7 +440,7 @@ ConfirmResumeModal.propTypes = {
   onConfirm: PropTypes.func
 };
 
-const ConfirmResume = inject('preferences')(observer(ConfirmResumeModal));
+export const ConfirmResume = inject('preferences')(observer(ConfirmResumeModal));
 
 let confirmResumeCallback;
 function registerCallback (callback) {

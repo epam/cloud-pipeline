@@ -66,7 +66,6 @@ bash build.sh -aws eu-central-1,us-east-1 \                         # List of re
                 -env CP_API_SRV_SAML_USER_ATTRIBUTES= \             # Sets a list of the attributes, that will be parsed from the IdP SAML Response object and added to the user's profile. The value shall be comma-delimited list of "User_Attribute=IdP_Attribute" pairs (default: Email=email,FirstName=firstName,LastName=lastName,Name=firstName)
                 -env CP_API_SRV_IDP_CERT_PATH= \                    # Allows to set the path to the directory containing IdP's signing certificate (idp-public-cert.pem). If not set - $CP_IDP_CERT_DIR will be used. This is useful if the IdP provides different signing certificate for different services
                 -env CP_API_SRV_ANONYMOUS_URLS= \                   # Sets a list of urls that can be accessed by anonymous users if anonymous user access is enabled via CP_API_SRV_SAML_ALLOW_ANONYMOUS_USER.
-                -env CP_PREF_CLUSTER_CADVISOR_DISABLE_PROXY= \      # Disables the proxy settings when API communicates to the cAdvisor service within worker nodes (Default: true)
 
                 # GitLab
                 -env CP_GITLAB_VERSION= \                           # GitLab version: 9 (default), 15, 17 or 19. See docs/md/installation/gitlab/gitlab_versions.md
@@ -77,6 +76,12 @@ bash build.sh -aws eu-central-1,us-east-1 \                         # List of re
                 -env CP_GITLAB_SLO_TARGET_URL_TRAIL= \              # Allows to add a trailing part to the idp_slo_target_url (default: "/saml/sso")
                 -env CP_GITLAB_IDP_CERT_PATH= \                     # Allows to set the path to the directory containing IdP's signing certificate (idp-public-cert.pem). If not set - $CP_IDP_CERT_DIR will be used. This is useful if the IdP provides different signing certificate for different services
                 -env CP_GITLAB_EXTERNAL_URL= \                      # Allows to specify a custom value for the gitlab's "external_url". This is used as a base URL for the repositories clone URLs. This value does not affect the gitlab's listen port. It will listen on $CP_GITLAB_INTERNAL_PORT(Default: https://${CP_GITLAB_INTERNAL_HOST}:${CP_GITLAB_INTERNAL_PORT})
+                -env CP_GITLAB_SMTP_SERVER_HOST= \                  # GitLab's own SMTP server, set independently of CP_NOTIFIER_SMTP_SERVER_HOST. GitLab's smtp_enable is turned on only when CP_GITLAB_SMTP_FROM, CP_GITLAB_SMTP_SERVER_HOST and CP_GITLAB_SMTP_SERVER_PORT are all set
+                -env CP_GITLAB_SMTP_SERVER_PORT= \                  # Port of CP_GITLAB_SMTP_SERVER_HOST
+                -env CP_GITLAB_SMTP_FROM= \                         # "From" address for GitLab's own emails
+                -env CP_GITLAB_SMTP_USER= \                         # GitLab's own SMTP user (optional)
+                -env CP_GITLAB_SMTP_PASS= \                         # GitLab's own SMTP password (optional)
+                -env CP_GITLAB_SMTP_START_TLS= \                    # Whether GitLab's SMTP connection uses STARTTLS (default: false)
 
                 # SMTP notifications parameters
                 -env CP_NOTIFIER_SMTP_SERVER_HOST= \

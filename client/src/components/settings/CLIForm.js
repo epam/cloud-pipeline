@@ -70,10 +70,11 @@ function parseDriveMappingConfig (config) {
   return [];
 }
 
-@inject('dataStorages', 'preferences')
-@inject(({dataStorages, preferences}) => ({
+@inject('dataStorages', 'preferences', 'applicationInfo')
+@inject(({dataStorages, preferences, applicationInfo}) => ({
   preferences,
   dataStorages,
+  applicationInfo,
   notifications: new Notifications(),
   pipelineGitCredentials: new PipelineGitCredentials()
 }))
@@ -332,7 +333,16 @@ export default class CLIForm extends React.Component {
       : keys[0];
     const raw = template[selectedKey];
     const md = raw == null ? '' : String(raw);
-    const mdWithPlaceholders = this.props.preferences.replacePlaceholders(md);
+    const {applicationInfo} = this.props;
+    const {
+      vscodeExtensionUrlFull,
+      vscodeExtensionUrlShort
+    } = (applicationInfo && applicationInfo.loaded && applicationInfo.value) || {};
+    const mdWithPlaceholders = this.props.preferences.replacePlaceholders(
+      md
+        .replace(/\{vscode\.extension\.url\.full\}/g, () => vscodeExtensionUrlFull || '')
+        .replace(/\{vscode\.extension\.url\.short\}/g, () => vscodeExtensionUrlShort || '')
+    );
     return (
       <div>
         {

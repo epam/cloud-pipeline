@@ -16,10 +16,13 @@
 
 package com.epam.pipeline.manager.cluster.capacityreservation;
 
+import com.epam.pipeline.controller.vo.cluster.capacityreservation.CapacityBlockOfferingRequest;
 import com.epam.pipeline.controller.vo.cluster.pool.CapacityReservationRequest;
 import com.epam.pipeline.controller.vo.cluster.pool.NodePoolVO;
+import com.epam.pipeline.controller.vo.cluster.pool.NodeScheduleVO;
 import com.epam.pipeline.dao.cluster.capacityreservation.CapacityReservationDao;
 import com.epam.pipeline.dao.cluster.pool.NodePoolDao;
+import com.epam.pipeline.entity.cluster.capacityreservation.CapacityBlockOffering;
 import com.epam.pipeline.entity.cluster.capacityreservation.CapacityReservation;
 import com.epam.pipeline.entity.cluster.capacityreservation.CapacityReservationStatus;
 import com.epam.pipeline.entity.cluster.capacityreservation.CapacityReservationType;
@@ -28,7 +31,6 @@ import com.epam.pipeline.entity.cluster.InstanceOffer;
 import com.epam.pipeline.entity.cluster.PriceType;
 import com.epam.pipeline.entity.cluster.pool.NodePoolLaunchConfig;
 import com.epam.pipeline.entity.cluster.pool.NodePool;
-import com.epam.pipeline.entity.cluster.pool.NodeSchedule;
 import com.epam.pipeline.entity.pipeline.RunInstance;
 import com.epam.pipeline.entity.cluster.pool.NodePoolType;
 import com.epam.pipeline.entity.preference.Preference;
@@ -41,7 +43,6 @@ import com.epam.pipeline.manager.AbstractManagerTest;
 import com.epam.pipeline.manager.cluster.InstanceOfferManager;
 import com.epam.pipeline.manager.cluster.KubernetesConstants;
 import com.epam.pipeline.manager.cluster.pool.NodePoolManager;
-import com.epam.pipeline.manager.cluster.pool.NodeScheduleManager;
 import com.epam.pipeline.manager.preference.PreferenceManager;
 import com.epam.pipeline.manager.preference.SystemPreferences;
 import com.epam.pipeline.manager.region.CloudRegionManager;
@@ -82,6 +83,7 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
     private static final int LEAD_DAYS = 7;
     private static final int WINDOW_DAYS = 30;
     private static final long ONE_DAY_SECONDS = 24 * 3600L;
+    private static final long ONE_HOUR_SECONDS = 3600L;
     private static final String APPROVER = "APPROVER";
     private static final String OWNER = "requester";
     private static final String ADMIN = "ADMIN";
@@ -92,7 +94,6 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
     private static final String RESERVATION_TARGET = "CapacityReservationSpecification";
     private static final String CLOUD_RESERVATION_ID = "cr-0123456789abcdef0";
     private static final String OWN_SPEC_KEY = "IamInstanceProfile";
-    private static final Long SCHEDULE_ID = 5L;
     private static final String PROVIDER_ANSWER = "the provider had no capacity at that date";
     private static final String OWN_INIT_SCRIPT = "/opt/api/scripts/init_custom.sh";
     private static final int INSTANCE_VCPUS = 192;
@@ -136,9 +137,6 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
     @MockBean
     private InstanceOfferManager instanceOfferManager;
 
-    @MockBean
-    private NodeScheduleManager scheduleManager;
-
     @BeforeEach
     public void setUp() {
         final AwsRegion region = new AwsRegion();
@@ -148,12 +146,35 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
         when(cloudFacade.launchSpecification(any())).thenAnswer(invocation -> Collections.singletonMap(
                 RESERVATION_TARGET, ((CapacityReservation) invocation.getArguments()[0]).getCloudReservationId()));
         when(cloudFacade.isSupported(CloudProvider.AWS)).thenReturn(true);
-        when(scheduleManager.load(SCHEDULE_ID)).thenReturn(new NodeSchedule());
         when(instanceOfferManager.isPriceTypeAllowed(any())).thenReturn(true);
         when(instanceOfferManager.isToolInstanceAllowed(any(), any(), anyBoolean())).thenReturn(true);
         givenVcpusPerInstance(INSTANCE_VCPUS);
         setPolicies("[]");
         resetInstanceTypePatterns();
+        resetAdminAutoApprove();
+        givenAMatchingCapacityBlockOffering();
+    }
+
+    /**
+     * The default answer to a capacity-block re-search: an offering with {@link #OFFERING_ID} and exactly the
+     * window the search itself asked for. A test that wants the submitted offering to look bogus re-stubs this
+     * with its own answer.
+     */
+    private void givenAMatchingCapacityBlockOffering() {
+        when(cloudFacade.listCapacityBlockOfferings(any(), any(), any())).thenAnswer(invocation -> {
+            final CapacityBlockOfferingRequest search = invocation.getArgument(1);
+            // re-stubbing this same mock elsewhere replays this answer once, with matcher placeholders
+            // (nulls) as the arguments, before the new stub takes over - tolerate that rather than NPE
+            if (search == null) {
+                return Collections.emptyList();
+            }
+            return Collections.singletonList(CapacityBlockOffering.builder()
+                    .offeringId(OFFERING_ID)
+                    .startDate(search.getStartDateRange())
+                    .endDate(search.getEndDateRange())
+                    .capacityDurationHours(search.getCapacityDurationHours())
+                    .build());
+        });
     }
 
     @Test
@@ -198,9 +219,18 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
         final CapacityReservation reservation = reservationDao.findByNodePoolId(created.getId())
                 .orElseThrow(AssertionError::new);
         assertThat(reservation.getCapacityBlockOfferingId()).isEqualTo(OFFERING_ID);
-        assertThat(reservation.getAvailabilityZone()).isEqualTo(ZONE);
+        assertThat(reservation.getAvailabilityZone()).isNull();
         assertThat(reservation.getStartDate()).isEqualTo(reservation.getRequestedStartDate());
         assertThat(reservation.getEndDate()).isEqualTo(reservation.getRequestedEndDate());
+    }
+
+    @Test
+    @WithMockUser(username = OWNER)
+    public void shouldVerifyTheOfferingAgainstAFreshSearchBeforeCreatingACapacityBlockReservation() {
+        final NodePool created = poolManager.create(capacityBlockPoolVO());
+
+        assertThat(created.getId()).isNotNull();
+        verify(cloudFacade).listCapacityBlockOfferings(any(), any(), any());
     }
 
     @Test
@@ -212,6 +242,89 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
         assertThatThrownBy(() -> poolManager.create(vo))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("offering");
+    }
+
+    @Test
+    @WithMockUser(username = OWNER)
+    public void shouldRejectACapacityBlockReservationWithoutRequestedDates() {
+        final NodePoolVO vo = capacityBlockPoolVO();
+        vo.getCapacityReservationRequest().setRequestedStartDate(null);
+
+        assertThatThrownBy(() -> poolManager.create(vo))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("date");
+    }
+
+    @Test
+    @WithMockUser(username = OWNER)
+    public void shouldRejectACapacityBlockReservationWhoseDatesDoNotMatchAnyOffering() {
+        when(cloudFacade.listCapacityBlockOfferings(any(), any(), any())).thenReturn(Collections.emptyList());
+
+        assertThatThrownBy(() -> poolManager.create(capacityBlockPoolVO()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining(OFFERING_ID);
+    }
+
+    @Test
+    @WithMockUser(username = OWNER)
+    public void shouldOverwriteTheRequestedWindowWithWhatTheRealOfferingReports() {
+        final NodePoolVO vo = capacityBlockPoolVO();
+        final LocalDateTime claimedStart = vo.getCapacityReservationRequest().getRequestedStartDate();
+        final LocalDateTime realStart = claimedStart.plusDays(1);
+        final LocalDateTime realEnd = realStart.plusSeconds(COMMITMENT_DURATION);
+        when(cloudFacade.listCapacityBlockOfferings(any(), any(), any())).thenReturn(Collections.singletonList(
+                CapacityBlockOffering.builder()
+                        .offeringId(OFFERING_ID)
+                        .startDate(realStart)
+                        .endDate(realEnd)
+                        .capacityDurationHours((int) (COMMITMENT_DURATION / ONE_HOUR_SECONDS))
+                        .build()));
+
+        final NodePool created = poolManager.create(vo);
+
+        final CapacityReservation reservation = reservationDao.findByNodePoolId(created.getId())
+                .orElseThrow(AssertionError::new);
+        assertThat(reservation.getRequestedStartDate()).isNotEqualTo(claimedStart).isEqualTo(realStart);
+        assertThat(reservation.getRequestedEndDate()).isEqualTo(realEnd);
+        assertThat(reservation.getStartDate()).isEqualTo(realStart);
+        assertThat(reservation.getEndDate()).isEqualTo(realEnd);
+    }
+
+    @Test
+    @WithMockUser(username = OWNER)
+    public void shouldOverwriteTheRequestedCommitmentDurationWithWhatTheRealOfferingReports() {
+        final NodePoolVO vo = capacityBlockPoolVO();
+        final CapacityReservationRequest request = vo.getCapacityReservationRequest();
+        final LocalDateTime start = request.getRequestedStartDate();
+        final LocalDateTime end = request.getRequestedEndDate();
+        final long realDurationSeconds = COMMITMENT_DURATION * 2;
+        when(cloudFacade.listCapacityBlockOfferings(any(), any(), any())).thenReturn(Collections.singletonList(
+                CapacityBlockOffering.builder()
+                        .offeringId(OFFERING_ID)
+                        .startDate(start)
+                        .endDate(end)
+                        .capacityDurationHours((int) (realDurationSeconds / ONE_HOUR_SECONDS))
+                        .build()));
+
+        final NodePool created = poolManager.create(vo);
+
+        final CapacityReservation reservation = reservationDao.findByNodePoolId(created.getId())
+                .orElseThrow(AssertionError::new);
+        assertThat(reservation.getCommitmentDuration())
+                .isNotEqualTo(COMMITMENT_DURATION)
+                .isEqualTo(realDurationSeconds);
+    }
+
+    @Test
+    @WithMockUser(username = OWNER)
+    public void shouldRejectACapacityBlockReservationWithoutACommitmentDuration() {
+        final NodePoolVO vo = capacityBlockPoolVO();
+        vo.getCapacityReservationRequest().setCommitmentDuration(null);
+
+        assertThatThrownBy(() -> poolManager.create(vo))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("duration");
+        verify(cloudFacade, never()).listCapacityBlockOfferings(any(), any(), any());
     }
 
     @Test
@@ -307,10 +420,21 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
     @Test
     @WithMockUser(username = OWNER, roles = ADMIN)
     public void shouldAutoApproveForAdmin() {
+        enableAdminAutoApprove();
+
         final NodePool created = poolManager.create(reservationPoolVO());
 
         assertThat(reservationDao.findByNodePoolId(created.getId()).orElseThrow(AssertionError::new)
                 .getStatus()).isEqualTo(CapacityReservationStatus.APPROVED);
+    }
+
+    @Test
+    @WithMockUser(username = OWNER, roles = ADMIN)
+    public void shouldRequireApprovalForAdminWhenAdminAutoApproveIsDisabled() {
+        final NodePool created = poolManager.create(reservationPoolVO());
+
+        assertThat(reservationDao.findByNodePoolId(created.getId()).orElseThrow(AssertionError::new)
+                .getStatus()).isEqualTo(CapacityReservationStatus.REQUIRED_APPROVE);
     }
 
     @Test
@@ -685,7 +809,7 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
     @WithMockUser(username = OWNER)
     public void shouldRefuseAReservationPoolThatFollowsASchedule() {
         final NodePoolVO vo = reservationPoolVO();
-        vo.setScheduleId(SCHEDULE_ID);
+        vo.setSchedule(new NodeScheduleVO());
 
         assertThatThrownBy(() -> poolManager.create(vo))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -697,7 +821,7 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
     public void shouldRefuseGivingAReservationPoolASchedule() {
         final NodePool created = poolManager.create(reservationPoolVO());
         final NodePoolVO edit = editOf(created.getId());
-        edit.setScheduleId(SCHEDULE_ID);
+        edit.setSchedule(new NodeScheduleVO());
 
         assertThatThrownBy(() -> poolManager.update(created.getId(), edit))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -986,6 +1110,18 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
         preferenceManager.update(Collections.singletonList(preference));
     }
 
+    private void enableAdminAutoApprove() {
+        final Preference preference =
+                SystemPreferences.CLUSTER_CAPACITY_RESERVATION_POLICIES_ADMIN_AUTO_APPROVE.toPreference();
+        preference.setValue("true");
+        preferenceManager.update(Collections.singletonList(preference));
+    }
+
+    private void resetAdminAutoApprove() {
+        preferenceManager.update(Collections.singletonList(
+                SystemPreferences.CLUSTER_CAPACITY_RESERVATION_POLICIES_ADMIN_AUTO_APPROVE.toPreference()));
+    }
+
     private void setInstanceTypePattern(final CapacityReservationType type, final String pattern) {
         final Preference preference =
                 SystemPreferences.CLUSTER_CAPACITY_RESERVATION_INSTANCE_FAMILIES.toPreference();
@@ -1001,6 +1137,8 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
     @Test
     @WithMockUser(username = OWNER, roles = ADMIN)
     public void shouldSayWhyAnAdministratorsReservationNeededNoApproval() {
+        enableAdminAutoApprove();
+
         final NodePool created = poolManager.create(reservationPoolVO());
 
         assertThat(statusOf(created)).isEqualTo(CapacityReservationStatus.APPROVED);
@@ -1153,7 +1291,6 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
         request.setRequestedEndDate(start.plusSeconds(COMMITMENT_DURATION));
         request.setCommitmentDuration(COMMITMENT_DURATION);
         request.setCapacityBlockOfferingId(OFFERING_ID);
-        request.setAvailabilityZone(ZONE);
         vo.setCapacityReservationRequest(request);
         return vo;
     }

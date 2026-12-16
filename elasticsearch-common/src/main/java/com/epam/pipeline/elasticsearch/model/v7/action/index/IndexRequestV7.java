@@ -17,15 +17,22 @@
 package com.epam.pipeline.elasticsearch.model.v7.action.index;
 
 import com.epam.pipeline.elasticsearch.model.IndexRequestInner;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.extern.slf4j.Slf4j;
 
 import java.util.Map;
 
+@Slf4j
 @SuppressWarnings("PMD.ShortMethodName")
 public class IndexRequestV7 implements IndexRequestInner {
+
+    private static final ObjectMapper SIZE_MAPPER = new ObjectMapper();
 
     private String index;
     private String id;
     private Map<String, Object> source;
+    private Long sourceSize;
 
     public IndexRequestV7(final String indexName) {
         this.index = indexName;
@@ -40,6 +47,7 @@ public class IndexRequestV7 implements IndexRequestInner {
     @SuppressWarnings("unchecked")
     public IndexRequestInner source(final Map<String, ?> content) {
         this.source = (Map<String, Object>) content;
+        this.sourceSize = null;
         return this;
     }
 
@@ -67,5 +75,25 @@ public class IndexRequestV7 implements IndexRequestInner {
     @Override
     public Map<String, ?> sourceAsMap() {
         return source;
+    }
+
+    @Override
+    public long sourceSize() {
+        if (sourceSize == null) {
+            sourceSize = calculateSourceSize();
+        }
+        return sourceSize;
+    }
+
+    private long calculateSourceSize() {
+        if (source == null) {
+            return 0;
+        }
+        try {
+            return SIZE_MAPPER.writeValueAsBytes(source).length;
+        } catch (JsonProcessingException e) {
+            log.warn("Cannot measure the source of document {} of {}: {}", id, index, e.getMessage());
+            return 0;
+        }
     }
 }

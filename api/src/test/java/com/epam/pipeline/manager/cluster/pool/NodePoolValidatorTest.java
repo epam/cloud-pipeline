@@ -17,11 +17,16 @@
 package com.epam.pipeline.manager.cluster.pool;
 
 import com.epam.pipeline.common.MessageHelper;
+import com.epam.pipeline.controller.vo.cluster.capacityreservation.CapacityBlockOfferingRequest;
 import com.epam.pipeline.controller.vo.cluster.pool.CapacityReservationRequest;
 import com.epam.pipeline.controller.vo.cluster.pool.NodePoolVO;
+import com.epam.pipeline.controller.vo.cluster.pool.NodeScheduleVO;
+import com.epam.pipeline.dao.cluster.pool.NodePoolDao;
 import com.epam.pipeline.entity.cluster.InstanceOffer;
 import com.epam.pipeline.entity.cluster.PriceType;
+import com.epam.pipeline.entity.cluster.capacityreservation.CapacityBlockOffering;
 import com.epam.pipeline.entity.cluster.capacityreservation.CapacityReservationType;
+import com.epam.pipeline.entity.cluster.pool.NodePool;
 import com.epam.pipeline.entity.cluster.pool.NodePoolType;
 import com.epam.pipeline.entity.region.AwsRegion;
 import com.epam.pipeline.entity.region.CloudProvider;
@@ -43,6 +48,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -51,10 +57,14 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -62,6 +72,8 @@ import static org.mockito.Mockito.when;
 public class NodePoolValidatorTest {
 
     private static final Long REGION_ID = 1L;
+    private static final Long POOL_ID = 2L;
+    private static final String POOL_NAME = "m5.large pool";
     private static final String INSTANCE_TYPE = "m5.large";
     private static final String FALLBACK_TYPE = "m5.xlarge";
     private static final String OUT_OF_FAMILY_TYPE = "c5.large";
@@ -77,6 +89,7 @@ public class NodePoolValidatorTest {
     private static final int SUFFICIENT_VCPU = 48;
     private static final int FALLBACK_INSTANCE_COUNT = 1;
     private static final String UNCATALOGUED_FALLBACK_TYPE = "m5.unknown";
+    private static final String OFFERING_ID = "cbr-0123456789abcdef0";
 
     @Mock
     private MessageHelper messageHelper;
@@ -86,9 +99,6 @@ public class NodePoolValidatorTest {
 
     @Mock
     private InstanceOfferManager instanceOfferManager;
-
-    @Mock
-    private NodeScheduleManager scheduleManager;
 
     @Mock
     private ToolManager toolManager;
@@ -101,6 +111,9 @@ public class NodePoolValidatorTest {
 
     @Mock
     private CapacityReservationCloudFacade reservationCloudFacade;
+
+    @Mock
+    private NodePoolDao poolDao;
 
     private final AwsRegion region = new AwsRegion();
 
@@ -126,8 +139,21 @@ public class NodePoolValidatorTest {
         when(preferenceManager.getPreference(
                 SystemPreferences.CLUSTER_CAPACITY_RESERVATION_FALLBACK_CANDIDATES_MAX_COUNT))
                 .thenReturn(MAX_FALLBACKS);
-        validator = new NodePoolValidator(messageHelper, regionManager, instanceOfferManager, scheduleManager,
-                toolManager, cloudFacade, preferenceManager, reservationCloudFacade);
+        when(reservationCloudFacade.listCapacityBlockOfferings(any(), any(), any())).thenAnswer(invocation -> {
+            final CapacityBlockOfferingRequest search = invocation.getArgument(1);
+            if (search == null) {
+                return Collections.emptyList();
+            }
+            return Collections.singletonList(CapacityBlockOffering.builder()
+                    .offeringId(OFFERING_ID)
+                    .startDate(search.getStartDateRange())
+                    .endDate(search.getEndDateRange())
+                    .capacityDurationHours(search.getCapacityDurationHours())
+                    .build());
+        });
+        when(poolDao.findByName(anyString())).thenReturn(Optional.empty());
+        validator = new NodePoolValidator(messageHelper, regionManager, instanceOfferManager,
+                toolManager, cloudFacade, preferenceManager, reservationCloudFacade, poolDao);
     }
 
     @Test
@@ -242,6 +268,127 @@ public class NodePoolValidatorTest {
         assertThatThrownBy(() -> validator.validate(vo)).isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    public void shouldRejectACapacityBlockRequestWithoutRequestedDates() {
+        final NodePoolVO vo = capacityBlockVO(null);
+        vo.getCapacityReservationRequest().setRequestedStartDate(null);
+
+        assertThatThrownBy(() -> validator.validate(vo)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    public void shouldRejectACapacityBlockRequestWithoutACommitmentDuration() {
+        final NodePoolVO vo = capacityBlockVO(null);
+        vo.getCapacityReservationRequest().setCommitmentDuration(null);
+
+        assertThatThrownBy(() -> validator.validate(vo)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    public void shouldRejectACapacityBlockRequestWhoseOfferingIsNotFound() {
+        when(reservationCloudFacade.listCapacityBlockOfferings(any(), any(), any()))
+                .thenReturn(Collections.emptyList());
+        final NodePoolVO vo = capacityBlockVO(null);
+
+        assertThatThrownBy(() -> validator.validate(vo)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    public void shouldOverwriteTheCapacityBlockWindowAndDurationFromTheRealOffering() {
+        final NodePoolVO vo = capacityBlockVO(null);
+        final CapacityReservationRequest request = vo.getCapacityReservationRequest();
+        final LocalDateTime claimedStart = request.getRequestedStartDate();
+        final long claimedDuration = request.getCommitmentDuration();
+        final LocalDateTime realStart = claimedStart.plusDays(1);
+        final LocalDateTime realEnd = realStart.plusSeconds(claimedDuration * 2);
+        when(reservationCloudFacade.listCapacityBlockOfferings(any(), any(), any())).thenReturn(
+                Collections.singletonList(CapacityBlockOffering.builder()
+                        .offeringId(OFFERING_ID)
+                        .startDate(realStart)
+                        .endDate(realEnd)
+                        .capacityDurationHours((int) Duration.between(realStart, realEnd).toHours())
+                        .build()));
+
+        validator.validate(vo);
+
+        assertThat(request.getRequestedStartDate()).isNotEqualTo(claimedStart).isEqualTo(realStart);
+        assertThat(request.getRequestedEndDate()).isEqualTo(realEnd);
+        assertThat(request.getCommitmentDuration()).isNotEqualTo(claimedDuration)
+                .isEqualTo(Duration.between(realStart, realEnd).getSeconds());
+    }
+
+    @Test
+    public void shouldRejectACapacityBlockFamilyThePatternDoesNotAllow() {
+        final NodePoolVO vo = capacityBlockVO(null);
+        vo.setInstanceType(OUT_OF_FAMILY_TYPE);
+
+        assertThatThrownBy(() -> validator.validate(vo)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    public void shouldRejectAScheduleCarriedByAReservationRequest() {
+        final NodePoolVO vo = futureDatedVO(null);
+        vo.setSchedule(new NodeScheduleVO());
+
+        assertThatThrownBy(() -> validator.validate(vo)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    public void shouldRejectAScheduleCarriedByAnUpdateOfAReservationPool() {
+        final NodePoolVO vo = baseVO();
+        vo.setSchedule(new NodeScheduleVO());
+
+        assertThatThrownBy(() -> validator.validateReservationPoolUpdate(reservationPool(), vo))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    public void shouldAcceptAnUpdateOfAReservationPoolThatCarriesNoSchedule() {
+        validator.validateReservationPoolUpdate(reservationPool(), baseVO());
+    }
+
+    @Test
+    public void shouldAcceptAPoolWithNoName() {
+        final NodePoolVO vo = baseVO();
+        vo.setName(null);
+
+        validator.validate(vo);
+
+        verify(poolDao, never()).findByName(any());
+    }
+
+    @Test
+    public void shouldRejectANameAlreadyTakenByAnotherPool() {
+        final NodePoolVO vo = baseVO();
+        vo.setName(POOL_NAME);
+        final NodePool clashing = new NodePool();
+        clashing.setId(POOL_ID);
+        when(poolDao.findByName(POOL_NAME)).thenReturn(Optional.of(clashing));
+
+        assertThatThrownBy(() -> validator.validate(vo)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    public void shouldAcceptAPoolKeepingItsOwnNameOnUpdate() {
+        final NodePoolVO vo = baseVO();
+        vo.setId(POOL_ID);
+        vo.setName(POOL_NAME);
+        final NodePool unchanged = new NodePool();
+        unchanged.setId(POOL_ID);
+        when(poolDao.findByName(POOL_NAME)).thenReturn(Optional.of(unchanged));
+
+        validator.validate(vo);
+    }
+
+    private static NodePool reservationPool() {
+        final NodePool pool = new NodePool();
+        pool.setId(POOL_ID);
+        pool.setCount(INSTANCE_COUNT);
+        pool.setPriceType(PriceType.ON_DEMAND);
+        pool.setCapacityReservation(true);
+        return pool;
+    }
+
     private List<CapacitySpecification> singleFallback(final String instanceType) {
         return Collections.singletonList(candidate(instanceType, FALLBACK_INSTANCE_COUNT));
     }
@@ -270,9 +417,13 @@ public class NodePoolValidatorTest {
 
     private NodePoolVO capacityBlockVO(final List<CapacitySpecification> fallbacks) {
         final NodePoolVO vo = baseVO();
+        final LocalDateTime start = DateUtils.nowUTC().plusDays(START_LEAD_DAYS);
         vo.setCapacityReservationRequest(CapacityReservationRequest.builder()
                 .reservationType(CapacityReservationType.CAPACITY_BLOCK)
-                .capacityBlockOfferingId("cbr-0123456789abcdef0")
+                .capacityBlockOfferingId(OFFERING_ID)
+                .requestedStartDate(start)
+                .requestedEndDate(start.plusSeconds(COMMITMENT_DURATION))
+                .commitmentDuration(COMMITMENT_DURATION)
                 .fallbackCandidates(fallbacks)
                 .build());
         return vo;

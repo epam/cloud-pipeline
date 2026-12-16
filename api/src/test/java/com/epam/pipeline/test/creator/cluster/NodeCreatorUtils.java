@@ -21,11 +21,13 @@ import com.epam.pipeline.controller.vo.FilterNodesVO;
 import com.epam.pipeline.entity.cluster.AllowedInstanceAndPriceTypes;
 import com.epam.pipeline.entity.cluster.FilterPodsRequest;
 import com.epam.pipeline.entity.cluster.InstanceType;
+import com.epam.pipeline.entity.cluster.MachineType;
 import com.epam.pipeline.entity.cluster.MasterNode;
 import com.epam.pipeline.entity.cluster.NodeDisk;
 import com.epam.pipeline.entity.cluster.NodeInstance;
 import com.epam.pipeline.entity.cluster.NodeInstanceAddress;
 import com.epam.pipeline.entity.cluster.monitoring.MonitoringStats;
+import com.epam.pipeline.manager.cluster.KubernetesConstants;
 import com.epam.pipeline.test.creator.pipeline.PipelineCreatorUtils;
 import com.fasterxml.jackson.core.type.TypeReference;
 import io.fabric8.kubernetes.api.model.Node;
@@ -93,6 +95,20 @@ public final class NodeCreatorUtils {
         nodeInstance.setOwner(owner);
         nodeInstance.setPipelineRun(PipelineCreatorUtils.getPipelineRun(id, owner));
         nodeInstance.setName(TEST_STRING);
+        return nodeInstance;
+    }
+
+    /**
+     * An idle pool node: it has a pool and no run. A pool node spends most of its life in this state, and the
+     * pool is the only thing its permissions can be checked against.
+     */
+    public static NodeInstance getPoolNodeInstance(final String name, final Long poolId) {
+        final NodeInstance nodeInstance = new NodeInstance();
+        nodeInstance.setName(name);
+        nodeInstance.setMachineType(MachineType.KUBE);
+        nodeInstance.setPoolId(poolId);
+        nodeInstance.setLabels(Collections.singletonMap(
+                KubernetesConstants.NODE_POOL_ID_LABEL, String.valueOf(poolId)));
         return nodeInstance;
     }
 

@@ -15,10 +15,15 @@
 import re
 import sys
 
+import click
+
 from src.api.docker_registry import DockerRegistry
 from src.api.tool import Tool
 from src.utilities.hidden_object_manager import HiddenObjectManager
 from src.utilities.printing.tool import create_tool_print_service
+
+TAG_DELETION_MODE = 'tag'
+DIGEST_DELETION_MODE = 'digest'
 
 
 class ToolOperations(object):
@@ -110,6 +115,79 @@ class ToolOperations(object):
 
         print_service.print_version(tool_model, group, registry_model.path, version,
                                     tool_settings, scan_results)
+
+    @classmethod
+    def delete_version(cls, group, tool, version, registry, print_service, mode=TAG_DELETION_MODE, yes=False):
+        """Delete a tool version: its tag only, or its image along with the versions of the same image."""
+        registry_models = list(DockerRegistry.load_tree())
+        registry_model = cls.find_registry(registry_models, registry, print_service)
+        group_model = cls.find_tool_group(registry_model, group, print_service)
+        tool_model = cls.find_tool(group_model, tool, print_service)
+        tool_api = Tool()
+        digests = cls.load_version_digests(tool_api, tool_model.id)
+        if version not in digests:
+            print_service.print_error('Tool version %s wasn\'t found' % version)
+            sys.exit(1)
+        if len(digests) == 1:
+            print_service.print_error('It is unable to delete the only version of the tool')
+            sys.exit(1)
+        sharing_versions = cls.find_versions_sharing_digest(digests, version)
+        if mode == DIGEST_DELETION_MODE and len(sharing_versions) + 1 >= len(digests):
+            print_service.print_error('Every version of the tool shares the image of version %s, deleting the '
+                                      'image would delete the whole tool. Use --mode %s to delete only the '
+                                      'version tag.' % (version, TAG_DELETION_MODE))
+            sys.exit(1)
+        if sharing_versions:
+            click.echo('Versions sharing the image of version %s: %s' % (version, ', '.join(sharing_versions)))
+        default_version = (tool_api.load_tool(registry_model.path, tool_model.image) or {}).get('defaultVersion')
+        deleted_versions = [version] + (sharing_versions if mode == DIGEST_DELETION_MODE else [])
+        deleted_default_version = default_version if default_version in deleted_versions else None
+        if not yes:
+            click.confirm(cls.build_deletion_prompt(tool, version, mode, sharing_versions, deleted_default_version),
+                          abort=True)
+        tool_api.delete_version(registry_model.path, tool_model.image, version, mode.upper())
+        if mode == DIGEST_DELETION_MODE:
+            click.echo('Image of tool %s is deleted along with versions: %s' % (tool, ', '.join(deleted_versions)))
+        else:
+            click.echo('Version %s of tool %s is deleted' % (version, tool))
+        if deleted_default_version:
+            click.echo('The tool has no default version any longer')
+
+    @classmethod
+    def load_version_digests(cls, tool_api, tool_id):
+        """
+        Returns a digest of the image every tool version points to, as recorded by the platform,
+        or None for a version without a recorded digest.
+        """
+        description = tool_api.load_attributes(tool_id)
+        digests = {}
+        for version_attributes in description.get('versions', None) or []:
+            attributes = version_attributes.get('attributes', None) or {}
+            digests[version_attributes.get('version')] = attributes.get('digest', None)
+        return digests
+
+    @classmethod
+    def find_versions_sharing_digest(cls, digests, version):
+        digest = digests.get(version, None)
+        if not digest:
+            return []
+        return sorted(other for other, other_digest in digests.items()
+                      if other != version and other_digest == digest)
+
+    @classmethod
+    def build_deletion_prompt(cls, tool, version, mode, sharing_versions, deleted_default_version=None):
+        if mode != DIGEST_DELETION_MODE:
+            prompt = 'Are you sure you want to delete version %s of tool %s? ' \
+                     'Other versions and the image are kept.' % (version, tool)
+        elif sharing_versions:
+            prompt = 'Are you sure you want to delete the image of version %s of tool %s? ' \
+                     'Versions %s will be deleted as well.' % (version, tool, ', '.join(sharing_versions))
+        else:
+            prompt = 'Are you sure you want to delete the image of version %s of tool %s?' % (version, tool)
+        if deleted_default_version:
+            prompt += ' The default version %s of the tool is deleted, the tool will have no default version.' \
+                      % deleted_default_version
+        return prompt
 
     @classmethod
     def find_registry(cls, registry_models, registry, print_service):

@@ -218,12 +218,12 @@ docker build    $DOCKERS_SOURCES_PATH/cp-git \
                 --build-arg BASE_IMAGE="gitlab/gitlab-ce:17.4.1-ce.0"
 docker push "$CP_GITLAB_17_DIST_NAME"
 
-# 19.5.3 version
+# 19.6.2 version
 CP_GITLAB_19_DIST_NAME=${CP_GITLAB_19_DIST_NAME:-"$CP_DIST_REPO_NAME:git-19-${DOCKERS_VERSION}"}
 docker build    $DOCKERS_SOURCES_PATH/cp-git \
                 -t "$CP_GITLAB_19_DIST_NAME" \
-                -f $DOCKERS_SOURCES_PATH/cp-git/Dockerfile.19.5 \
-                --build-arg BASE_IMAGE="gitlab/gitlab-ce:19.5.3-ce.0"
+                -f $DOCKERS_SOURCES_PATH/cp-git/Dockerfile.19.6 \
+                --build-arg BASE_IMAGE="gitlab/gitlab-ce:19.6.2-ce.0"
 docker push "$CP_GITLAB_19_DIST_NAME"
 
 # Notifier
@@ -256,6 +256,12 @@ CP_HEAPSTER_ELK_DIST_NAME=${CP_HEAPSTER_ELK_DIST_NAME:-"$CP_DIST_REPO_NAME:heaps
 docker build    $DOCKERS_SOURCES_PATH/cp-heapster-elk \
                 -t "$CP_HEAPSTER_ELK_DIST_NAME"
 docker push "$CP_HEAPSTER_ELK_DIST_NAME"
+
+# Metrics collector: heapster's replacement, writing into Heapster ELK
+CP_METRICS_COLLECTOR_DIST_NAME=${CP_METRICS_COLLECTOR_DIST_NAME:-"$CP_DIST_REPO_NAME:metrics-collector-${DOCKERS_VERSION}"}
+docker build    $DOCKERS_SOURCES_PATH/cp-metrics-collector \
+                -t "$CP_METRICS_COLLECTOR_DIST_NAME"
+docker push "$CP_METRICS_COLLECTOR_DIST_NAME"
 
 # Node logger
 CP_NODE_LOGGER_DIST_NAME=${CP_NODE_LOGGER_DIST_NAME:-"$CP_DIST_REPO_NAME:node-logger-${DOCKERS_VERSION}"}

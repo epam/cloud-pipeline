@@ -30,10 +30,10 @@ import {
 } from '@test';
 import EditHotNodePool from './index';
 import {getValidationErrors, buildPoolPayload, buildSchedulePayload} from './helpers';
-import {COMMITMENT_DATE_TIME_FORMAT} from './constants';
+import {COMMITMENT_DATE_ONLY_FORMAT} from './constants';
 
-// Now-relative fixtures: see helpers.test.js for why a fixed past date no longer works.
-const inDays = (days) => moment().add(days, 'days').format(COMMITMENT_DATE_TIME_FORMAT);
+// The backend's lead-time and duration rules are relative to "now", so fixtures use offsets.
+const inDays = (days) => moment().add(days, 'days').format(COMMITMENT_DATE_ONLY_FORMAT);
 
 const loaded = (value) => observable({loaded: true, pending: false, value});
 
@@ -62,6 +62,8 @@ const instanceAllowedPayload = {
 function stores () {
   return {
     awsRegions: awsRegionsStore(),
+    // The getter's value as a non-admin sees it: the preference is not visible to them.
+    preferences: observable({capacityBlockOfferingCandidatesMaxCount: 5}),
     allInstanceTypes: loaded([]),
     dockerRegistries: observable({
       loaded: true,
@@ -88,7 +90,6 @@ function fullPool (overrides = {}) {
     },
     count: 2,
     priceType: 'SPOT',
-    instanceImage: 'ami-1',
     name: 'my-pool',
     regionId: 1,
     filter: undefined,
@@ -105,9 +106,7 @@ function fullPool (overrides = {}) {
   };
 }
 
-// Same shape as `helpers.test.js`'s own `baseValues()` plus the four new client-only
-// fields, so `getValidationErrors`/`buildPoolPayload` see a values object exactly like
-// the one `EditHotNodePool`'s state produces.
+// Matches what `EditHotNodePool`'s own state produces, client-only fields included.
 function baseValues (overrides = {}) {
   return {
     disk: 50,
@@ -134,15 +133,12 @@ function baseValues (overrides = {}) {
   };
 }
 
-// Mounting always fires an AllowedInstanceTypes request (prevRegion starts at -1),
-// including in create mode with no region yet — this waits for it to settle before the
-// test's assertions and cleanup run, so the pending `.then()` cannot resolve after
-// `stubApi()` has been torn down and leak a "Network access in a unit test" rejection
-// into a later test. A single `handle()` for the whole test, rather than `reply()` per
-// case: `stubApi` matches the first-registered handler for a pattern, so a second
-// `reply()` for the same regex would be shadowed and never reached.
+// Waits for the mount's AllowedInstanceTypes request: a `.then()` resolving after `stubApi()`
+// is torn down leaks a network-access rejection into the next test.
 async function renderPool (props = {}, instanceTypesForCall = () => instanceAllowedPayload) {
   const api = stubApi();
+  // `stubApi` matches only the first-registered handler for a pattern, so a second `reply()`
+  // here would be shadowed.
   api.handle(/\/cluster\/instance\/allowed/, (call) => ({
     status: 'OK',
     payload: instanceTypesForCall(call)
@@ -151,6 +147,8 @@ async function renderPool (props = {}, instanceTypesForCall = () => instanceAllo
     <EditHotNodePool visible disabled={false} currentUserName="USER1" {...props} />,
     stores()
   );
+  // Mounting always fires this request; awaiting it stops its `.then()` from rejecting after
+  // `stubApi` tears down.
   await waitFor(() => expect(api.calls.length).toBeGreaterThan(0));
   await flushPromises();
   return {...result, api};
@@ -161,8 +159,8 @@ function row (labelText) {
 }
 
 describe('payload shape is closed (Default mode)', () => {
-  it('buildPoolPayload exposes exactly the 16 pre-existing backend keys plus poolType, ' +
- 'now sent in Default mode too', () => {
+  it('buildPoolPayload exposes exactly the backend keys, poolType included and ' +
+ 'instanceImage gone', () => {
     const payload = buildPoolPayload(baseValues({
       mode: 'DEFAULT',
       poolType: 'SHAREABLE_NODE',
@@ -175,7 +173,6 @@ describe('payload shape is closed (Default mode)', () => {
       'dockerImages',
       'filter',
       'instanceDisk',
-      'instanceImage',
       'instanceType',
       'kubeLabels',
       'maxSize',
@@ -206,7 +203,6 @@ describe('payload shape is closed (Default mode)', () => {
       'dockerImages',
       'filter',
       'instanceDisk',
-      'instanceImage',
       'instanceType',
       'kubeLabels',
       'maxSize',
@@ -235,13 +231,12 @@ describe('payload shape is closed (Default mode)', () => {
         commitmentDurationDays: 14
       }));
 
-      const seventeenKeys = [
+      const baseKeys = [
         'autoscaled',
         'count',
         'dockerImages',
         'filter',
         'instanceDisk',
-        'instanceImage',
         'instanceType',
         'kubeLabels',
         'maxSize',
@@ -255,9 +250,9 @@ describe('payload shape is closed (Default mode)', () => {
         'scaleUpThreshold'
       ].sort();
 
-      expect(Object.keys(defaultPayload).sort()).toEqual(seventeenKeys);
+      expect(Object.keys(defaultPayload).sort()).toEqual(baseKeys);
       expect(Object.keys(futureDatedPayload).sort()).toEqual(
-        [...seventeenKeys, 'capacityReservationRequest'].sort()
+        [...baseKeys, 'capacityReservationRequest'].sort()
       );
       expect(futureDatedPayload.capacityReservationRequest.reservationType).toBe('FUTURE_DATED');
       ['mode', 'commitmentStart', 'commitmentEnd', 'commitmentDurationDays'].forEach((key) => {
@@ -265,6 +260,20 @@ describe('payload shape is closed (Default mode)', () => {
       });
     }
   );
+
+  it('the two JSON fields are added only when they hold something', () => {
+    const blank = buildPoolPayload(baseValues());
+    expect(Object.keys(blank)).not.toContain('amiConfiguration');
+    expect(Object.keys(blank)).not.toContain('launchConfig');
+
+    const filled = buildPoolPayload(baseValues({
+      poolType: 'SHAREABLE_NODE',
+      amiConfiguration: '{"ami": "ami-1"}',
+      launchConfig: '{"cpuRequestsEnabled": true}'
+    }));
+    expect(filled.amiConfiguration).toEqual({ami: 'ami-1'});
+    expect(filled.launchConfig).toEqual({cpuRequestsEnabled: true});
+  });
 
   it('buildSchedulePayload exposes exactly scheduleEntries and name', () => {
     const payload = buildSchedulePayload(baseValues({
@@ -330,8 +339,7 @@ describe('rendered Default-mode control set is unchanged', () => {
 
     [
       'Mode:',
-      // Pool type applies in every mode: it is offered in
-      // Default mode too, so it belongs in the "present" list, not the "absent" one.
+      // Pool type applies in every mode, Default included.
       'Pool type:',
       'Pool name:',
       'Autoscaled:',
@@ -339,7 +347,6 @@ describe('rendered Default-mode control set is unchanged', () => {
       'Region:',
       'Price type:',
       'Instance Type:',
-      'AMI:',
       'Disk:',
       'Add schedule',
       'Condition:',
@@ -364,10 +371,13 @@ describe('rendered Default-mode control set is unchanged', () => {
 });
 
 describe('edit-mode round trip is byte-identical', () => {
-  it('SAVE produces the exact pre-existing pool payload plus poolType, and the exact ' +
- 'pre-existing schedule payload', async () => {
+  it('SAVE produces the exact pool payload plus poolType, without the untouched ' +
+ 'amiConfiguration, and the exact pre-existing schedule payload', async () => {
     const onSave = fn();
-    await renderPool({pool: fullPool(), onSave});
+    await renderPool({
+      pool: fullPool({amiConfiguration: {ami: 'ami-1'}}),
+      onSave
+    });
 
     await click(screen.getByText('SAVE'));
 
@@ -379,12 +389,12 @@ describe('edit-mode round trip is byte-identical', () => {
       dockerImages: ['registry.com/group/image:1'],
       instanceType: 'm5.xlarge',
       name: 'my-pool',
-      // poolType is sent for every pool; fullPool() carries none of its own,
-      // so the form falls back to Standard.
+      // Sent for every pool; `fullPool()` carries none, so the form falls back to Standard.
       poolType: 'STANDARD',
       priceType: 'SPOT',
       regionId: 1,
-      instanceImage: 'ami-1',
+      // Not sent: the field was not touched, and `resolveAmiConfiguration` keeps the
+      // stored value for an absent key.
       filter: {},
       autoscaled: false,
       minSize: undefined,

@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2020 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -70,8 +70,19 @@ public class AutoscalerServiceImpl implements AutoscalerService {
         if (instanceOld == null || instanceNew == null) {
             return false;
         }
+        if (isNodeOfRequiredPool(instanceOld, instanceNew)) {
+            return true;
+        }
         final Integer diskDelta = preferenceManager.getPreference(SystemPreferences.CLUSTER_REASSIGN_DISK_DELTA);
         return instanceOld.getInstance().requirementsMatch(instanceNew.getInstance(), diskDelta);
+    }
+
+    /**
+     * A run bound to a pool with {@code CP_CAP_POOL_ID} takes that pool's node as it is: its disk, type and image.
+     */
+    private boolean isNodeOfRequiredPool(final RunningInstance instanceOld, final InstanceRequest instanceNew) {
+        return instanceNew.getRequiredPoolId() != null && instanceOld.getPool() != null
+                && instanceNew.getRequiredPoolId().equals(instanceOld.getPool().getId());
     }
 
     @Override

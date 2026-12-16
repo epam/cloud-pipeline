@@ -12,6 +12,10 @@ CONFIG_REQUIRED_KEYS=(
 )
 DEFAULT_INSTANCE_TYPE=t3.medium
 DEFAULT_TTL_HOURS=48
+# The tools the master's registry gets besides those built from host/dockers/: the platform's own
+# published tool images, which services pulls and pushes under the name each tag gives. One
+# per entry, comma separated, as <repository>:<tag>, or with a registry of its own before it.
+DEFAULT_TOOLS_LIST='cloud-pipeline:tools-base-rockylinux-8-0.25'
 
 # config_load: checks the config and fills in the defaults. Sets SANDBOX_REGION. The image's
 # entrypoint has already unset the AWS variables the file left empty.
@@ -50,6 +54,10 @@ Write KEY=value or KEY=\"value\", with no comment after it: a comment goes on a 
   CP_SANDBOX_TTL_HOURS=${CP_SANDBOX_TTL_HOURS:-$DEFAULT_TTL_HOURS}
   is_positive_int "$CP_SANDBOX_TTL_HOURS" ||
     die "CP_SANDBOX_TTL_HOURS in $SANDBOX_ENV_FILE must be a whole number of hours, above 0"
+  # An empty value takes the default, as every other optional key here does; `none` is how a
+  # sandbox is asked for the tools of host/dockers/ alone. Only services reads the list, and it
+  # checks every entry of it before it touches the master.
+  CP_SANDBOX_TOOLS_LIST=${CP_SANDBOX_TOOLS_LIST:-$DEFAULT_TOOLS_LIST}
 
   # shellcheck disable=SC2034 # read by aws.sh and the commands
   SANDBOX_REGION=$AWS_REGION

@@ -17,7 +17,8 @@
 import {stubApi} from '@test';
 import preferences, {
   DEFAULT_NODE_UP_RETRY_COUNT,
-  DEFAULT_ASYNC_TASKS_MAX_USER_TASKS
+  DEFAULT_ASYNC_TASKS_MAX_USER_TASKS,
+  DEFAULT_CAPACITY_BLOCK_OFFERING_CANDIDATES_MAX_COUNT
 } from './PreferencesLoad';
 import whoAmI from '../user/WhoAmI';
 
@@ -74,6 +75,43 @@ describe('defaultNodeUpRetryCount', () => {
     await preferences.fetch();
 
     expect(preferences.defaultNodeUpRetryCount).toBe(7);
+  });
+});
+
+describe('capacityBlockOfferingCandidatesMaxCount', () => {
+  const key = 'cluster.capacity.block.offering.candidates.max.count';
+
+  async function load (entries) {
+    stubApi({'/preferences': entries});
+    preferences.invalidateCache();
+    await preferences.fetch();
+  }
+
+  it('falls back to the default when the preference is absent, as it is for a non-admin',
+    async () => {
+      await load([]);
+
+      expect(preferences.capacityBlockOfferingCandidatesMaxCount)
+        .toBe(DEFAULT_CAPACITY_BLOCK_OFFERING_CANDIDATES_MAX_COUNT);
+    });
+
+  it('reads a positive value', async () => {
+    await load([{name: key, value: '3'}]);
+
+    expect(preferences.capacityBlockOfferingCandidatesMaxCount).toBe(3);
+  });
+
+  it('reads -1 as no limit', async () => {
+    await load([{name: key, value: '-1'}]);
+
+    expect(preferences.capacityBlockOfferingCandidatesMaxCount).toBe(Infinity);
+  });
+
+  it('falls back to the default for a value the backend would refuse', async () => {
+    await load([{name: key, value: '0'}]);
+
+    expect(preferences.capacityBlockOfferingCandidatesMaxCount)
+      .toBe(DEFAULT_CAPACITY_BLOCK_OFFERING_CANDIDATES_MAX_COUNT);
   });
 });
 
