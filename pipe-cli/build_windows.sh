@@ -146,6 +146,7 @@ pyinstaller --paths "/pipe-cli" \
             --collect-data botocore \
             --collect-data azure \
             --collect-data tldextract \
+            --collect-data dukpy \
             --hidden-import=boto3 \
             --hidden-import=pytz \
             --hidden-import=tkinter \
