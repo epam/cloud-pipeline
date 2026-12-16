@@ -22,6 +22,7 @@ import com.epam.pipeline.autotests.ao.NavigationMenuAO;
 import com.epam.pipeline.autotests.ao.PipelinesLibraryAO;
 import com.epam.pipeline.autotests.ao.RunsMenuAO;
 import com.epam.pipeline.autotests.ao.ToolsPage;
+import static com.epam.pipeline.autotests.utils.C.DEFAULT_TIMEOUT;
 import org.openqa.selenium.By;
 
 import static com.codeborne.selenide.Condition.exist;
@@ -31,6 +32,8 @@ import static com.codeborne.selenide.Selectors.byId;
 import static com.codeborne.selenide.Selenide.$;
 import static com.epam.pipeline.autotests.utils.Conditions.selectedMenuItem;
 import static com.epam.pipeline.autotests.utils.Utils.sleep;
+
+import static java.time.Duration.ofMillis;
 import static java.util.concurrent.TimeUnit.SECONDS;
 
 public interface Navigation {
@@ -92,6 +95,7 @@ public interface Navigation {
     }
 
     default boolean checkImpersonation() {
+        $(byId("navigation-button-dashboard")).shouldBe(exist, ofMillis(DEFAULT_TIMEOUT));
         int attempt = 0;
         int maxAttempts = 5;
         while (!$(byId("navigation-button-stop-impersonation")).isDisplayed() && attempt < maxAttempts) {

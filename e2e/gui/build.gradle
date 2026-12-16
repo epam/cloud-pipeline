@@ -19,18 +19,18 @@ repositories {
 
 dependencies {
     //Selenium
-    compile group: 'org.seleniumhq.selenium', name: 'selenium-chrome-driver', version: seleniumVersion
-    compile group: 'org.seleniumhq.selenium', name: 'selenium-api', version: seleniumVersion
-    compile group: 'org.seleniumhq.selenium', name: 'selenium-java', version: seleniumVersion
+    implementation group: 'org.seleniumhq.selenium', name: 'selenium-chrome-driver', version: seleniumVersion
+    implementation group: 'org.seleniumhq.selenium', name: 'selenium-api', version: seleniumVersion
+    implementation group: 'org.seleniumhq.selenium', name: 'selenium-java', version: seleniumVersion
 
-    compile group: 'commons-logging', name: 'commons-logging', version: logVersion
+    implementation group: 'commons-logging', name: 'commons-logging', version: logVersion
 
-    compile group: 'com.fasterxml.jackson.core', name: 'jackson-databind', version: jacksonVersion
+    implementation group: 'com.fasterxml.jackson.core', name: 'jackson-databind', version: jacksonVersion
 
     // https://mvnrepository.com/artifact/org.testng/testng
-    testCompile group: 'org.testng', name: 'testng', version: testngVersion
+    testImplementation group: 'org.testng', name: 'testng', version: testngVersion
 
-    testCompile group: 'com.codeborne', name: 'selenide', version: selenideVersion
+    testImplementation group: 'com.codeborne', name: 'selenide', version: selenideVersion
 }
 
 test() {
