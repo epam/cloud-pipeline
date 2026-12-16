@@ -1227,6 +1227,7 @@ Before heapster is removed, the collector can run beside it under another index 
 
 The **Cloud Data** application - the file commander that copies and moves data between the local workstation and the Cloud data storages - is updated. In the current version:
 
+- the application signs in through the browser, as `pipe configure --login` does: in the **Configuration** pop-up, the **Automatic** tab needs only the API server address, which the **Sign in** button asks for if it is not specified. The button opens the Cloud Pipeline sign-in page in the browser, and the user name, the access token and the data server address are filled in after the sign-in. The **Manual** tab keeps the fields for the access token entered by hand ([#5129](https://github.com/epam/cloud-pipeline/issues/5129))
 - an FTP, SFTP or FTPS server can be opened in a panel of the application, as a source or a destination of a copy or a move. The servers are added in the **Configuration** pop-up, where the **TEST** button checks each connection
 - a copy or a move that fails, e.g. on a network error, offers to retry
 - the application for macOS (Apple silicon) is built by the distribution build, as the `pipe` CLI for macOS is, and signed and notarized when the `pipe` CLI is. The API server provides it at `/pipeline/cloud-data-macos-arm64.zip`
