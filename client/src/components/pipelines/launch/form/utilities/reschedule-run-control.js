@@ -24,6 +24,16 @@ function rescheduleRunParameterValue (parameters) {
   return booleanParameterValue(parameters, CP_CAP_RESCHEDULE_RUN);
 }
 
+/**
+ * A node pool lives in one region, so a run on it is never rescheduled to another.
+ * @param {boolean} [value]
+ * @param {boolean} poolSelected
+ * @returns {boolean|undefined}
+ */
+function rescheduleRunValue (value, poolSelected) {
+  return poolSelected ? false : value;
+}
+
 class RescheduleRunControl extends React.Component {
   render () {
     const {
@@ -136,5 +146,5 @@ RescheduleRunControl.propTypes = {
   children: PropTypes.node
 };
 
-export {rescheduleRunParameterValue};
+export {rescheduleRunParameterValue, rescheduleRunValue};
 export default RescheduleRunControl;

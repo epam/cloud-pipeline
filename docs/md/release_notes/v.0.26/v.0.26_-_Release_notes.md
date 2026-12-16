@@ -1,6 +1,7 @@
 # Cloud Pipeline v.0.26 - Release notes
 
 - [Fallback node types are not offered for a node pool](#fallback-node-types-are-not-offered-for-a-node-pool)
+- [A node pool sets the launch parameters it needs](#a-node-pool-sets-the-launch-parameters-it-needs)
 
 ***
 
@@ -29,6 +30,7 @@
     - [#5017 An empty kube node token stopped every node launch, on every cloud](#5017-an-empty-kube-node-token-stopped-every-node-launch-on-every-cloud)
     - [#5121 A run bound to a node pool waited for a pool node that was already free](#5121-a-run-bound-to-a-node-pool-waited-for-a-pool-node-that-was-already-free)
     - [#5117 A run on a node pool backed by a capacity reservation could be paused, and then never resumed](#5117-a-run-on-a-node-pool-backed-by-a-capacity-reservation-could-be-paused-and-then-never-resumed)
+    - [#4591 A run on a shareable node pool requested 1 byte of RAM unless its RAM request was changed](#4591-a-run-on-a-shareable-node-pool-requested-1-byte-of-ram-unless-its-ram-request-was-changed)
 
 ***
 
@@ -101,6 +103,12 @@ Before heapster is removed, the collector can run beside it under another index 
 [#5024](https://github.com/epam/cloud-pipeline/issues/5024)
 
 Picking a node pool on the **Launch** page now hides the **Fallback node types** control, since a run on a pool takes the pool's own instance type. The resume-run dialog of a run on a pool hides it too. See [Manage Pipeline](../../manual/06_Manage_Pipeline/6._Manage_Pipeline.md#configuration).
+
+## A node pool sets the launch parameters it needs
+
+[#4591](https://github.com/epam/cloud-pipeline/issues/4591)
+
+Picking a node pool on the **Launch** page now applies the pool's **Node type**, **Disk**, **Price type** and **Cloud Region**. If any of them differs from the form, a pop-up lists each change before it is applied. While the pool is selected, **Disk**, **Price type** and **Cloud Region** are read-only, and **Allow reschedule to different region in case of insufficient capacity** is turned off and read-only, since a pool lives in one region. A run on a pool always gets the pool's disk, so the launch pop-up no longer offers to enlarge it when the input data may not fit. See [Manage Pipeline](../../manual/06_Manage_Pipeline/6._Manage_Pipeline.md#configuration).
 
 ***
 
@@ -306,3 +314,10 @@ See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._H
 A node pool backed by a capacity reservation runs at exactly the reserved size, and it keeps itself at that size: a node that leaves the cluster is replaced at once. Pausing a run stops its instance, which hands the reserved capacity back, so the pool launched a replacement node into that capacity while the run was still being paused - and the resume then had nothing left to start into. The run stayed `Paused` with a failed resume, for as long as the pool held the reservation, and its disks kept being paid for until it was stopped.  
 Now such a run is not paused at all. This covers every pool whose launch configuration carries a `CapacityReservationSpecification` in its `additional_spec` - a pool backed by a capacity reservation while the reservation is scheduled or live, and also a pool an administrator pointed at a reservation by hand. A run that names such a pool in `CP_CAP_POOL_ID` is launched with pause disabled, the same way a run that does not own its node is: the **PAUSE** button is not offered for it, and neither an automatic action after an idle notification nor a maintenance rule pauses it. A request to pause a run that holds a node of such a pool is also rejected, which covers a run that was given one of those nodes without naming the pool, as well as a run launched before this release; for those runs an automatic action after an idle notification skips the pause instead of failing over it, and a maintenance rule that pauses them is refused. Once a reservation ends its specification is taken off the pool, so a run that was refused only at request time can be paused as before. Resuming a run that is already paused is unchanged.  
 See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pools-backed-by-a-capacity-reservation).
+
+### #4591 A run on a shareable node pool requested 1 byte of RAM unless its RAM request was changed
+
+[#4591](https://github.com/epam/cloud-pipeline/issues/4591)
+
+The **Launch** form holds the RAM request of a run on a shareable node pool in bytes, which is what the platform expects for the `CP_CAP_REQUESTS_RAM` parameter. Its smallest and default value, however, was the number `1`, a leftover from when the form held it in GiB. So a run whose RAM request was left as the form filled it in was launched with `CP_CAP_REQUESTS_RAM` set to `1` - one byte - while the RAM slider showed `1` GiB, so its container reserved practically no memory on the shared node. Only a value set by hand was sent in bytes.  
+Now the smallest RAM request is one unit of the pool's `ramRequestsUnit`, `1 GiB` by default, and the form always sends the request in bytes.
