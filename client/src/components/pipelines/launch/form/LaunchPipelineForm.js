@@ -134,7 +134,8 @@ import {
 } from './utilities/enable-gpu-scaling';
 import {mapObservableNotification} from '../dialogs/job-notifications/job-notification';
 import RescheduleRunControl, {
-  rescheduleRunParameterValue
+  rescheduleRunParameterValue,
+  rescheduleRunValue
 } from './utilities/reschedule-run-control';
 import {getSelectOptions} from '../../../special/instance-type-info';
 import {FallbackInstanceTypesInput} from '../../../special/fallback-instance-types-input';
@@ -163,6 +164,9 @@ import ParametersPayloadSelector from './parameters/payload/selector';
 import ReservationParameters from './components/reservation-parameters';
 import NodeUpRetryCountFormItem from './components/node-up-retry-count';
 import InstanceTypeSuggestion from './components/instance-type-suggestion';
+import confirmPoolOverrides from './components/pool-overrides';
+import {getPoolSelection} from './utilities/pool-overrides';
+import createFieldValueHold from './utilities/field-value-hold';
 import {
   applyNodeUpRetryCountDefault,
   getDefaultNodeUpRetryCount,
@@ -1354,10 +1358,11 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
         value: true
       };
     }
-    if (this.rescheduleRun !== undefined) {
+    const rescheduleRun = rescheduleRunValue(this.rescheduleRun, capacityBlockPoolId !== undefined);
+    if (rescheduleRun !== undefined) {
       payload.parameters[CP_CAP_RESCHEDULE_RUN] = {
         type: 'boolean',
-        value: this.rescheduleRun
+        value: rescheduleRun
       };
     }
     payload.parameters = getParametersFromFsConfig(
@@ -1587,10 +1592,11 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
         value: true
       };
     }
-    if (this.rescheduleRun !== undefined) {
+    const rescheduleRun = rescheduleRunValue(this.rescheduleRun, capacityBlockPoolId !== undefined);
+    if (rescheduleRun !== undefined) {
       payload.params[CP_CAP_RESCHEDULE_RUN] = {
         type: 'boolean',
-        value: !!this.rescheduleRun
+        value: !!rescheduleRun
       };
     }
     payload.params = getParametersFromFsConfig(
@@ -2766,10 +2772,61 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
   instanceTypeSuggestionSelected = (instanceType, pool) => {
     // Selects the suggested pool's own option, so the run launches on that pool.
     const value = (pool && encodeCapacityBlockValue(pool)) || instanceType;
+    if (this.confirmPoolSettings(value)) {
+      return;
+    }
     this.props.form.setFieldsValue({
       [`${EXEC_ENVIRONMENT}.type`]: value
     });
     this.instanceTypeChanged(value);
+  };
+
+  instanceTypeHold = createFieldValueHold(
+    () => this.props.form.getFieldValue(`${EXEC_ENVIRONMENT}.type`)
+  );
+
+  instanceTypeSelected = (value) => {
+    if (!this.instanceTypeHold.hold(this.confirmPoolSettings(value))) {
+      this.instanceTypeChanged(value);
+    }
+  };
+
+  // Returns true when the node type waits for the user to accept the pool settings.
+  confirmPoolSettings = (value) => {
+    if (!formOffersCapacityBlocks(this.props)) {
+      return false;
+    }
+    const selection = getPoolSelection(
+      value,
+      this.props.form.getFieldValue(`${EXEC_ENVIRONMENT}.type`),
+      {
+        pools: capacityBlocks.pools,
+        getFieldValue: this.props.form.getFieldValue,
+        rescheduleRun: rescheduleRunValue(
+          this.rescheduleRun,
+          this.getIsInstanceTypeWithReservation()
+        ),
+        rescheduleRunLocked: this.rescheduleRunInitialValue !== undefined
+      }
+    );
+    if (!selection.overrides.length) {
+      return false;
+    }
+    confirmPoolOverrides({
+      overrides: selection.overrides,
+      pool: selection.pool,
+      previousPool: selection.previousPool,
+      regions: this.awsRegions,
+      provider: this.currentCloudRegionProvider,
+      onOk: () => {
+        this.props.form.setFieldsValue(selection.acceptValues);
+        if (selection.acceptRescheduleRun !== undefined) {
+          this.rescheduleRun = selection.acceptRescheduleRun;
+        }
+        this.instanceTypeChanged(value);
+      }
+    });
+    return true;
   };
 
   get instanceTypeSelectionDisabled () {
@@ -2806,7 +2863,8 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
                 message: 'Node type is required'
               }
             ],
-            initialValue: this.correctInstanceTypeValue(this.getDefaultValue('instance_size'))
+            initialValue: this.correctInstanceTypeValue(this.getDefaultValue('instance_size')),
+            getValueFromEvent: this.instanceTypeHold.getValueFromEvent
           }
         )(
           <Select
@@ -2815,7 +2873,7 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
             allowClear={!!this.props.launchProfile}
             placeholder="Node type"
             optionFilterProp="children"
-            onChange={this.instanceTypeChanged}
+            onChange={this.instanceTypeSelected}
             filterOption={
               (input, option) =>
                 (option.props.searchValue || option.props.value)
@@ -3088,6 +3146,7 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
           <Select
             disabled={
               this.regionDisabledByToolSettings ||
+              this.getIsInstanceTypeWithReservation() ||
               (this.props.readOnly && !this.props.canExecute) ||
               (
                 this.props.allowedInstanceTypes &&
@@ -3142,15 +3201,13 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
     if (this.props.detached || this.props.editConfigurationMode || this.props.launchProfile) {
       return undefined;
     }
-    const {
-      rescheduleRun,
-      rescheduleRunInitialValue
-    } = this;
+    const poolSelected = this.getIsInstanceTypeWithReservation();
+    const rescheduleRun = rescheduleRunValue(this.rescheduleRun, poolSelected);
     const onChange = (value) => {
       this.rescheduleRun = value;
       (this.formFieldsChanged)();
     };
-    const disabled = rescheduleRunInitialValue !== undefined || (
+    const disabled = poolSelected || this.rescheduleRunInitialValue !== undefined || (
       this.regionDisabledByToolSettings ||
       (this.props.readOnly && !this.props.canExecute) ||
       (
@@ -3366,7 +3423,8 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
                     callback('Instance disk is required');
                     return;
                   }
-                  if (v !== undefined && !isNaN(v)) {
+                  // A pool's disk is read-only here, so a range error could not be fixed.
+                  if (v !== undefined && !isNaN(v) && !this.getIsInstanceTypeWithReservation()) {
                     if (+v > 15360) {
                       // eslint-disable-next-line
                       callback('Maximum value is 15360');
@@ -3386,6 +3444,7 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
         )(
           <Input
             disabled={
+              this.getIsInstanceTypeWithReservation() ||
               (this.props.readOnly && !this.props.canExecute)
             }
             onChange={this.diskSizeChanged} />

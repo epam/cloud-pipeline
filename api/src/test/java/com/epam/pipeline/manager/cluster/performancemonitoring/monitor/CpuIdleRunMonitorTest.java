@@ -250,6 +250,23 @@ public class CpuIdleRunMonitorTest {
     }
 
     @Test
+    public void testSkipPauseOfRunHoldingReservedCapacity() throws InterruptedException {
+        when(preferenceManager.getPreference(SystemPreferences.SYSTEM_IDLE_MONITORING_CONFIG))
+                .thenReturn(cpuIdleConfig(IdleRunAction.PAUSE));
+        when(preferenceManager.findPreference(SystemPreferences.SYSTEM_MAINTENANCE_MODE))
+                .thenReturn(Optional.empty());
+        when(pipelineRunDockerOperationManager.isOnReservedCapacityNode(eq(idleOnDemandRun))).thenReturn(true);
+
+        mockAlreadyNotifiedRuns();
+        Thread.sleep(10);
+
+        monitor.monitor(Arrays.asList(okayRun, idleOnDemandRun, idleSpotRun));
+
+        verify(pipelineRunDockerOperationManager, never()).pauseRun(IDLE_DEMAND_ID, true);
+        verify(notificationManager, never()).notifyIdleRuns(any(), eq(NotificationType.IDLE_RUN_PAUSED), anyDouble());
+    }
+
+    @Test
     public void testSkipAutoscaleClusterNode() throws InterruptedException {
         when(preferenceManager.getPreference(SystemPreferences.SYSTEM_IDLE_MONITORING_CONFIG))
                 .thenReturn(cpuIdleConfig(IdleRunAction.PAUSE));
