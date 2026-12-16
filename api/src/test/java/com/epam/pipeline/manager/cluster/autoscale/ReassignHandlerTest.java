@@ -18,6 +18,7 @@ package com.epam.pipeline.manager.cluster.autoscale;
 import com.epam.pipeline.common.MessageHelper;
 import com.epam.pipeline.entity.cluster.pool.InstanceRequest;
 import com.epam.pipeline.entity.cluster.pool.NodePool;
+import com.epam.pipeline.entity.cluster.pool.NodePoolType;
 import com.epam.pipeline.entity.cluster.pool.RunningInstance;
 import com.epam.pipeline.entity.cluster.pool.filter.PoolFilter;
 import com.epam.pipeline.entity.cluster.pool.filter.PoolFilterOperator;
@@ -354,6 +355,55 @@ public class ReassignHandlerTest {
     }
 
     @Test
+    public void shouldNotReassignAShareablePoolsNodeToARunThatDidNotNameThePool() {
+        doReturn(true).when(cloudFacade).reassignPoolNode(anyString(), anyLong(), any());
+
+        assertThat(tryReassignOnto(shareablePool())).isFalse();
+        verify(cloudFacade, never()).reassignPoolNode(anyString(), anyLong(), any());
+    }
+
+    @Test
+    public void shouldNotReassignAShareablePoolsNodeToARunBoundToThatPool() {
+        doReturn(true).when(cloudFacade).reassignPoolNode(anyString(), anyLong(), any());
+
+        assertThat(tryReassignOnto(shareablePool(), poolIdParameter(ID))).isFalse();
+        verify(cloudFacade, never()).reassignPoolNode(anyString(), anyLong(), any());
+    }
+
+    /**
+     * A shareable pool's node leaves the candidates before any of them is examined, so the pool's own filter is
+     * never matched against the run and never fails it here.
+     *
+     * <p>A run bound to such a pool only ever gets this far when the pool's launch configuration pins a
+     * {@code runid} selector of its own - with the pool's own {@code pool_id} selector the run's pod carries no
+     * {@code type=pipeline} label, so {@code KubernetesManager#getPodList} never returns it and the autoscaler
+     * never processes the run at all.
+     */
+    @Test
+    public void shouldNotFailFastOnAShareablePoolsOwnFilter() {
+        final NodePool pool = filteredPool(PoolInstanceFilterType.DOCKER_IMAGE);
+        pool.setPoolType(NodePoolType.SHAREABLE_NODE);
+
+        assertThat(tryReassignOnto(pool, poolIdParameter(ID))).isFalse();
+        verify(cloudFacade, never()).reassignPoolNode(anyString(), anyLong(), any());
+    }
+
+    /**
+     * Nor is a shareable pool's expired reservation reported from here. Where such a run reaches the autoscaler
+     * at all (see {@link #shouldNotFailFastOnAShareablePoolsOwnFilter}), {@code AutoscaleManager} still fails it
+     * on this same cycle, by the pool's end date rather than by its reservation.
+     */
+    @Test
+    public void shouldNotFailFastOnAShareablePoolsExpiredReservation() {
+        final NodePool pool = shareablePool();
+        pool.setEndDate(DateUtils.nowUTC().minusMinutes(1));
+        pool.setCapacityReservation(true);
+
+        assertThat(tryReassignOnto(pool, poolIdParameter(ID))).isFalse();
+        verify(cloudFacade, never()).reassignPoolNode(anyString(), anyLong(), any());
+    }
+
+    @Test
     public void shouldNotFailFastWhenTheMatcherRejectsThePoolsOwnNode() {
         final NodePool pool = activePool();
 
@@ -549,6 +599,13 @@ public class ReassignHandlerTest {
     private static NodePool activePool() {
         final NodePool pool = inactivePool();
         pool.setEndDate(DateUtils.nowUTC().plusDays(1));
+        return pool;
+    }
+
+    /** A shareable pool, active now. Several runs share each of its nodes, so none of them is ever reassigned. */
+    private static NodePool shareablePool() {
+        final NodePool pool = activePool();
+        pool.setPoolType(NodePoolType.SHAREABLE_NODE);
         return pool;
     }
 

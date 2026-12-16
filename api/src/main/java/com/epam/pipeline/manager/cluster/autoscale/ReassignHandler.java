@@ -30,6 +30,7 @@ import com.epam.pipeline.entity.utils.DateUtils;
 import com.epam.pipeline.manager.cloud.CloudFacade;
 import com.epam.pipeline.manager.cluster.KubernetesConstants;
 import com.epam.pipeline.manager.cluster.autoscale.filter.PoolFilterHandler;
+import com.epam.pipeline.manager.cluster.pool.NodePoolUtils;
 import com.epam.pipeline.manager.metadata.MetadataManager;
 import com.epam.pipeline.manager.pipeline.PipelineRunManager;
 import com.epam.pipeline.manager.pipeline.RunStatusManager;
@@ -110,7 +111,8 @@ public class ReassignHandler {
                     HashMap::putAll);
 
         freeInstances.values()
-            .removeIf(entry -> KubernetesConstants.WINDOWS.equals(entry.getInstance().getNodePlatform()));
+            .removeIf(entry -> KubernetesConstants.WINDOWS.equals(entry.getInstance().getNodePlatform())
+                    || NodePoolUtils.isShareable(entry.getPool()));
         if (MapUtils.isEmpty(freeInstances)) {
             log.debug("Available nodes are not suitable for the reassign.");
             return false;

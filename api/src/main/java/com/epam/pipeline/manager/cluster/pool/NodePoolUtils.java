@@ -18,6 +18,7 @@ package com.epam.pipeline.manager.cluster.pool;
 
 import com.epam.pipeline.entity.cluster.AMIConfiguration;
 import com.epam.pipeline.entity.cluster.pool.NodePool;
+import com.epam.pipeline.entity.cluster.pool.NodePoolType;
 import com.epam.pipeline.manager.cloud.aws.capacityreservation.AwsCapacityReservationService;
 import com.epam.pipeline.manager.cluster.KubernetesConstants;
 import io.fabric8.kubernetes.api.model.Node;
@@ -61,5 +62,14 @@ public interface NodePoolUtils {
                 .map(AMIConfiguration::getAdditionalSpec)
                 .map(spec -> spec.containsKey(AwsCapacityReservationService.CAPACITY_RESERVATION_SPECIFICATION))
                 .orElse(false);
+    }
+
+    /**
+     * Whether several runs share one node of this pool. Such a node is never given to a single run: its runs are
+     * placed on it by the pool's own {@code pool_id} selector, and it keeps its {@code p-<id>} run label for its
+     * whole life.
+     */
+    static boolean isShareable(final NodePool pool) {
+        return pool != null && NodePoolType.SHAREABLE_NODE == pool.getPoolType();
     }
 }
