@@ -78,6 +78,8 @@
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#fallback-node-types-are-not-offered-for-a-node-pool">Fallback node types are not offered for a node pool</a>
     </li>
+    <li class="toctree-l2"><a class="reference internal" href="#a-node-pool-sets-the-launch-parameters-it-needs">A node pool sets the launch parameters it needs</a>
+    </li>
     <li class="toctree-l2"><a class="reference internal" href="#binding-a-run-to-a-node-pool-from-the-cli-and-unique-node-pool-names">Binding a run to a node pool from the CLI, and unique node pool names</a>
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#node-pools-are-shared-by-permission-and-configured-by-json">Node pools are shared by permission, and configured by JSON</a>
@@ -111,6 +113,8 @@
     <li class="toctree-l3"><a class="reference internal" href="#5121-a-run-bound-to-a-node-pool-waited-for-a-pool-node-that-was-already-free">#5121 A run bound to a node pool waited for a pool node that was already free</a>
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#5117-a-run-on-a-node-pool-backed-by-a-capacity-reservation-could-be-paused-and-then-never-resumed">#5117 A run on a node pool backed by a capacity reservation could be paused, and then never resumed</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#4591-a-run-on-a-shareable-node-pool-requested-1-byte-of-ram-unless-its-ram-request-was-changed">#4591 A run on a shareable node pool requested 1 byte of RAM unless its RAM request was changed</a>
     </li>
         </ul>
     </li>
@@ -477,6 +481,7 @@
                 <h1 id="cloud-pipeline-v026-release-notes">Cloud Pipeline v.0.26 - Release notes</h1>
 <ul>
 <li><a href="#fallback-node-types-are-not-offered-for-a-node-pool">Fallback node types are not offered for a node pool</a></li>
+<li><a href="#a-node-pool-sets-the-launch-parameters-it-needs">A node pool sets the launch parameters it needs</a></li>
 </ul>
 <hr />
 <ul>
@@ -505,6 +510,7 @@
 <li><a href="#5017-an-empty-kube-node-token-stopped-every-node-launch-on-every-cloud">#5017 An empty kube node token stopped every node launch, on every cloud</a></li>
 <li><a href="#5121-a-run-bound-to-a-node-pool-waited-for-a-pool-node-that-was-already-free">#5121 A run bound to a node pool waited for a pool node that was already free</a></li>
 <li><a href="#5117-a-run-on-a-node-pool-backed-by-a-capacity-reservation-could-be-paused-and-then-never-resumed">#5117 A run on a node pool backed by a capacity reservation could be paused, and then never resumed</a></li>
+<li><a href="#4591-a-run-on-a-shareable-node-pool-requested-1-byte-of-ram-unless-its-ram-request-was-changed">#4591 A run on a shareable node pool requested 1 byte of RAM unless its RAM request was changed</a></li>
 </ul>
 </li>
 </ul>
@@ -550,6 +556,9 @@ For more details see <a href="../../../manual/15_Interactive_services/15.1._Star
 <h2 id="fallback-node-types-are-not-offered-for-a-node-pool">Fallback node types are not offered for a node pool</h2>
 <p><a href="https://github.com/epam/cloud-pipeline/issues/5024">#5024</a></p>
 <p>Picking a node pool on the <strong>Launch</strong> page now hides the <strong>Fallback node types</strong> control, since a run on a pool takes the pool's own instance type. The resume-run dialog of a run on a pool hides it too. See <a href="../../../manual/06_Manage_Pipeline/6._Manage_Pipeline/#configuration">Manage Pipeline</a>.</p>
+<h2 id="a-node-pool-sets-the-launch-parameters-it-needs">A node pool sets the launch parameters it needs</h2>
+<p><a href="https://github.com/epam/cloud-pipeline/issues/4591">#4591</a></p>
+<p>Picking a node pool on the <strong>Launch</strong> page now applies the pool's <strong>Node type</strong>, <strong>Disk</strong>, <strong>Price type</strong> and <strong>Cloud Region</strong>. If any of them differs from the form, a pop-up lists each change before it is applied. While the pool is selected, <strong>Disk</strong>, <strong>Price type</strong> and <strong>Cloud Region</strong> are read-only, and <strong>Allow reschedule to different region in case of insufficient capacity</strong> is turned off and read-only, since a pool lives in one region. A run on a pool always gets the pool's disk, so the launch pop-up no longer offers to enlarge it when the input data may not fit. See <a href="../../../manual/06_Manage_Pipeline/6._Manage_Pipeline/#configuration">Manage Pipeline</a>.</p>
 <hr />
 <h2 id="binding-a-run-to-a-node-pool-from-the-cli-and-unique-node-pool-names">Binding a run to a node pool from the CLI, and unique node pool names</h2>
 <p><a href="https://github.com/epam/cloud-pipeline/issues/5109">#5109</a></p>
@@ -696,6 +705,10 @@ See details in <a href="../../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_po
 <p>A node pool backed by a capacity reservation runs at exactly the reserved size, and it keeps itself at that size: a node that leaves the cluster is replaced at once. Pausing a run stops its instance, which hands the reserved capacity back, so the pool launched a replacement node into that capacity while the run was still being paused - and the resume then had nothing left to start into. The run stayed <code>Paused</code> with a failed resume, for as long as the pool held the reservation, and its disks kept being paid for until it was stopped.<br />
 Now such a run is not paused at all. This covers every pool whose launch configuration carries a <code>CapacityReservationSpecification</code> in its <code>additional_spec</code> - a pool backed by a capacity reservation while the reservation is scheduled or live, and also a pool an administrator pointed at a reservation by hand. A run that names such a pool in <code>CP_CAP_POOL_ID</code> is launched with pause disabled, the same way a run that does not own its node is: the <strong>PAUSE</strong> button is not offered for it, and neither an automatic action after an idle notification nor a maintenance rule pauses it. A request to pause a run that holds a node of such a pool is also rejected, which covers a run that was given one of those nodes without naming the pool, as well as a run launched before this release; for those runs an automatic action after an idle notification skips the pause instead of failing over it, and a maintenance rule that pauses them is refused. Once a reservation ends its specification is taken off the pool, so a run that was refused only at request time can be paused as before. Resuming a run that is already paused is unchanged.<br />
 See details in <a href="../../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools/#pools-backed-by-a-capacity-reservation">9.1. Hot node pools</a>.</p>
+<h3 id="4591-a-run-on-a-shareable-node-pool-requested-1-byte-of-ram-unless-its-ram-request-was-changed">#4591 A run on a shareable node pool requested 1 byte of RAM unless its RAM request was changed</h3>
+<p><a href="https://github.com/epam/cloud-pipeline/issues/4591">#4591</a></p>
+<p>The <strong>Launch</strong> form holds the RAM request of a run on a shareable node pool in bytes, which is what the platform expects for the <code>CP_CAP_REQUESTS_RAM</code> parameter. Its smallest and default value, however, was the number <code>1</code>, a leftover from when the form held it in GiB. So a run whose RAM request was left as the form filled it in was launched with <code>CP_CAP_REQUESTS_RAM</code> set to <code>1</code> - one byte - while the RAM slider showed <code>1</code> GiB, so its container reserved practically no memory on the shared node. Only a value set by hand was sent in bytes.<br />
+Now the smallest RAM request is one unit of the pool's <code>ramRequestsUnit</code>, <code>1 GiB</code> by default, and the form always sends the request in bytes.</p>
               
             </div>
           </div><footer>

@@ -717,7 +717,7 @@ To create your own scenario the default template of the main file shall be edite
 <tr>
 <td></td>
 <td><strong>Node type</strong></td>
-<td>An instance type in terms of the specific Cloud Provider: CPU, RAM, GPU (e.g. 2 CPU cores, 8 Gb RAM, 0 GPU cores).<br /><br />The list starts with the <strong>Pools</strong> group: the active <a href="../../09_Manage_Cluster_nodes/9.1._Hot_node_pools/">node pools</a> of the current <strong>Cloud Region</strong>, each tagged with the pool name (blue for a future-dated pool). The run launches on the pool you pick. For a shareable pool, you also set the CPU, RAM and GPU the run requests. The plain instance types follow, by family.<br /><br />A notice under the CPU/RAM/GPU figures lists the same pools. Click one to select it.<br /><br />Pipeline configurations, detached configurations and launch profiles list plain instance types only.</td>
+<td>An instance type in terms of the specific Cloud Provider: CPU, RAM, GPU (e.g. 2 CPU cores, 8 Gb RAM, 0 GPU cores).<br /><br />The list starts with the <strong>Pools</strong> group: the active <a href="../../09_Manage_Cluster_nodes/9.1._Hot_node_pools/">node pools</a> of the current <strong>Cloud Region</strong>, each tagged with the pool name (blue for a future-dated pool). The run launches on the pool you pick. For a shareable pool, you also set the CPU, RAM and GPU the run requests. The plain instance types follow, by family.<br /><br />A notice under the CPU/RAM/GPU figures lists the same pools. Click one to select it.<br /><br />A pool sets the <strong>Node type</strong>, <strong>Disk</strong>, <strong>Price type</strong> and <strong>Cloud Region</strong> of the run. If any of them differs from the form, a pop-up lists each change, and you <strong>Accept</strong> it or <strong>Cancel</strong> the pool selection. While a pool is selected, <strong>Disk</strong>, <strong>Price type</strong> and <strong>Cloud Region</strong> are read-only, and <strong>Allow reschedule to different region</strong> is off and read-only; the pop-up lists it as <strong>Region reschedule</strong> when it was on. Pick a plain instance type to edit them again.<br /><br />Pipeline configurations, detached configurations and launch profiles list plain instance types only.</td>
 </tr>
 <tr>
 <td></td>
@@ -732,7 +732,7 @@ To create your own scenario the default template of the main file shall be edite
 <tr>
 <td></td>
 <td><strong>Disk</strong></td>
-<td>Size of a disk in gigabytes, that will be attached to the instance in Gb.</td>
+<td>Size of a disk in gigabytes, that will be attached to the instance in Gb.<br />For a node pool, the pool's disk, read-only. A run on a pool always gets the pool's disk: the launch pop-up warns when the input data may not fit, but offers no larger disk.</td>
 </tr>
 <tr>
 <td></td>
@@ -742,7 +742,12 @@ To create your own scenario the default template of the main file shall be edite
 <tr>
 <td></td>
 <td><strong>Cloud Region</strong></td>
-<td>A specific region for a compute node placement.<br />Please note, if a non-default region is selected - certain CP features may be unavailable:<br /><ul><li>FS mounts usage from the another region (e.g. "<em>EU West</em>" region cannot use FS mounts from the "<em>US East</em>"). Regular storages will be still available</li><li>If a specific tool, used for a run, requires an on-premise license server (e.g. monolix, matlab, schrodinger, etc.) - such instances shall be run in a region, that hosts those license servers.</li></ul><blockquote><strong><em>Note</em></strong>: if a specific platform deployment has a number of Cloud Providers registered (e.g. <code>AWS</code>+<code>Azure</code>, <code>GCP</code>+<code>Azure</code>) - in that control Cloud Provider auxiliary icons also will be displayed, e.g.:<br /><img alt="CP_ManagePipeline" src="../../07_Manage_Detached_configuration/attachments/Manage_Detached_Configuration_5.png" /><br />For a single-Provider deployments only Cloud Region icons are displayed.</blockquote></td>
+<td>A specific region for a compute node placement. For a node pool, the pool's region, read-only.<br />Please note, if a non-default region is selected - certain CP features may be unavailable:<br /><ul><li>FS mounts usage from the another region (e.g. "<em>EU West</em>" region cannot use FS mounts from the "<em>US East</em>"). Regular storages will be still available</li><li>If a specific tool, used for a run, requires an on-premise license server (e.g. monolix, matlab, schrodinger, etc.) - such instances shall be run in a region, that hosts those license servers.</li></ul><blockquote><strong><em>Note</em></strong>: if a specific platform deployment has a number of Cloud Providers registered (e.g. <code>AWS</code>+<code>Azure</code>, <code>GCP</code>+<code>Azure</code>) - in that control Cloud Provider auxiliary icons also will be displayed, e.g.:<br /><img alt="CP_ManagePipeline" src="../../07_Manage_Detached_configuration/attachments/Manage_Detached_Configuration_5.png" /><br />For a single-Provider deployments only Cloud Region icons are displayed.</blockquote></td>
+</tr>
+<tr>
+<td></td>
+<td><strong>Allow reschedule to different region in case of insufficient capacity</strong></td>
+<td>If set, a run that cannot get a compute node in its <strong>Cloud Region</strong> for lack of capacity is relaunched in another region. If never set, the platform default applies. For a node pool, it is off and read-only: a pool lives in one region.</td>
 </tr>
 <tr>
 <td></td>
@@ -757,7 +762,7 @@ To create your own scenario the default template of the main file shall be edite
 <tr>
 <td></td>
 <td><strong>Price type</strong></td>
-<td>Choose Spot or On-demand type of instance. You can look information about price types hovering "Info" icon and based on it make your choice.</td>
+<td>Choose Spot or On-demand type of instance. You can look information about price types hovering "Info" icon and based on it make your choice.<br />For a node pool, the pool's price type, read-only.</td>
 </tr>
 <tr>
 <td></td>
