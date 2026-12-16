@@ -438,8 +438,14 @@ _KUBE_SYS_RESERVED_ARGS="--system-reserved cpu=${SYSTEM_RESERVED_CPU},memory=${S
 _KUBE_EVICTION_ARGS="--eviction-hard= --eviction-soft= --eviction-soft-grace-period= --pod-max-pids=-1"
 _KUBE_FAIL_ON_SWAP_ARGS="--fail-swap-on=false"
 _KUBE_CGROUP_DRIVER_ARGS="--cgroup-driver=systemd"
+_KUBE_CGROUP_V1_ARGS=""
+# the kubelet refuses a cgroup v1 host by default, and the current node images boot cgroup v1
+if [[ "$(stat -fc %T /sys/fs/cgroup)" != "cgroup2fs" ]]; then
+  echo "cgroup v1 host: starting the kubelet with --fail-cgroupv1=false"
+  _KUBE_CGROUP_V1_ARGS="--fail-cgroupv1=false"
+fi
 
-echo "KUBELET_EXTRA_ARGS=$_KUBE_NODE_INSTANCE_LABELS $_KUBE_NODE_NAME_ARGS $_KUBE_RESERVED_ARGS $_KUBE_SYS_RESERVED_ARGS $_KUBE_EVICTION_ARGS $_KUBE_FAIL_ON_SWAP_ARGS $_KUBE_CGROUP_DRIVER_ARGS" >> $_KUBELET_INITD_DROPIN_PATH
+echo "KUBELET_EXTRA_ARGS=$_KUBE_NODE_INSTANCE_LABELS $_KUBE_NODE_NAME_ARGS $_KUBE_RESERVED_ARGS $_KUBE_SYS_RESERVED_ARGS $_KUBE_EVICTION_ARGS $_KUBE_FAIL_ON_SWAP_ARGS $_KUBE_CGROUP_DRIVER_ARGS $_KUBE_CGROUP_V1_ARGS" >> $_KUBELET_INITD_DROPIN_PATH
 chmod +x $_KUBELET_INITD_DROPIN_PATH
 
 echo "> [$(date)] Start docker"
@@ -460,10 +466,6 @@ if [ "$_KUBE_CERT_HASH" ] && [[ "$_KUBE_CERT_HASH" != "@"*"@" ]] && [[ "$_KUBE_C
   _KUBE_DISCOVERY_ARGS="--discovery-token-ca-cert-hash sha256:@KUBE_CERT_HASH@"
 else
   _KUBE_DISCOVERY_ARGS="--discovery-token-unsafe-skip-ca-verification"
-fi
-
-if [[ "$(stat -fc %T /sys/fs/cgroup)" != "cgroup2fs" ]]; then
-  echo "The 1.37 kubelet does not start on a cgroup v1 host; the image must boot the unified cgroup hierarchy."
 fi
 
 echo "> [$(date)] Join cluster"

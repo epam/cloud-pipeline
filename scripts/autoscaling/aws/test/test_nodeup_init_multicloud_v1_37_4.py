@@ -90,3 +90,25 @@ def test_the_rendered_script_is_valid_bash(tmp_path):
     script_path.write_text(script)
     result = subprocess.run(['bash', '-n', str(script_path)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     assert result.returncode == 0, result.stdout
+
+
+def _cgroup_v1_args(cgroup_fs_type):
+    lines = _render().splitlines()
+    start = lines.index('_KUBE_CGROUP_V1_ARGS=""')
+    end = lines.index('fi', start)
+    snippet = 'stat() { echo %s; }\n' % cgroup_fs_type + '\n'.join(lines[start:end + 1]) \
+        + '\necho "$_KUBE_CGROUP_V1_ARGS"'
+    return subprocess.check_output(['bash', '-c', snippet]).decode().strip().splitlines()[-1:]
+
+
+def test_a_cgroup_v1_host_lets_the_kubelet_start():
+    assert _cgroup_v1_args('tmpfs') == ['--fail-cgroupv1=false']
+
+
+def test_a_cgroup_v2_host_keeps_the_kubelet_default():
+    assert _cgroup_v1_args('cgroup2fs') == []
+
+
+def test_the_kubelet_gets_the_cgroup_v1_args():
+    assert any(line.startswith('echo "KUBELET_EXTRA_ARGS=') and '$_KUBE_CGROUP_V1_ARGS' in line
+               for line in _render().splitlines())
