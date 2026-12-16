@@ -48,8 +48,8 @@ The following AMIs shall be white-listed for the AWS Account:
 
 Amazon Linux 2023 images for the nodes can be built in the account instead, with the Packer templates in `deploy/infra/aws/packer` of the repository (see its `README.md`). Such an image needs the `init_multicloud_v1.15.4_al2023.sh` user data, which installs Docker and the kubelet when a node starts.
 
-`init_multicloud_v1.37.4.sh` joins a Kubernetes 1.37 cluster instead, and needs an image that boots the cgroup v2
-hierarchy. It downloads these files, which an operator must publish to their distribution bucket:
+`init_multicloud_v1.37.4.sh` joins a Kubernetes 1.37 cluster instead. On an image that boots the cgroup v1 hierarchy it
+starts the kubelet with `--fail-cgroupv1=false`, which the kubelet still accepts but deprecates. It downloads these files, which an operator must publish to their distribution bucket:
 
 * `tools/kube/1.37.4/rpm/kube-1.37.4.el7.tgz`
 * `tools/docker/distr/linux/static/stable/x86_64/docker-28.5.2.tgz`
