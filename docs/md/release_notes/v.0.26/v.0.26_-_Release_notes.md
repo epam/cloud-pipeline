@@ -13,6 +13,7 @@
 - [Packer node images: the instance type of the build](#packer-node-images-the-instance-type-of-the-build)
 - [Service endpoints accept the `Authorization: Bearer` header](#service-endpoints-accept-the-authorization-bearer-header)
 - [#4906 Kubelet metrics collector in place of heapster](#4906-kubelet-metrics-collector-in-place-of-heapster)
+- [Binding a run to a node pool from the CLI, and unique node pool names](#binding-a-run-to-a-node-pool-from-the-cli-and-unique-node-pool-names)
 - [Node pools are shared by permission, and configured by JSON](#node-pools-are-shared-by-permission-and-configured-by-json)
 - [Tool version deletion: the tag only or the whole image](#tool-version-deletion-the-tag-only-or-the-whole-image)
 - [Notable Bug fixes](#notable-bug-fixes)
@@ -27,6 +28,8 @@
     - [#5054 Disk autoscaling could never attach a disk by node name for a shareable node pool](#5054-disk-autoscaling-could-never-attach-a-disk-by-node-name-for-a-shareable-node-pool)
     - [#5098 A node pool shared by permission could not be saved at all if it had a schedule](#5098-a-node-pool-shared-by-permission-could-not-be-saved-at-all-if-it-had-a-schedule)
     - [#5017 An empty kube node token stopped every node launch, on every cloud](#5017-an-empty-kube-node-token-stopped-every-node-launch-on-every-cloud)
+    - [#5121 A run bound to a node pool waited for a pool node that was already free](#5121-a-run-bound-to-a-node-pool-waited-for-a-pool-node-that-was-already-free)
+    - [#5117 A run on a node pool backed by a capacity reservation could be paused, and then never resumed](#5117-a-run-on-a-node-pool-backed-by-a-capacity-reservation-could-be-paused-and-then-never-resumed)
     - [#4591 A run on a shareable node pool requested 1 byte of RAM unless its RAM request was changed](#4591-a-run-on-a-shareable-node-pool-requested-1-byte-of-ram-unless-its-ram-request-was-changed)
 
 ***
@@ -106,6 +109,16 @@ Picking a node pool on the **Launch** page now hides the **Fallback node types**
 [#4591](https://github.com/epam/cloud-pipeline/issues/4591)
 
 Picking a node pool on the **Launch** page now applies the pool's **Node type**, **Disk**, **Price type** and **Cloud Region**. If any of them differs from the form, a pop-up lists each change before it is applied. While the pool is selected, **Disk**, **Price type** and **Cloud Region** are read-only, and **Allow reschedule to different region in case of insufficient capacity** is turned off and read-only, since a pool lives in one region. A run on a pool always gets the pool's disk, so the launch pop-up no longer offers to enlarge it when the input data may not fit. See [Manage Pipeline](../../manual/06_Manage_Pipeline/6._Manage_Pipeline.md#configuration).
+
+***
+
+## Binding a run to a node pool from the CLI, and unique node pool names
+
+[#5109](https://github.com/epam/cloud-pipeline/issues/5109)
+
+`pipe run` has two new, mutually exclusive options to bind a run to an explicit node pool: `--pool` (by name) or `--pool-id` (by ID). The pool supplies the instance type and the cloud region, so `-it` (`--instance-type`) and `-r` (`--region-id`) may be omitted - and must match the pool's own when given. This replaces the previous, preference-driven capacity block mechanism keyed by instance type (the `launch.reservation.parameters` system preference), which the CLI no longer reads. See [14.5. Manage pipeline executions via CLI](../../manual/14_CLI/14.5._Manage_pipeline_executions_via_CLI.md#launch-a-run-bound-to-a-node-pool).
+
+A node pool's name is now unique. Upgrading to this version renames every duplicate but the first (by ID) of each name it finds, with a disambiguating suffix - a rename that is visible in the pool list, in notifications, and on the pool's own capacity reservation if it has one. See [Pool creation](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pool-creation).
 
 ***
 
@@ -281,6 +294,26 @@ See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._H
 The kube node token - the `kube.node.token` application property, set by the installer from the `CP_KUBE_NODE_TOKEN` parameter - is read by Windows nodes only. It was nevertheless passed to the node launch script unconditionally. The arguments of that script are joined into a single command line, so an empty token collapsed into nothing and the next argument was read as its value: the script refused the whole launch, and **no node started at all**, Linux nodes included.  
 Now the token is passed only when it is set, and the launch script accepts its absence. A **Windows** node still needs it, and its launch is refused with `Kube node token is required to create a new windows node` when it is missing, rather than failing later inside the node.  
 See details in [Windows runs support](../../operation/support_windows_runs.md#kube-node-token).
+
+### #5121 A run bound to a node pool waited for a pool node that was already free
+
+[#5121](https://github.com/epam/cloud-pipeline/issues/5121)
+
+A run bound to a node pool by the `CP_CAP_POOL_ID` parameter could stay with "The run is waiting for pool ... to become available" while the pool's nodes were up and free. Two checks kept it off them:
+
+- a run whose image config in `cluster.networks.config` carries an `IamInstanceProfile` never reuses an active node, and the image config's `permissions` were matched against the platform's own service account, which the autoscaler runs as, rather than against the run's owner. So an image config with `permissions` restricted no run unless it listed a role of that account, such as `ROLE_ADMIN`, and one without them restricted every run of its instance type, pool-bound runs included
+- a free node of the pool had to match the run's requested disk within **`cluster.reassign.disk.delta`**, and its instance type and image, or the run failed
+
+Now the `permissions` are matched against the roles and groups of the run's owner. A run bound to a pool takes a free node of that pool as it is, whatever its disk, instance type and image, and regardless of `CP_CREATE_NEW_NODE`, `CP_CAP_DEDICATED_INSTANCE`, an `IamInstanceProfile` and **`cluster.disable.reassign`** - the pool's nodes are the only place it may go. A free node of the pool is also kept for such a run rather than scaled down. The pool's filter and its reservation window still apply, and a Windows run is still never assigned a pool's node. A run that asks for a bigger disk than the pool's, or for a node image other than the pool's, is now refused at launch, as one asking for another instance type or region already was.  
+Please note: a node that a pool launches still skips an image config with `docker_image`, and one with `permissions` that names no role of the platform's service account, since no run owns the node yet. Set such a node's AMI and `IamInstanceProfile` in the pool's own launch configuration.  
+See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#guaranteeing-a-runs-capacity).
+### #5117 A run on a node pool backed by a capacity reservation could be paused, and then never resumed
+
+[#5117](https://github.com/epam/cloud-pipeline/issues/5117)
+
+A node pool backed by a capacity reservation runs at exactly the reserved size, and it keeps itself at that size: a node that leaves the cluster is replaced at once. Pausing a run stops its instance, which hands the reserved capacity back, so the pool launched a replacement node into that capacity while the run was still being paused - and the resume then had nothing left to start into. The run stayed `Paused` with a failed resume, for as long as the pool held the reservation, and its disks kept being paid for until it was stopped.  
+Now such a run is not paused at all. This covers every pool whose launch configuration carries a `CapacityReservationSpecification` in its `additional_spec` - a pool backed by a capacity reservation while the reservation is scheduled or live, and also a pool an administrator pointed at a reservation by hand. A run that names such a pool in `CP_CAP_POOL_ID` is launched with pause disabled, the same way a run that does not own its node is: the **PAUSE** button is not offered for it, and neither an automatic action after an idle notification nor a maintenance rule pauses it. A request to pause a run that holds a node of such a pool is also rejected, which covers a run that was given one of those nodes without naming the pool, as well as a run launched before this release; for those runs an automatic action after an idle notification skips the pause instead of failing over it, and a maintenance rule that pauses them is refused. Once a reservation ends its specification is taken off the pool, so a run that was refused only at request time can be paused as before. Resuming a run that is already paused is unchanged.  
+See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pools-backed-by-a-capacity-reservation).
 
 ### #4591 A run on a shareable node pool requested 1 byte of RAM unless its RAM request was changed
 
