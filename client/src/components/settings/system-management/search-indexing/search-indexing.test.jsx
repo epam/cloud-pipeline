@@ -332,6 +332,28 @@ test('requests a storage to be indexed first', async () => {
   });
 });
 
+function renderForSettingsReader () {
+  const authenticatedUserInfo = observable({
+    loaded: true,
+    pending: false,
+    value: {admin: false, roles: [{name: 'ROLE_SETTINGS_READER'}]}
+  });
+  return renderWithRouter(<SearchIndexing />, {stores: {authenticatedUserInfo}});
+}
+
+test('shows the storages to a settings reader, with no index to request', async () => {
+  stubApi({
+    '/search/index/status': SUMMARY,
+    '/search/index/status/storages': STORAGES
+  });
+  renderForSettingsReader();
+  await openSection('Storages');
+  await screen.findByText('project-a');
+
+  expect(screen.getByText('Requested')).toBeTruthy();
+  expect(screen.queryByText('Index first')).toBeNull();
+});
+
 // antd's Modal stays in document.body after its test (see download-archive-modal.test.jsx):
 // the popups render their content only while open, so a test closes its popup to leave none
 async function closePopup () {

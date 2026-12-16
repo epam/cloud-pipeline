@@ -82,7 +82,7 @@ export default class GroupsManagement extends React.Component {
   };
 
   get isReader () {
-    return roleModel.hasRole(roleModel.ROLES.ROLE_USER_READER)(this);
+    return roleModel.isManager.usersReader(this);
   };
 
   get isUsersAdmin () {

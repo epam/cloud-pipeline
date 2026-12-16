@@ -17,6 +17,7 @@
 package com.epam.pipeline.acl.cluster;
 
 import static com.epam.pipeline.security.acl.AclExpressions.ADMIN_ONLY;
+import static com.epam.pipeline.security.acl.AclExpressions.ADMIN_OR_SETTINGS_READER;
 
 import com.epam.pipeline.entity.cluster.nat.NatRoute;
 import com.epam.pipeline.entity.cluster.nat.NatRoutingRulesRequest;
@@ -44,7 +45,7 @@ public class NatGatewayApiService {
         return natGatewayManager.registerRoutingRulesCreation(request);
     }
 
-    @PreAuthorize(ADMIN_ONLY)
+    @PreAuthorize(ADMIN_OR_SETTINGS_READER)
     public List<NatRoute> loadAllRoutes() {
         return natGatewayManager.loadAllRoutes();
     }

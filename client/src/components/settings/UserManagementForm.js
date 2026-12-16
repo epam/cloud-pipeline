@@ -43,9 +43,8 @@ function UserManagementForm (
   const isAdmin = authenticatedUserInfo.loaded &&
     authenticatedUserInfo.value &&
     authenticatedUserInfo.value.admin;
-  const isReader = roleModel.userHasRole(
-    authenticatedUserInfo.loaded ? authenticatedUserInfo.value : undefined,
-    roleModel.ROLES.ROLE_USER_READER
+  const isReader = roleModel.userIs.usersReader(
+    authenticatedUserInfo.loaded ? authenticatedUserInfo.value : undefined
   );
   const isUserAdmin = roleModel.userHasRole(
     authenticatedUserInfo.loaded ? authenticatedUserInfo.value : undefined,

@@ -32,6 +32,11 @@ import SystemDictionariesDelete from '../../models/systemDictionaries/SystemDict
 import LoadingView from '../special/LoadingView';
 import SubSettings from './sub-settings';
 import styles from './SystemDictionaries.css';
+import {
+  adminSettingsReadOnly,
+  canViewAdminSettings,
+  getAuthenticatedUser
+} from './utilities/settings-access';
 
 function nameSorter (a, b) {
   const aName = (a.key || '').toLowerCase();
@@ -245,11 +250,13 @@ class SystemDictionaries extends React.Component {
     if (!authenticatedUserInfo.loaded && authenticatedUserInfo.pending) {
       return null;
     }
-    if (!authenticatedUserInfo.value.admin) {
+    const user = getAuthenticatedUser(authenticatedUserInfo);
+    if (!canViewAdminSettings(user)) {
       return (
         <Alert type="error" message="Access is denied" />
       );
     }
+    const readOnly = adminSettingsReadOnly(user);
     const {systemDictionaries} = this.props;
     if (!systemDictionaries.loaded && systemDictionaries.pending) {
       return <LoadingView />;
@@ -268,14 +275,18 @@ class SystemDictionaries extends React.Component {
             onChange={this.onFilter}
             placeholder="Search dictionary"
           />
-          <Button
-            className={styles.action}
-            disabled={this.state.pending || this.state.newDictionary}
-            onClick={this.addNewDictionary}
-          >
-            <Icon type="plus" />
-            <span>Add dictionary</span>
-          </Button>
+          {
+            !readOnly && (
+              <Button
+                className={styles.action}
+                disabled={this.state.pending || this.state.newDictionary}
+                onClick={this.addNewDictionary}
+              >
+                <Icon type="plus" />
+                <span>Add dictionary</span>
+              </Button>
+            )
+          }
         </div>
         <SubSettings
           sections={this.sections}
@@ -296,6 +307,7 @@ class SystemDictionaries extends React.Component {
               <SystemDictionaryForm
                 filter={this.state.filter}
                 disabled={this.state.pending}
+                readOnly={readOnly}
                 isNew={this.state.newDictionary}
                 onDelete={() => this.onDictionaryDelete(section.dictionary)}
                 onSave={

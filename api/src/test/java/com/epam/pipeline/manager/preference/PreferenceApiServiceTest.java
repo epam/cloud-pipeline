@@ -16,8 +16,8 @@
 
 package com.epam.pipeline.manager.preference;
 
+import java.util.Arrays;
 import java.util.Collection;
-import java.util.Collections;
 
 import com.epam.pipeline.entity.preference.Preference;
 import com.epam.pipeline.entity.preference.PreferenceType;
@@ -33,6 +33,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class PreferenceApiServiceTest extends AbstractManagerTest {
+    private static final String SETTINGS_READER = "ROLE_SETTINGS_READER";
+
     @Autowired
     private PreferenceApiService preferenceApiService;
 
@@ -40,11 +42,13 @@ public class PreferenceApiServiceTest extends AbstractManagerTest {
     private PreferenceManager preferenceManager;
 
     private Preference visiblePreference;
+    private Preference hiddenPreference;
 
     @BeforeEach
     public void setUp() throws Exception {
         visiblePreference = new Preference("visible.preference", "", "TEST", "", PreferenceType.STRING, true);
-        preferenceManager.update(Collections.singletonList(visiblePreference));
+        hiddenPreference = new Preference("hidden.preference", "", "TEST", "", PreferenceType.STRING, false);
+        preferenceManager.update(Arrays.asList(visiblePreference, hiddenPreference));
     }
 
     @Test
@@ -62,6 +66,15 @@ public class PreferenceApiServiceTest extends AbstractManagerTest {
     public void testLoadPreferencesAdmin() {
         Collection<Preference> preferences = preferenceApiService.loadAll();
         assertFalse(preferences.isEmpty());
+        assertTrue(preferences.stream().anyMatch(Preference::isVisible));
+        assertTrue(preferences.stream().anyMatch(p -> !p.isVisible()));
+    }
+
+    @Test
+    @WithMockUser(authorities = SETTINGS_READER)
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Throwable.class)
+    public void testLoadPreferencesSettingsReader() {
+        Collection<Preference> preferences = preferenceApiService.loadAll();
         assertTrue(preferences.stream().anyMatch(Preference::isVisible));
         assertTrue(preferences.stream().anyMatch(p -> !p.isVisible()));
     }

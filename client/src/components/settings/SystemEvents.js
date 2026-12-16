@@ -16,6 +16,11 @@ import UpdateNotification from '../../models/notifications/UpdateNotification';
 import DeleteNotification from '../../models/notifications/DeleteNotification';
 import displayDate from '../../utils/displayDate';
 import styles from './styles.css';
+import {
+  adminSettingsReadOnly,
+  canViewAdminSettings,
+  getAuthenticatedUser
+} from './utilities/settings-access';
 
 @inject(({authenticatedUserInfo}) => ({
   authenticatedUserInfo,
@@ -128,11 +133,13 @@ export default class SystemEvents extends Component {
     if (!this.props.authenticatedUserInfo.loaded && this.props.authenticatedUserInfo.pending) {
       return null;
     }
-    if (!this.props.authenticatedUserInfo.value.admin) {
+    const user = getAuthenticatedUser(this.props.authenticatedUserInfo);
+    if (!canViewAdminSettings(user)) {
       return (
         <Alert type="error" message="Access is denied" />
       );
     }
+    const readOnly = adminSettingsReadOnly(user);
     const {notifications} = this.props;
     const data = (
       notifications.loaded
@@ -191,6 +198,7 @@ export default class SystemEvents extends Component {
             <Checkbox
               id="change-notification-status-checkbox"
               checked={state === 'ACTIVE'}
+              disabled={readOnly}
               onChange={() => onChangeState(notification)}>
               Active
             </Checkbox>
@@ -206,13 +214,14 @@ export default class SystemEvents extends Component {
             <Checkbox
               id="change-notification-blocking-checkbox"
               checked={blocking}
+              disabled={readOnly}
               onChange={() => onChangeBlocking(notification)}>
               Blocking
             </Checkbox>
           );
         }
       },
-      {
+      !readOnly && {
         key: 'actions',
         className: styles.actions,
         render: (notification) => {
@@ -235,7 +244,7 @@ export default class SystemEvents extends Component {
           );
         }
       }
-    ];
+    ].filter(Boolean);
     return (
       <div style={{flex: 1, minHeight: 0}}>
         <Table
@@ -252,12 +261,16 @@ export default class SystemEvents extends Component {
                   style={{marginRight: 5}}>
                   Refresh
                 </Button>
-                <Button
-                  id="add-notification-button"
-                  size="small"
-                  onClick={this.openCreateNotificationForm}>
-                  <Icon type="plus" /> ADD
-                </Button>
+                {
+                  !readOnly && (
+                    <Button
+                      id="add-notification-button"
+                      size="small"
+                      onClick={this.openCreateNotificationForm}>
+                      <Icon type="plus" /> ADD
+                    </Button>
+                  )
+                }
               </Row>
             );
           }}

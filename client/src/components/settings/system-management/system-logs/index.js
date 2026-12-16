@@ -21,6 +21,7 @@ import styles from './system-logs.css';
 import Filters, {DATE_FORMAT} from './filters';
 import Logs from './logs';
 import moment from 'moment-timezone';
+import {canViewAdminSettings, getAuthenticatedUser} from '../../utilities/settings-access';
 
 class SystemLogs extends React.Component {
   state = {
@@ -53,7 +54,7 @@ class SystemLogs extends React.Component {
     if (!this.props.authenticatedUserInfo.loaded && this.props.authenticatedUserInfo.pending) {
       return null;
     }
-    if (!this.props.authenticatedUserInfo.value.admin) {
+    if (!canViewAdminSettings(getAuthenticatedUser(this.props.authenticatedUserInfo))) {
       return (
         <Alert type="error" message="Access is denied" />
       );

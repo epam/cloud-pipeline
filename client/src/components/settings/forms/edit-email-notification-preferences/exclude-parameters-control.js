@@ -33,6 +33,7 @@ const OPERATOR_NAMES = {
 function ExcludeParametersControl ({
   parameters,
   pending,
+  readOnly,
   onChange,
   onAdd,
   onRemove
@@ -96,24 +97,32 @@ function ExcludeParametersControl ({
             onChange={({target}) => handleChange('value', target.value, index)}
             disabled={pending}
           />
-          <Button
-            onClick={() => onRemoveParameter(index)}
-            className={classNames(styles.control, styles.removeBtn)}
-            disabled={pending}
-            type="danger"
-          >
-            <Icon type="delete" />
-          </Button>
+          {
+            !readOnly && (
+              <Button
+                onClick={() => onRemoveParameter(index)}
+                className={classNames(styles.control, styles.removeBtn)}
+                disabled={pending}
+                type="danger"
+              >
+                <Icon type="delete" />
+              </Button>
+            )
+          }
         </div>
       ))}
-      <Button
-        onClick={onAddParameter}
-        style={{width: '140px'}}
-        disabled={pending}
-      >
-        <Icon type="plus" />
-        Add parameter
-      </Button>
+      {
+        !readOnly && (
+          <Button
+            onClick={onAddParameter}
+            style={{width: '140px'}}
+            disabled={pending}
+          >
+            <Icon type="plus" />
+            Add parameter
+          </Button>
+        )
+      }
     </div>
   );
 }
@@ -121,6 +130,7 @@ function ExcludeParametersControl ({
 ExcludeParametersControl.propTypes = {
   parameters: PropTypes.arrayOf(PropTypes.object),
   pending: PropTypes.bool,
+  readOnly: PropTypes.bool,
   onChange: PropTypes.func,
   onAdd: PropTypes.func,
   onRemove: PropTypes.func

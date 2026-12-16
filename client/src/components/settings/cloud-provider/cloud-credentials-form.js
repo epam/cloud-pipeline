@@ -34,9 +34,13 @@ class CloudCredentialsForm extends React.Component {
     createNew: false
   };
 
-  get readOnly () {
+  get providerSupportsProfiles () {
     const {provider} = this.props;
-    return !/^aws$/i.test(provider);
+    return /^aws$/i.test(provider);
+  }
+
+  get readOnly () {
+    return !!this.props.readOnly || !this.providerSupportsProfiles;
   }
 
   @computed
@@ -125,6 +129,8 @@ class CloudCredentialsForm extends React.Component {
     let content;
     if (this.props.cloudCredentialProfiles.pending && !this.props.cloudCredentialProfiles.loaded) {
       content = (<LoadingView />);
+    } else if (this.props.cloudCredentialProfiles.error && this.props.readOnly) {
+      content = (<Alert type="info" message="Cloud credentials profiles are not available" />);
     } else if (this.props.cloudCredentialProfiles.error) {
       content = (<Alert type="error" message={this.props.cloudCredentialProfiles.error} />);
     } else {
@@ -135,18 +141,22 @@ class CloudCredentialsForm extends React.Component {
       content = (
         <div>
           {
-            !this.readOnly && (
+            this.providerSupportsProfiles && (
               <div className={styles.header}>
                 <span style={{fontWeight: 'bold'}}>
                   Cloud Credentials Profiles
                 </span>
-                <Button
-                  size="small"
-                  onClick={this.onCreateNewClicked}
-                >
-                  <Icon type="plus" />
-                  <span>Create profile</span>
-                </Button>
+                {
+                  !this.readOnly && (
+                    <Button
+                      size="small"
+                      onClick={this.onCreateNewClicked}
+                    >
+                      <Icon type="plus" />
+                      <span>Create profile</span>
+                    </Button>
+                  )
+                }
               </div>
             )
           }
@@ -159,7 +169,7 @@ class CloudCredentialsForm extends React.Component {
             onRowClick={o => this.onEditCredentialsClicked(o)}
           />
           <CloudCredentialsProfileForm
-            visible={createNew || !!currentCredentials}
+            visible={!this.readOnly && (createNew || !!currentCredentials)}
             credentialsIdentifier={currentCredentials}
             isNew={createNew}
             provider={provider}
@@ -180,7 +190,8 @@ class CloudCredentialsForm extends React.Component {
 
 CloudCredentialsForm.propTypes = {
   className: PropTypes.string,
-  provider: PropTypes.string
+  provider: PropTypes.string,
+  readOnly: PropTypes.bool
 };
 
 export default inject('cloudCredentialProfiles')(observer(CloudCredentialsForm));

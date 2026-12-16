@@ -20,6 +20,7 @@ import static com.epam.pipeline.security.acl.AclExpressions.ACL_ENTITY_OWNER;
 import static com.epam.pipeline.security.acl.AclExpressions.ADMIN_ONLY;
 import static com.epam.pipeline.security.acl.AclExpressions.OR;
 import static com.epam.pipeline.security.acl.AclExpressions.OR_USER_READER;
+import static com.epam.pipeline.security.acl.AclExpressions.SETTINGS_READER_ON_CLOUD_REGION;
 import static com.epam.pipeline.security.acl.AclExpressions.USER_ADMIN_ONLY;
 
 import com.epam.pipeline.controller.vo.EntityPermissionVO;
@@ -50,7 +51,8 @@ import java.util.List;
         return result;
     }
 
-    @PreAuthorize("hasRole('ADMIN') or @metadataPermissionManager.metadataPermission(#id, #aclClass, 'READ')")
+    @PreAuthorize("hasRole('ADMIN')" + OR + SETTINGS_READER_ON_CLOUD_REGION
+            + OR + "@metadataPermissionManager.metadataPermission(#id, #aclClass, 'READ')")
     public AclSecuredEntry getPermissions(Long id, AclClass aclClass) {
         return permissionManager.getPermissions(id, aclClass);
     }

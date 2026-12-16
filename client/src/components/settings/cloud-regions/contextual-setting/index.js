@@ -117,7 +117,8 @@ class CloudRegionContextualSetting extends React.Component {
       valid
     } = this.state;
     const {
-      disabled
+      disabled,
+      readOnly
     } = this.props;
     const onChange = (e) => {
       this.setState({
@@ -126,7 +127,7 @@ class CloudRegionContextualSetting extends React.Component {
     };
     return (
       <Input
-        disabled={disabled}
+        disabled={disabled || readOnly}
         className={classNames({
           'error': !valid
         })}
@@ -144,7 +145,8 @@ class CloudRegionContextualSetting extends React.Component {
       valid
     } = this.state;
     const {
-      disabled
+      disabled,
+      readOnly
     } = this.props;
     const onChange = (newValue) => {
       this.setState({
@@ -155,6 +157,7 @@ class CloudRegionContextualSetting extends React.Component {
     return (
       <CodeEditorFormItem
         disabled={disabled}
+        readOnly={readOnly}
         value={value}
         onChange={onChange}
         editorLanguage="application/json"
@@ -201,6 +204,7 @@ CloudRegionContextualSetting.propTypes = {
   className: PropTypes.string,
   style: PropTypes.object,
   disabled: PropTypes.bool,
+  readOnly: PropTypes.bool,
   regionId: PropTypes.number,
   setting: PropTypes.string,
   value: PropTypes.string,

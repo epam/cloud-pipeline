@@ -531,6 +531,9 @@ export default class NATGateway extends React.Component {
                     if (record.divider) {
                       return collapseColumn(text);
                     }
+                    if (this.props.readOnly) {
+                      return null;
+                    }
                     return !this.routeIsRemoved(text) ? (
                       <Button
                         type="danger"
@@ -551,34 +554,38 @@ export default class NATGateway extends React.Component {
             </Table>
           </Spin>
         </div>
-        <div className={styles.tableContentActions}>
-          <div className={styles.tableActions}>
-            <Button
-              onClick={() => this.openAddRouteModal()}
-              size="small"
-            >
-              ADD ROUTE
-            </Button>
-          </div>
-          <div className={styles.tableActions}>
-            <Button
-              type="primary"
-              disabled={!this.tableContentChanged}
-              onClick={this.onRevert}
-              size="small"
-            >
-              REVERT
-            </Button>
-            <Button
-              type="primary"
-              disabled={!this.tableContentChanged}
-              onClick={this.onSave}
-              size="small"
-            >
-              SAVE
-            </Button>
-          </div>
-        </div>
+        {
+          !this.props.readOnly && (
+            <div className={styles.tableContentActions}>
+              <div className={styles.tableActions}>
+                <Button
+                  onClick={() => this.openAddRouteModal()}
+                  size="small"
+                >
+                  ADD ROUTE
+                </Button>
+              </div>
+              <div className={styles.tableActions}>
+                <Button
+                  type="primary"
+                  disabled={!this.tableContentChanged}
+                  onClick={this.onRevert}
+                  size="small"
+                >
+                  REVERT
+                </Button>
+                <Button
+                  type="primary"
+                  disabled={!this.tableContentChanged}
+                  onClick={this.onSave}
+                  size="small"
+                >
+                  SAVE
+                </Button>
+              </div>
+            </div>
+          )
+        }
         <AddRouteForm
           visible={this.state.addRouteModalIsOpen}
           onAdd={this.addNewDataToTable}

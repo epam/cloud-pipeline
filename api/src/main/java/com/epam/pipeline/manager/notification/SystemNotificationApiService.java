@@ -20,6 +20,7 @@ import com.epam.pipeline.controller.vo.SystemNotificationFilterVO;
 import com.epam.pipeline.entity.notification.SystemNotification;
 import com.epam.pipeline.entity.notification.SystemNotificationConfirmation;
 import com.epam.pipeline.entity.notification.SystemNotificationConfirmationRequest;
+import com.epam.pipeline.security.acl.AclExpressions;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
@@ -55,17 +56,17 @@ public class SystemNotificationApiService {
         return systemNotificationManager.deleteNotification(id);
     }
 
-    @PreAuthorize(ADMIN_ROLE)
+    @PreAuthorize(AclExpressions.ADMIN_OR_SETTINGS_READER)
     public SystemNotification loadNotification(Long id) {
         return systemNotificationManager.loadNotification(id);
     }
 
-    @PreAuthorize(ADMIN_ROLE)
+    @PreAuthorize(AclExpressions.ADMIN_OR_SETTINGS_READER)
     public List<SystemNotification> loadAllNotifications() {
         return systemNotificationManager.loadAllNotifications();
     }
 
-    @PreAuthorize(ADMIN_ROLE)
+    @PreAuthorize(AclExpressions.ADMIN_OR_SETTINGS_READER)
     public List<SystemNotification> filterNotifications(SystemNotificationFilterVO filterVO) {
         return systemNotificationManager.filterNotifications(filterVO);
     }

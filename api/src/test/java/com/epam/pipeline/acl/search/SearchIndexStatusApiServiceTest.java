@@ -89,6 +89,32 @@ public class SearchIndexStatusApiServiceTest extends AbstractAclTest {
     }
 
     @Test
+    @WithMockUser(roles = SETTINGS_READER_ROLE)
+    public void shouldReturnSummaryForSettingsReader() {
+        doReturn(summary).when(mockSearchIndexStatusManager).getSummary();
+
+        assertThat(searchIndexStatusApiService.getSummary()).isEqualTo(summary);
+    }
+
+    @Test
+    @WithMockUser(roles = SETTINGS_READER_ROLE)
+    public void shouldFilterStoragesForSettingsReader() {
+        doReturn(page).when(mockSearchIndexStatusManager).filterStorages(filter);
+
+        assertThat(searchIndexStatusApiService.filterStorages(filter)).isEqualTo(page);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER, roles = SETTINGS_READER_ROLE)
+    public void shouldDenyRequestReindexForSettingsReader() {
+        initAclEntity(s3bucket);
+        mockStorageUser(SIMPLE_USER);
+        doReturn(storageStatus).when(mockSearchIndexStatusManager).requestReindex(ID);
+
+        assertThrows(AccessDeniedException.class, () -> searchIndexStatusApiService.requestReindex(ID));
+    }
+
+    @Test
     @WithMockUser(roles = ADMIN_ROLE)
     public void shouldLoadStorageStatusForAdmin() {
         initAclEntity(s3bucket);

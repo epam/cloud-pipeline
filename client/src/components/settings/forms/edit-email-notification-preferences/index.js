@@ -70,7 +70,7 @@ class NotificationPreferencesControl extends React.Component {
   };
 
   render () {
-    const {type, session} = this.props;
+    const {type, session, readOnly} = this.props;
     const title = PreferencesSectionTitle[type];
     const preferences = NotificationPreferences[type] || [];
     if (!preferences || !preferences.length) {
@@ -92,6 +92,7 @@ class NotificationPreferencesControl extends React.Component {
               session={session}
               onChange={this.onPreferenceChanged(preference)}
               preference={preference}
+              readOnly={readOnly}
             />
           ))
         }
@@ -103,6 +104,7 @@ class NotificationPreferencesControl extends React.Component {
 NotificationPreferencesControl.propTypes = {
   type: PropTypes.string,
   onChange: PropTypes.func,
+  readOnly: PropTypes.bool,
   session: PropTypes.number
 };
 

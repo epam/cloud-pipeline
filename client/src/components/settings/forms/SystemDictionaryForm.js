@@ -296,7 +296,8 @@ class SystemDictionaryForm extends React.Component {
   }
 
   render () {
-    const {disabled, isNew} = this.props;
+    const {disabled: disabledProp, isNew, readOnly} = this.props;
+    const disabled = disabledProp || readOnly;
     const {linksFormVisible, editableLinksIndex} = this.state;
     const {
       name,
@@ -360,15 +361,19 @@ class SystemDictionaryForm extends React.Component {
                     value={item.value}
                     onChange={this.onItemChanged(index)}
                   />
-                  <Button
-                    size="small"
-                    type="danger"
-                    onClick={this.onItemRemove(index)}
-                  >
-                    <Icon
-                      type="delete"
-                    />
-                  </Button>
+                  {
+                    !readOnly && (
+                      <Button
+                        size="small"
+                        type="danger"
+                        onClick={this.onItemRemove(index)}
+                      >
+                        <Icon
+                          type="delete"
+                        />
+                      </Button>
+                    )
+                  }
                 </div>
                 {
                   itemsError[index] && (
@@ -379,7 +384,7 @@ class SystemDictionaryForm extends React.Component {
                 }
                 <div className={styles.link}>
                   {
-                    (item.links || []).length === 0 && (
+                    !readOnly && (item.links || []).length === 0 && (
                       <span
                         className={classNames(styles.add, 'cp-link')}
                         onClick={() => this.openLinksForm(index)}
@@ -392,8 +397,8 @@ class SystemDictionaryForm extends React.Component {
                   {
                     (item.links || []).length > 0 && (
                       <div
-                        className={classNames(styles.add, 'cp-link')}
-                        onClick={() => this.openLinksForm(index)}
+                        className={classNames(styles.add, {'cp-link': !readOnly})}
+                        onClick={() => !readOnly && this.openLinksForm(index)}
                       >
                         {
                           (item.links || []).map((link, index) => (
@@ -418,46 +423,54 @@ class SystemDictionaryForm extends React.Component {
             ))
           }
         </div>
-        <div style={{padding: 2}}>
-          <Button
-            disabled={disabled}
-            onClick={this.onItemAdd}
-          >
-            <Icon type="plus" />
-            <span>Add value</span>
-          </Button>
-        </div>
-        <div className={classNames(styles.actions, 'cp-divider', 'top')}>
-          <Button
-            className={styles.action}
-            disabled={disabled}
-            onClick={this.onDelete}
-            type={isNew ? 'default' : 'danger'}
-          >
-            {isNew ? 'Cancel' : 'Delete'}
-          </Button>
-          <div>
-            {
-              !isNew && (
+        {
+          !readOnly && (
+            <div style={{padding: 2}}>
+              <Button
+                disabled={disabled}
+                onClick={this.onItemAdd}
+              >
+                <Icon type="plus" />
+                <span>Add value</span>
+              </Button>
+            </div>
+          )
+        }
+        {
+          !readOnly && (
+            <div className={classNames(styles.actions, 'cp-divider', 'top')}>
+              <Button
+                className={styles.action}
+                disabled={disabled}
+                onClick={this.onDelete}
+                type={isNew ? 'default' : 'danger'}
+              >
+                {isNew ? 'Cancel' : 'Delete'}
+              </Button>
+              <div>
+                {
+                  !isNew && (
+                    <Button
+                      className={styles.action}
+                      disabled={disabled || !this.modified}
+                      onClick={this.updateState}
+                    >
+                      Revert
+                    </Button>
+                  )
+                }
                 <Button
                   className={styles.action}
-                  disabled={disabled || !this.modified}
-                  onClick={this.updateState}
+                  type="primary"
+                  disabled={disabled || !this.modified || !this.valid}
+                  onClick={this.onSave}
                 >
-                  Revert
+                  Save
                 </Button>
-              )
-            }
-            <Button
-              className={styles.action}
-              type="primary"
-              disabled={disabled || !this.modified || !this.valid}
-              onClick={this.onSave}
-            >
-              Save
-            </Button>
-          </div>
-        </div>
+              </div>
+            </div>
+          )
+        }
         <SystemDictionaryLinksForm
           availableDictionaries={this.dictionaries}
           visible={linksFormVisible}
@@ -476,6 +489,7 @@ class SystemDictionaryForm extends React.Component {
 
 SystemDictionaryForm.propTypes = {
   disabled: PropTypes.bool,
+  readOnly: PropTypes.bool,
   items: PropTypes.array,
   name: PropTypes.string,
   isNew: PropTypes.bool,

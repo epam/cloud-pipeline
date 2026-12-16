@@ -53,6 +53,7 @@ export default class EditEmailNotification extends React.Component {
   static propTypes = {
     onSubmit: PropTypes.func,
     pending: PropTypes.bool,
+    readOnly: PropTypes.bool,
     template: PropTypes.shape({
       id: PropTypes.number,
       type: PropTypes.string,
@@ -181,12 +182,14 @@ export default class EditEmailNotification extends React.Component {
     const renderDelay = ['IDLE_RUN', 'FULL_NODE_POOL'].includes(this.props.template.type);
     const renderStatusesToInform = this.props.template.type === 'PIPELINE_RUN_STATUS';
     const {getFieldDecorator, resetFields} = this.props.form;
+    const {readOnly} = this.props;
     return (
       <div style={{width: '100%', overflowY: 'auto'}}>
         <NotificationPreferences
           type={this.props.template.type}
           session={this.state.preferencesSession}
           onChange={this.preferencesChanged}
+          readOnly={readOnly}
         />
         <Form className="edit-email-notification-form" layout="horizontal">
           <Form.Item
@@ -196,7 +199,7 @@ export default class EditEmailNotification extends React.Component {
               valuePropName: 'checked',
               initialValue: this.props.template.enabled
             })(
-              <Checkbox>Enabled</Checkbox>
+              <Checkbox disabled={readOnly}>Enabled</Checkbox>
             )}
           </Form.Item>
           <Form.Item
@@ -206,7 +209,7 @@ export default class EditEmailNotification extends React.Component {
               valuePropName: 'checked',
               initialValue: this.props.template.keepInformedAdmins
             })(
-              <Checkbox>Keep admins informed</Checkbox>
+              <Checkbox disabled={readOnly}>Keep admins informed</Checkbox>
             )}
           </Form.Item>
           <Form.Item
@@ -216,7 +219,7 @@ export default class EditEmailNotification extends React.Component {
               valuePropName: 'checked',
               initialValue: this.props.template.keepInformedOwner
             })(
-              <Checkbox>Keep owners informed</Checkbox>
+              <Checkbox disabled={readOnly}>Keep owners informed</Checkbox>
             )}
           </Form.Item>
           <Form.Item
@@ -228,6 +231,7 @@ export default class EditEmailNotification extends React.Component {
             })(
               <Select
                 size="small"
+                disabled={readOnly}
                 filterOption={
                   (input, option) =>
                     option.props.children.toLowerCase().indexOf(input.toLowerCase()) >= 0}
@@ -256,6 +260,7 @@ export default class EditEmailNotification extends React.Component {
             })(
               <Select
                 size="small"
+                disabled={readOnly}
                 filterOption={
                   (input, option) =>
                     option.props.children.toLowerCase().indexOf(input.toLowerCase()) >= 0}
@@ -297,7 +302,7 @@ export default class EditEmailNotification extends React.Component {
               ],
               initialValue: this.props.template.threshold
             })(
-              <Input size="small" />
+              <Input size="small" disabled={readOnly} />
             )}
           </Form.Item>
           <Form.Item
@@ -325,7 +330,7 @@ export default class EditEmailNotification extends React.Component {
               ],
               initialValue: this.props.template.resendDelay
             })(
-              <Input size="small" />
+              <Input size="small" disabled={readOnly} />
             )}
           </Form.Item>
           <Row type="flex" style={{marginTop: 5}}>
@@ -360,7 +365,7 @@ export default class EditEmailNotification extends React.Component {
               ],
               initialValue: this.props.template.subject
             })(
-              <Input />
+              <Input disabled={readOnly} />
             )}
           </Form.Item>
           <Row type="flex" align="middle" style={{display: this.state.previewMode ? 'flex' : 'none'}}>
@@ -403,6 +408,7 @@ export default class EditEmailNotification extends React.Component {
               language="application/x-jsp"
               onChange={this.bodyValueChanged}
               lineWrapping
+              readOnly={readOnly}
               defaultCode={this.props.template.body}
             />
           </Form.Item>
@@ -418,24 +424,28 @@ export default class EditEmailNotification extends React.Component {
               value={this.props.form.getFieldValue('body')} />
           </Row>
         </Form>
-        <Row className={styles.actions} type="flex" justify="end">
-          <Button
-            id="edit-email-notification-form-cancel-button"
-            disabled={!this.modified}
-            size="small"
-            onClick={() => {
-              resetFields();
-              this.setState({
-                preferencesSession: this.state.preferencesSession + 1
-              });
-            }}>Revert</Button>
-          <Button
-            id="edit-email-notification-form-ok-button"
-            disabled={!this.modified}
-            type="primary"
-            size="small"
-            onClick={this.handleSubmit}>Save</Button>
-        </Row>
+        {
+          !readOnly && (
+            <Row className={styles.actions} type="flex" justify="end">
+              <Button
+                id="edit-email-notification-form-cancel-button"
+                disabled={!this.modified}
+                size="small"
+                onClick={() => {
+                  resetFields();
+                  this.setState({
+                    preferencesSession: this.state.preferencesSession + 1
+                  });
+                }}>Revert</Button>
+              <Button
+                id="edit-email-notification-form-ok-button"
+                disabled={!this.modified}
+                type="primary"
+                size="small"
+                onClick={this.handleSubmit}>Save</Button>
+            </Row>
+          )
+        }
       </div>
     );
   }

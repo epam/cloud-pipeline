@@ -37,6 +37,11 @@ import {
   getIndexStatus
 } from '../../../special/search-index-status/statuses';
 import styles from './search-indexing.css';
+import {
+  adminSettingsReadOnly,
+  canViewAdminSettings,
+  getAuthenticatedUser
+} from '../../utilities/settings-access';
 
 const FILE_SYNC_TYPES = Object.keys(FILE_SYNC_STORAGE_TYPES);
 const INDEXES_MAX_LENGTH = 100;
@@ -316,6 +321,7 @@ class SearchIndexing extends React.Component {
         <StoragesTable
           ref={(table) => { this.storagesTable = table; }}
           onReindexRequested={this.loadSummary}
+          readOnly={adminSettingsReadOnly(getAuthenticatedUser(this.props.authenticatedUserInfo))}
           initialQuery={this.storagesQuery}
           onQueryChange={(query) => { this.storagesQuery = query; }}
         />
@@ -454,7 +460,7 @@ class SearchIndexing extends React.Component {
     if (!authenticatedUserInfo.loaded && authenticatedUserInfo.pending) {
       return null;
     }
-    if (!authenticatedUserInfo.value || !authenticatedUserInfo.value.admin) {
+    if (!canViewAdminSettings(getAuthenticatedUser(authenticatedUserInfo))) {
       return (
         <Alert type="error" message="Access is denied" />
       );

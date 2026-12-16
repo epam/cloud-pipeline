@@ -22,7 +22,7 @@ import styles from './cloud-provider.css';
 
 class ProviderForm extends React.Component {
   render () {
-    const {className, provider} = this.props;
+    const {className, provider, readOnly} = this.props;
     return (
       <div
         className={
@@ -32,7 +32,7 @@ class ProviderForm extends React.Component {
           )
         }
       >
-        <CloudCredentialsForm provider={provider} />
+        <CloudCredentialsForm provider={provider} readOnly={readOnly} />
       </div>
     );
   }
@@ -40,7 +40,8 @@ class ProviderForm extends React.Component {
 
 ProviderForm.propTypes = {
   className: PropTypes.string,
-  provider: PropTypes.string
+  provider: PropTypes.string,
+  readOnly: PropTypes.bool
 };
 
 export default ProviderForm;

@@ -24,9 +24,10 @@ import AdaptedLink from '../special/AdaptedLink';
 import styles from './styles.css';
 import Roles from '../../models/user/Roles';
 import roleModel from '../../utils/roleModel';
+import {canViewAdminSettings} from './utilities/settings-access';
 import 'highlight.js/styles/github.css';
 
-const SettingsTabs = [
+export const SettingsTabs = [
   {
     key: 'cli',
     path: '/settings/cli',
@@ -37,7 +38,7 @@ const SettingsTabs = [
     key: 'events',
     path: '/settings/events',
     title: 'System events',
-    available: (user) => user ? user.admin : false
+    available: (user) => canViewAdminSettings(user)
   },
   {
     key: 'user',
@@ -47,8 +48,7 @@ const SettingsTabs = [
       if (!user) {
         return false;
       }
-      if (roleModel.userHasRole(user, 'ROLE_USER_READER')
-      ) {
+      if (roleModel.userIs.usersReader(user)) {
         return true;
       }
       const usersHasSharedPermissions = users
@@ -62,31 +62,31 @@ const SettingsTabs = [
     key: 'email',
     path: '/settings/email',
     title: 'Email notifications',
-    available: (user) => user ? user.admin : false
+    available: (user) => canViewAdminSettings(user)
   },
   {
     key: 'preferences',
     path: '/settings/preferences',
     title: 'Preferences',
-    available: (user) => user ? user.admin : false
+    available: (user) => canViewAdminSettings(user)
   },
   {
     key: 'regions',
     path: '/settings/regions',
     title: 'Cloud regions',
-    available: (user) => user ? user.admin : false
+    available: (user) => canViewAdminSettings(user)
   },
   {
     key: 'dictionaries',
     path: '/settings/dictionaries',
     title: 'System Dictionaries',
-    available: (user) => user ? user.admin : false
+    available: (user) => canViewAdminSettings(user)
   },
   {
     key: 'system',
     path: '/settings/system',
     title: 'System Management',
-    available: (user) => user ? user.admin : false
+    available: (user) => canViewAdminSettings(user)
   },
   {
     key: 'profile',

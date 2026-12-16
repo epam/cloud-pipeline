@@ -28,7 +28,8 @@ public final class AclExpressions {
     public static final String PIPELINE_ADMIN_ONLY = "hasRole('PIPELINE_ADMIN')";
     public static final String USER_ADMIN_ONLY = "hasRole('USER_ADMIN')";
 
-    public static final String OR_USER_READER = OR + "hasRole('USER_READER')";
+    public static final String SETTINGS_READER_ONLY = "hasRole('SETTINGS_READER')";
+    public static final String OR_USER_READER = OR + "hasRole('USER_READER')" + OR + SETTINGS_READER_ONLY;
 
     public static final String SCOPED_ADMIN_ON_CONTEXTUAL_PREFERENCE =
             "@contextualPreferencePermissionManager.hasScopedAdminPermission(#preference)";
@@ -209,6 +210,19 @@ public final class AclExpressions {
             " OR @grantPermissionManager.hasCloudProfilePermissions(#profileId)";
 
     public static final String ADMIN_OR_CLUSTER_READER = ADMIN_ONLY + OR + "hasRole('ROLE_CLUSTER_READER')";
+
+    /**
+     * The reads behind the admin sections of the GUI Settings: the role sees how the Platform is configured,
+     * and changes nothing.
+     */
+    public static final String ADMIN_OR_SETTINGS_READER = ADMIN_ONLY + OR + SETTINGS_READER_ONLY;
+
+    /**
+     * The permissions of a cloud region, shown in its settings. Only the permissions are open to the role:
+     * READ on the region itself is what lets a user launch runs in it, so the role is never granted it.
+     */
+    public static final String SETTINGS_READER_ON_CLOUD_REGION = "(" + SETTINGS_READER_ONLY
+            + " AND #aclClass == T(com.epam.pipeline.entity.security.acl.AclClass).CLOUD_REGION)";
 
     public static final String ADMIN_OR_BILLING_MANAGER = ADMIN_ONLY + OR
             + "hasRole('ROLE_BILLING_MANAGER')";

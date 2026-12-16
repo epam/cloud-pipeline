@@ -74,6 +74,7 @@
 - [Search indexing status](#search-indexing-status)
 - [Search indexing: separate schedules and several storages at once](#search-indexing-separate-schedules-and-several-storages-at-once)
 - [Search indexing: storage indexes updated in place](#search-indexing-storage-indexes-updated-in-place)
+- [Read-only access to all the Settings](#read-only-access-to-all-the-settings)
 
 ***
 
@@ -1330,6 +1331,18 @@ In the current version:
 - the file indexes left behind, the ones no alias points to and the ones of deleted storages, are deleted at the end of a pass once created more than 24 hours ago (`CP_SEARCH_FILE_INDEX_CLEANUP_MIN_AGE_HOURS`; `CP_SEARCH_FILE_INDEX_CLEANUP=false` keeps them)
 
 For details see [Storage index updates](../../manual/12_Manage_Settings/12.17._Search_indexing.md#storage-index-updates).
+
+## Read-only access to all the Settings
+
+[#5130](https://github.com/epam/cloud-pipeline/issues/5130)
+
+Previously, the admin tabs of the **Settings** - **System events**, **Email notifications**, **Preferences**, **Cloud regions**, **System dictionaries** and **System management** - were available to the users with **ROLE\_ADMIN** only, so a user who shall only see how the Platform is configured (e.g. an auditor or a support engineer) had to be made an administrator, able to change it as well.
+
+In the current version, a new role **ROLE\_SETTINGS\_READER** is introduced. A user with this role sees all the **Settings** tabs in a read-only mode: all the system preferences - the ones not visible to users and the secret ones included - the system events, the email notifications, the cloud regions with their permissions and contextual settings, the system dictionaries, the system logs, the NAT gateway routes, the system jobs and the search indexing status. The **User management** tab is shown as for **ROLE\_USER\_READER**. Nothing can be changed, launched or requested from these tabs.
+
+The role does not give access to the cloud regions beyond their settings: a user still launches runs only in the regions the user was granted access to.
+
+For more details see [here](../../manual/13_Permissions/13._Permissions.md#settings-reader-role).
 ***
 
 ## Notable Bug fixes

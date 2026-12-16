@@ -17,6 +17,7 @@
 package com.epam.pipeline.acl.user;
 
 import com.epam.pipeline.entity.security.JwtRawToken;
+import com.epam.pipeline.entity.user.GroupStatus;
 import com.epam.pipeline.manager.user.UserApiService;
 import com.epam.pipeline.security.UserContext;
 import com.epam.pipeline.test.acl.AbstractAclTest;
@@ -25,6 +26,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ContextConfiguration;
+
+import java.util.Collections;
+import java.util.List;
 
 import static com.epam.pipeline.test.creator.CommonCreatorConstants.ID;
 import static com.epam.pipeline.test.creator.CommonCreatorConstants.TEST_STRING;
@@ -75,6 +79,28 @@ public class UserApiServiceTest extends AbstractAclTest {
         doReturn(token).when(mockAuthManager).issueTokenForCurrentUser(ID);
 
         assertThat(userApiService.issueTokenForCurrentUser(ID)).isEqualTo(token);
+    }
+
+    @Test
+    @WithMockUser(roles = SETTINGS_READER_ROLE)
+    public void shouldLoadGroupsBlockingStatusesForSettingsReader() {
+        final List<GroupStatus> statuses = Collections.singletonList(new GroupStatus(TEST_STRING, true, null));
+        doReturn(statuses).when(mockUserManager).loadAllGroupsBlockingStatuses();
+
+        assertThat(userApiService.loadAllGroupsBlockingStatuses()).isEqualTo(statuses);
+    }
+
+    @Test
+    @WithMockUser
+    public void shouldDenyLoadGroupsBlockingStatusesForUser() {
+        assertThrows(AccessDeniedException.class, () -> userApiService.loadAllGroupsBlockingStatuses());
+    }
+
+    @Test
+    @WithMockUser(roles = SETTINGS_READER_ROLE)
+    public void shouldDenyDeleteUserForSettingsReader() {
+        assertThrows(AccessDeniedException.class, () -> userApiService.deleteUser(ID));
+        verify(mockUserManager, never()).delete(ID);
     }
 
     private static UserContext context(final boolean nonRenewable) {

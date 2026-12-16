@@ -22,6 +22,11 @@ import PreferencesUpdate from '../../models/preferences/PreferencesUpdate';
 import PreferenceGroup from './forms/PreferenceGroup';
 import LoadingView from '../special/LoadingView';
 import SubSettings from './sub-settings';
+import {
+  adminSettingsReadOnly,
+  canViewAdminSettings,
+  getAuthenticatedUser
+} from './utilities/settings-access';
 
 @inject('preferences', 'router', 'authenticatedUserInfo')
 @observer
@@ -145,6 +150,10 @@ export default class Preferences extends React.Component {
 
   preferenceGroupForm;
 
+  get readOnly () {
+    return adminSettingsReadOnly(getAuthenticatedUser(this.props.authenticatedUserInfo));
+  }
+
   initializePreferenceGroupForm = (wrappedComponent) => {
     this.preferenceGroupForm = wrappedComponent;
   };
@@ -189,7 +198,7 @@ export default class Preferences extends React.Component {
     if (!this.props.authenticatedUserInfo.loaded && this.props.authenticatedUserInfo.pending) {
       return null;
     }
-    if (!this.props.authenticatedUserInfo.value.admin) {
+    if (!canViewAdminSettings(getAuthenticatedUser(this.props.authenticatedUserInfo))) {
       return (
         <Alert type="error" message="Access is denied" />
       );
@@ -229,6 +238,7 @@ export default class Preferences extends React.Component {
             ({section: group}) => (
               <PreferenceGroup
                 pending={this.state.operationInProgress}
+                readOnly={this.readOnly}
                 onSubmit={this.operationWrapper(this.updatePreferences)}
                 group={group.key}
                 preferences={this.getPreferencesForGroup(group.key)}
