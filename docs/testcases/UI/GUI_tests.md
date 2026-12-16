@@ -95,7 +95,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Cluster_nodes</b> (39 tests, 15 automated)</summary>
+<summary><b>Cluster_nodes</b> (46 tests, 15 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
@@ -131,6 +131,13 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**4591_10**](Cluster_nodes/Hot_node_pools/4591/4591_10.md) | [MANUAL] A new ML Block pool hides its own-config fields; an existing one shows them read-only | |
 | [**4591_11**](Cluster_nodes/Hot_node_pools/4591/4591_11.md) | [MANUAL] ML Block candidate limits: 64 nodes per row, and the row limit preference | |
 | [**4591_12**](Cluster_nodes/Hot_node_pools/4591/4591_12.md) | [MANUAL] ML Block offers only the instance types the user is allowed to launch | |
+| [**4591_13**](Cluster_nodes/Hot_node_pools/4591/4591_13.md) | Selecting a node pool shows the parameters it overrides | |
+| [**4591_14**](Cluster_nodes/Hot_node_pools/4591/4591_14.md) | Cancelling the node pool overrides keeps the launch form as it was | |
+| [**4591_15**](Cluster_nodes/Hot_node_pools/4591/4591_15.md) | [Negative] The disk of a run on a node pool cannot be changed | |
+| [**4591_16**](Cluster_nodes/Hot_node_pools/4591/4591_16.md) | A node pool that matches the launch form locks its parameters without a pop-up | |
+| [**4591_17**](Cluster_nodes/Hot_node_pools/4591/4591_17.md) | A run on a shareable node pool requests its RAM in bytes | |
+| [**4591_18**](Cluster_nodes/Hot_node_pools/4591/4591_18.md) | The launch pop-up does not offer a larger disk for a run on a node pool | |
+| [**4591_19**](Cluster_nodes/Hot_node_pools/4591/4591_19.md) | A node pool turns off rescheduling to a different region | |
 | [**841_1_pool_creation**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_1_pool_creation.md) | Hot node pool creation | |
 | [**841_2_pool_usage**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_2_pool_usage.md) | Checking hot node pool usage | |
 | [**841_3_pool_disk_delta**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_3_pool_disk_delta.md) | Checking disk delta for a node from the pool | |
@@ -1029,13 +1036,6 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**3971_2**](Run_tools_in_sandbox/Launch_parameters/3971_cloud_region/3971_2.md) | Mount rules: Mount Storages located in the same cloud region with instance | |
 | [**3971_3**](Run_tools_in_sandbox/Launch_parameters/3971_cloud_region/3971_3.md) | Mount rules: check Mount Storages located in the certain region via pipe CLI | |
 | [**3971_4**](Run_tools_in_sandbox/Launch_parameters/3971_cloud_region/3971_4.md) | Mount rules: check filter storages for cloud region in Launch confirmation | |
-| [**4591_13**](Run_tools_in_sandbox/Launch_parameters/4591_pool_settings/4591_13.md) | Selecting a node pool shows the parameters it overrides | |
-| [**4591_14**](Run_tools_in_sandbox/Launch_parameters/4591_pool_settings/4591_14.md) | Cancelling the node pool overrides keeps the launch form as it was | |
-| [**4591_15**](Run_tools_in_sandbox/Launch_parameters/4591_pool_settings/4591_15.md) | [Negative] The disk of a run on a node pool cannot be changed | |
-| [**4591_16**](Run_tools_in_sandbox/Launch_parameters/4591_pool_settings/4591_16.md) | A node pool that matches the launch form locks its parameters without a pop-up | |
-| [**4591_17**](Run_tools_in_sandbox/Launch_parameters/4591_pool_settings/4591_17.md) | A run on a shareable node pool requests its RAM in bytes | |
-| [**4591_18**](Run_tools_in_sandbox/Launch_parameters/4591_pool_settings/4591_18.md) | The launch pop-up does not offer a larger disk for a run on a node pool | |
-| [**4591_19**](Run_tools_in_sandbox/Launch_parameters/4591_pool_settings/4591_19.md) | A node pool turns off rescheduling to a different region | |
 | [**4682_1**](Run_tools_in_sandbox/Launch_parameters/4682/4682_1.md) | "Show optional parameters" checkbox is checked by default on the pipeline launch form | |
 | [**4682_2**](Run_tools_in_sandbox/Launch_parameters/4682/4682_2.md) | "Show optional parameters" checkbox overrides for a single pipeline | |
 | [**4682_3**](Run_tools_in_sandbox/Launch_parameters/4682/4682_3.md) | "Show optional parameters" checkbox overrides for a single tool | |
