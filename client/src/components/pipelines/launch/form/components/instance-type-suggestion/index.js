@@ -165,7 +165,10 @@ class InstanceTypeSuggestion extends React.Component {
             )
           }
         </div>
-        <div className={classNames(styles.infoDetails, 'cp-text-not-important')}>
+        <div
+          className={classNames(styles.infoDetails, 'cp-text-not-important')}
+          title={pool.name}
+        >
           {until ? `available until ${until} ` : undefined}
           {`(${pool.name})`}
         </div>

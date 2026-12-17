@@ -16,6 +16,7 @@
 - [Binding a run to a node pool from the CLI, and unique node pool names](#binding-a-run-to-a-node-pool-from-the-cli-and-unique-node-pool-names)
 - [Node pools are shared by permission, and configured by JSON](#node-pools-are-shared-by-permission-and-configured-by-json)
 - [Tool version deletion: the tag only or the whole image](#tool-version-deletion-the-tag-only-or-the-whole-image)
+- [#5001 A node bootstrap template that joins a 1.37 cluster](#5001-a-node-bootstrap-template-that-joins-a-137-cluster)
 - [#5143 Apptainer run capability](#5143-apptainer-run-capability)
 - [Notable Bug fixes](#notable-bug-fixes)
     - [#5025 A node pool's permission mask was always "all permissions"](#5025-a-node-pools-permission-mask-was-always-all-permissions)
@@ -157,7 +158,21 @@ The `DELETE /tool/delete` API method has a new `mode` parameter: `TAG` or `DIGES
 
 ***
 
+## #5001 A node bootstrap template that joins a 1.37 cluster
+
+[#5001](https://github.com/epam/cloud-pipeline/issues/5001)
+
+A new node bootstrap template, `init_multicloud_v1.37.4.sh`, joins a Kubernetes **1.37.4** cluster on AWS, Azure or GCP: besides kubeadm, kubelet and kubectl 1.37.4, it installs cri-dockerd **0.4.11** and Docker **28.5.2** itself, and joins with `--cri-socket unix:///var/run/cri-dockerd.sock`, since 1.37 no longer talks to Docker through dockershim. The join verifies the cluster CA by its cert hash when the platform has one, and skips the verification otherwise, as the 1.15 templates always do. Name it as the `init_script` of an `amis[]` entry of the `cluster.networks.config` preference to use it. On a cgroup v1 host it starts the kubelet with `--fail-cgroupv1=false`, since the 1.37 kubelet refuses cgroup v1 by default.
+The 1.15 templates are unchanged.
+On such a node the kubelet logs to the systemd journal, so `cp-node-logger` does not collect its logs yet, and the CNI images are pulled from their registry rather than preloaded.
+
+The node Ready condition is now read by its `type` field on every cloud, rather than assumed to sit at a fixed position among a node's conditions: GCP (through `pipeline/autoscaling/kubeprovider.py`) and Azure read it this way now, matching how AWS already did.
+
+***
+
 ## #5143 Apptainer run capability
+
+[#5143](https://github.com/epam/cloud-pipeline/issues/5143)
 
 Previously, a run could run containers inside it only with Singularity 3.7.3, from 2021, or with Docker in Docker.
 
@@ -166,6 +181,8 @@ Now the "_Apptainer_" run capability (the `CP_CAP_APPTAINER` system parameter) i
 The distribution is built and checked by the `Build-Dependencies` workflow (`deploy/dependencies/apptainer`), and published to `tools/apptainer/1.6.1/apptainer.tgz` of the public distribution. Its starter carries a small patch: it requests no capability that the job container does not have, so that the containers of root also start where the container runtime is older than the kernel, e.g. Docker 20.10 on Linux 5.9 and later. A deployment with its own distribution URL needs that file there.
 
 A new deployment gets `CP_CAP_APPTAINER` in the **`launch.system.parameters`** system preference, with `"passToWorkers": true`. An existing one needs that entry added, as the entry of `CP_CAP_SINGULARITY` is: the workers of a cluster run get only the system parameters that this preference passes to them, so without it only the master node of a cluster run has Apptainer. A single-node run gets Apptainer either way.
+
+***
 
 ## Notable Bug fixes
 

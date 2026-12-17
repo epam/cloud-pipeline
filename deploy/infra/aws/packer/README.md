@@ -50,6 +50,9 @@ Docker and the kubelet are not in the image: the `init_multicloud_v1.15.4_al2023
 node starts. Set it as the `init_script` of the image in the `amis` list of the region in `cluster.networks.config`,
 e.g. `"init_script": "/opt/api/scripts/init_multicloud_v1.15.4_al2023.sh"`.
 
+`init_multicloud_v1.37.4.sh` joins a Kubernetes 1.37 cluster the same way. Since this image boots cgroup v1 (see above),
+that template starts the kubelet with `--fail-cgroupv1=false`: the kubelet still runs on cgroup v1, but marks that support deprecated.
+
 The image does not pre-load the Kubernetes system images (Calico, Flannel, `kube-proxy`, `pause`) into
 `/opt/docker-system-images`, as the Amazon Linux 2 images of `deploy/infra/aws/install-*-node.sh` do. The user data
 downloads them when a node starts, and falls back to that folder only if the download fails: so on this image, a node

@@ -41,6 +41,13 @@ describe('instanceInfoString, tagValue', () => {
     expect(tag.parentElement).toBe(container.firstChild);
   });
 
+  it('titles the tag with its full value, which a narrow select truncates', () => {
+    const name = 'test_pool_1112_very_long_long_long_long_long_long_long_long_long_long_name';
+    render(instanceInfoString({name: 'm5.large'}, {tagValue: name, plainText: false}));
+
+    expect(screen.getByText(name).closest('.cp-tag')).toHaveAttribute('title', name);
+  });
+
   it('renders nothing extra without a tag', () => {
     expect(instanceInfoString({name: 'm5.large'})).toBe('m5.large');
   });
