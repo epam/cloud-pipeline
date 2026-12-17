@@ -49,7 +49,7 @@ The following AMIs shall be white-listed for the AWS Account:
 Amazon Linux 2023 images for the nodes can be built in the account instead, with the Packer templates in `deploy/infra/aws/packer` of the repository (see its `README.md`). Such an image needs the `init_multicloud_v1.15.4_al2023.sh` user data, which installs Docker and the kubelet when a node starts.
 
 `init_multicloud_v1.37.4.sh` joins a Kubernetes 1.37 cluster instead. On an image that boots the cgroup v1 hierarchy it
-starts the kubelet with `--fail-cgroupv1=false`, which the kubelet still accepts but deprecates. It downloads these files, which an operator must publish to their distribution bucket:
+starts the kubelet with `--fail-cgroupv1=false`: the kubelet still runs on cgroup v1, but marks that support deprecated. It downloads these files, which an operator must publish to their distribution bucket:
 
 * `tools/kube/1.37.4/rpm/kube-1.37.4.el7.tgz`
 * `tools/docker/distr/linux/static/stable/x86_64/docker-28.5.2.tgz`
@@ -58,7 +58,8 @@ starts the kubelet with `--fail-cgroupv1=false`, which the kubelet still accepts
 * `tools/kube/1.37.4/docker/registry.k8s.io-pause-3.10.2.tar`
 
 The last two are looked up under the `SYSTEM_PODS_DISTR_PREFIX` of the region when it is set, and that value applies to
-every template of the region: a prefix pointing at a `1.15.4` folder needs these two files there as well. Unlike the 1.15
+every template of the region: with a prefix pointing at a `1.15.4` folder, a node pulls these two images from their
+registry instead, unless the files are put there as well. Unlike the 1.15
 templates, this one does not preload the CNI images, so the nodes must be able to pull them from their registry. Its
 kubelet logs to the systemd journal rather than to `/var/log/kubelet`, so `cp-node-logger` collects no kubelet logs from
 such a node.
