@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import json
 import os
 import subprocess
 
@@ -73,8 +74,25 @@ def test_no_cert_hash_skips_the_ca_verification():
         assert _discovery_args(kube_cert_hash) == '--discovery-token-unsafe-skip-ca-verification'
 
 
-def test_docker_gets_no_removed_overlay2_option():
-    assert 'overlay2.override_kernel_check=true' not in _render()
+def _daemon_json(fs_type, gpu, tmp_path):
+    lines = _render().splitlines()
+    start = lines.index('if [[ $FS_TYPE == "ext4" ]]; then')
+    heredocs = [i for i, line in enumerate(lines) if line == 'cat <<EOT > /etc/docker/daemon.json']
+    end = lines.index('fi', heredocs[-1])
+    daemon_json = tmp_path / 'daemon.json'
+    snippet = 'FS_TYPE=%s\ncheck_gpu_available() { %s; }\nnvidia-persistenced() { :; }\nnvidia-smi() { :; }\n' \
+        % (fs_type, 'true' if gpu else 'false') \
+        + '\n'.join(lines[start:end + 1]).replace('/etc/docker/daemon.json', str(daemon_json))
+    subprocess.check_call(['bash', '-c', snippet])
+    return json.loads(daemon_json.read_text())
+
+
+def test_docker_gets_a_valid_daemon_json_without_storage_opts(tmp_path):
+    for fs_type in ('ext4', 'btrfs'):
+        for gpu in (True, False):
+            daemon_json = _daemon_json(fs_type, gpu, tmp_path)
+            assert 'storage-opts' not in daemon_json
+            assert daemon_json['storage-driver'] == ('overlay2' if fs_type == 'ext4' else 'btrfs')
 
 
 def test_the_dropped_1_15_flags_are_gone():
@@ -96,7 +114,7 @@ def _cgroup_v1_args(cgroup_fs_type):
     lines = _render().splitlines()
     start = lines.index('_KUBE_CGROUP_V1_ARGS=""')
     end = lines.index('fi', start)
-    snippet = 'stat() { echo %s; }\n' % cgroup_fs_type + '\n'.join(lines[start:end + 1]) \
+    snippet = 'stat() { [[ "$*" == "-fc %%T /sys/fs/cgroup" ]] && echo %s; }\n' % cgroup_fs_type + '\n'.join(lines[start:end + 1]) \
         + '\necho "$_KUBE_CGROUP_V1_ARGS"'
     return subprocess.check_output(['bash', '-c', snippet]).decode().strip().splitlines()[-1:]
 
