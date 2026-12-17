@@ -13,10 +13,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Runs in a privileged container of a base image, started by check.sh, with the tarball in /dist and the repository
-# in /repo. Installs squashfs-tools and sets the capabilities of root as workflows/pipe-common/shell/apptainer_setup
-# does, unpacks the distribution into /var/lib/apptainer as a run does, then checks it. POSIX sh: the base images
-# differ.
+# Runs in a privileged container of a base image, started by check.sh, with the tarball in /dist. Installs
+# squashfs-tools as workflows/pipe-common/shell/apptainer_setup does, unpacks the distribution into
+# /var/lib/apptainer as a run does, then checks it. POSIX sh: the base images differ.
 
 PREFIX=/var/lib/apptainer
 A="$PREFIX/bin/apptainer"
@@ -37,10 +36,11 @@ if grep -qs 'CentOS Linux 7' /etc/os-release; then
         /etc/yum.repos.d/CentOS-*.repo
 fi
 # squashfs-tools, as apptainer_setup installs it; the rest is for the check itself (the minimal images lack
-# tar, find, useradd and su)
+# tar, find, useradd and su; setpriv)
 if command -v apt-get > /dev/null; then
     apt-get update -qq > /tmp/packages.log 2>&1 \
-        && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq squashfs-tools ca-certificates >> /tmp/packages.log 2>&1
+        && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq squashfs-tools ca-certificates >> /tmp/packages.log 2>&1 \
+        && { command -v setpriv > /dev/null || apt-get install -y -qq setpriv >> /tmp/packages.log 2>&1; }
 else
     yum install -y -q squashfs-tools tar gzip findutils shadow-utils util-linux > /tmp/packages.log 2>&1
 fi
@@ -79,13 +79,6 @@ else
     fail "config global does not set 'mount hostfs'"
 fi
 
-# Root gets the capabilities that this container has, if they are fewer than those of the kernel, as in a run
-if CAPS="$(bash /repo/workflows/pipe-common/shell/apptainer_root_capabilities "$A" 2>&1)"; then
-    pass "capabilities of root: $CAPS"
-else
-    fail "capabilities of root: $CAPS"
-fi
-
 # An OCI image to SIF, with the mksquashfs of the image, then run by root
 cd /tmp || exit 1
 if "$A" -s pull /tmp/alpine.sif "$IMAGE_URI" > /tmp/pull.log 2>&1; then
@@ -101,6 +94,34 @@ if [ -n "$RELEASE" ]; then
 else
     fail "exec as root: $(tail -3 /tmp/exec.log)"
 fi
+
+# A build with %post: it runs a nested container with all the capabilities of the kernel for root, whatever
+# apptainer.conf says. Then as a root without one of them, as under a container runtime older than the kernel
+# (e.g. Docker 20.10 on Linux 5.9 and later), which the starter is patched for
+printf 'Bootstrap: localimage\nFrom: /tmp/alpine.sif\n%%post\n    echo built > /built\n' > /tmp/built.def
+LESS_CAPS="setpriv --bounding-set=-sys_boot --"
+for runner in "" "$LESS_CAPS"; do
+    case="${runner:+ without CAP_SYS_BOOT}"
+    rm -rf /tmp/built.sif /tmp/built-sandbox
+    if $runner "$A" -s build /tmp/built.sif /tmp/built.def > /tmp/build.log 2>&1 \
+            && [ "$("$A" -s exec /tmp/built.sif cat /built)" = built ]; then
+        pass "build with %post as root$case"
+    else
+        fail "build with %post as root$case: $(tail -3 /tmp/build.log)"
+    fi
+    if $runner "$A" -s build --sandbox /tmp/built-sandbox /tmp/built.def > /tmp/build.log 2>&1 \
+            && [ "$(cat /tmp/built-sandbox/built)" = built ]; then
+        pass "build --sandbox with %post as root$case"
+    else
+        fail "build --sandbox with %post as root$case: $(tail -3 /tmp/build.log)"
+    fi
+    [ -n "$runner" ] || continue
+    if $runner "$A" -s exec /tmp/alpine.sif true > /tmp/exec.log 2>&1; then
+        pass "exec as root$case"
+    else
+        fail "exec as root$case: $(tail -3 /tmp/exec.log)"
+    fi
+done
 
 # Another user, as a run with CP_EXEC_AS_OWNER or an SSH session of the owner: the setuid starter
 useradd -m "$TEST_USER" > /dev/null 2>&1 || { fail "useradd $TEST_USER"; exit 1; }

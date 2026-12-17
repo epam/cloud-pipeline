@@ -16,6 +16,15 @@ Builds `apptainer.tgz`: the Apptainer that the runs with the `CP_CAP_APPTAINER` 
 - Not built: libsubid (`--fakeroot` with `/etc/subuid`) and seccomp, whose libraries are not on every image, and
   the FUSE tools that upstream bundles (squashfuse, fuse2fs, fuse-overlayfs, gocryptfs, PRoot), which the
   unprivileged mode needs. In a privileged job container, the images are mounted by the kernel.
+- `patches/` are applied to the Apptainer sources before the build. `apptainer-1.6-starter-capabilities-held.patch`
+  makes the starter request no capability that the process does not hold. Apptainer gives root all the capabilities
+  of the kernel ("root default capabilities = full", and always for the nested container of a `%post` section). A
+  container runtime older than the kernel grants a job container fewer of them, e.g. Docker 20.10 has no
+  `CAP_PERFMON`, `CAP_BPF` and `CAP_CHECKPOINT_RESTORE` of Linux 5.9 and later. Without the patch, every container of
+  root then fails: "Requesting capability set ... while permitted capability set is ...". The patch only drops
+  capabilities from the request; the starter could not grant them anyway. So `--add-caps` with a capability that
+  the job container does not have now drops it without an error. `BUILD-INFO.txt` lists the patches, with
+  their SHA256.
 - `mksquashfs`, which builds the SIF images, comes from the `squashfs-tools` package of the image, which
   `apptainer_setup` installs where it is missing.
 - `share/licenses/` has the licenses of Apptainer, of the code it bundles, and of Go. `BUILD-INFO.txt` has the
@@ -30,17 +39,16 @@ deploy/dependencies/apptainer/build.sh /tmp/apptainer
 deploy/dependencies/apptainer/check.sh centos:7 /tmp/apptainer
 ```
 
-`check.sh` checks the SHA256 of the tarball, then, in a privileged container of the image, as a job container is,
-with the repository mounted:
+`check.sh` checks the SHA256 of the tarball, then, in a privileged container of the image, as a job container is:
 
 - installs `squashfs-tools`, as `apptainer_setup` does, and unpacks the tarball into `/var/lib/apptainer`
 - no library is missing, and `starter-suid` is setuid root
 - `apptainer config global` sets the `mount hostfs` option, which `CP_CAP_APPTAINER_MOUNT_FS` turns on
-- `workflows/pipe-common/shell/apptainer_root_capabilities` sets the capabilities of root, as in a run. Apptainer
-  gives root all the capabilities of the kernel, and a container runtime older than the kernel grants fewer (e.g.
-  Docker 20.10 on Linux 5.9 and later): then root gets those of the container, or no container starts as root
 - pulls `alpine` from the public ECR mirror of Docker Hub into a SIF file, and runs it as root and as another user,
   through the setuid starter
+- builds an image with a `%post` section, to a SIF file and to a sandbox, as root, and does it again, and runs an
+  image, as a root without `CAP_SYS_BOOT` (`setpriv --bounding-set`): a root that lacks a capability of the kernel,
+  as under a container runtime older than the kernel. See `patches/` above
 
 The workflow checks it in each image of `check-images.txt`: CentOS 7, Amazon Linux 2, Ubuntu 18.04, 20.04, 22.04
 and 24.04, Rocky Linux 8 and 9, and Debian 12.

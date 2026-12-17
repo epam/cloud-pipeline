@@ -61,6 +61,12 @@ go version
 log "apptainer $(source_field apptainer 2)"
 dir="$(fetch apptainer)"
 cd "$dir"
+# The starter requests no capability that the process does not hold: otherwise, where the container runtime is older
+# than the kernel, every container of root fails, "apptainer build" with %post included
+for patch_file in "$RECIPE"/patches/*.patch; do
+    [ -f "$patch_file" ] || continue
+    patch -p1 < "$patch_file"
+done
 # --with-suid: a user other than root runs containers with the setuid starter, as with the Singularity of the
 # platform, so the kernel of the node needs no unprivileged user namespaces. Without libsubid and seccomp: their
 # libraries are not on every image. The FUSE tools that upstream bundles (squashfuse, fuse2fs, fuse-overlayfs) are
@@ -119,6 +125,8 @@ log "pack"
     echo "built: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "sources:"
     grep -vE '^(#|$)' "$RECIPE/sources.txt" | awk '{ print "  " $1 " " $2 " " $3 }'
+    echo "patches:"
+    (cd "$RECIPE/patches" && for f in *.patch; do if [ -f "$f" ]; then echo "  $(sha256sum "$f" | cut -d' ' -f1)  $f"; fi; done)
 } > "$P/BUILD-INFO.txt"
 cp "$P/BUILD-INFO.txt" "$OUT/BUILD-INFO.txt"
 # Owned by root, with the setuid bit of the starter: the runs unpack it as root, which keeps both

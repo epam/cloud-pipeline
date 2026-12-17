@@ -15,8 +15,7 @@
 
 # Checks a built Apptainer distribution in a base image: unpacked into /var/lib/apptainer as a run does, it pulls
 # an image and runs it, as root and as another user (through the setuid starter). Needs Docker. The container is
-# privileged, as the job containers are: Apptainer mounts the images with loop devices. The repository is mounted
-# too: root gets its capabilities by workflows/pipe-common/shell/apptainer_root_capabilities, as in a run.
+# privileged, as the job containers are: Apptainer mounts the images with loop devices.
 #
 # Usage: check.sh <image> <folder with apptainer.tgz>
 # e.g.   check.sh centos:7 /tmp/apptainer
@@ -25,7 +24,7 @@ set -euo pipefail
 
 IMAGE="${1:?usage: $0 <image> <folder with apptainer.tgz>}"
 DIST_DIR="$(cd "${2:?usage: $0 <image> <folder with apptainer.tgz>}" && pwd)"
-REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+RECIPE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 if command -v sha256sum > /dev/null; then
     (cd "$DIST_DIR" && sha256sum -c apptainer.tgz.sha256)
@@ -35,6 +34,6 @@ fi
 
 docker run --rm --platform linux/amd64 --privileged \
     -v "$DIST_DIR":/dist:ro \
-    -v "$REPO_DIR":/repo:ro \
+    -v "$RECIPE_DIR":/recipe:ro \
     "$IMAGE" \
-    sh /repo/deploy/dependencies/apptainer/check-in-image.sh
+    sh /recipe/check-in-image.sh
