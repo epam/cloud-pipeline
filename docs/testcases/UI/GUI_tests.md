@@ -126,6 +126,9 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**841_5_pool_usage_non_admin**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_5_pool_usage_non_admin.md) | Checking hot node pool usage by non-admin user | |
 | [**841_6_pool_autoscaled**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_6_pool_autoscaled.md) | Checking the autoscaling of the hot node pool | |
 | [**1489**](Cluster_nodes/Lustre_mount/1489.md) | Check the Lustre FS mount options | :white_check_mark: |
+| [**5024_1**](Cluster_nodes/Hot_node_pools/5024/5024_1.md) | "Fallback node types" are not offered for a node type from a pool |  |
+| [**5024_2**](Cluster_nodes/Hot_node_pools/5024/5024_2.md) | Resuming a run launched on a pool offers no "Fallback node types" |  |
+| [**5024_3**](Cluster_nodes/Hot_node_pools/5024/5024_3.md)| Run assigned to Capacity reservation pool node can't be paused|
 
 </details>
 
@@ -944,8 +947,6 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**4656_5**](Run_tools_in_sandbox/4656_digest_pinning/4656_5.md) | A run launched before the digest pinning is enabled keeps working with the tag |  |
 | [**4656_6**](Run_tools_in_sandbox/4656_digest_pinning/4656_6.md) | Disabling the digest pinning does not affect the runs that are already pinned |  |
 | [**4656_7**](Run_tools_in_sandbox/4656_digest_pinning/4656_7.md) | A rerun of a pinned run is pinned to the digest its tag points to at the rerun |  |
-| [**5024_1**](Run_tools_in_sandbox/5024/5024_1.md) | "Fallback node types" are not offered for a node type from a pool |  |
-| [**5024_2**](Run_tools_in_sandbox/5024/5024_2.md) | Resuming a run launched on a pool offers no "Fallback node types" |  |
 | [**223**](Run_tools_in_sandbox/Launch_parameters/223.md) | Check the launch system parameters preference (CP_FSBROWSER_ENABLED) | :white_check_mark: |
 | [**2234**](Run_tools_in_sandbox/Launch_parameters/2234.md) | "Custom" capabilities implementation | :white_check_mark: |
 | [**2295**](Run_tools_in_sandbox/Launch_parameters/2295.md) | "Custom" capabilities with configured job parameters | :white_check_mark: |
