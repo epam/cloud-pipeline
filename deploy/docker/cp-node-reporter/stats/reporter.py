@@ -65,7 +65,8 @@ class KubeClient:
             pipeline_container = pipeline_containers[0]
             container_id = pipeline_container.container_id
             if container_id:
-                container_id = str(container_id).replace('docker://', '')
+                # kube reports '<runtime>://<id>'; drop whichever runtime prefix it is
+                container_id = str(container_id).split('://', 1)[-1]
             run_id = pod.metadata.labels.get(self.RUN_ID_LABEL)
             containers.update({run_id: container_id})
         return containers
