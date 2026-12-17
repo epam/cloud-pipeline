@@ -1,0 +1,76 @@
+#!/bin/bash
+
+# Copyright 2026 EPAM Systems, Inc. (https://www.epam.com/)
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#    http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Usage: apptainer_root_capabilities <apptainer command>
+#
+# Apptainer gives root in its containers all the capabilities of the kernel ("root default capabilities = full").
+# A container runtime older than the kernel grants a job container fewer of them: e.g. Docker 20.10 grants none of
+# CAP_PERFMON, CAP_BPF and CAP_CHECKPOINT_RESTORE of Linux 5.9 and later. Then no container starts as root
+# ("Requesting capability set ... while permitted capability set is ..."). In that case root gets the capabilities
+# that this process has instead ("root default capabilities = file", with those listed for root). Otherwise the
+# configuration stays as it is. Run it as root. Prints what it set.
+
+APPTAINER="${1:?usage: $0 <apptainer command>}"
+CAP_LAST_CAP_FILE="/proc/sys/kernel/cap_last_cap"
+STATUS_FILE="/proc/self/status"
+
+# The capabilities by number, as Apptainer knows them (its starter handles 0 to 40)
+CAP_NAMES=(CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_FSETID CAP_KILL CAP_SETGID CAP_SETUID
+           CAP_SETPCAP CAP_LINUX_IMMUTABLE CAP_NET_BIND_SERVICE CAP_NET_BROADCAST CAP_NET_ADMIN CAP_NET_RAW
+           CAP_IPC_LOCK CAP_IPC_OWNER CAP_SYS_MODULE CAP_SYS_RAWIO CAP_SYS_CHROOT CAP_SYS_PTRACE CAP_SYS_PACCT
+           CAP_SYS_ADMIN CAP_SYS_BOOT CAP_SYS_NICE CAP_SYS_RESOURCE CAP_SYS_TIME CAP_SYS_TTY_CONFIG CAP_MKNOD
+           CAP_LEASE CAP_AUDIT_WRITE CAP_AUDIT_CONTROL CAP_SETFCAP CAP_MAC_OVERRIDE CAP_MAC_ADMIN CAP_SYSLOG
+           CAP_WAKE_ALARM CAP_BLOCK_SUSPEND CAP_AUDIT_READ CAP_PERFMON CAP_BPF CAP_CHECKPOINT_RESTORE)
+
+last_cap="$(cat "$CAP_LAST_CAP_FILE" 2>/dev/null)"
+held_hex="$(awk '$1 == "CapPrm:" { print $2 }' "$STATUS_FILE" 2>/dev/null)"
+if ! [[ "$last_cap" =~ ^[0-9]+$ ]] || ! [[ "$held_hex" =~ ^[0-9a-fA-F]+$ ]]; then
+    echo "Cannot read the capabilities of the kernel ($CAP_LAST_CAP_FILE) or of this process ($STATUS_FILE)" >&2
+    exit 1
+fi
+if [ "$last_cap" -ge "${#CAP_NAMES[@]}" ]; then
+    last_cap=$(( ${#CAP_NAMES[@]} - 1 ))
+fi
+held=$(( 16#$held_hex ))
+known=$(( (1 << (last_cap + 1)) - 1 ))
+
+if [ $(( held & known )) -eq "$known" ]; then
+    echo "Root keeps all the capabilities in the containers"
+    exit 0
+fi
+
+held_names=""
+missing_names=""
+for (( i = 0; i <= last_cap; i++ )); do
+    if [ $(( (held >> i) & 1 )) -eq 1 ]; then
+        held_names="$held_names,${CAP_NAMES[$i]}"
+    else
+        missing_names="$missing_names,${CAP_NAMES[$i]}"
+    fi
+done
+held_names="${held_names#,}"
+if [ -z "$held_names" ]; then
+    echo "This process has no capabilities: run it as root" >&2
+    exit 1
+fi
+
+# Apptainer warns for each capability given to root: its output is shown only if it fails
+if ! output="$("$APPTAINER" capability add --user root "$held_names" 2>&1 \
+        && "$APPTAINER" config global --set "root default capabilities" file 2>&1)"; then
+    echo "Cannot set the capabilities of root${output:+: $output}" >&2
+    exit 1
+fi
+echo "Root gets the capabilities of the run in the containers, without ${missing_names#,}"

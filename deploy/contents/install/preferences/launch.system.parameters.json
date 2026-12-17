@@ -310,6 +310,13 @@
         "passToWorkers": true
     },
     {
+        "name": "CP_CAP_APPTAINER",
+        "type": "boolean",
+        "description": "Enable Apptainer for a current run",
+        "defaultValue": "true",
+        "passToWorkers": true
+    },
+    {
         "name": "CP_TZ",
         "type": "string",
         "description": "Overwrites standard UTC timezone on pipeline run node",
