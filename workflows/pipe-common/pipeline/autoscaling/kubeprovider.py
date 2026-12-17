@@ -24,6 +24,13 @@ CLOUD_REGION_LABEL = 'cloud_region'
 LOW_PRIORITY_INSTANCE_ID_TEMPLATE = '(az-[a-z0-9]{16})[0-9A-Z]{6}'
 
 
+def is_node_ready(conditions):
+    for condition in conditions:
+        if condition.get('type') == u'Ready':
+            return condition.get('status') == u'True'
+    return False
+
+
 class KubeProvider(object):
 
     def __init__(self):
@@ -128,8 +135,7 @@ class KubeProvider(object):
             rep = 0
             while rep <= num_rep:
                 node = pykube.Node.objects(self.api).filter(field_selector={'metadata.name': ret_namenode})
-                status = node.response['items'][0]['status']['conditions'][3]['status']
-                if status == u'True':
+                if is_node_ready(node.response['items'][0]['status']['conditions']):
                     utils.pipe_log('- Node ({}) status is READY'.format(ret_namenode))
                     break
                 rep = utils.increment_or_fail(num_rep, rep,
