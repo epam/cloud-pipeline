@@ -52,14 +52,17 @@ function formatValue (key, value, {regions = [], provider} = {}) {
   }
 }
 
-// The pool name stays beside the value, and moves under it as a whole when the cell is too narrow.
+// The pool name stays on the value's line, cut short when the cell is too narrow.
 function Value ({text, pool}) {
   return (
     <span className={styles.value}>
       <span className={styles.part}>{text}</span>
       {
         pool && pool.name && (
-          <span className={classNames(styles.part, 'cp-text-not-important')}>
+          <span
+            className={classNames(styles.poolName, 'cp-text-not-important')}
+            title={pool.name}
+          >
             ({pool.name})
           </span>
         )

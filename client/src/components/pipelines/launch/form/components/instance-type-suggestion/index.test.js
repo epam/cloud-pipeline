@@ -82,6 +82,15 @@ describe('InstanceTypeSuggestion', () => {
     expect(screen.getByText(/available until 1 Jun 2024/)).toBeInTheDocument();
   });
 
+  it('titles the pool name line with the full pool name, which a narrow card truncates', () => {
+    const name = 'test_pool_1112_very_long_long_long_long_long_long_long_long_long_long_name';
+    renderSuggestion({
+      pools: [pool({name})],
+      instanceTypes: [instanceType('m5.large')]
+    });
+    expect(screen.getByText(new RegExp(`\\(${name}\\)`))).toHaveAttribute('title', name);
+  });
+
   it('does not describe the suggestions as reserved capacity', () => {
     const {container} = renderSuggestion({
       pools: [pool()],
@@ -317,6 +326,21 @@ describe('InstanceTypeSuggestion', () => {
     expect(screen.queryByText('m5.5xlarge')).toBeNull();
     await click(screen.getByText(`Show ${pools.length - MAX_VISIBLE_SUGGESTIONS} more`));
     expect(await screen.findByText('m5.5xlarge')).toBeInTheDocument();
+  });
+
+  it('titles a hidden suggestion with its full pool name too', async () => {
+    const name = 'test_pool_1112_very_long_long_long_long_long_long_long_long_long_long_name';
+    const pools = [1, 2, 3, 4, 5].map((id) => pool({
+      id,
+      name: id === 5 ? name : `reserved-pool-${id}`,
+      instanceType: `m5.${id}xlarge`
+    }));
+    renderSuggestion({
+      pools,
+      instanceTypes: pools.map((p) => instanceType(p.instanceType))
+    });
+    await click(screen.getByText(`Show ${pools.length - MAX_VISIBLE_SUGGESTIONS} more`));
+    expect(await screen.findByText(new RegExp(`\\(${name}\\)`))).toHaveAttribute('title', name);
   });
 
   it('shows no "show more" link when every suggestion already fits', () => {
