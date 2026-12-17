@@ -95,7 +95,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Cluster_nodes</b> (42 tests, 15 automated)</summary>
+<summary><b>Cluster_nodes</b> (48 tests, 15 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
@@ -131,6 +131,12 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**4591_10**](Cluster_nodes/Hot_node_pools/4591/4591_10.md) | [MANUAL] A new ML Block pool hides its own-config fields; an existing one shows them read-only | |
 | [**4591_11**](Cluster_nodes/Hot_node_pools/4591/4591_11.md) | [MANUAL] ML Block candidate limits: 64 nodes per row, and the row limit preference | |
 | [**4591_12**](Cluster_nodes/Hot_node_pools/4591/4591_12.md) | [MANUAL] ML Block offers only the instance types the user is allowed to launch | |
+| [**4960_1**](Cluster_nodes/Hot_node_pools/4960_pools_on_launch_form/4960_1.md) | "Pools" group in the Node type list of the launch form | |
+| [**4960_2**](Cluster_nodes/Hot_node_pools/4960_pools_on_launch_form/4960_2.md) | A run on a standard pool gets CP_CAP_POOL_ID, a run on a plain instance type does not | |
+| [**4960_3**](Cluster_nodes/Hot_node_pools/4960_pools_on_launch_form/4960_3.md) | A run on a shareable pool gets the CPU/RAM/GPU requests set on the launch form | |
+| [**4960_4**](Cluster_nodes/Hot_node_pools/4960_pools_on_launch_form/4960_4.md) | Notice with the available node pools on the launch form | |
+| [**4960_5**](Cluster_nodes/Hot_node_pools/4960_pools_on_launch_form/4960_5.md) | [Negative] CP_CAP_POOL_ID is not offered as a parameter on the launch form | |
+| [**4960_6**](Cluster_nodes/Hot_node_pools/4960_pools_on_launch_form/4960_6.md) | [MANUAL] Layout of the Node type field with a pool selected | |
 | [**841_1_pool_creation**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_1_pool_creation.md) | Hot node pool creation | |
 | [**841_2_pool_usage**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_2_pool_usage.md) | Checking hot node pool usage | |
 | [**841_3_pool_disk_delta**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_3_pool_disk_delta.md) | Checking disk delta for a node from the pool | |
@@ -169,7 +175,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Data_storages</b> (177 tests, 86 automated)</summary>
+<summary><b>Data_storages</b> (180 tests, 86 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |

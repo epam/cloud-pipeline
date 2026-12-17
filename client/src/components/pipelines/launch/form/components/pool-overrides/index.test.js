@@ -60,6 +60,18 @@ describe('PoolOverridesList', () => {
     expect(rowText('Node type')).toBe('Node type:c5.large(old-pool)m5.xlarge(new-pool)');
   });
 
+  it('titles each pool name with its full name, which a narrow cell truncates', () => {
+    render(
+      <PoolOverridesList
+        overrides={[overrides[0]]}
+        pool={{id: 7, name: 'new-pool'}}
+        previousPool={{id: 6, name: 'old-pool'}}
+      />
+    );
+    expect(screen.getByText('(new-pool)')).toHaveAttribute('title', 'new-pool');
+    expect(screen.getByText('(old-pool)')).toHaveAttribute('title', 'old-pool');
+  });
+
   it('lists only the parameters it is given', () => {
     render(<PoolOverridesList overrides={[overrides[1]]} />);
     expect(screen.getAllByRole('row')).toHaveLength(1);

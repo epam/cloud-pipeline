@@ -151,12 +151,14 @@ export function instanceInfoString (instance, options = {}) {
   if (tagValue && plainText) {
     infoParts.push(tagValue);
   }
-  // Placed after the info parts, so a narrow select crops the CPU/RAM/GPU text and keeps the tag.
+  // Placed after the info parts, so a narrow select crops the CPU/RAM/GPU text first
+  // and only then truncates the tag.
   const tag = tagValue && !plainText
     ? (
       <Tag
         key="tag"
         className={classNames(styles.instanceTypeTag, 'cp-tag', tagClassName)}
+        title={tagValue}
       >
         {tagValue}
       </Tag>
