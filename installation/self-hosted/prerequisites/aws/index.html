@@ -494,6 +494,21 @@
 <li>GPU/CUDA: <code>ami-0b1141f33ec5cf631</code></li>
 </ul>
 <p>Amazon Linux 2023 images for the nodes can be built in the account instead, with the Packer templates in <code>deploy/infra/aws/packer</code> of the repository (see its <code>README.md</code>). Such an image needs the <code>init_multicloud_v1.15.4_al2023.sh</code> user data, which installs Docker and the kubelet when a node starts.</p>
+<p><code>init_multicloud_v1.37.4.sh</code> joins a Kubernetes 1.37 cluster instead. On an image that boots the cgroup v1 hierarchy it
+starts the kubelet with <code>--fail-cgroupv1=false</code>: the kubelet still runs on cgroup v1, but marks that support deprecated. It downloads these files, which an operator must publish to their distribution bucket:</p>
+<ul>
+<li><code>tools/kube/1.37.4/rpm/kube-1.37.4.el7.tgz</code></li>
+<li><code>tools/docker/distr/linux/static/stable/x86_64/docker-28.5.2.tgz</code></li>
+<li><code>tools/cri-dockerd/0.4.11/cri-dockerd-0.4.11.amd64.tgz</code></li>
+<li><code>tools/kube/1.37.4/docker/registry.k8s.io-kube-proxy-v1.37.4.tar</code></li>
+<li><code>tools/kube/1.37.4/docker/registry.k8s.io-pause-3.10.2.tar</code></li>
+</ul>
+<p>The last two are looked up under the <code>SYSTEM_PODS_DISTR_PREFIX</code> of the region when it is set, and that value applies to
+every template of the region: with a prefix pointing at a <code>1.15.4</code> folder, a node pulls these two images from their
+registry instead, unless the files are put there as well. Unlike the 1.15
+templates, this one does not preload the CNI images, so the nodes must be able to pull them from their registry. Its
+kubelet logs to the systemd journal rather than to <code>/var/log/kubelet</code>, so <code>cp-node-logger</code> collects no kubelet logs from
+such a node.</p>
 <h2 id="vpc-s3-endpoint">VPC S3 Endpoint</h2>
 <p>A new VPC endpoint shall be created for the S3 service. 
 * Policy:</p>

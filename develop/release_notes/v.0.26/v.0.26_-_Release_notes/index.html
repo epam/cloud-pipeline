@@ -86,6 +86,8 @@
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#tool-version-deletion-the-tag-only-or-the-whole-image">Tool version deletion: the tag only or the whole image</a>
     </li>
+    <li class="toctree-l2"><a class="reference internal" href="#5001-a-node-bootstrap-template-that-joins-a-137-cluster">#5001 A node bootstrap template that joins a 1.37 cluster</a>
+    </li>
     <li class="toctree-l2"><a class="reference internal" href="#notable-bug-fixes">Notable Bug fixes</a>
         <ul>
     <li class="toctree-l3"><a class="reference internal" href="#5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</a>
@@ -498,6 +500,7 @@
 <li><a href="#binding-a-run-to-a-node-pool-from-the-cli-and-unique-node-pool-names">Binding a run to a node pool from the CLI, and unique node pool names</a></li>
 <li><a href="#node-pools-are-shared-by-permission-and-configured-by-json">Node pools are shared by permission, and configured by JSON</a></li>
 <li><a href="#tool-version-deletion-the-tag-only-or-the-whole-image">Tool version deletion: the tag only or the whole image</a></li>
+<li><a href="#5001-a-node-bootstrap-template-that-joins-a-137-cluster">#5001 A node bootstrap template that joins a 1.37 cluster</a></li>
 <li><a href="#notable-bug-fixes">Notable Bug fixes</a><ul>
 <li><a href="#5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</a></li>
 <li><a href="#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder">SSH to a run accepts a key from a group-writable home folder</a></li>
@@ -586,6 +589,13 @@ For more details see <a href="../../../manual/15_Interactive_services/15.1._Star
 <p>When a version shares its image with other versions, the GUI confirmation dialog names them and lets you select <strong>Delete tag only</strong> (the default) or <strong>Delete image</strong>. The default version warning follows the selection: <strong>Delete tag only</strong> keeps a default version that points to the same image. A version that shares its image with no other version is deleted as before. For more details see <a href="../../../manual/10_Manage_Tools/10.4._Edit_a_Tool/#versions-that-share-an-image">here</a>.</p>
 <p>The new <code>pipe delete-tool</code> command deletes a tool version from the CLI. It deletes only the tag by default, and the image with <code>--mode digest</code>. Also, <code>pipe view-tools</code> now shows the digest of a tool version. For more details see <a href="../../../manual/14_CLI/14.8._View_tools_definitions_via_CLI/#delete-a-tool-version">here</a>.</p>
 <p>The <code>DELETE /tool/delete</code> API method has a new <code>mode</code> parameter: <code>TAG</code> or <code>DIGEST</code>. Without it, a version is deleted by <code>DIGEST</code>, as before.</p>
+<hr />
+<h2 id="5001-a-node-bootstrap-template-that-joins-a-137-cluster">#5001 A node bootstrap template that joins a 1.37 cluster</h2>
+<p><a href="https://github.com/epam/cloud-pipeline/issues/5001">#5001</a></p>
+<p>A new node bootstrap template, <code>init_multicloud_v1.37.4.sh</code>, joins a Kubernetes <strong>1.37.4</strong> cluster on AWS, Azure or GCP: besides kubeadm, kubelet and kubectl 1.37.4, it installs cri-dockerd <strong>0.4.11</strong> and Docker <strong>28.5.2</strong> itself, and joins with <code>--cri-socket unix:///var/run/cri-dockerd.sock</code>, since 1.37 no longer talks to Docker through dockershim. The join verifies the cluster CA by its cert hash when the platform has one, and skips the verification otherwise, as the 1.15 templates always do. Name it as the <code>init_script</code> of an <code>amis[]</code> entry of the <code>cluster.networks.config</code> preference to use it. On a cgroup v1 host it starts the kubelet with <code>--fail-cgroupv1=false</code>, since the 1.37 kubelet refuses cgroup v1 by default.
+The 1.15 templates are unchanged.
+On such a node the kubelet logs to the systemd journal, so <code>cp-node-logger</code> does not collect its logs yet, and the CNI images are pulled from their registry rather than preloaded.</p>
+<p>The node Ready condition is now read by its <code>type</code> field on every cloud, rather than assumed to sit at a fixed position among a node's conditions: GCP (through <code>pipeline/autoscaling/kubeprovider.py</code>) and Azure read it this way now, matching how AWS already did.</p>
 <hr />
 <h2 id="notable-bug-fixes">Notable Bug fixes</h2>
 <h3 id="5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</h3>
