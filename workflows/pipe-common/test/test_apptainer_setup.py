@@ -14,7 +14,7 @@
 
 # Covers the installation of Apptainer by workflows/pipe-common/shell/apptainer_setup. Runs the script with bash,
 # with the absolute paths it uses replaced by temporary ones. which_pkg_manager, yum, apt-get, wget, tar, curl, jq,
-# apptainer_root_capabilities, motd_setup and the pipe_log_* commands are replaced by stubs, which record their calls.
+# motd_setup and the pipe_log_* commands are replaced by stubs, which record their calls.
 # The tar stub unpacks a distribution whose bin/apptainer is a stub too. The script looks for mksquashfs under a stub
 # name, so the mksquashfs of the host does not matter.
 
@@ -64,14 +64,6 @@ for name in singularity run-singularity; do
 done
 '''
 
-# apptainer_root_capabilities <apptainer>: STUB_ROOT_CAPABILITIES_FAIL, it fails
-ROOT_CAPABILITIES_STUB = RECORDING_STUB + '''if [ "$STUB_ROOT_CAPABILITIES_FAIL" == "true" ]; then
-    echo "no capabilities"
-    exit 1
-fi
-echo "Root keeps all the capabilities in the containers"
-'''
-
 # curl ... <api>/dockerRegistry/loadCerts: the certificates of the registries, from STUB_CERTS
 CURL_STUB = RECORDING_STUB + 'echo "$STUB_CERTS"\n'
 
@@ -100,7 +92,6 @@ def apptainer_setup(tmpdir):
     stub_bin = tmpdir.mkdir('stub-bin')
     for name in ('yum', 'motd_setup', 'pipe_log_info', 'pipe_log_warn', 'pipe_log_success', 'pipe_log_fail'):
         _stub(stub_bin, name, RECORDING_STUB)
-    _stub(stub_bin, 'apptainer_root_capabilities', ROOT_CAPABILITIES_STUB)
     _stub(stub_bin, 'which_pkg_manager', WHICH_PKG_MANAGER_STUB)
     _stub(stub_bin, 'apt-get', APT_GET_STUB)
     _stub(stub_bin, 'wget', WGET_STUB)
@@ -288,20 +279,3 @@ def test_distribution_without_apptainer_keeps_the_installed_apptainer(apptainer_
     assert not apptainer_setup.tmpdir.join('apptainer-tmp').exists()
     assert _called(calls, 'pipe_log_fail Cannot unpack Apptainer distribution ')
 
-
-def test_root_capabilities_are_configured_for_the_installed_apptainer(apptainer_setup):
-    exit_code, calls = apptainer_setup()
-
-    apptainer = str(apptainer_setup.tmpdir.join('apptainer', 'bin', 'apptainer'))
-    assert exit_code == 0
-    assert 'apptainer_root_capabilities ' + apptainer in calls
-    assert 'pipe_log_info Root keeps all the capabilities in the containers SetupApptainer' in calls
-
-
-def test_root_capabilities_that_cannot_be_configured_only_warn(apptainer_setup):
-    exit_code, calls = apptainer_setup(STUB_ROOT_CAPABILITIES_FAIL='true')
-
-    assert exit_code == 0
-    assert _called(calls, 'pipe_log_warn Cannot configure the capabilities of root, the containers may not start '
-                          'as root: no capabilities')
-    assert _called(calls, 'pipe_log_success ')

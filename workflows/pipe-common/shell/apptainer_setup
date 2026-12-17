@@ -114,15 +114,6 @@ if [ $? -ne 0 ]; then
     exit 1
 fi
 
-# Root in the containers: only the capabilities that the job container has, where its runtime grants fewer than
-# the kernel knows (otherwise no container starts as root)
-_APPTAINER_CAPS_RESULT=$(apptainer_root_capabilities "$CP_APPTAINER_INSTALL_PATH/bin/apptainer" 2>&1)
-if [ $? -eq 0 ]; then
-    pipe_log_info "$_APPTAINER_CAPS_RESULT" "$APPTAINER_SETUP_TASK"
-else
-    pipe_log_warn "Cannot configure the capabilities of root, the containers may not start as root: $_APPTAINER_CAPS_RESULT" "$APPTAINER_SETUP_TASK"
-fi
-
 ######################################################
 # Configure the access to the registries of the platform
 ######################################################
