@@ -26,4 +26,9 @@ public interface IndexRequestInner {
     String index();
     String type();
     Map<String, ?> sourceAsMap();
+
+    /**
+     * @return the size of the source in bytes, as JSON, or 0 if the request has no source
+     */
+    long sourceSize();
 }

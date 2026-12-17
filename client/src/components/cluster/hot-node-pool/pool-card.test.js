@@ -16,7 +16,7 @@
 
 import React from 'react';
 import {observable} from 'mobx';
-import {renderWithStores} from '@test';
+import {renderWithStores, screen} from '@test';
 import PoolCard from './pool-card';
 
 const loaded = (value) => observable({loaded: true, pending: false, value});
@@ -75,6 +75,20 @@ describe('PoolCard actions', () => {
   it('shows the edit button when editing is allowed', () => {
     const {container} = renderCard({canEdit: true});
     expect(icons(container, 'edit')).toHaveLength(1);
+  });
+
+  it('editDisabled disables only the edit button', () => {
+    renderCard({canEdit: true, canViewUsage: true, editDisabled: true});
+    expect(screen.getByRole('button', {name: 'Edit pool'})).toBeDisabled();
+    expect(screen.getAllByRole('button').filter(b => !b.disabled)).toHaveLength(1);
+  });
+
+  // The view button opens the same dialog, which reads a reservation pool's mode from the
+  // reservations list, so it waits for that list exactly as the edit button does.
+  it('editDisabled disables the view button too', () => {
+    const {container} = renderCard({canEdit: false, canView: true, editDisabled: true});
+    expect(icons(container, 'eye-o')).toHaveLength(1);
+    expect(screen.getAllByRole('button').filter(b => !b.disabled)).toHaveLength(0);
   });
 
   // The usage page is gated on ADMIN_OR_CLUSTER_READER, which a node pool manager who may

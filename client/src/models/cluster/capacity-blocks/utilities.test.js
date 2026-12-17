@@ -20,6 +20,7 @@ import {
   encodeCapacityBlockValue,
   getCapacityBlockAdditionalParameterNames,
   getCapacityBlockOptions,
+  getPoolRunDiskSize,
   seedInstanceTypeValue
 } from './utilities';
 
@@ -294,5 +295,23 @@ describe('seedInstanceTypeValue', () => {
     const seeded = seedInstanceTypeValue('m5.4xlarge', 999, [pool]);
 
     expect(seeded).not.toMatch(/^pool:/);
+  });
+});
+
+describe('getPoolRunDiskSize', () => {
+  it('takes the pool\'s disk over the one the run asked for', () => {
+    expect(getPoolRunDiskSize({id: 1, instanceDisk: 50}, 20)).toBe(50);
+    expect(getPoolRunDiskSize({id: 1, instanceDisk: '50'}, 200)).toBe(50);
+  });
+
+  it('keeps the run\'s own disk for an ordinary node type', () => {
+    expect(getPoolRunDiskSize(undefined, 20)).toBe(20);
+    expect(getPoolRunDiskSize(null, 20)).toBe(20);
+  });
+
+  it('keeps the run\'s own disk for a pool with no usable disk', () => {
+    expect(getPoolRunDiskSize({id: 1}, 20)).toBe(20);
+    expect(getPoolRunDiskSize({id: 1, instanceDisk: 0}, 20)).toBe(20);
+    expect(getPoolRunDiskSize({id: 1, instanceDisk: 'x'}, 20)).toBe(20);
   });
 });

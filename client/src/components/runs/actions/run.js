@@ -91,6 +91,7 @@ import capacityBlocks from '../../../models/cluster/capacity-blocks';
 import {
   decodeInstanceTypeValue,
   getCapacityBlockOptions,
+  getPoolRunDiskSize,
   seedInstanceTypeValue
 } from '../../../models/cluster/capacity-blocks/utilities';
 
@@ -888,6 +889,10 @@ export class RunConfirmation extends React.Component {
     return !!this.selectedCapacityBlockPool;
   }
 
+  get hddSize () {
+    return getPoolRunDiskSize(this.selectedCapacityBlockPool, this.props.hddSize);
+  }
+
   setOnDemand = (onDemand) => {
     this.setState({
       isSpot: !onDemand
@@ -1330,11 +1335,12 @@ export class RunConfirmation extends React.Component {
           skipCheck={this.props.skipCheck}
           nodeCount={this.props.nodeCount}
           parameters={this.props.parameters}
-          hddSize={this.props.hddSize}
+          hddSize={this.hddSize}
+          resizable={!this.isInstanceTypeWithReservation}
           onDiskSizeChanged={this.props.onChangeHddSize}
         />
         <DiskSizeWarning
-          disk={this.props.hddSize}
+          disk={this.hddSize}
           style={{margin: 2}}
           showIcon
         />

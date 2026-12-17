@@ -1,9 +1,323 @@
 # Cloud Pipeline v.0.26 - Release notes
 
+- [Fallback node types are not offered for a node pool](#fallback-node-types-are-not-offered-for-a-node-pool)
+- [A node pool sets the launch parameters it needs](#a-node-pool-sets-the-launch-parameters-it-needs)
+
 ***
 
+- [ML Block mode for a hot node pool](#ml-block-mode-for-a-hot-node-pool)
+- [Hot node pool form: calendar limits, a minimum node count and the ML Block duration rule](#hot-node-pool-form-calendar-limits-a-minimum-node-count-and-the-ml-block-duration-rule)
+- [Capacity reservation policies may also apply to an administrator's own request](#capacity-reservation-policies-may-also-apply-to-an-administrators-own-request)
+- [VS Code extension: updates and version](#vs-code-extension-updates-and-version)
+- [Remove a file from the upload pop-up](#remove-a-file-from-the-upload-pop-up)
+- [Packer node images: the instance type of the build](#packer-node-images-the-instance-type-of-the-build)
+- [Service endpoints accept the `Authorization: Bearer` header](#service-endpoints-accept-the-authorization-bearer-header)
+- [#4906 Kubelet metrics collector in place of heapster](#4906-kubelet-metrics-collector-in-place-of-heapster)
+- [Binding a run to a node pool from the CLI, and unique node pool names](#binding-a-run-to-a-node-pool-from-the-cli-and-unique-node-pool-names)
+- [Node pools are shared by permission, and configured by JSON](#node-pools-are-shared-by-permission-and-configured-by-json)
+- [Tool version deletion: the tag only or the whole image](#tool-version-deletion-the-tag-only-or-the-whole-image)
 - [Notable Bug fixes](#notable-bug-fixes)
+    - [#5025 A node pool's permission mask was always "all permissions"](#5025-a-node-pools-permission-mask-was-always-all-permissions)
+    - [SSH to a run accepts a key from a group-writable home folder](#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder)
+    - [A committed image keeps the VS Code extension key of the run owner](#a-committed-image-keeps-the-vs-code-extension-key-of-the-run-owner)
+    - [Searching capacity block offerings in a region that does not support them failed the whole search](#searching-capacity-block-offerings-in-a-region-that-does-not-support-them-failed-the-whole-search)
+    - [#5039 Search: a run that cannot be indexed stops the indexing of all the new runs](#5039-search-a-run-that-cannot-be-indexed-stops-the-indexing-of-all-the-new-runs)
+    - [#5049 Search: the index preferences have no defaults, and the Azure blob files are not found](#5049-search-the-index-preferences-have-no-defaults-and-the-azure-blob-files-are-not-found)
+    - [Packer GPU node images for Amazon Linux 2023: the 610 and later Nvidia drivers fail to install](#packer-gpu-node-images-for-amazon-linux-2023-the-610-and-later-nvidia-drivers-fail-to-install)
+    - [#5067 Search: an entity that fails to load, e.g. a tool whose owner was deleted, is never indexed](#5067-search-an-entity-that-fails-to-load-eg-a-tool-whose-owner-was-deleted-is-never-indexed)
+    - [#5054 Disk autoscaling could never attach a disk by node name for a shareable node pool](#5054-disk-autoscaling-could-never-attach-a-disk-by-node-name-for-a-shareable-node-pool)
+    - [#5098 A node pool shared by permission could not be saved at all if it had a schedule](#5098-a-node-pool-shared-by-permission-could-not-be-saved-at-all-if-it-had-a-schedule)
+    - [#5017 An empty kube node token stopped every node launch, on every cloud](#5017-an-empty-kube-node-token-stopped-every-node-launch-on-every-cloud)
+    - [#5121 A run bound to a node pool waited for a pool node that was already free](#5121-a-run-bound-to-a-node-pool-waited-for-a-pool-node-that-was-already-free)
+    - [#5117 A run on a node pool backed by a capacity reservation could be paused, and then never resumed](#5117-a-run-on-a-node-pool-backed-by-a-capacity-reservation-could-be-paused-and-then-never-resumed)
+    - [#4591 A run on a shareable node pool requested 1 byte of RAM unless its RAM request was changed](#4591-a-run-on-a-shareable-node-pool-requested-1-byte-of-ram-unless-its-ram-request-was-changed)
+
+***
+
+## ML Block mode for a hot node pool
+
+Creating a hot node pool now offers a third **Mode**, **ML Block**, beside **Default** and **Future dated**: a pool backed by an AWS Capacity Block for ML, bought whole for a fixed window AWS currently has for sale, rather than searched for over a date range the way a **Future dated** reservation is.
+
+In this mode, the **Search from** field (with a 1-day minimum **Duration (days)**, rather than 14 - a capacity-block search needs no **Search until**, since an end to the window finds nothing extra) is joined by a **Search in region** field and one or more candidate instance types, each with a nodes count - the region moves into this section because it is itself a search criterion. As the candidates, the window, the duration or the region change, the platform searches AWS for offerings matching each candidate and shows them as cards, each listing the offering's availability zone, instance type, window and up-front price, in that order - or **No offerings** once a search has settled and found none. Each offering is its own card to pick, whether a row shows one or several. Picking one is what fills the pool's **Region**, **Price type**, **Instance type** and **Nodes count** - none of the four has anything of its own to show before then - and **CREATE** is refused until one is picked. Changing **Search in region** clears the candidates, the search results and the pick.
+
+An offering's window, and a purchased block's own granted window, are now shown converted to the viewer's own local time - an earlier release rendered the backend's UTC wall-clock values as if they were already local, understating a window's start and end by the viewer's own offset from UTC.
+
+Picking a day for **Search from** - in either a **Future dated** or an **ML Block** reservation - or for **Search until**, in a **Future dated** one, now sends that day's true start and end instant, computed in the viewer's own zone, rather than the day's wall-clock boundary sent as if the viewer were already in UTC; a viewer elsewhere could otherwise search, or request, a window off by their own offset from the day they actually picked.
+
+The up-front fee is non-refundable, and a purchased block cannot be cancelled - it simply ends at its fixed time. See [ML Block node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#ml-block-node-pools).
+
+## Hot node pool form: calendar limits, a minimum node count and the ML Block duration rule
+
+For **Future dated** and **ML Block** pools, the calendars now disable the days the platform would reject, and the form checks more limits before **CREATE**: at least 32 vCPU for a **Future dated** pool, and for an **ML Block** pool a valid **Duration (days)**, at most 64 nodes per candidate, a limited number of candidates (`cluster.capacity.block.offering.candidates.max.count`) and only the instance types you may launch. A new **ML Block** pool takes its **Region**, **Price type**, **Instance type** and **Nodes count** from the chosen offering only. See [Future dated node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#future-dated-node-pools) and [ML Block node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#ml-block-node-pools).
+
+## Capacity reservation policies may also apply to an administrator's own request
+
+Previously, a capacity reservation request an administrator made was always auto-approved, never put to the **`cluster.capacity.reservation.policies`** system preference the way any other requester's is.
+
+Now the new **`cluster.capacity.reservation.policies.admin.autoapprove`** system preference, off by default, puts an administrator's own request through the same policies too - a defense against an administrator approving a reservation by mistake. Set it to `true` to go back to always auto-approving an administrator's request without consulting the policies.
+See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pools-backed-by-a-capacity-reservation).
+
+## VS Code extension: updates and version
+
+The Cloud Pipeline Remote extension checks every 10 minutes whether the platform has another build of it. If so, it offers to download and install it from the platform, and then to reload the window. It offers an update once per window.  
+In the current version, this works for the extension downloaded from the platform: the platform reports the commit each build of the extension is made of in the `components` of `GET /app/info`, and the extension gets the address to download its update from.  
+The platform serves the extension under two names: with the platform version, e.g. `/pipeline/cloud-pipeline-remote.0.26.0.1111.<commit>.vsix`, and as `/pipeline/cloud-pipeline-remote.vsix`, a link to the same file. The versioned name tells which build a download is; the extension updates itself from the name without the version.  
+`GET /app/info` reports both addresses, as `vscodeExtensionUrlFull` and `vscodeExtensionUrlShort`. The install instructions of the **`ui.vscode.extension.install.template`** preference, shown in **Settings** → **CLI** → **VSCode extension**, can link to them with the `{vscode.extension.url.full}` and `{vscode.extension.url.short}` placeholders, e.g. `[Download this build]({vscode.extension.url.full})`. Without an extension in the API, they are replaced with nothing.  
+The update is downloaded with no sign-in, so its file must be in the **`api.security.public.urls`** of the API. `/cloud-pipeline-remote*.vsix`, covering both names, is there by default. A deployment with a branded extension (`VSC_EXTENSION_NAME` is set) serves it as `/<brand>-remote.<version>.vsix` and `/<brand>-remote.vsix` - the brand in lower case, with `-` in place of spaces and other symbols, e.g. `/my-brand-remote.vsix` for `My Brand` - and has to add `/<brand>-remote*.vsix` to the list itself, via `CP_API_SECURITY_PUBLIC_URLS`. Otherwise the update offer fails to download.  
+The new command **Cloud Pipeline: Check for Updates** checks the platform at once and says what it found: an update to install, that the extension is up to date, or why it cannot check. It offers an update even after the user picked **Later**. **Cloud Pipeline: Show Version** shows the version of the extension: the platform version and the commit.  
+For a branded extension, both commands carry the brand in place of "Cloud Pipeline", e.g. `<brand>: Check for Updates`.  
+For more details see [here](../../manual/15_Interactive_services/15.5._VSCode_interactions.md#updates).
+
+## Remove a file from the upload pop-up
+
+The pop-up that opens when you upload an archive now has a cross on each file row, to drop that file from the upload. So a batch with more archives than your archive-task allowance can be cut down without picking the files again.  
+For more details see [here](../../manual/08_Manage_Data_Storage/8.2._Upload_Download_data.md#upload-data).
+
+## Packer node images: the instance type of the build
+
+The `deploy/infra/aws/packer/build.sh` wrapper now takes `--instance-type`, the type of the temporary instance that builds the node image, in place of the `instance_type` of `$TYPE/ami.pkrvars.hcl` (`m6i.large` for `cpu`, `g5.xlarge` for `gpu`). Use it where the zone of the subnet does not offer the default type, e.g. `--type gpu --instance-type g4dn.xlarge` in `us-west-1`, which has no `g5`: there the build failed with an `Unsupported` error. The option needs a single `--type`, `cpu` or `gpu`.  
+For more details see `deploy/infra/aws/packer/README.md`.
+
+## Service endpoints accept the `Authorization: Bearer` header
+
+Previously, the edge took the access token for a run's service endpoint only from the `bearer` cookie or from a header named `bearer`. A request with the standard `Authorization: Bearer <token>` header was treated as having no token and redirected to the sign-in page. So MCP clients, SDKs and gateways (e.g. AWS Bedrock AgentCore Gateway), which send the token that way, could not call an endpoint.
+
+Now the edge also takes the token from `Authorization: Bearer <token>`, after the `bearer` cookie and the `bearer` header, which work as before. The token is checked the same way as the others: an invalid token, or the token of a user the run is not shared with, gets `401`. No `bearer` cookie is set from the header, and the header is passed on to the service as it is.  
+Also, in the maintenance mode, the edge no longer writes the token of an `Authorization: Bearer` header to its log.  
+For more details see [15.1. Starting an Interactive application](../../manual/15_Interactive_services/15.1._Starting_an_Interactive_application.md#calling-a-service-from-a-script-or-an-api-client).
+
+***
+
+## #4906 Kubelet metrics collector in place of heapster
+
+The monitoring data behind the node and run charts, the idle, network and overload run notifications, the free disk check before a commit or a pause, and the deployment autoscaler come from heapster **1.5.4**. heapster is retired, and it reads kubelet endpoints that current Kubernetes releases no longer serve.
+
+In the current version, a new service, `cp-metrics-collector`, reads each kubelet's stats summary and cAdvisor metrics and writes documents of heapster's shape into the same `heapster-*` indices of `cp-heapster-elk`, so the platform reads them unchanged. Over 30 minutes side by side with heapster on a Kubernetes **1.15.4** deployment, the CPU, memory, network and disk averages that the platform's monitors, charts and autoscaler read agreed within 1% on the 5 nodes that ran the whole time. The collector's rates cover even 30-second steps: for the network series of 1 KB/s or more on those nodes, its averages match the traffic counters within 2%, where heapster's were off by up to 16%. A pod's memory is lower by its pause container's few hundred KB. The service's README lists where its documents still differ from heapster's. It works on Kubernetes **1.15** and on current releases (checked on **1.15.4** and **1.37.0**).
+
+Before heapster is removed, the collector can run beside it under another index name, and its compare tool shows, per node and pod, how the two differ. `pipectl` does not install it yet: see [Replace heapster with cp-metrics-collector](../../operation/migrate_heapster_to_metrics_collector.md) for the steps, and `deploy/docker/cp-metrics-collector/README.md` for the service.
+
+***
+
+## Fallback node types are not offered for a node pool
+
+[#5024](https://github.com/epam/cloud-pipeline/issues/5024)
+
+Picking a node pool on the **Launch** page now hides the **Fallback node types** control, since a run on a pool takes the pool's own instance type. The resume-run dialog of a run on a pool hides it too. See [Manage Pipeline](../../manual/06_Manage_Pipeline/6._Manage_Pipeline.md#configuration).
+
+## A node pool sets the launch parameters it needs
+
+[#4591](https://github.com/epam/cloud-pipeline/issues/4591)
+
+Picking a node pool on the **Launch** page now applies the pool's **Node type**, **Disk**, **Price type** and **Cloud Region**. If any of them differs from the form, a pop-up lists each change before it is applied. While the pool is selected, **Disk**, **Price type** and **Cloud Region** are read-only, and **Allow reschedule to different region in case of insufficient capacity** is turned off and read-only, since a pool lives in one region. A run on a pool always gets the pool's disk, so the launch pop-up no longer offers to enlarge it when the input data may not fit. See [Manage Pipeline](../../manual/06_Manage_Pipeline/6._Manage_Pipeline.md#configuration).
+
+***
+
+## Binding a run to a node pool from the CLI, and unique node pool names
+
+[#5109](https://github.com/epam/cloud-pipeline/issues/5109)
+
+`pipe run` has two new, mutually exclusive options to bind a run to an explicit node pool: `--pool` (by name) or `--pool-id` (by ID). The pool supplies the instance type and the cloud region, so `-it` (`--instance-type`) and `-r` (`--region-id`) may be omitted - and must match the pool's own when given. This replaces the previous, preference-driven capacity block mechanism keyed by instance type (the `launch.reservation.parameters` system preference), which the CLI no longer reads. See [14.5. Manage pipeline executions via CLI](../../manual/14_CLI/14.5._Manage_pipeline_executions_via_CLI.md#launch-a-run-bound-to-a-node-pool).
+
+A node pool's name is now unique. Upgrading to this version renames every duplicate but the first (by ID) of each name it finds, with a disambiguating suffix - a rename that is visible in the pool list, in notifications, and on the pool's own capacity reservation if it has one. See [Pool creation](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pool-creation).
+
+***
+
+## Node pools are shared by permission, and configured by JSON
+
+The **HOT NODE POOLS** tab is now open to every user. A **READ** permission lists a pool read-only, and **WRITE** also allows editing it. Admins and pool owners manage the permissions on a new **Permissions** tab of the pool. See [Pool permissions](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pool-permissions).
+
+A pool's **READ** permission now covers the pool's nodes as well - on the pool's own state, and on the **ALL NODES** tab of the **Cluster State** page. Previously a node could only be asked about through the job running on it, so a user granted a pool saw its nodes only while their own jobs held them, and saw an empty list for a pool sitting idle.
+
+The grant stops at the node. A pool node running a job the user may not read is reported without that job: no run, and no pods on its **JOBS** tab, so the **Pipeline** column is empty - the jobs on a pool's nodes belong to whoever the pool's **Filters** admitted and keep their own permissions. Terminating a node is unchanged as well: it still needs an administrator, the **ROLE\_RUN\_ADMIN** role, or the permissions of the job on the node. A node also reports its pool as the new `poolId` field of the `/cluster/node/*` API methods, read from the `pool_id` label the pool sets on the node; it is `null` for a node that belongs to no pool.
+
+The **AMI** field is replaced by the **AMI Configuration** JSON field, and a **Launch configuration** JSON field is added for a **Shareable node** pool. Each has its own tab. See [Pool creation](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pool-creation).
+
+**Pool type** can now be changed on an existing pool, and a refused **CREATE** or **SAVE** no longer closes the form. See [Edit existing pool](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#edit-existing-pool).
+
+***
+
+## Tool version deletion: the tag only or the whole image
+
+[#5038](https://github.com/epam/cloud-pipeline/issues/5038)
+
+Several versions (tags) of a tool often point to the same image, e.g. `latest` and a version tag. Previously, the deletion of a version always deleted its image from the Docker registry. The registry then removed every other version that pointed to this image as well, but the GUI still listed such versions, and they could not be run.
+
+In the current version, a version is deleted in one of two modes:
+
+- **tag** - only the selected version is deleted. The image and the other versions that point to it are kept
+- **digest** - the image is deleted, together with every version that points to it. These versions are now deleted from the tool as well, with their settings and scan results
+
+When a version shares its image with other versions, the GUI confirmation dialog names them and lets you select **Delete tag only** (the default) or **Delete image**. The default version warning follows the selection: **Delete tag only** keeps a default version that points to the same image. A version that shares its image with no other version is deleted as before. For more details see [here](../../manual/10_Manage_Tools/10.4._Edit_a_Tool.md#versions-that-share-an-image).
+
+The new `pipe delete-tool` command deletes a tool version from the CLI. It deletes only the tag by default, and the image with `--mode digest`. Also, `pipe view-tools` now shows the digest of a tool version. For more details see [here](../../manual/14_CLI/14.8._View_tools_definitions_via_CLI.md#delete-a-tool-version).
+
+The `DELETE /tool/delete` API method has a new `mode` parameter: `TAG` or `DIGEST`. Without it, a version is deleted by `DIGEST`, as before.
 
 ***
 
 ## Notable Bug fixes
+
+### #5025 A node pool's permission mask was always "all permissions"
+
+[#5025](https://github.com/epam/cloud-pipeline/issues/5025)
+
+Previously, `GET /cluster/pool`, `GET /cluster/pool/{id}` and `POST /cluster/pool/filter` returned every node pool with the "all permissions" mask, whoever asked for it, and so did an update of a pool: none of them computed the caller's own permissions. A pool was already a permission-managed object - read, write and owner could be granted on it - but its mask reported nothing of that.
+Now, those four report the permissions their caller actually holds on each pool. **ROLE_ADMIN** and **ROLE_RUN_ADMIN** hold every permission on every pool, **ROLE_CLUSTER_READER** holds read on every pool, a pool's owner holds every permission on that pool, and anybody else holds what has been granted on the pool itself.
+Reading a pool's grant list back also works now. `GET /permissions?aclClass=NODE_POOL` used to fail with a server error for every caller, the administrator included, because the pool manager declared the operation unsupported - so a pool could be shared but the sharing could never be reviewed. It now answers, to whoever may read that pool, as it does for any other platform object.
+
+Please note, the roles scoped to every pool also reach what reading or writing a pool allows elsewhere: a **ROLE_RUN_ADMIN** may now manage a pool's permissions and change its owner through the API (in the GUI, the **Permissions** tab is shown to admins and the pool's owner only), and edit a pool's metadata, as it could already edit and remove the pool itself, and both **ROLE_RUN_ADMIN** and **ROLE_CLUSTER_READER** may now read a pool's metadata, its grant list and the capacity reservation that backs it.
+See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#node-pools-management).
+
+### SSH to a run accepts a key from a group-writable home folder
+
+A run with SSH keeps an `authorized_keys` file for the run owner out of the home folder, in `/var/run/cp_auth_keys/<owner>/`, for the Cloud Pipeline Remote extension for VS Code and Cursor. Previously, the command that serves this file to `sshd` also served `~/.ssh/authorized_keys` of the user, and so `sshd` did not check the owner and the permissions of that file, as it does for its own `~/.ssh/authorized_keys`. On a shared home folder that a group can write to, e.g. on NFS, another member of the group could add a key there, and log in to the run as that user.
+Now, the command serves only the file in `/var/run/cp_auth_keys`. `sshd` reads `~/.ssh/authorized_keys` itself, with its checks.
+
+### A committed image keeps the VS Code extension key of the run owner
+
+Previously, a run committed to an image kept `/var/run/cp_auth_keys`, with the key the Cloud Pipeline Remote extension authorized for the run owner. That user could then log in, with that key, to the runs of other users started from the image.
+Now, the commit removes `/var/run/cp_auth_keys`, as it does `/root/.ssh`. When a run starts from an image committed before this change, it removes the keys of all users except the run owner from that folder.
+
+### Searching capacity block offerings in a region that does not support them failed the whole search
+
+Previously, `POST /cluster/capacity-reservation/offerings` failed outright when searched against a region AWS has not rolled Capacity Blocks for ML out to yet - the same way it still fails on any other unexpected AWS error - rather than answering that the candidate has no offerings, the way a candidate instance type AWS does not sell as a capacity block at all already does.
+Now, that region-level refusal is treated the same as the instance-type one: the candidate contributes no offerings instead of failing the whole search.
+See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#browsing-capacity-block-offerings).
+
+### #5039 Search: a run that cannot be indexed stops the indexing of all the new runs
+
+[#5039](https://github.com/epam/cloud-pipeline/issues/5039)
+
+The search service (`cp-search`) indexes an entity after each change of it, e.g. a new line in a run's log. Each cycle, it takes up to 1000 pending changes of a type (`CP_SEARCH_CHUNK_SIZE`), builds a document for each entity they belong to, and sends the documents to the search Elasticsearch (`cp-search-elk`). The changes of an entity are removed once its document is stored.  
+Previously, a document that could not be stored kept its changes, and the service took them again at each cycle. An entity can have thousands of changes, so they could fill the whole cycle: then no other entity of that type was indexed again. This happened with runs whose logs have very long lines. A run document holds the last 1000 lines of the log, so it could take hundreds of MB. That is more than Elasticsearch accepts in one request (100 MB by default), so the request failed with "Broken pipe" at each cycle, and no new run appeared in the search. The log still said "Successfully finished RUN synchronization".  
+Now:
+
+- the service takes the oldest changes first
+- a request to Elasticsearch holds at most 10 MB of documents (`CP_SEARCH_BULK_REQUEST_MAX_SIZE`, in bytes). A larger document is sent in a request of its own
+- if a request fails in a way that a document can cause, e.g. "Broken pipe", while Elasticsearch is available, its documents are sent again one by one, to find the document that fails. If Elasticsearch is not available, the cycle stops, and no attempt is counted
+- after 3 failed cycles in a row for an entity (`CP_SEARCH_ENTITY_MAX_FAILED_ATTEMPTS`), the service removes the pending changes of that entity, and logs an error with the type and ID of the entity. The entity is indexed again at its next change. A cycle counts as failed only if the documents of the entity fail by themselves: Elasticsearch rejects them as invalid (400) or too large (413), or Elasticsearch breaks the connection while the document is sent ("Broken pipe", "Connection reset", "Connection closed"). A failure of Elasticsearch itself - e.g. a full disk that blocks the writes (403), too many requests (429), an error 5xx or a timeout - is not counted, and the changes are kept. With `0`, the service keeps the changes and tries again at each cycle, as before. The service counts the cycles in memory, so a restart starts the count again
+- a run document holds at most 2 MB of the run log (`CP_SEARCH_RUN_LOG_SIZE`, in bytes): the newest lines that fit, and the first line that does not fit is cut to the bytes left. It still holds at most the 1000 newest lines (`CP_SEARCH_RUN_LOG_LINES_SIZE`). So the search finds a run only by the text of these lines
+- a cycle with documents that are not stored logs "Finished RUN synchronization with errors" and their number
+- with OpenSearch (`CP_SEARCH_ELK_VERSION=V7`), a request that holds a document that is not stored no longer fails as a whole. As with Elasticsearch 6, each document of the request is stored or reported on its own, so the pending changes of the stored documents are removed, and only the other documents are tried again. The billing service (`cp-billing-srv`) on OpenSearch now logs each document that is not stored, instead of one "Partial error during index sync" for the whole request. Also, when the files of a data storage are indexed, a file that is not stored no longer stops the indexing of the whole storage, which kept its previous index. As with Elasticsearch 6, the new index replaces the previous one without that file, and the log says how many files are not stored. Likewise, the NFS observer removes its event files also when some of their files are not stored: those files are indexed again at their next change. And `POST /index/document` of the search service no longer fails if some of the documents are not stored
+
+To set one of these values, add the environment variable to the search service, e.g. to the `cp-config-global` ConfigMap, and restart the service.
+
+### #5049 Search: the index preferences have no defaults, and the Azure blob files are not found
+
+[#5049](https://github.com/epam/cloud-pipeline/issues/5049)
+
+Previously, **`search.elastic.index.type.prefix`**, the indices of the search documents of each type, had no default value. The global search and the faceted search read their indices from it, so without it they failed with "Index filtering is not configured". The installer sets it, but it set the Azure blob files to `cp-az-file*`, while the search service (`cp-search`) writes them to `cp-az-blob-<storage id>`, so a search did not find the files of the Azure blob storages. The installer also set **`search.elastic.index.common.prefix`** to `cp-*`, which the search does not use, and which also matches the indices of other services, e.g. the billing.  
+Now:
+
+- **`search.elastic.index.type.prefix`** has a default that holds every document type, with the index names that the search service writes, e.g. `cp-pipeline-run`, `cp-s3-file*`, `cp-az-blob*`, `cp-folder`
+- the installer sets the Azure blob files to `cp-az-blob*`, and no longer sets **`search.elastic.index.common.prefix`**
+
+See details in [12.10. Manage system-level settings](../../manual/12_Manage_Settings/12.10._Manage_system-level_settings.md#search).
+
+Please note: a default does not replace a value that is already set, and a value that is set replaces the whole default. On a deployment that the installer has set up, **`AZ_BLOB_FILE`** is `cp-az-file*`, so the files of the Azure blob storages are not found until it is fixed. Compare the value of **`search.elastic.index.type.prefix`** (**Settings** > **Preferences** > **Search**) with the default, and fix the names that differ, or set it to the default:
+
+```json
+{
+    "PIPELINE_RUN": "cp-pipeline-run",
+    "S3_FILE": "cp-s3-file*",
+    "AZ_BLOB_FILE": "cp-az-blob*",
+    "NFS_FILE": "cp-nfs-file*",
+    "GS_FILE": "cp-gs-file*",
+    "S3_STORAGE": "cp-s3-storage",
+    "AZ_BLOB_STORAGE": "cp-az-storage",
+    "NFS_STORAGE": "cp-nfs-storage",
+    "GS_STORAGE": "cp-gs-storage",
+    "TOOL": "cp-tool",
+    "DOCKER_REGISTRY": "cp-docker-registry",
+    "TOOL_GROUP": "cp-tool-group",
+    "FOLDER": "cp-folder",
+    "CONFIGURATION": "cp-run-configuration",
+    "PIPELINE": "cp-pipeline",
+    "ISSUE": "cp-issue",
+    "METADATA_ENTITY": "cp-metadata-entity",
+    "PIPELINE_CODE": "cp-pipeline-code*"
+}
+```
+
+### #5054 Disk autoscaling could never attach a disk by node name for a shareable node pool
+
+[#5054](https://github.com/epam/cloud-pipeline/issues/5054)
+
+The filesystem autoscaler (`fsautoscale.sh`) on a node shared by several runs needs to attach a new disk to the node itself, since there is no single run to attach it to. Previously, it decided this by checking the admin-maintained **`launch.reservation.parameters`** preference for a key matching the node's instance type - a mechanism that predates node pools becoming a first-class entity, and that the Capacity Reservation rework never populates, so the check could never reflect a `SHAREABLE_NODE` pool.
+Now, the node's pool id is recorded on it when it is provisioned, and the autoscaler asks the platform for that pool's current type each time it is about to attach a disk, rather than relying on the preference. Because the type is read fresh at that moment rather than decided once at startup, switching a pool between **Standard** and **Shareable node** takes effect on its nodes already running.
+This is wired up for AWS regions provisioned through `init_multicloud.sh`, `init_multicloud_v1.15.4.sh`, `init_multicloud_v1.15.4_al2023.sh` or `init_aws_native.sh` (EKS-native).
+See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#shareable-pool-runs-configuration).
+
+**`search.elastic.index.common.prefix`** can be deleted.
+
+### Packer GPU node images for Amazon Linux 2023: the 610 and later Nvidia drivers fail to install
+
+Previously, the `gpu` image of the `deploy/infra/aws/packer` scripts always downloaded the `libnvidia-cfg` package of the Nvidia driver version, which `nvidia-persistenced` requires. Nvidia ships no such package for the 610 and later drivers, so the download failed, and with such a `nvidia_driver_version` (`--nvidia-driver-version`) no image was created.  
+Now, for the 610 and later drivers, the `nvidia-driver-common` package is downloaded instead, which holds `libnvidia-cfg` since then. The drivers before 610, including the default `595.58.03`, get `libnvidia-cfg` as before.  
+`deploy/infra/aws/packer/README.md` now also shows how to create the archive for `nvidia_driver_url_prefix` (`--nvidia-driver-url-prefix`), e.g. an internal mirror. The 610 and later `nvidia-driver-common` packages enable `nvidia-powerd`, which is for notebook GPUs only, so the build disables it.  
+Please note: the image needs Fabric Manager, and the scripts install only the `nvidia-fabricmanager` package of the driver version. For the 620 drivers, Nvidia ships Fabric Manager as other packages (`nvidia-fabricmanager-direct` and `libnvidia-fmdrv`), so the 620 drivers are not supported.
+
+### #5067 Search: an entity that fails to load, e.g. a tool whose owner was deleted, is never indexed
+
+[#5067](https://github.com/epam/cloud-pipeline/issues/5067)
+
+To index an entity, the search service (`cp-search`) loads it from the API, with its owner, metadata and permissions. Previously, if the API answered with an error, the service left the entity out, and kept its pending changes for the next cycle, where it failed again. So such an entity was never indexed, and its changes were never removed. This happened with:
+
+- the tools and tool groups, and other entities, whose owner was deleted: the owner could not be loaded
+- the tools whose image is no longer in the docker registry: the versions of the tool could not be loaded
+- the runs of a deleted pipeline: the permissions of the pipeline could not be loaded
+- the entities whose owner has a user name of digits only, e.g. `50082197`: the API reads such a name as a user ID, so the owner could not be loaded
+
+The same happened if the service could not reach the API.  
+Now:
+
+- if the owner of an entity does not exist, the entity is indexed with the name of the owner only. This also covers an owner whose user name has digits only
+- if the pipeline of a run was deleted, the run is indexed as visible to its owner only, as a run without a pipeline is
+- if the image of a tool is no longer in its docker registry (404), the tool is indexed without versions
+- if the API fails for an entity in any other way - it answers with another error, or cannot be reached - the cycle counts as failed for that entity. The service removes the pending changes of the entity, and logs an error with its type and ID, once it has failed in 3 cycles in a row (`CP_SEARCH_ENTITY_MAX_FAILED_ATTEMPTS`) and for at least 60 minutes since the first failure (`CP_SEARCH_ENTITY_LOAD_FAILED_MINUTES`). The API also answers with errors for every entity while its database, GitLab or a docker registry is down, so such an outage that is shorter than that removes nothing. Only if the pending changes of one entity fill the whole cycle of its type (`CP_SEARCH_CHUNK_SIZE`), so that no other entity of the type is indexed, are they removed after the 3 cycles, without waiting. If the pending changes of several such entities fill it together, the other entities of the type wait until these are removed, at most for the 60 minutes. The entity is indexed again at its next change
+- if the API answers that a pipeline or a run configuration no longer exists, the service removes it from the search, with the code of a pipeline. Previously, it did not recognize this answer for them, so it failed for them at each cycle
+
+### #5098 A node pool shared by permission could not be saved at all if it had a schedule
+
+[#5098](https://github.com/epam/cloud-pipeline/issues/5098)
+
+A node pool can be shared through its permissions, and **WRITE** on a pool allows editing it. Its schedule, however, was a separate object with its own endpoint (`/cluster/nodeSchedule`), available to **ROLE_ADMIN** and **ROLE_RUN_ADMIN** only, and the GUI saved the schedule before the pool. So a user who held **WRITE** on a pool with a schedule had every **SAVE** refused as not permitted - whatever they had changed, since the schedule was sent on every save - and could neither add a schedule to a pool that had none nor remove the one it had.  
+Now the schedule travels inside the pool's own request, as its `schedule` field, and the permissions to change it are the permissions to change the pool: a pool's schedule has no owner, and nothing but the pool refers to it. Adding, changing and removing it all go through the pool, in one request, so a refused save no longer leaves a schedule behind - which also means a pool's schedule is removed when the pool stops following it, and when the pool is deleted.  
+Please note, for a caller of `POST /cluster/pool` other than the GUI: the pool's request writes the pool's own schedule only, and `scheduleId` is gone from it - a request still sending that field is refused, naming it, rather than quietly ignored. A pool saved **without** a `schedule` is left following none, and the schedule it had is removed with it; previously the schedule was detached but the schedule itself stayed. So a request that means to leave the schedule alone has to carry it, and one that means to drop it carries no `schedule` at all - an empty one (`"schedule": {}`) is refused as a schedule with no entries. A pool's own payload still holds its schedule, as it did, so reading one is unchanged. `/cluster/nodeSchedule` is **deprecated** - nothing in the platform calls it any more - and keeps its current access, **ROLE_ADMIN** and **ROLE_RUN_ADMIN**, with its operations marked deprecated in the API documentation. Two of them now lead nowhere: a schedule created there can be attached to no pool, since a pool's request no longer names one by id, and deleting one only ever removes such a leftover, because a schedule a pool follows cannot be deleted at all. Rewriting a schedule a pool follows does still work there, by id, and is the reason to prefer the pool's own request: that one is checked against the permissions of the pool it changes.
+A schedule now belongs to one pool. Nothing creates a schedule shared by two pools any more, and nothing but a request of the kind just described could ever have created one; if a platform does hold one, the pools sharing it cannot be saved or deleted until it is split, which the database refuses rather than letting one pool's edit reach another's schedule.
+See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pool-permissions).
+
+### #5017 An empty kube node token stopped every node launch, on every cloud
+
+[#5017](https://github.com/epam/cloud-pipeline/issues/5017)
+
+The kube node token - the `kube.node.token` application property, set by the installer from the `CP_KUBE_NODE_TOKEN` parameter - is read by Windows nodes only. It was nevertheless passed to the node launch script unconditionally. The arguments of that script are joined into a single command line, so an empty token collapsed into nothing and the next argument was read as its value: the script refused the whole launch, and **no node started at all**, Linux nodes included.  
+Now the token is passed only when it is set, and the launch script accepts its absence. A **Windows** node still needs it, and its launch is refused with `Kube node token is required to create a new windows node` when it is missing, rather than failing later inside the node.  
+See details in [Windows runs support](../../operation/support_windows_runs.md#kube-node-token).
+
+### #5121 A run bound to a node pool waited for a pool node that was already free
+
+[#5121](https://github.com/epam/cloud-pipeline/issues/5121)
+
+A run bound to a node pool by the `CP_CAP_POOL_ID` parameter could stay with "The run is waiting for pool ... to become available" while the pool's nodes were up and free. Two checks kept it off them:
+
+- a run whose image config in `cluster.networks.config` carries an `IamInstanceProfile` never reuses an active node, and the image config's `permissions` were matched against the platform's own service account, which the autoscaler runs as, rather than against the run's owner. So an image config with `permissions` restricted no run unless it listed a role of that account, such as `ROLE_ADMIN`, and one without them restricted every run of its instance type, pool-bound runs included
+- a free node of the pool had to match the run's requested disk within **`cluster.reassign.disk.delta`**, and its instance type and image, or the run failed
+
+Now the `permissions` are matched against the roles and groups of the run's owner. A run bound to a pool takes a free node of that pool as it is, whatever its disk, instance type and image, and regardless of `CP_CREATE_NEW_NODE`, `CP_CAP_DEDICATED_INSTANCE`, an `IamInstanceProfile` and **`cluster.disable.reassign`** - the pool's nodes are the only place it may go. A free node of the pool is also kept for such a run rather than scaled down. The pool's filter and its reservation window still apply, and a Windows run is still never assigned a pool's node. A run that asks for a bigger disk than the pool's, or for a node image other than the pool's, is now refused at launch, as one asking for another instance type or region already was.  
+Please note: a node that a pool launches still skips an image config with `docker_image`, and one with `permissions` that names no role of the platform's service account, since no run owns the node yet. Set such a node's AMI and `IamInstanceProfile` in the pool's own launch configuration.  
+See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#guaranteeing-a-runs-capacity).
+### #5117 A run on a node pool backed by a capacity reservation could be paused, and then never resumed
+
+[#5117](https://github.com/epam/cloud-pipeline/issues/5117)
+
+A node pool backed by a capacity reservation runs at exactly the reserved size, and it keeps itself at that size: a node that leaves the cluster is replaced at once. Pausing a run stops its instance, which hands the reserved capacity back, so the pool launched a replacement node into that capacity while the run was still being paused - and the resume then had nothing left to start into. The run stayed `Paused` with a failed resume, for as long as the pool held the reservation, and its disks kept being paid for until it was stopped.  
+Now such a run is not paused at all. This covers every pool whose launch configuration carries a `CapacityReservationSpecification` in its `additional_spec` - a pool backed by a capacity reservation while the reservation is scheduled or live, and also a pool an administrator pointed at a reservation by hand. A run that names such a pool in `CP_CAP_POOL_ID` is launched with pause disabled, the same way a run that does not own its node is: the **PAUSE** button is not offered for it, and neither an automatic action after an idle notification nor a maintenance rule pauses it. A request to pause a run that holds a node of such a pool is also rejected, which covers a run that was given one of those nodes without naming the pool, as well as a run launched before this release; for those runs an automatic action after an idle notification skips the pause instead of failing over it, and a maintenance rule that pauses them is refused. Once a reservation ends its specification is taken off the pool, so a run that was refused only at request time can be paused as before. Resuming a run that is already paused is unchanged.  
+See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pools-backed-by-a-capacity-reservation).
+
+### #4591 A run on a shareable node pool requested 1 byte of RAM unless its RAM request was changed
+
+[#4591](https://github.com/epam/cloud-pipeline/issues/4591)
+
+The **Launch** form holds the RAM request of a run on a shareable node pool in bytes, which is what the platform expects for the `CP_CAP_REQUESTS_RAM` parameter. Its smallest and default value, however, was the number `1`, a leftover from when the form held it in GiB. So a run whose RAM request was left as the form filled it in was launched with `CP_CAP_REQUESTS_RAM` set to `1` - one byte - while the RAM slider showed `1` GiB, so its container reserved practically no memory on the shared node. Only a value set by hand was sent in bytes.  
+Now the smallest RAM request is one unit of the pool's `ramRequestsUnit`, `1 GiB` by default, and the form always sends the request in bytes.

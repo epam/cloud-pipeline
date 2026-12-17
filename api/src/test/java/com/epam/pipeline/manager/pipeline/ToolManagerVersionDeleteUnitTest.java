@@ -21,6 +21,8 @@ import com.epam.pipeline.common.MessageHelper;
 import com.epam.pipeline.dao.tool.ToolDao;
 import com.epam.pipeline.dao.tool.ToolVulnerabilityDao;
 import com.epam.pipeline.entity.docker.ManifestV2;
+import com.epam.pipeline.entity.docker.ToolVersion;
+import com.epam.pipeline.entity.docker.ToolVersionDeletionMode;
 import com.epam.pipeline.entity.pipeline.DockerRegistry;
 import com.epam.pipeline.entity.pipeline.Tool;
 import com.epam.pipeline.exception.docker.DockerConnectionException;
@@ -38,6 +40,8 @@ import java.util.Collections;
 import java.util.Optional;
 
 import static com.epam.pipeline.util.CustomAssertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -52,6 +56,8 @@ public class ToolManagerVersionDeleteUnitTest {
     private static final String REGISTRY_PATH = "registry:443";
     private static final String IMAGE = "library/image";
     private static final String VERSION = "1.0";
+    private static final String SHARING_VERSION = "latest";
+    private static final String OTHER_DIGEST = "sha256:3c59dc048e8850243be8079a5c74d079e2f4d9d8";
     private static final String DIGEST = "sha256:8d2c8e0aa6bd6ae1c8e0fd93b1a6e2d9d0d5c8f9";
     private static final String ERROR_MESSAGE = "Registry is not available";
     private static final long TOOL_ID = 1L;
@@ -164,6 +170,132 @@ public class ToolManagerVersionDeleteUnitTest {
     }
 
     @Test
+    public void shouldDeleteVersionsSharingManifestFromDatabaseInDigestMode() {
+        // a registry removes every tag pointing to a deleted manifest, none of them shall be left in the database
+        doReturn(Collections.singletonList(SHARING_VERSION))
+                .when(dockerRegistryManager).findTagsSharingManifest(registry, IMAGE, VERSION);
+        doReturn(Collections.emptyList()).when(dockerRegistryManager).findImageTags(registry, IMAGE);
+
+        toolManager.deleteToolVersion(REGISTRY_PATH, IMAGE, VERSION, ToolVersionDeletionMode.DIGEST);
+
+        final InOrder inOrder = Mockito.inOrder(dockerRegistryManager);
+        inOrder.verify(dockerRegistryManager).findTagsSharingManifest(registry, IMAGE, VERSION);
+        inOrder.verify(dockerRegistryManager).deleteImage(registry, IMAGE, VERSION);
+        verify(dockerRegistryManager, never()).deleteImage(registry, IMAGE, SHARING_VERSION);
+        verify(dockerRegistryManager, never()).untagImage(any(DockerRegistry.class), anyString(), anyString());
+        verifyVersionIsDeletedFromDatabase(VERSION);
+        verifyVersionIsDeletedFromDatabase(SHARING_VERSION);
+    }
+
+    @Test
+    public void shouldRemoveSharingTagLeftBehindAfterManifestDeletion() {
+        doReturn(Collections.singletonList(SHARING_VERSION))
+                .when(dockerRegistryManager).findTagsSharingManifest(registry, IMAGE, VERSION);
+        doReturn(Collections.singletonList(SHARING_VERSION))
+                .when(dockerRegistryManager).findImageTags(registry, IMAGE);
+        doReturn(true).when(dockerRegistryManager).untagImage(registry, IMAGE, SHARING_VERSION);
+
+        toolManager.deleteToolVersion(REGISTRY_PATH, IMAGE, VERSION, ToolVersionDeletionMode.DIGEST);
+
+        verify(dockerRegistryManager).untagImage(registry, IMAGE, SHARING_VERSION);
+        verify(dockerRegistryManager, never()).untagImage(registry, IMAGE, VERSION);
+        verifyVersionIsDeletedFromDatabase(VERSION);
+        verifyVersionIsDeletedFromDatabase(SHARING_VERSION);
+    }
+
+    @Test
+    public void shouldDeleteOnlySelectedTagInTagMode() {
+        doReturn(true).when(dockerRegistryManager).untagImage(registry, IMAGE, VERSION);
+
+        toolManager.deleteToolVersion(REGISTRY_PATH, IMAGE, VERSION, ToolVersionDeletionMode.TAG);
+
+        final InOrder inOrder = Mockito.inOrder(dockerRegistryManager, toolVulnerabilityDao, toolVersionManager);
+        inOrder.verify(dockerRegistryManager).untagImage(registry, IMAGE, VERSION);
+        inOrder.verify(toolVulnerabilityDao).deleteToolVersionScan(TOOL_ID, VERSION);
+        inOrder.verify(toolVersionManager).deleteToolVersion(TOOL_ID, VERSION);
+        verify(dockerRegistryManager, never()).deleteImage(any(DockerRegistry.class), anyString(), anyString());
+        verify(dockerRegistryManager, never())
+                .findTagsSharingManifest(any(DockerRegistry.class), anyString(), anyString());
+        verify(toolVulnerabilityDao, times(1)).deleteToolVersionScan(anyLong(), anyString());
+        verify(toolVersionManager, times(1)).deleteToolVersion(anyLong(), anyString());
+    }
+
+    @Test
+    public void shouldNotDeleteVersionFromDatabaseIfTagCannotBeRemovedInTagMode() {
+        doReturn(false).when(dockerRegistryManager).untagImage(registry, IMAGE, VERSION);
+
+        assertThrows(IllegalArgumentException.class,
+            () -> toolManager.deleteToolVersion(REGISTRY_PATH, IMAGE, VERSION, ToolVersionDeletionMode.TAG));
+
+        verify(messageHelper).getMessage(MessageConstants.ERROR_TOOL_VERSION_DELETE_FAILED, VERSION, IMAGE);
+        verifyVersionIsKeptInDatabase();
+    }
+
+    @Test
+    public void shouldKeepDefaultVersionSharingManifestInTagMode() {
+        // the default tag is not removed along with another tag of the same manifest
+        tool.setDefaultVersion(SHARING_VERSION);
+        doReturn(true).when(dockerRegistryManager).untagImage(registry, IMAGE, VERSION);
+        mockVersionDigests(DIGEST, DIGEST);
+
+        toolManager.deleteToolVersion(REGISTRY_PATH, IMAGE, VERSION, ToolVersionDeletionMode.TAG);
+
+        verify(toolDao, never()).updateDefaultVersion(anyLong(), any());
+        assertEquals(SHARING_VERSION, tool.getDefaultVersion());
+    }
+
+    @Test
+    public void shouldResetDefaultVersionDeletedInTagMode() {
+        tool.setDefaultVersion(VERSION);
+        doReturn(true).when(dockerRegistryManager).untagImage(registry, IMAGE, VERSION);
+
+        toolManager.deleteToolVersion(REGISTRY_PATH, IMAGE, VERSION, ToolVersionDeletionMode.TAG);
+
+        verify(toolDao).updateDefaultVersion(TOOL_ID, null);
+        assertNull(tool.getDefaultVersion());
+    }
+
+    @Test
+    public void shouldResetDefaultVersionSharingManifestInDigestMode() {
+        tool.setDefaultVersion(SHARING_VERSION);
+        doReturn(Collections.singletonList(SHARING_VERSION))
+                .when(dockerRegistryManager).findTagsSharingManifest(registry, IMAGE, VERSION);
+        doReturn(Collections.emptyList()).when(dockerRegistryManager).findImageTags(registry, IMAGE);
+
+        toolManager.deleteToolVersion(REGISTRY_PATH, IMAGE, VERSION, ToolVersionDeletionMode.DIGEST);
+
+        verify(toolDao).updateDefaultVersion(TOOL_ID, null);
+        assertNull(tool.getDefaultVersion());
+    }
+
+    @Test
+    public void shouldResetDefaultVersionOfTheSameDigestInDigestModeIfRegistryDoesNotReportIt() {
+        // a registry may fail to report a sharing tag, e.g. if its manifest cannot be read,
+        // while the digests recorded for the versions still tell that the default version is deleted
+        tool.setDefaultVersion(SHARING_VERSION);
+        doReturn(Collections.emptyList()).when(dockerRegistryManager).findImageTags(registry, IMAGE);
+        mockVersionDigests(DIGEST, DIGEST);
+
+        toolManager.deleteToolVersion(REGISTRY_PATH, IMAGE, VERSION, ToolVersionDeletionMode.DIGEST);
+
+        verify(toolDao).updateDefaultVersion(TOOL_ID, null);
+        // the registry removes the default tag along with the manifest, so it is not left in the database
+        verifyVersionIsDeletedFromDatabase(VERSION);
+        verifyVersionIsDeletedFromDatabase(SHARING_VERSION);
+    }
+
+    @Test
+    public void shouldKeepDefaultVersionOfAnotherDigestInDigestMode() {
+        tool.setDefaultVersion(SHARING_VERSION);
+        doReturn(Collections.emptyList()).when(dockerRegistryManager).findImageTags(registry, IMAGE);
+        mockVersionDigests(DIGEST, OTHER_DIGEST);
+
+        toolManager.deleteToolVersion(REGISTRY_PATH, IMAGE, VERSION, ToolVersionDeletionMode.DIGEST);
+
+        verify(toolDao, never()).updateDefaultVersion(anyLong(), any());
+    }
+
+    @Test
     public void shouldNotDeleteBlobsOfManifestListDuringHardToolDeletion() {
         // a manifest list references no blobs itself, its image manifests have them
         doReturn(Collections.singletonList(VERSION)).when(dockerRegistryManager).loadImageTags(registry, IMAGE);
@@ -173,6 +305,18 @@ public class ToolManagerVersionDeleteUnitTest {
 
         verify(dockerRegistryManager).deleteImage(registry, IMAGE, VERSION);
         verify(dockerRegistryManager, never()).deleteLayer(any(DockerRegistry.class), anyString(), anyString());
+    }
+
+    private void verifyVersionIsDeletedFromDatabase(final String version) {
+        verify(toolVulnerabilityDao).deleteToolVersionScan(TOOL_ID, version);
+        verify(toolVersionManager).deleteToolVersion(TOOL_ID, version);
+    }
+
+    private void mockVersionDigests(final String versionDigest, final String sharingVersionDigest) {
+        doReturn(Optional.of(ToolVersion.builder().version(VERSION).digest(versionDigest).build()))
+                .when(toolVersionManager).findToolVersion(TOOL_ID, VERSION);
+        doReturn(Optional.of(ToolVersion.builder().version(SHARING_VERSION).digest(sharingVersionDigest).build()))
+                .when(toolVersionManager).findToolVersion(TOOL_ID, SHARING_VERSION);
     }
 
     private void verifyVersionIsKeptInDatabase() {

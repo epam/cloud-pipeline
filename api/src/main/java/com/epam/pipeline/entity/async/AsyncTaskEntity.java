@@ -74,6 +74,12 @@ public class AsyncTaskEntity {
     @Column(name = "result")
     private AsyncTaskResult result;
 
+    @Column(name = "origin_id")
+    private String originId;
+
+    @Column(name = "retry_count", nullable = false)
+    private int retryCount;
+
     @Convert(converter = TimestampConverter.class)
     @Column(name = "created", nullable = false)
     private LocalDateTime created;

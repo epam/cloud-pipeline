@@ -174,6 +174,22 @@ class CloudPipelineApi:
                                                           error_message=error_message))
         return ArchiveTask.from_api(payload)
 
+    def reschedule_task(self, task_id: str, error_message: str) -> ArchiveTask | None:
+        """
+        Fails a running task with the given message and queues a copy of it, in one call.
+
+        `None` means the task had already been retried as many times as the API allows: it is then
+        failed without a copy, which is an answer rather than a failure. Either way the task is
+        finished once this returns, so the caller cleans up after it on both answers.
+
+        Goes through the single-attempt client - see the module docstring.
+        """
+        payload = self._call(f'a copy of task {task_id}',
+                             lambda: self._claim_client.reschedule_async_task(task_id, error_message))
+        if not payload:
+            return None
+        return ArchiveTask.from_api(payload)
+
     # ------------------------------------------------------------------ storages and regions
 
     def load_storage(self, storage_id: int) -> Storage:

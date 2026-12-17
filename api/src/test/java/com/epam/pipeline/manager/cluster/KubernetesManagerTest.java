@@ -20,6 +20,9 @@ import io.fabric8.kubernetes.api.model.DoneableNode;
 import io.fabric8.kubernetes.api.model.Node;
 import io.fabric8.kubernetes.api.model.NodeCondition;
 import io.fabric8.kubernetes.api.model.NodeList;
+import io.fabric8.kubernetes.api.model.Pod;
+import io.fabric8.kubernetes.api.model.PodCondition;
+import io.fabric8.kubernetes.api.model.PodStatus;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.Watch;
 import io.fabric8.kubernetes.client.Watcher;
@@ -29,6 +32,7 @@ import io.fabric8.kubernetes.client.dsl.Resource;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Optional;
 
@@ -51,6 +55,7 @@ public class KubernetesManagerTest {
     private static final String KUBELET_NOT_READY = "KubeletNotReady";
     private static final String NODE_STATUS_UNKNOWN = "NodeStatusUnknown";
     private static final String NODE_STATUS_NEVER_UPDATED = "NodeStatusNeverUpdated";
+    private static final String CONTAINERS_NOT_READY = "ContainersNotReady";
 
     private final KubernetesManager kubernetesManager = new KubernetesManager();
 
@@ -147,6 +152,67 @@ public class KubernetesManagerTest {
         doReturn(notPausedRunNodes).when(runNodes).withoutLabel(KubernetesConstants.PAUSED_NODE_LABEL);
         doReturn(new NodeList("", Collections.singletonList(node), "", null)).when(notPausedRunNodes).list();
         return client;
+    }
+
+    @Test
+    public void shouldTreatPodAsUnscheduledWhenUnschedulableConditionIsFirst() {
+        final Pod pod = getPendingPod(
+                getPodCondition(KubernetesConstants.POD_SCHEDULED_CONDITION_TYPE,
+                        KubernetesConstants.POD_UNSCHEDULABLE),
+                getPodCondition(KubernetesConstants.READY, CONTAINERS_NOT_READY));
+
+        assertThat(kubernetesManager.isPodUnscheduled(pod)).isTrue();
+    }
+
+    @Test
+    public void shouldTreatPodAsUnscheduledWhenUnschedulableConditionIsLast() {
+        final Pod pod = getPendingPod(
+                getPodCondition(KubernetesConstants.READY, CONTAINERS_NOT_READY),
+                getPodCondition(KubernetesConstants.POD_SCHEDULED_CONDITION_TYPE,
+                        KubernetesConstants.POD_UNSCHEDULABLE));
+
+        assertThat(kubernetesManager.isPodUnscheduled(pod)).isTrue();
+    }
+
+    @Test
+    public void shouldTreatPodAsUnscheduledWhenUnschedulableConditionIsInTheMiddle() {
+        final Pod pod = getPendingPod(
+                getPodCondition(KubernetesConstants.READY, CONTAINERS_NOT_READY),
+                getPodCondition(KubernetesConstants.POD_SCHEDULED_CONDITION_TYPE,
+                        KubernetesConstants.POD_UNSCHEDULABLE),
+                getPodCondition(KubernetesConstants.NETWORK_UNAVAILABLE, FLANNEL_IS_UP));
+
+        assertThat(kubernetesManager.isPodUnscheduled(pod)).isTrue();
+    }
+
+    @Test
+    public void shouldNotTreatPodAsUnscheduledWhenUnschedulableConditionIsAbsent() {
+        final Pod pod = getPendingPod(getPodCondition(KubernetesConstants.READY, CONTAINERS_NOT_READY));
+
+        assertThat(kubernetesManager.isPodUnscheduled(pod)).isFalse();
+    }
+
+    @Test
+    public void shouldNotTreatPodAsUnscheduledWithEmptyConditionList() {
+        final Pod pod = getPendingPod();
+
+        assertThat(kubernetesManager.isPodUnscheduled(pod)).isFalse();
+    }
+
+    private Pod getPendingPod(final PodCondition... conditions) {
+        final PodStatus status = new PodStatus();
+        status.setPhase(KubernetesConstants.POD_PENDING_PHASE);
+        status.setConditions(Arrays.asList(conditions));
+        final Pod pod = new Pod();
+        pod.setStatus(status);
+        return pod;
+    }
+
+    private PodCondition getPodCondition(final String type, final String reason) {
+        final PodCondition condition = new PodCondition();
+        condition.setType(type);
+        condition.setReason(reason);
+        return condition;
     }
 
     private void assertNeitherAvailableNorUnavailable(final Node node) {

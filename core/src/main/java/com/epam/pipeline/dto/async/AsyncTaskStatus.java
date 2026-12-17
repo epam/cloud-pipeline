@@ -66,7 +66,7 @@ public enum AsyncTaskStatus {
         final Map<AsyncTaskStatus, Set<AsyncTaskStatus>> transitions = new EnumMap<>(AsyncTaskStatus.class);
         transitions.put(PENDING, EnumSet.of(RUNNING, CANCELLED));
         transitions.put(RUNNING, EnumSet.of(SUCCESS, FAILED, CANCEL_REQUESTED, STOPPING));
-        transitions.put(CANCEL_REQUESTED, EnumSet.of(STOPPING, FAILED));
+        transitions.put(CANCEL_REQUESTED, EnumSet.of(STOPPING, FAILED, SUCCESS));
         transitions.put(STOPPING, EnumSet.of(CANCELLED, FAILED));
         transitions.put(SUCCESS, EnumSet.of(EXPIRED));
         transitions.put(FAILED, EnumSet.noneOf(AsyncTaskStatus.class));

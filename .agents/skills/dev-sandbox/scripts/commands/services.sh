@@ -81,8 +81,8 @@ RUN_ID_FLOOR=100000000
 RUN_ID_BLOCK=100000
 RUN_ID_BLOCKS=20000
 RUN_ID_SEQUENCES=(pipeline.s_pipeline_run pipeline.s_free_nodes)
-# The Linux nodes' init script does not use it, but the API passes it to the node scripts on a
-# command line that an empty value breaks.
+# Only a Windows node reads this token, and a sandbox launches Linux nodes alone, so nothing reads
+# the value. The placeholder says so, in place of a real token.
 KUBE_NODE_TOKEN_PLACEHOLDER=not-used-by-linux-nodes
 # Of what the API's REST API answers, the keys whose string values sandbox.sh api blanks out, and
 # the names of the {name, value} pairs whose values it blanks out: sshPassword, SSH_PASS,

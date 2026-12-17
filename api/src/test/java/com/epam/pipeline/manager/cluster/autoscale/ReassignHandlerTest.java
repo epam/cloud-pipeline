@@ -354,12 +354,51 @@ public class ReassignHandlerTest {
     }
 
     @Test
-    public void shouldFailFastWhenThePoolsOwnNodeIsStructurallyIncompatible() {
+    public void shouldNotFailFastWhenTheMatcherRejectsThePoolsOwnNode() {
         final NodePool pool = activePool();
 
-        assertThatThrownBy(() -> tryReassignOnto(pool, poolIdParameter(ID), false))
-                .isInstanceOf(PoolReservationIncompatibleException.class);
+        assertThat(tryReassignOnto(pool, poolIdParameter(ID), false)).isFalse();
         verify(cloudFacade, never()).reassignPoolNode(anyString(), anyLong(), any());
+    }
+
+    @Test
+    public void shouldAllowReassignOfABoundRunWhateverRefusesOtherRuns() {
+        doReturn(true).when(preferenceManager).getPreference(SystemPreferences.CLUSTER_DISABLE_REASSIGN);
+        final PipelineRun run = pipelineRun(poolIdParameter(ID).get(0),
+                new PipelineRunParameter(CP_CREATE_NEW_NODE, TRUE),
+                new PipelineRunParameter(CP_CAP_DEDICATED_INSTANCE, TRUE));
+        doReturn(true).when(iamProfileVerifier).isImageRestricted(run);
+
+        assertThat(reassignHandler.isReassignAllowed(run)).isTrue();
+    }
+
+    @Test
+    public void shouldNotAllowReassignOfABoundWindowsRun() {
+        final PipelineRun run = pipelineRun(poolIdParameter(ID).get(0));
+        run.setPlatform(WINDOWS);
+
+        assertThat(reassignHandler.isReassignAllowed(run)).isFalse();
+    }
+
+    @Test
+    public void shouldReassignThePoolsOwnNodeToABoundRunThatReassignWouldOtherwiseRefuse() {
+        final NodePool pool = activePool();
+        doReturn(true).when(iamProfileVerifier).isImageRestricted(any());
+        doReturn(true).when(cloudFacade).reassignPoolNode(anyString(), anyLong(), any());
+        final List<PipelineRunParameter> parameters = new ArrayList<>(poolIdParameter(ID));
+        parameters.add(new PipelineRunParameter(CP_CREATE_NEW_NODE, TRUE));
+        parameters.add(new PipelineRunParameter(CP_CAP_DEDICATED_INSTANCE, TRUE));
+
+        assertThat(tryReassignOnto(pool, parameters)).isTrue();
+    }
+
+    @Test
+    public void shouldReassignThePoolsOwnNodeToABoundRunWhenReassignIsDisabled() {
+        final NodePool pool = activePool();
+        doReturn(true).when(preferenceManager).getPreference(SystemPreferences.CLUSTER_DISABLE_REASSIGN);
+        doReturn(true).when(cloudFacade).reassignPoolNode(anyString(), anyLong(), any());
+
+        assertThat(tryReassignOnto(pool, poolIdParameter(ID))).isTrue();
     }
 
     @Test
@@ -434,31 +473,6 @@ public class ReassignHandlerTest {
 
         assertThat(result).isFalse();
         verify(cloudFacade, never()).reassignNode(anyLong(), anyLong(), any());
-    }
-
-    @Test
-    public void requiredPoolIdReadsTheCpCapPoolIdParameter() {
-        final PipelineRun pipelineRun = getPipelineRun(ID);
-        pipelineRun.setPipelineRunParameters(poolIdParameter(ID_2));
-
-        assertThat(reassignHandler.requiredPoolId(pipelineRun)).isEqualTo(Optional.of(ID_2));
-    }
-
-    @Test
-    public void requiredPoolIdIsEmptyForAnOrdinaryRun() {
-        final PipelineRun pipelineRun = getPipelineRun(ID);
-        pipelineRun.setPipelineRunParameters(Collections.emptyList());
-
-        assertThat(reassignHandler.requiredPoolId(pipelineRun)).isEqualTo(Optional.empty());
-    }
-
-    @Test
-    public void requiredPoolIdIsEmptyForAMalformedParameterValueRatherThanThrowing() {
-        final PipelineRun pipelineRun = getPipelineRun(ID);
-        pipelineRun.setPipelineRunParameters(Collections.singletonList(
-                new PipelineRunParameter(CP_CAP_POOL_ID, "not-a-number")));
-
-        assertThat(reassignHandler.requiredPoolId(pipelineRun)).isEqualTo(Optional.empty());
     }
 
     private boolean tryReassign(final String freeNode) {

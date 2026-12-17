@@ -25,7 +25,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -72,5 +74,30 @@ class PipelineEventDaoTest extends AbstractSpringApplicationTest {
         List<PipelineEvent> actualEvents =
                 pipelineEventDao.loadPipelineEventsByObjectType(PipelineEvent.ObjectType.PIPELINE, LocalDateTime.now());
         assertEquals(0, actualEvents.size());
+    }
+
+    @Test
+    void shouldLoadOldestEventsFirstTest() {
+        final LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        createEvent(3L, now.minusMinutes(1));
+        createEvent(1L, now.minusMinutes(3));
+        createEvent(4L, now);
+        createEvent(2L, now.minusMinutes(2));
+
+        final List<PipelineEvent> pipelineEvents = pipelineEventDao.loadPipelineEventsByObjectType(
+                PipelineEvent.ObjectType.PIPELINE, now.plusMinutes(1), 3);
+
+        assertEquals(Arrays.asList(1L, 2L, 3L), pipelineEvents.stream()
+                .map(PipelineEvent::getObjectId)
+                .collect(Collectors.toList()));
+    }
+
+    private void createEvent(final Long objectId, final LocalDateTime createdDate) {
+        final PipelineEvent event = new PipelineEvent();
+        event.setEventType(EventType.UPDATE);
+        event.setObjectType(PipelineEvent.ObjectType.PIPELINE);
+        event.setObjectId(objectId);
+        event.setCreatedDate(createdDate);
+        pipelineEventDao.createPipelineEvent(event);
     }
 }

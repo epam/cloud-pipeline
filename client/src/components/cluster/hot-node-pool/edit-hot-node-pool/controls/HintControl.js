@@ -27,6 +27,7 @@ function HintControl ({hint}) {
       >
         <Icon
           type="question-circle"
+          aria-label="Hint"
           style={{marginLeft: 5}}
         />
       </Popover>

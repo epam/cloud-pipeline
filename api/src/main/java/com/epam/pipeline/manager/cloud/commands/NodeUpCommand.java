@@ -79,12 +79,16 @@ public class NodeUpCommand extends AbstractClusterCommand {
         commands.add(kubeToken);
         commands.add("--kubeadm_cert_hash");
         commands.add(kubeCertHash);
-        commands.add("--kube_node_token");
-        commands.add(kubeNodeToken);
         commands.add(REGION_PARAMETER);
         commands.add(region);
         commands.add(CLOUD_PARAMETER);
         commands.add(cloud);
+        // only a windows node consumes this token, and these arguments are joined into one string that is
+        // tokenized on whitespace, so a value that is blank has to be left out rather than passed as empty
+        if (StringUtils.isNotBlank(kubeNodeToken)) {
+            commands.add("--kube_node_token");
+            commands.add(kubeNodeToken);
+        }
         if (StringUtils.isNotBlank(kubeClusterName)) {
             commands.add("--kube_cluster_name");
             commands.add(kubeClusterName);

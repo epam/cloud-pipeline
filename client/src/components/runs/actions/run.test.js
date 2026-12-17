@@ -202,6 +202,80 @@ describe('RunConfirmation estimated price', () => {
   });
 });
 
+describe('RunConfirmation estimated disk size warning', () => {
+  const GB = 1024 ** 3;
+  const pool = {
+    id: 31, name: 'pool-31', instanceType: 'm5.2xlarge', regionId: 1, instanceDisk: 50
+  };
+  const loaded = (value) => observable({
+    loaded: true,
+    pending: false,
+    value,
+    fetchIfNeededOrWait: () => Promise.resolve()
+  });
+
+  async function renderDialog (instanceType, size = 100 * GB) {
+    stubApi({
+      '/cluster/pool/filter': [pool],
+      '/pipeline/price': {pricePerHour: 1, minimumTimePrice: 1, maximumTimePrice: 1},
+      '/dockerRegistry/loadTree': {registries: []},
+      '/datastorage/path/size': [{path: 's3://bucket/data', completed: true, size}]
+    });
+    await capacityBlocks.load();
+    const stores = {
+      preferences: loaded([]),
+      dockerRegistries: loaded({registries: []}),
+      usersInfo: loaded([]),
+      authenticatedUserInfo: loaded({admin: true})
+    };
+    renderWithStores(
+      <RunConfirmation
+        {...stores}
+        instanceType={instanceType}
+        instanceTypes={[{name: 'm5.2xlarge', vcpu: 8, memory: 32, regionId: 1}]}
+        cloudRegionId={1}
+        dockerImage={image}
+        hddSize={20}
+        parameters={{input: {type: 'input', value: 's3://bucket/data'}}}
+        showInstanceTypeSelection={false}
+        onChangeHddSize={() => {}}
+      />,
+      stores
+    );
+    await flushPromises();
+  }
+
+  it('offers a larger disk for an ordinary node type', async () => {
+    await renderDialog('m5.2xlarge');
+
+    expect(await screen.findByText(/^Set suggested disk size/)).toBeInTheDocument();
+    expect(screen.getByText('20 Gb')).toBeInTheDocument();
+  });
+
+  it('only warns for a node pool, against the pool\'s disk', async () => {
+    await renderDialog('pool:31');
+
+    expect(await screen.findByText(/This may cause run to fail/)).toBeInTheDocument();
+    expect(screen.getByText('50 Gb')).toBeInTheDocument();
+    expect(screen.queryByText(/^Set suggested disk size/)).toBeNull();
+    expect(screen.queryByText(/Do you want to use/)).toBeNull();
+  });
+
+  it('offers the maximum disk for an ordinary node type when the data exceeds it', async () => {
+    await renderDialog('m5.2xlarge', 6 * 1024 * GB);
+
+    expect(await screen.findByText(/^Set maximum disk size/)).toBeInTheDocument();
+  });
+
+  it('only warns for a node pool when the data exceeds the maximum disk', async () => {
+    await renderDialog('pool:31', 6 * 1024 * GB);
+
+    expect(await screen.findByText(/which is a hard limit/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Set maximum disk size/)).toBeNull();
+    expect(screen.queryByText(/Do you want to use/)).toBeNull();
+  });
+});
+
 describe('RunConfirmation node type selection with a shareable pool', () => {
   const shareablePool = {
     id: 31,

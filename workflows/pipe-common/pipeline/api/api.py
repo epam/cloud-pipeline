@@ -302,6 +302,7 @@ class PipelineAPI:
     ASYNC_TASK_FILTER_URL = '/async-task/filter'
     ASYNC_TASK_LOAD_URL = '/async-task/{id}'
     ASYNC_TASK_STATUS_URL = '/async-task/{id}/status'
+    ASYNC_TASK_RESCHEDULE_URL = '/async-task/{id}/reschedule'
 
     # Pipeline API default header
 
@@ -1715,7 +1716,7 @@ class PipelineAPI:
 
 
     # Asynchronous tasks: the queue the API keeps for work that an external service performs.
-    # These four methods deliberately let the error through as it comes out of `_request`, rather
+    # These five methods deliberately let the error through as it comes out of `_request`, rather
     # than wrapping it in a `RuntimeError` as the older methods above do. The caller has to be able
     # to tell an `APIError` - the API answered "no", which never changes on a retry - from a
     # transport failure, because for a task queue the two mean opposite things: a refused status
@@ -1771,3 +1772,14 @@ class PipelineAPI:
             data['errorMessage'] = error_message
         return self._request(endpoint=self.ASYNC_TASK_STATUS_URL.format(id=task_id),
                              http_method='post', data=data)
+
+    def reschedule_async_task(self, task_id, error_message):
+        """
+        Fails a running task with the given message and queues a copy of it, in one call.
+
+        Returns the copy, and None when the task had already been retried as many times as the API
+        allows: it is then failed without a copy, which is an answer rather than a failure. Either way
+        the task is finished once this returns, so a caller cleans up after it on both answers.
+        """
+        return self._request(endpoint=self.ASYNC_TASK_RESCHEDULE_URL.format(id=task_id),
+                             http_method='post', data={'errorMessage': error_message})

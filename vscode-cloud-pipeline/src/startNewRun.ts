@@ -7,9 +7,8 @@ import {
   RegistryToolPayload,
   ToolVersionConfigurationPayload,
   ToolVersionSettingRow,
-  WhoamiPayload,
-  MetadataEntityPayload,
 } from './api';
+import { applyProfileOverlay, fetchLaunchProfiles, LaunchProfile } from './launchProfiles';
 import { defaultVersionTag } from './toolVersions';
 
 const ALLOWED_DOCKER = 'cluster.allowed.instance.types.docker';
@@ -168,76 +167,6 @@ function clampPayloadToAllowed(
   }
 }
 
-interface LaunchProfilePayload {
-  instanceType?: string;
-  hddSize?: number;
-  timeout?: number;
-  cmdTemplate?: string;
-  params?: Record<string, { type: string; value: unknown }>;
-  isSpot?: boolean;
-  cloudRegionId?: number;
-  nodeCount?: number;
-  [key: string]: unknown;
-}
-
-interface LaunchProfile {
-  id: number;
-  name: string;
-  payload: LaunchProfilePayload;
-}
-
-async function fetchLaunchProfiles(api: CloudPipelineApi): Promise<LaunchProfile[] | undefined> {
-  const user = await api.whoami();
-  if (!user?.id) {
-    return undefined;
-  }
-  const meta = await api.loadUserMetadata(user.id);
-  if (!meta) {
-    return undefined;
-  }
-  const raw = meta.data?.['launch_profiles']?.value;
-  if (!raw) {
-    return undefined;
-  }
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) {
-      return undefined;
-    }
-    const profiles = parsed.filter(
-      (p): p is LaunchProfile =>
-        p !== null &&
-        typeof p === 'object' &&
-        typeof (p as Record<string, unknown>).name === 'string' &&
-        typeof (p as Record<string, unknown>).payload === 'object' &&
-        (p as Record<string, unknown>).payload !== null
-    );
-    return profiles.length > 0 ? profiles : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function applyProfileOverlay(
-  payload: Record<string, unknown>,
-  profile: LaunchProfile
-): void {
-  const { params: profileParams, ...rest } = profile.payload;
-  for (const [key, value] of Object.entries(rest)) {
-    if (key === 'dockerImage') {
-      continue;
-    }
-    if (value !== undefined && value !== null) {
-      payload[key] = value;
-    }
-  }
-  if (profileParams && typeof profileParams === 'object') {
-    const existingParams =
-      (payload.params as Record<string, unknown> | undefined) ?? {};
-    payload.params = { ...existingParams, ...profileParams };
-  }
-}
-
 type ToolQuickPickItem = vscode.QuickPickItem & { tool: FlatRegistryTool };
 
 /**
@@ -318,6 +247,8 @@ export async function runStartNewRunFlow(
   const t = pickedTool.tool;
 
   const launchProfilesPromise = fetchLaunchProfiles(api);
+  // Awaited only once a version is picked: a failure before that must not be an unhandled rejection.
+  launchProfilesPromise.catch(() => undefined);
 
   let versionBundle: {
     versionNames: string[];

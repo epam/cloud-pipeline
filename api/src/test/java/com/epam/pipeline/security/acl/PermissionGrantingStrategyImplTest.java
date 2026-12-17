@@ -39,6 +39,8 @@ public class PermissionGrantingStrategyImplTest {
 
     public static final String PIPELINE_RUN_ENTITY_TYPE = "com.epam.pipeline.entity.pipeline.PipelineRun";
 
+    public static final String NODE_POOL_ENTITY_TYPE = "com.epam.pipeline.entity.cluster.pool.NodePool";
+
     public static final String S3_STORAGE_ENTITY_TYPE = "com.epam.pipeline.entity.datastorage.aws.S3bucketDataStorage";
     public static final String GS_STORAGE_ENTITY_TYPE = "com.epam.pipeline.entity.datastorage.azure.AzureBlobStorage";
     public static final String AZ_STORAGE_ENTITY_TYPE = "com.epam.pipeline.entity.datastorage.gcp.GSBucketStorage";
@@ -61,6 +63,7 @@ public class PermissionGrantingStrategyImplTest {
     GrantedAuthoritySid scopedRunAdminSid;
     GrantedAuthoritySid scopedStorageAdminSid;
     GrantedAuthoritySid scopedStorageReaderSid;
+    GrantedAuthoritySid scopedClusterReaderSid;
     GrantedAuthoritySid scopedPipelineReaderSid;
     GrantedAuthoritySid scopedPipelineExecutorSid;
     GrantedAuthoritySid scopedToolAdminSid;
@@ -78,6 +81,7 @@ public class PermissionGrantingStrategyImplTest {
         scopedRunAdminSid = new GrantedAuthoritySid("ROLE_RUN_ADMIN");
         scopedStorageAdminSid = new GrantedAuthoritySid("ROLE_STORAGE_ADMIN");
         scopedStorageReaderSid = new GrantedAuthoritySid("ROLE_STORAGE_READER");
+        scopedClusterReaderSid = new GrantedAuthoritySid("ROLE_CLUSTER_READER");
         scopedPipelineReaderSid = new GrantedAuthoritySid("ROLE_PIPELINE_READER");
         scopedPipelineExecutorSid = new GrantedAuthoritySid("ROLE_PIPELINE_EXECUTOR");
         scopedToolAdminSid = new GrantedAuthoritySid("ROLE_TOOL_ADMIN");
@@ -490,6 +494,46 @@ public class PermissionGrantingStrategyImplTest {
                         Arrays.asList(user2Sid, scopedRunAdminSid), false
                 )
         );
+    }
+
+    @Test
+    public void permissionShouldBeGrantedForNodePoolIfUserHasRunAdmin() {
+        AclImpl nodePool = new AclImpl(new ObjectIdentityImpl(NODE_POOL_ENTITY_TYPE, IDENTIFIER), IDENTIFIER,
+                new AllowAllAuthStrategy(), permissionGrantingStrategy, null,
+                null, true, userSid);
+
+        assertTrue(
+                permissionGrantingStrategy.isGranted(
+                        nodePool, Collections.singletonList(AclPermission.OWNER),
+                        Arrays.asList(user2Sid, scopedRunAdminSid), false
+                )
+        );
+    }
+
+    @Test
+    public void readShouldBeGrantedForNodePoolIfUserHasClusterReader() {
+        AclImpl nodePool = new AclImpl(new ObjectIdentityImpl(NODE_POOL_ENTITY_TYPE, IDENTIFIER), IDENTIFIER,
+                new AllowAllAuthStrategy(), permissionGrantingStrategy, null,
+                null, true, userSid);
+
+        assertTrue(
+                permissionGrantingStrategy.isGranted(
+                        nodePool, Collections.singletonList(AclPermission.READ),
+                        Arrays.asList(user2Sid, scopedClusterReaderSid), false
+                )
+        );
+    }
+
+    @Test
+    public void writeShouldNotBeGrantedForNodePoolByClusterReader() {
+        AclImpl nodePool = new AclImpl(new ObjectIdentityImpl(NODE_POOL_ENTITY_TYPE, IDENTIFIER), IDENTIFIER,
+                new AllowAllAuthStrategy(), permissionGrantingStrategy, null,
+                null, true, userSid);
+
+        assertThrows(NotFoundException.class, () -> permissionGrantingStrategy.isGranted(
+                nodePool, Collections.singletonList(AclPermission.WRITE),
+                Arrays.asList(user2Sid, scopedClusterReaderSid), false
+        ));
     }
 
     @Test

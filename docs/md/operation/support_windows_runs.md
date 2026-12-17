@@ -4,6 +4,7 @@
 - [Build Windows ami](#build-windows-ami)
 - [Build Windows tool](#build-windows-tool)
 - [Configure deployment](#configure-deployment)
+    - [Kube node token](#kube-node-token)
     - [Configure brand-new deployment](#configure-brand-new-deployment)
     - [Configure existing deployment](#configure-existing-deployment)
 
@@ -61,6 +62,16 @@ docker push "$registry/library/windows:latest"
 ```
 
 ## Configure deployment
+
+### Kube node token
+
+Windows nodes are the only consumer of the kube node token - the `CP_KUBE_NODE_TOKEN` installation parameter, passed to the API server as the `kube.node.token` application property. The Windows node initialization script writes it into `c:\ProgramData\Kubernetes\config` as the credential of the node's own kubeconfig; a Linux node never reads it.
+
+So a deployment that launches Linux nodes only may leave the token empty, and its node launches are not affected.
+
+A deployment that launches Windows nodes needs the token set. Without it, a Windows node launch fails with `Kube node token is required to create a new windows node`, while Linux node launches continue to work.
+
+The value is a token of the `canal` service account in the `kube-system` namespace. The command in [Configure existing deployment](#configure-existing-deployment) below reads it from the token secret of that account, and it only works while that account has such a secret: without one it succeeds and yields nothing usable - an empty value, or a few bytes of binary where the `canal` account itself is absent. So check what it produced before using it. Where it yields nothing usable, the token has to be issued for the `canal` account explicitly before Windows nodes can be launched.
 
 ### Configure brand-new deployment
 
@@ -128,6 +139,8 @@ CP_KUBE_NODE_TOKEN="$(kubectl --namespace=kube-system describe sa canal \
   | jq -r '.data.token' \
   | base64 --decode)"
 ```
+
+`CP_KUBE_NODE_TOKEN` must not be left empty here - see [Kube node token](#kube-node-token) above.
 
 2) Update cluster.networks.config system preference by adding platform field to all amis and adding a new Windows ami.
 

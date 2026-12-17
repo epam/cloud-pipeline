@@ -88,7 +88,7 @@ StringInput.propTypes = {
   min: PropTypes.number,
   max: PropTypes.number,
   hint: PropTypes.node,
-  error: PropTypes.string,
+  error: PropTypes.node,
   touched: PropTypes.bool,
   style: PropTypes.object
 };

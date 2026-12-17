@@ -45,6 +45,15 @@ dependencies {
     // Lombok
     compileOnly group: "org.projectlombok", name: "lombok", version: lombokVersion
     annotationProcessor group: "org.projectlombok", name: "lombok", version: lombokVersion
+
+    // Tests
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
+}
+
+test {
+    useJUnitPlatform()
+    reports.html.required = true
 }
 
 tasks.withType(ShadowJar).configureEach {

@@ -20,6 +20,7 @@ import com.epam.pipeline.common.MessageHelper;
 import com.epam.pipeline.controller.vo.cluster.capacityreservation.CapacityBlockOfferingRequest;
 import com.epam.pipeline.controller.vo.cluster.pool.CapacityReservationRequest;
 import com.epam.pipeline.controller.vo.cluster.pool.NodePoolVO;
+import com.epam.pipeline.dao.cluster.pool.NodePoolDao;
 import com.epam.pipeline.entity.cluster.AMIConfiguration;
 import com.epam.pipeline.entity.cluster.InstanceImage;
 import com.epam.pipeline.entity.cluster.InstanceOffer;
@@ -87,11 +88,11 @@ public class NodePoolValidator {
     private final MessageHelper messageHelper;
     private final CloudRegionManager regionManager;
     private final InstanceOfferManager instanceOfferManager;
-    private final NodeScheduleManager scheduleManager;
     private final ToolManager toolManager;
     private final CloudFacade cloudFacade;
     private final PreferenceManager preferenceManager;
     private final CapacityReservationCloudFacade reservationCloudFacade;
+    private final NodePoolDao poolDao;
 
     /**
      * Validates a pool, including the reservation it asks for if any. For a {@code CAPACITY_BLOCK} reservation
@@ -123,11 +124,10 @@ public class NodePoolValidator {
         Assert.notNull(vo.getPoolType(),
                 messageHelper.getMessage(MessageConstants.ERROR_NODE_POOL_MISSING_POOL_TYPE));
 
+        validateName(vo);
+
         Assert.isTrue(vo.getCount() >= 0,
                 messageHelper.getMessage(MessageConstants.ERROR_NODE_POOL_INVALID_COUNT));
-
-        Optional.ofNullable(vo.getScheduleId())
-                .ifPresent(scheduleManager::load);
 
         Optional.ofNullable(vo.getDockerImages())
                 .ifPresent(images -> images.forEach(this::validatePoolImage));
@@ -141,14 +141,31 @@ public class NodePoolValidator {
                 .ifPresent(request -> validateCapacityReservation(vo, request));
     }
 
+    /**
+     * A blank or absent name is not checked here - {@link NodePoolManager} normalises it to {@code null} before
+     * this runs, and the unique index on {@code node_pool.name} lets any number of pools carry that. A pool may
+     * always keep its own name on an update: {@code vo.getId()} is {@code null} during a create and the pool's
+     * own id during an update, so the clash this looks for always excludes the pool being saved.
+     */
+    private void validateName(final NodePoolVO vo) {
+        final String name = vo.getName();
+        if (name == null) {
+            return;
+        }
+        final Optional<NodePool> clash = poolDao.findByName(name)
+                .filter(pool -> !Objects.equals(pool.getId(), vo.getId()));
+        Assert.isTrue(!clash.isPresent(), messageHelper.getMessage(
+                MessageConstants.ERROR_NODE_POOL_NAME_NOT_UNIQUE,
+                name, clash.map(NodePool::getId).orElse(null)));
+    }
+
     @SuppressWarnings("deprecation")
     public void validateReservationPoolUpdate(final NodePool existing, final NodePoolVO vo) {
         validateUnchanged(existing, "count", existing.getCount(), vo.getCount());
         validateUnchanged(existing, "price type", existing.getPriceType(), vo.getPriceType());
         Assert.isTrue(!vo.isAutoscaled(),
                 messageHelper.getMessage(MessageConstants.ERROR_CAPACITY_RESERVATION_AUTOSCALING_NOT_SUPPORTED));
-        Assert.isNull(vo.getScheduleId(),
-                messageHelper.getMessage(MessageConstants.ERROR_CAPACITY_RESERVATION_SCHEDULE_NOT_SUPPORTED));
+        validateNoSchedule(vo);
         if (StringUtils.isNotBlank(vo.getInstanceImage())) {
             validateUnchanged(existing, "instance image", existing.getInstanceImage(), vo.getInstanceImage());
         }
@@ -156,6 +173,14 @@ public class NodePoolValidator {
             validateUnchanged(existing, "launch configuration", existing.getAmiConfiguration(),
                     vo.getAmiConfiguration());
         }
+    }
+
+    /**
+     * A pool backed by a capacity reservation follows the reservation's own window, so it takes no schedule.
+     */
+    private void validateNoSchedule(final NodePoolVO vo) {
+        Assert.isNull(vo.getSchedule(),
+                messageHelper.getMessage(MessageConstants.ERROR_CAPACITY_RESERVATION_SCHEDULE_NOT_SUPPORTED));
     }
 
     private void validateUnchanged(final NodePool pool, final String field, final Object current,
@@ -174,8 +199,7 @@ public class NodePoolValidator {
                 messageHelper.getMessage(MessageConstants.ERROR_CAPACITY_RESERVATION_SPOT_NOT_SUPPORTED));
         Assert.isTrue(!vo.isAutoscaled(),
                 messageHelper.getMessage(MessageConstants.ERROR_CAPACITY_RESERVATION_AUTOSCALING_NOT_SUPPORTED));
-        Assert.isNull(vo.getScheduleId(),
-                messageHelper.getMessage(MessageConstants.ERROR_CAPACITY_RESERVATION_SCHEDULE_NOT_SUPPORTED));
+        validateNoSchedule(vo);
 
         final CapacityReservationType type = request.getReservationType();
         Assert.notNull(type,

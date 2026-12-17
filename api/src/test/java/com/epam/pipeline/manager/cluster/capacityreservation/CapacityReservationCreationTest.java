@@ -19,6 +19,7 @@ package com.epam.pipeline.manager.cluster.capacityreservation;
 import com.epam.pipeline.controller.vo.cluster.capacityreservation.CapacityBlockOfferingRequest;
 import com.epam.pipeline.controller.vo.cluster.pool.CapacityReservationRequest;
 import com.epam.pipeline.controller.vo.cluster.pool.NodePoolVO;
+import com.epam.pipeline.controller.vo.cluster.pool.NodeScheduleVO;
 import com.epam.pipeline.dao.cluster.capacityreservation.CapacityReservationDao;
 import com.epam.pipeline.dao.cluster.pool.NodePoolDao;
 import com.epam.pipeline.entity.cluster.capacityreservation.CapacityBlockOffering;
@@ -30,7 +31,6 @@ import com.epam.pipeline.entity.cluster.InstanceOffer;
 import com.epam.pipeline.entity.cluster.PriceType;
 import com.epam.pipeline.entity.cluster.pool.NodePoolLaunchConfig;
 import com.epam.pipeline.entity.cluster.pool.NodePool;
-import com.epam.pipeline.entity.cluster.pool.NodeSchedule;
 import com.epam.pipeline.entity.pipeline.RunInstance;
 import com.epam.pipeline.entity.cluster.pool.NodePoolType;
 import com.epam.pipeline.entity.preference.Preference;
@@ -43,7 +43,6 @@ import com.epam.pipeline.manager.AbstractManagerTest;
 import com.epam.pipeline.manager.cluster.InstanceOfferManager;
 import com.epam.pipeline.manager.cluster.KubernetesConstants;
 import com.epam.pipeline.manager.cluster.pool.NodePoolManager;
-import com.epam.pipeline.manager.cluster.pool.NodeScheduleManager;
 import com.epam.pipeline.manager.preference.PreferenceManager;
 import com.epam.pipeline.manager.preference.SystemPreferences;
 import com.epam.pipeline.manager.region.CloudRegionManager;
@@ -95,7 +94,6 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
     private static final String RESERVATION_TARGET = "CapacityReservationSpecification";
     private static final String CLOUD_RESERVATION_ID = "cr-0123456789abcdef0";
     private static final String OWN_SPEC_KEY = "IamInstanceProfile";
-    private static final Long SCHEDULE_ID = 5L;
     private static final String PROVIDER_ANSWER = "the provider had no capacity at that date";
     private static final String OWN_INIT_SCRIPT = "/opt/api/scripts/init_custom.sh";
     private static final int INSTANCE_VCPUS = 192;
@@ -139,9 +137,6 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
     @MockBean
     private InstanceOfferManager instanceOfferManager;
 
-    @MockBean
-    private NodeScheduleManager scheduleManager;
-
     @BeforeEach
     public void setUp() {
         final AwsRegion region = new AwsRegion();
@@ -151,12 +146,12 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
         when(cloudFacade.launchSpecification(any())).thenAnswer(invocation -> Collections.singletonMap(
                 RESERVATION_TARGET, ((CapacityReservation) invocation.getArguments()[0]).getCloudReservationId()));
         when(cloudFacade.isSupported(CloudProvider.AWS)).thenReturn(true);
-        when(scheduleManager.load(SCHEDULE_ID)).thenReturn(new NodeSchedule());
         when(instanceOfferManager.isPriceTypeAllowed(any())).thenReturn(true);
         when(instanceOfferManager.isToolInstanceAllowed(any(), any(), anyBoolean())).thenReturn(true);
         givenVcpusPerInstance(INSTANCE_VCPUS);
         setPolicies("[]");
         resetInstanceTypePatterns();
+        resetAdminAutoApprove();
         givenAMatchingCapacityBlockOffering();
     }
 
@@ -425,10 +420,21 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
     @Test
     @WithMockUser(username = OWNER, roles = ADMIN)
     public void shouldAutoApproveForAdmin() {
+        enableAdminAutoApprove();
+
         final NodePool created = poolManager.create(reservationPoolVO());
 
         assertThat(reservationDao.findByNodePoolId(created.getId()).orElseThrow(AssertionError::new)
                 .getStatus()).isEqualTo(CapacityReservationStatus.APPROVED);
+    }
+
+    @Test
+    @WithMockUser(username = OWNER, roles = ADMIN)
+    public void shouldRequireApprovalForAdminWhenAdminAutoApproveIsDisabled() {
+        final NodePool created = poolManager.create(reservationPoolVO());
+
+        assertThat(reservationDao.findByNodePoolId(created.getId()).orElseThrow(AssertionError::new)
+                .getStatus()).isEqualTo(CapacityReservationStatus.REQUIRED_APPROVE);
     }
 
     @Test
@@ -803,7 +809,7 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
     @WithMockUser(username = OWNER)
     public void shouldRefuseAReservationPoolThatFollowsASchedule() {
         final NodePoolVO vo = reservationPoolVO();
-        vo.setScheduleId(SCHEDULE_ID);
+        vo.setSchedule(new NodeScheduleVO());
 
         assertThatThrownBy(() -> poolManager.create(vo))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -815,7 +821,7 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
     public void shouldRefuseGivingAReservationPoolASchedule() {
         final NodePool created = poolManager.create(reservationPoolVO());
         final NodePoolVO edit = editOf(created.getId());
-        edit.setScheduleId(SCHEDULE_ID);
+        edit.setSchedule(new NodeScheduleVO());
 
         assertThatThrownBy(() -> poolManager.update(created.getId(), edit))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -1104,6 +1110,18 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
         preferenceManager.update(Collections.singletonList(preference));
     }
 
+    private void enableAdminAutoApprove() {
+        final Preference preference =
+                SystemPreferences.CLUSTER_CAPACITY_RESERVATION_POLICIES_ADMIN_AUTO_APPROVE.toPreference();
+        preference.setValue("true");
+        preferenceManager.update(Collections.singletonList(preference));
+    }
+
+    private void resetAdminAutoApprove() {
+        preferenceManager.update(Collections.singletonList(
+                SystemPreferences.CLUSTER_CAPACITY_RESERVATION_POLICIES_ADMIN_AUTO_APPROVE.toPreference()));
+    }
+
     private void setInstanceTypePattern(final CapacityReservationType type, final String pattern) {
         final Preference preference =
                 SystemPreferences.CLUSTER_CAPACITY_RESERVATION_INSTANCE_FAMILIES.toPreference();
@@ -1119,6 +1137,8 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
     @Test
     @WithMockUser(username = OWNER, roles = ADMIN)
     public void shouldSayWhyAnAdministratorsReservationNeededNoApproval() {
+        enableAdminAutoApprove();
+
         final NodePool created = poolManager.create(reservationPoolVO());
 
         assertThat(statusOf(created)).isEqualTo(CapacityReservationStatus.APPROVED);

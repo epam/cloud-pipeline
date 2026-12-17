@@ -20,12 +20,14 @@ import com.epam.pipeline.common.MessageHelper;
 import com.epam.pipeline.controller.vo.cluster.pool.CapacityReservationRequest;
 import com.epam.pipeline.controller.vo.cluster.pool.NodePoolFilterVO;
 import com.epam.pipeline.controller.vo.cluster.pool.NodePoolVO;
+import com.epam.pipeline.controller.vo.cluster.pool.NodeScheduleVO;
 import com.epam.pipeline.dao.cluster.pool.NodePoolDao;
 import com.epam.pipeline.entity.AbstractSecuredEntity;
 import com.epam.pipeline.entity.cluster.AMIConfiguration;
 import com.epam.pipeline.entity.cluster.pool.NodePool;
 import com.epam.pipeline.entity.cluster.pool.NodePoolLaunchConfig;
 import com.epam.pipeline.entity.cluster.pool.NodePoolType;
+import com.epam.pipeline.entity.cluster.pool.NodeSchedule;
 import com.epam.pipeline.entity.notification.NotificationType;
 import com.epam.pipeline.entity.security.acl.AclClass;
 import com.epam.pipeline.entity.utils.DateUtils;
@@ -82,6 +84,9 @@ public class NodePoolManager implements SecuredEntityManager {
 
     @Autowired
     private NodePoolLaunchConfigBuilder launchConfigBuilder;
+
+    @Autowired
+    private NodeScheduleManager scheduleManager;
 
     public List<NodePool> getActivePools() {
         final LocalDateTime timestamp = DateUtils.nowUTC();
@@ -149,6 +154,7 @@ public class NodePoolManager implements SecuredEntityManager {
         reservationService.onPoolDeletion(node, force);
         poolDao.delete(poolId);
         notificationManager.removeNotificationTimestamps(poolId, NotificationType.FULL_NODE_POOL);
+        deleteReplacedSchedule(scheduleId(node), null);
         return node;
     }
 
@@ -157,12 +163,14 @@ public class NodePoolManager implements SecuredEntityManager {
      */
     @Transactional
     public NodePool create(final NodePoolVO vo) {
+        vo.setName(StringUtils.trimToNull(vo.getName()));
         validator.validate(vo);
         vo.setId(poolDao.createId());
         vo.setAmiConfiguration(resolveAmiConfiguration(vo, null));
         vo.setLaunchConfig(resolveLaunchConfig(vo, vo.getPoolType(), null));
 
         final NodePool nodePool = poolMapper.toEntity(vo);
+        nodePool.setSchedule(resolveSchedule(vo, null));
         nodePool.setCreated(DateUtils.nowUTC());
         nodePool.setOwner(authManager.getAuthorizedUser());
         final CapacityReservationRequest request = vo.getCapacityReservationRequest();
@@ -196,6 +204,7 @@ public class NodePoolManager implements SecuredEntityManager {
     public NodePool update(final Long id, final NodePoolVO vo) {
         final NodePool existing = loadForUpdate(id);
         vo.setId(id);
+        vo.setName(StringUtils.trimToNull(vo.getName()));
         validator.validate(vo);
         if (existing.isCapacityReservation()) {
             validator.validateReservationPoolUpdate(existing, vo);
@@ -204,10 +213,47 @@ public class NodePoolManager implements SecuredEntityManager {
         vo.setLaunchConfig(resolveLaunchConfig(vo, vo.getPoolType(), existing.getLaunchConfig()));
 
         final NodePool updated = poolMapper.toEntity(vo);
+        updated.setSchedule(resolveSchedule(vo, existing));
         updated.setOwner(existing.getOwner());
         updated.setCapacityReservation(existing.isCapacityReservation());
         poolDao.update(updated);
+        deleteReplacedSchedule(scheduleId(existing), updated.getSchedule());
         return load(id);
+    }
+
+    /**
+     * The schedule the pool ends up following: the one the request carries, written as the pool's own, and none
+     * where the request carries none. Which schedule that is comes from the pool as it stands, never from the
+     * request - the id the request's schedule carries is ignored, and no field names one - so a pool's request
+     * rewrites that pool's schedule and reaches no other. The permissions to change a schedule are therefore the
+     * permissions to change the pool following it, which is also all a schedule has: it has no owner of its own.
+     */
+    private NodeSchedule resolveSchedule(final NodePoolVO vo, final NodePool existing) {
+        final NodeScheduleVO schedule = vo.getSchedule();
+        if (schedule == null) {
+            return null;
+        }
+        schedule.setId(scheduleId(existing));
+        return scheduleManager.createOrUpdate(schedule);
+    }
+
+    /**
+     * Removes the schedule the pool has stopped following. A schedule belongs to one pool - it is written by that
+     * pool's request and nothing else refers to it - so one the pool has dropped, or that its deletion leaves
+     * behind, has nothing left to describe.
+     */
+    private void deleteReplacedSchedule(final Long previous, final NodeSchedule current) {
+        if (previous != null && !previous.equals(scheduleId(current))) {
+            scheduleManager.delete(previous);
+        }
+    }
+
+    private static Long scheduleId(final NodeSchedule schedule) {
+        return Optional.ofNullable(schedule).map(NodeSchedule::getId).orElse(null);
+    }
+
+    private static Long scheduleId(final NodePool pool) {
+        return scheduleId(Optional.ofNullable(pool).map(NodePool::getSchedule).orElse(null));
     }
 
     /**
@@ -271,7 +317,7 @@ public class NodePoolManager implements SecuredEntityManager {
     }
 
     @Override
-    public AbstractSecuredEntity loadByNameOrId(final String identifier) {
+    public NodePool loadByNameOrId(final String identifier) {
         return findByNameOrId(identifier)
                 .orElseThrow(() -> new IllegalArgumentException(
                         messageHelper.getMessage(MessageConstants.ERROR_NODE_POOL_NOT_FOUND, identifier)));
@@ -288,17 +334,25 @@ public class NodePoolManager implements SecuredEntityManager {
         throw new UnsupportedOperationException();
     }
 
+    /**
+     * A pool is a root-level secured entity - its parent is always {@code null} - so there is no
+     * hierarchy to load and this is {@link #load(Long)}. It is how {@code GET /permissions} reaches
+     * a pool, which is why the pool's own grant list is readable at all.
+     */
     @Override
     public AbstractSecuredEntity loadWithParents(final Long id) {
-        throw new UnsupportedOperationException();
+        return load(id);
     }
 
+    /**
+     * A pool by its id when the identifier is all digits, by its name otherwise. An all-digit name is therefore
+     * unreachable here - a caller that means a name only (as opposed to either) has to compare
+     * {@link NodePool#getName()} against what it asked for.
+     */
     private Optional<NodePool> findByNameOrId(final String identifier) {
         if (NumberUtils.isDigits(identifier)) {
             return find(Long.parseLong(identifier));
         }
-        return ListUtils.emptyIfNull(poolDao.loadAll()).stream()
-                .filter(pool -> identifier.equals(pool.getName()))
-                .findFirst();
+        return poolDao.findByName(identifier);
     }
 }

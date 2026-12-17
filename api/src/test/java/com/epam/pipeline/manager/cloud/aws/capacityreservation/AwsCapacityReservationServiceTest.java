@@ -115,6 +115,7 @@ public class AwsCapacityReservationServiceTest {
     private static final String QUOTE_ID = "crcq-0123456789abcdef0";
     private static final int HTTP_BAD_REQUEST = 400;
     private static final String INVALID_PARAMETER_VALUE_ERROR_CODE = "InvalidParameterValue";
+    private static final String INVALID_ACTION_ERROR_CODE = "InvalidAction";
     private static final String NOT_FOUND_ERROR_CODE = "InvalidCapacityReservationId.NotFound";
     private static final String MALFORMED_ERROR_CODE = "InvalidCapacityReservationId.Malformed";
     private static final int HTTP_INTERNAL_ERROR = 500;
@@ -989,6 +990,27 @@ public class AwsCapacityReservationServiceTest {
     @Test
     public void shouldFailOnAnUnrelatedEc2Error() {
         client.capacityBlockOfferingsFailure = ec2Error(HTTP_BAD_REQUEST, "UnauthorizedOperation");
+
+        assertThatThrownBy(() -> service.listCapacityBlockOfferings(region(), offeringRequest(), candidate()))
+                .isInstanceOf(Ec2Exception.class);
+    }
+
+    @Test
+    public void shouldReturnNoOfferingsWhenAwsReportsTheActionUnsupportedInTheRegion() {
+        client.capacityBlockOfferingsFailure = ec2Error(HTTP_BAD_REQUEST, INVALID_ACTION_ERROR_CODE,
+                "The action DescribeCapacityBlockOfferings is not valid for this web service. " +
+                        "(Service: Ec2, Status Code: 400, Request ID: x-x-x-x-x) (SDK Attempt Count: 1)");
+
+        final List<CapacityBlockOffering> offerings =
+                service.listCapacityBlockOfferings(region(), offeringRequest(), candidate());
+
+        assertThat(offerings).isEmpty();
+    }
+
+    @Test
+    public void shouldFailOnAnInvalidActionErrorWordedDifferently() {
+        client.capacityBlockOfferingsFailure = ec2Error(HTTP_BAD_REQUEST, INVALID_ACTION_ERROR_CODE,
+                "This account is not authorized to use this action.");
 
         assertThatThrownBy(() -> service.listCapacityBlockOfferings(region(), offeringRequest(), candidate()))
                 .isInstanceOf(Ec2Exception.class);

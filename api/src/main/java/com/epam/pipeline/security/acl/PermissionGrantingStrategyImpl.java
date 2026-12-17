@@ -16,6 +16,7 @@
 
 package com.epam.pipeline.security.acl;
 
+import com.epam.pipeline.entity.cluster.pool.NodePool;
 import com.epam.pipeline.entity.configuration.RunConfiguration;
 import com.epam.pipeline.entity.datastorage.aws.S3bucketDataStorage;
 import com.epam.pipeline.entity.datastorage.azure.AzureBlobStorage;
@@ -44,7 +45,6 @@ import org.springframework.security.acls.model.Sid;
 import org.springframework.util.Assert;
 
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -73,7 +73,10 @@ public class PermissionGrantingStrategyImpl implements PermissionGrantingStrateg
     private static final Set<String> USER_CLASSES = new HashSet<>(
             Arrays.asList(PipelineUser.class.getName(), Role.class.getName()));
 
-    private static final Set<String> RUN_CLASSES = Collections.singleton(PipelineRun.class.getName());
+    // what ROLE_RUN_ADMIN administers - the runs themselves and the node pools they land on
+    private static final Set<String> RUN_ADMIN_CLASSES = new HashSet<>(
+            Arrays.asList(PipelineRun.class.getName(), NodePool.class.getName()));
+    private static final String NODE_POOL_CLASS = NodePool.class.getName();
 
     @Autowired
     private PermissionsService permissionsService;
@@ -229,7 +232,7 @@ public class PermissionGrantingStrategyImpl implements PermissionGrantingStrateg
             return hasRole(roleSids, DefaultRoles.ROLE_TOOL_ADMIN);
         } else if (USER_CLASSES.contains(objectType)) {
             return hasRole(roleSids, DefaultRoles.ROLE_USER_ADMIN);
-        } else if (RUN_CLASSES.contains(objectType)) {
+        } else if (RUN_ADMIN_CLASSES.contains(objectType)) {
             return hasRole(roleSids, DefaultRoles.ROLE_RUN_ADMIN);
         }
         return false;
@@ -241,6 +244,8 @@ public class PermissionGrantingStrategyImpl implements PermissionGrantingStrateg
             return hasRole(roleSids, DefaultRoles.ROLE_STORAGE_READER);
         } else if (PIPELINE_CLASS.equals(objectType)) {
             return hasRole(roleSids, DefaultRoles.ROLE_PIPELINE_READER);
+        } else if (NODE_POOL_CLASS.equals(objectType)) {
+            return hasRole(roleSids, DefaultRoles.ROLE_CLUSTER_READER);
         }
         return false;
     }
