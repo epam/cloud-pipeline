@@ -19,6 +19,7 @@ package com.epam.pipeline.manager.cluster.autoscale;
 import com.epam.pipeline.common.MessageHelper;
 import com.epam.pipeline.entity.cluster.pool.InstanceRequest;
 import com.epam.pipeline.entity.cluster.pool.NodePool;
+import com.epam.pipeline.entity.cluster.pool.NodePoolType;
 import com.epam.pipeline.entity.cluster.pool.RunningInstance;
 import com.epam.pipeline.entity.pipeline.PipelineRun;
 import com.epam.pipeline.entity.pipeline.RunInstance;
@@ -44,6 +45,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -275,6 +277,28 @@ public class ScaleDownHandlerTest {
     }
 
     @Test
+    public void shouldNotKeepAShareablePoolsNodeForAPendingRunThatCannotTakeIt() {
+        final String poolNodeLabel = AutoscaleContants.NODE_POOL_PREFIX + "5";
+        mockShareablePoolNode(poolNodeLabel, Collections.singletonList(getNode(poolNodeLabel)));
+
+        checkFreeNodes();
+
+        verify(cloudFacade).scaleDownPoolNode(poolNodeLabel);
+    }
+
+    @Test
+    public void shouldStillKeepAFreeRunNodeWhenAShareablePoolsNodeMatchedTheSamePendingRun() {
+        final String poolNodeLabel = AutoscaleContants.NODE_POOL_PREFIX + "5";
+        // the pool's node is processed first, so it is the one that would have taken the pending run's request
+        mockShareablePoolNode(poolNodeLabel,
+                Arrays.asList(getNode(poolNodeLabel), getNode(FREE_NODE_LABEL)));
+
+        checkFreeNodes();
+
+        verify(cloudFacade, never()).scaleDownNode(FREE_NODE_RUN_ID);
+    }
+
+    @Test
     public void shouldNotKeepFreeNodeForPendingWindowsRun() {
         pendingRun.setPlatform(KubernetesConstants.WINDOWS);
 
@@ -308,6 +332,19 @@ public class ScaleDownHandlerTest {
         verify(autoscalerService).requirementsMatch(any(RunningInstance.class), any(InstanceRequest.class));
         verify(cloudFacade, never()).isNodeExpired(anyLong());
         verify(cloudFacade, never()).scaleDownNode(anyLong());
+    }
+
+    /** A shareable pool whose node is in the cluster, matching the pending run on everything but its type. */
+    private void mockShareablePoolNode(final String poolNodeLabel, final List<Node> clusterNodes) {
+        final NodePool pool = new NodePool();
+        pool.setId(5L);
+        pool.setPoolType(NodePoolType.SHAREABLE_NODE);
+        final NodeList nodes = new NodeList();
+        nodes.setItems(clusterNodes);
+        doReturn(nodes).when(kubernetesManager).getAvailableNodes(client);
+        doReturn(Optional.of(pool)).when(autoscalerService).findPool(poolNodeLabel, client);
+        doReturn(true).when(autoscalerService)
+                .requirementsMatch(any(RunningInstance.class), any(InstanceRequest.class));
     }
 
     private void checkFreeNodes() {

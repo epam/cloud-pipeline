@@ -29,6 +29,7 @@ import com.epam.pipeline.entity.utils.DateUtils;
 import com.epam.pipeline.manager.cloud.CloudFacade;
 import com.epam.pipeline.manager.cluster.KubernetesConstants;
 import com.epam.pipeline.manager.cluster.KubernetesManager;
+import com.epam.pipeline.manager.cluster.pool.NodePoolUtils;
 import com.epam.pipeline.manager.pipeline.PipelineRunCRUDService;
 import com.epam.pipeline.manager.pipeline.PipelineRunManager;
 import com.epam.pipeline.manager.pipeline.RunLogManager;
@@ -418,8 +419,16 @@ public class ScaleDownHandler {
      * and so still labeled with its pool) and {@link #scaleDownPoolNodeIfNotRequired} (a pool's own,
      * still-unassigned node) - both pass a {@link RunningInstance} whose {@link RunningInstance#getPool()}
      * names the pool the node actually belongs to, or {@code null} for a node with none.
+     *
+     * <p>A shareable pool's node is eligible for no request at all: no run is ever given such a node by the
+     * autoscaler - its runs are placed on it by the pool's own selector - so keeping it for a pending run
+     * would take that run's request out of {@code requiredInstances} and let a free node the run really
+     * could have taken be scaled down as not required.
      */
     private boolean isEligibleForNode(final InstanceRequest instance, final RunningInstance node) {
+        if (NodePoolUtils.isShareable(node.getPool())) {
+            return false;
+        }
         final Long requiredPoolId = instance.getRequiredPoolId();
         if (requiredPoolId == null) {
             return true;

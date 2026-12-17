@@ -17,6 +17,7 @@ package com.epam.pipeline.manager.cluster.pool;
 
 import com.epam.pipeline.entity.cluster.AMIConfiguration;
 import com.epam.pipeline.entity.cluster.pool.NodePool;
+import com.epam.pipeline.entity.cluster.pool.NodePoolType;
 import com.epam.pipeline.manager.cloud.aws.capacityreservation.AwsCapacityReservationService;
 import org.junit.jupiter.api.Test;
 
@@ -44,6 +45,24 @@ public class NodePoolUtilsTest {
     public void shouldNotTellAPoolWithNoSpecificationOrNoLaunchConfiguration() {
         assertFalse(NodePoolUtils.targetsCapacityReservation(poolWithSpec(null)));
         assertFalse(NodePoolUtils.targetsCapacityReservation(new NodePool()));
+    }
+
+    @Test
+    public void shouldTellAShareablePool() {
+        final NodePool pool = new NodePool();
+        pool.setPoolType(NodePoolType.SHAREABLE_NODE);
+
+        assertTrue(NodePoolUtils.isShareable(pool));
+    }
+
+    @Test
+    public void shouldNotTellAPoolOfAnotherTypeOrNoPoolAtAll() {
+        final NodePool standard = new NodePool();
+        standard.setPoolType(NodePoolType.STANDARD);
+
+        assertFalse(NodePoolUtils.isShareable(standard));
+        assertFalse(NodePoolUtils.isShareable(new NodePool()));
+        assertFalse(NodePoolUtils.isShareable(null));
     }
 
     private NodePool poolWithSpec(final Map<String, Object> additionalSpec) {
