@@ -110,9 +110,7 @@ public class ReassignHandler {
                     (map, id) -> map.put(id, autoscalerService.getPreviousRunInstance(id, client)),
                     HashMap::putAll);
 
-        freeInstances.values()
-            .removeIf(entry -> KubernetesConstants.WINDOWS.equals(entry.getInstance().getNodePlatform())
-                    || NodePoolUtils.isShareable(entry.getPool()));
+        freeInstances.values().removeIf(entry -> !isNodeReassignAllowed(entry));
         if (MapUtils.isEmpty(freeInstances)) {
             log.debug("Available nodes are not suitable for the reassign.");
             return false;
@@ -167,6 +165,14 @@ public class ReassignHandler {
                     return reassignInstance(runId, longId, scheduledRuns, reassignedNodes,
                             previousId, previousInstance, pipelineRun);
                 });
+    }
+
+    /**
+     * Whether a free node may be given to a run at all - the node's side of {@link #isReassignAllowed(PipelineRun)}.
+     */
+    private boolean isNodeReassignAllowed(final RunningInstance instance) {
+        return !KubernetesConstants.WINDOWS.equals(instance.getInstance().getNodePlatform())
+                && !NodePoolUtils.isShareable(instance.getPool());
     }
 
     /**
