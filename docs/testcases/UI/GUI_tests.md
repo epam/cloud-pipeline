@@ -95,7 +95,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Cluster_nodes</b> (46 tests, 15 automated)</summary>
+<summary><b>Cluster_nodes</b> (45 tests, 15 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
@@ -133,11 +133,10 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**4591_12**](Cluster_nodes/Hot_node_pools/4591/4591_12.md) | [MANUAL] ML Block offers only the instance types the user is allowed to launch | |
 | [**4591_13**](Cluster_nodes/Hot_node_pools/4591/4591_13.md) | Selecting a node pool shows the parameters it overrides | |
 | [**4591_14**](Cluster_nodes/Hot_node_pools/4591/4591_14.md) | Cancelling the node pool overrides keeps the launch form as it was | |
-| [**4591_15**](Cluster_nodes/Hot_node_pools/4591/4591_15.md) | [Negative] The disk of a run on a node pool cannot be changed | |
-| [**4591_16**](Cluster_nodes/Hot_node_pools/4591/4591_16.md) | A node pool that matches the launch form locks its parameters without a pop-up | |
-| [**4591_17**](Cluster_nodes/Hot_node_pools/4591/4591_17.md) | A run on a shareable node pool requests its RAM in bytes | |
-| [**4591_18**](Cluster_nodes/Hot_node_pools/4591/4591_18.md) | The launch pop-up does not offer a larger disk for a run on a node pool | |
-| [**4591_19**](Cluster_nodes/Hot_node_pools/4591/4591_19.md) | A node pool turns off rescheduling to a different region | |
+| [**4591_15**](Cluster_nodes/Hot_node_pools/4591/4591_15.md) | A node pool that matches the launch form locks its parameters without a pop-up | |
+| [**4591_16**](Cluster_nodes/Hot_node_pools/4591/4591_16.md) | A run on a shareable node pool requests its RAM in bytes | |
+| [**4591_17**](Cluster_nodes/Hot_node_pools/4591/4591_17.md) | The launch pop-up does not offer a larger disk for a run on a node pool | |
+| [**4591_18**](Cluster_nodes/Hot_node_pools/4591/4591_18.md) | A node pool turns off rescheduling to a different region | |
 | [**841_1_pool_creation**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_1_pool_creation.md) | Hot node pool creation | |
 | [**841_2_pool_usage**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_2_pool_usage.md) | Checking hot node pool usage | |
 | [**841_3_pool_disk_delta**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_3_pool_disk_delta.md) | Checking disk delta for a node from the pool | |
