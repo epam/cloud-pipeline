@@ -62,3 +62,26 @@
   margin-left: 5px;
   font-weight: bold;
 }
+
+.authentication-tabs .ant-tabs-nav {
+  margin-bottom: 5px;
+}
+
+.configuration-row .sign-in-status.expired {
+  color: #f5222d;
+}
+
+.sign-in-info {
+  margin: 0 5px 2px 0;
+  font-size: smaller;
+  color: #999;
+  word-break: break-all;
+}
+
+.sign-in-info .sign-in-info-value {
+  margin-left: 5px;
+}
+
+.sign-in-info .sign-in-info-value .ant-typography {
+  font-size: inherit;
+}
