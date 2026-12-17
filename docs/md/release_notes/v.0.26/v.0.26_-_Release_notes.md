@@ -16,6 +16,7 @@
 - [Binding a run to a node pool from the CLI, and unique node pool names](#binding-a-run-to-a-node-pool-from-the-cli-and-unique-node-pool-names)
 - [Node pools are shared by permission, and configured by JSON](#node-pools-are-shared-by-permission-and-configured-by-json)
 - [Tool version deletion: the tag only or the whole image](#tool-version-deletion-the-tag-only-or-the-whole-image)
+- [#5143 Apptainer run capability](#5143-apptainer-run-capability)
 - [Notable Bug fixes](#notable-bug-fixes)
     - [#5025 A node pool's permission mask was always "all permissions"](#5025-a-node-pools-permission-mask-was-always-all-permissions)
     - [SSH to a run accepts a key from a group-writable home folder](#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder)
@@ -155,6 +156,16 @@ The new `pipe delete-tool` command deletes a tool version from the CLI. It delet
 The `DELETE /tool/delete` API method has a new `mode` parameter: `TAG` or `DIGEST`. Without it, a version is deleted by `DIGEST`, as before.
 
 ***
+
+## #5143 Apptainer run capability
+
+Previously, a run could run containers inside it only with Singularity 3.7.3, from 2021, or with Docker in Docker.
+
+Now the "_Apptainer_" run capability (the `CP_CAP_APPTAINER` system parameter) installs Apptainer 1.6.1, the Linux Foundation continuation of Singularity, on every node of the run. It pulls from the Docker registries of the platform as the run owner, and it runs the containers of the run's owner too, through its setuid starter. It cannot be selected together with "_Singularity_": both provide the `singularity` command. In the Nextflow tool image, Nextflow runs the processes with Apptainer. See details in [10.9. Run capabilities](../../manual/10_Manage_Tools/10.9._Run_capabilities.md#apptainer).
+
+The distribution is built and checked by the `Build-Dependencies` workflow (`deploy/dependencies/apptainer`), and published to `tools/apptainer/1.6.1/apptainer.tgz` of the public distribution. A deployment with its own distribution URL needs that file there.
+
+A new deployment gets `CP_CAP_APPTAINER` in the **`launch.system.parameters`** system preference, with `"passToWorkers": true`. An existing one needs that entry added, as the entry of `CP_CAP_SINGULARITY` is: the workers of a cluster run get only the system parameters that this preference passes to them, so without it only the master node of a cluster run has Apptainer. A single-node run gets Apptainer either way.
 
 ## Notable Bug fixes
 
