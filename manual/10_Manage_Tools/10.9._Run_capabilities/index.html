@@ -205,6 +205,8 @@
     <ul class="current">
     <li class="toctree-l3"><a class="reference internal" href="#disable-hyper-threading">Disable Hyper-Threading</a>
     </li>
+    <li class="toctree-l3"><a class="reference internal" href="#apptainer">Apptainer</a>
+    </li>
     <li class="toctree-l3"><a class="reference internal" href="#custom-capabilities">Custom capabilities</a>
         <ul>
     <li class="toctree-l4"><a class="reference internal" href="#createedit-capability">Create/edit capability</a>
@@ -434,6 +436,7 @@
                 <h1 id="109-run-capabilities">10.9. Run capabilities</h1>
 <ul>
 <li><a href="#disable-hyper-threading">Disable Hyper-Threading</a></li>
+<li><a href="#apptainer">Apptainer</a></li>
 <li><a href="#custom-capabilities">Custom capabilities</a><ul>
 <li><a href="#createedit-capability">Create capability</a></li>
 <li><a href="#usage-of-the-custom-capability">Example of usage</a></li>
@@ -492,6 +495,53 @@ But for some cases, users want to disable Hyper-Treading technology for specific
 <li>In the web-terminal perform the command <code>lscpu</code>:<br />
 <img alt="CP_RunCapabilities" src="../attachments/RunCapabilities_08.png" /><br />
     Here you can check that Hyper-Threading is disabled (only 1 thread per core is set) and virtual CPUs 4-7 are offline. So, only one thread is enabled (set of CPUs 0-3).</li>
+</ol>
+<h2 id="apptainer">Apptainer</h2>
+<p><a href="https://apptainer.org/">Apptainer</a> runs containers inside a job, e.g. the containers of a workflow. It is the Linux Foundation continuation of Singularity, and it runs the same images: SIF files, and images from Docker registries.</p>
+<p>Select the item "<em>Apptainer</em>" in the "<strong>Run capabilities</strong>" dropdown list to install Apptainer in the run. It sets the system parameter <code>CP_CAP_APPTAINER</code> with <code>true</code> value, and it can also be set by hand before the run. The run then has:</p>
+<ul>
+<li>the <code>apptainer</code> command. The <code>singularity</code> command is Apptainer too, unless the run has the "<em>Singularity</em>" capability as well</li>
+<li>the credentials of the run owner for the Docker registries of the platform, in the <code>APPTAINER_DOCKER_USERNAME</code> and <code>APPTAINER_DOCKER_PASSWORD</code> environment variables, and the certificates of these registries. To pull from a public registry, e.g. Docker Hub, unset both variables; for another private registry, set them to its credentials</li>
+<li>Apptainer on every node of a cluster run, the workers included. The workers get it from the <code>CP_CAP_APPTAINER</code> entry of the <strong><code>launch.system.parameters</code></strong> system preference, which a new deployment has</li>
+<li>in the Nextflow tool image, Nextflow configured to run the processes with Apptainer (<code>apptainer.enabled = true</code>)</li>
+</ul>
+<p>"<em>Apptainer</em>" and "<em>Singularity</em>" cannot be selected together: selecting one switches the other off.</p>
+<p>Apptainer runs containers as the run's user through its setuid starter, so it works in the runs as <code>root</code> and as the run owner alike. <code>root</code> can also build images, e.g. <code>apptainer build image.sif image.def</code> with a <code>%post</code> section.</p>
+<p><code>apptainer build --fakeroot</code> is not supported: the run has no <code>/etc/subuid</code> and <code>/etc/subgid</code> entries for it. Build as <code>root</code> instead.</p>
+<p>These system parameters change the setup:</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>CP_APPTAINER_DISTR_URL</code></td>
+<td>the URL of the Apptainer distribution to install. By default, <code>tools/apptainer/1.6.1/apptainer.tgz</code> of the distribution URL of the platform</td>
+</tr>
+<tr>
+<td><code>CP_CAP_APPTAINER_MOUNT_FS</code></td>
+<td><code>true</code>: the containers get all the file systems mounted in the run (the "mount hostfs" option of Apptainer)</td>
+</tr>
+</tbody>
+</table>
+<p>Example of the Apptainer usage:</p>
+<ol>
+<li>Open any tool you wish to run with Apptainer, e.g. a Ubuntu or a CentOS one.</li>
+<li>Select "<strong>Run</strong>" → "<strong>Custom settings</strong>".</li>
+<li>At the <strong>Launch</strong> page, expand the "<strong>Exec environment</strong>" section.</li>
+<li>Select the item "<em>Apptainer</em>" in the "<strong>Run capabilities</strong>" dropdown list.</li>
+<li>Launch the run.</li>
+<li>Open the <strong>Run logs</strong> page of the just-launched run, expand the "<strong>Parameters</strong>" section. Check that the parameter <code>CP_CAP_APPTAINER</code> is set to <code>true</code>.</li>
+<li>Wait until the <code>SetupApptainer</code> task is done and the <strong>SSH</strong> hyperlink appears. Click it.</li>
+<li>
+<p>In the web-terminal, check the version with <code>apptainer --version</code>, then run a container from a public registry:</p>
+<p><code>bash
+unset APPTAINER_DOCKER_USERNAME APPTAINER_DOCKER_PASSWORD
+apptainer exec docker://alpine:3.20 cat /etc/alpine-release</code></p>
+</li>
 </ol>
 <h2 id="custom-capabilities">Custom capabilities</h2>
 <p>Except of the selection a predefined set of capabilities in the GUI for a job or a tool, <strong>Cloud Pipeline</strong> allows to create own non-complex scripts and use them via the <strong>Run capabilities</strong> menu.</p>

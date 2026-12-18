@@ -88,6 +88,8 @@
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#5001-a-node-bootstrap-template-that-joins-a-137-cluster">#5001 A node bootstrap template that joins a 1.37 cluster</a>
     </li>
+    <li class="toctree-l2"><a class="reference internal" href="#5143-apptainer-run-capability">#5143 Apptainer run capability</a>
+    </li>
     <li class="toctree-l2"><a class="reference internal" href="#notable-bug-fixes">Notable Bug fixes</a>
         <ul>
     <li class="toctree-l3"><a class="reference internal" href="#5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</a>
@@ -501,6 +503,7 @@
 <li><a href="#node-pools-are-shared-by-permission-and-configured-by-json">Node pools are shared by permission, and configured by JSON</a></li>
 <li><a href="#tool-version-deletion-the-tag-only-or-the-whole-image">Tool version deletion: the tag only or the whole image</a></li>
 <li><a href="#5001-a-node-bootstrap-template-that-joins-a-137-cluster">#5001 A node bootstrap template that joins a 1.37 cluster</a></li>
+<li><a href="#5143-apptainer-run-capability">#5143 Apptainer run capability</a></li>
 <li><a href="#notable-bug-fixes">Notable Bug fixes</a><ul>
 <li><a href="#5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</a></li>
 <li><a href="#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder">SSH to a run accepts a key from a group-writable home folder</a></li>
@@ -596,6 +599,13 @@ For more details see <a href="../../../manual/15_Interactive_services/15.1._Star
 The 1.15 templates are unchanged.
 On such a node the kubelet logs to the systemd journal, so <code>cp-node-logger</code> does not collect its logs yet, and the CNI images are pulled from their registry rather than preloaded.</p>
 <p>The node Ready condition is now read by its <code>type</code> field on every cloud, rather than assumed to sit at a fixed position among a node's conditions: GCP (through <code>pipeline/autoscaling/kubeprovider.py</code>) and Azure read it this way now, matching how AWS already did.</p>
+<hr />
+<h2 id="5143-apptainer-run-capability">#5143 Apptainer run capability</h2>
+<p><a href="https://github.com/epam/cloud-pipeline/issues/5143">#5143</a></p>
+<p>Previously, a run could run containers inside it only with Singularity 3.7.3, from 2021, or with Docker in Docker.</p>
+<p>Now the "<em>Apptainer</em>" run capability (the <code>CP_CAP_APPTAINER</code> system parameter) installs Apptainer 1.6.1, the Linux Foundation continuation of Singularity, on every node of the run. It pulls from the Docker registries of the platform as the run owner, and it runs the containers of the run's owner too, through its setuid starter. Root can also build images, <code>%post</code> sections included; <code>apptainer build --fakeroot</code> is not supported. It cannot be selected together with "<em>Singularity</em>": both provide the <code>singularity</code> command. In the Nextflow tool image, Nextflow runs the processes with Apptainer. See details in <a href="../../../manual/10_Manage_Tools/10.9._Run_capabilities/#apptainer">10.9. Run capabilities</a>.</p>
+<p>The distribution is built and checked by the <code>Build-Dependencies</code> workflow (<code>deploy/dependencies/apptainer</code>), and published to <code>tools/apptainer/1.6.1/apptainer.tgz</code> of the public distribution. Its starter carries a small patch: it requests no capability that the job container does not have, so that the containers of root also start where the container runtime is older than the kernel, e.g. Docker 20.10 on Linux 5.9 and later. A deployment with its own distribution URL needs that file there.</p>
+<p>A new deployment gets <code>CP_CAP_APPTAINER</code> in the <strong><code>launch.system.parameters</code></strong> system preference, with <code>"passToWorkers": true</code>. An existing one needs that entry added, as the entry of <code>CP_CAP_SINGULARITY</code> is: the workers of a cluster run get only the system parameters that this preference passes to them, so without it only the master node of a cluster run has Apptainer. A single-node run gets Apptainer either way.</p>
 <hr />
 <h2 id="notable-bug-fixes">Notable Bug fixes</h2>
 <h3 id="5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</h3>
