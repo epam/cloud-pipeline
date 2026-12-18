@@ -130,6 +130,9 @@ public final class NodeCreatorUtils {
     public static Node getDefaultNode() {
         final ObjectMeta objectMeta = new ObjectMeta();
         objectMeta.setUid(UUID);
+        // fabric8 initialises the labels to an empty map, and an empty map does not survive the JSON round
+        // trip a controller test makes - the API mapper omits it, and it comes back as null
+        objectMeta.setLabels(null);
         return new Node(
                 TEST_STRING, TEST_STRING, objectMeta, new NodeSpec(), new NodeStatus());
     }

@@ -29,11 +29,13 @@ import com.epam.pipeline.manager.preference.SystemPreferences;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.fabric8.kubernetes.api.model.ConfigMap;
+import io.fabric8.kubernetes.api.model.ConfigMapBuilder;
 import io.fabric8.kubernetes.api.model.ContainerStatus;
 import io.fabric8.kubernetes.api.model.EndpointAddress;
 import io.fabric8.kubernetes.api.model.EndpointPort;
 import io.fabric8.kubernetes.api.model.EndpointSubset;
 import io.fabric8.kubernetes.api.model.Endpoints;
+import io.fabric8.kubernetes.api.model.EndpointsBuilder;
 import io.fabric8.kubernetes.api.model.Event;
 import io.fabric8.kubernetes.api.model.HasMetadata;
 import io.fabric8.kubernetes.api.model.IntOrString;
@@ -46,17 +48,22 @@ import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodCondition;
 import io.fabric8.kubernetes.api.model.PodList;
 import io.fabric8.kubernetes.api.model.Secret;
+import io.fabric8.kubernetes.api.model.SecretBuilder;
 import io.fabric8.kubernetes.api.model.SecretList;
 import io.fabric8.kubernetes.api.model.Service;
+import io.fabric8.kubernetes.api.model.ServiceBuilder;
 import io.fabric8.kubernetes.api.model.ServicePort;
 import io.fabric8.kubernetes.api.model.ServiceSpec;
+import io.fabric8.kubernetes.api.model.StatusDetails;
 import io.fabric8.kubernetes.client.Config;
-import io.fabric8.kubernetes.client.DefaultKubernetesClient;
+import io.fabric8.kubernetes.client.ConfigBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
+import io.fabric8.kubernetes.client.KubernetesClientBuilder;
 import io.fabric8.kubernetes.client.KubernetesClientException;
-import io.fabric8.kubernetes.client.Watch;
-import io.fabric8.kubernetes.client.Watcher;
 import io.fabric8.kubernetes.client.dsl.FilterWatchListDeletable;
+import io.fabric8.kubernetes.client.dsl.Resource;
+import io.fabric8.kubernetes.client.dsl.base.PatchContext;
+import io.fabric8.kubernetes.client.dsl.base.PatchType;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.OkHttpClient;
 import org.apache.commons.codec.binary.Base64;
@@ -105,6 +112,7 @@ public class KubernetesManager {
     private static final Logger LOGGER = LoggerFactory.getLogger(KubernetesManager.class);
     private static final int NODE_PULL_TIMEOUT = 200;
     private static final String NEW_LINE = "\n";
+    private static final String DEPLOYMENT_UPDATED_LABEL = "cp-updated";
 
     private ObjectMapper mapper = new JsonMapper();
 
@@ -113,9 +121,6 @@ public class KubernetesManager {
 
     @Autowired
     private PreferenceManager preferenceManager;
-
-    @Autowired
-    private KubernetesDeploymentAPIClient deploymentAPIClient;
 
     @Value("${kube.namespace:default}")
     private String kubeNamespace;
@@ -217,16 +222,15 @@ public class KubernetesManager {
         String encodedSecret = encodeDockerSecret(secret);
         String secretName = getValidSecretName(secret.getRegistryUrl());
         try (KubernetesClient client = getKubernetesClient()) {
-            dockerRegistrySecret = client.secrets()
-                    .createNew()
+            final Secret newSecret = new SecretBuilder()
                     .withNewMetadata()
                     .withName(secretName)
                     .withNamespace(kubeNamespace)
                     .endMetadata()
                     .withType("kubernetes.io/dockercfg")
                     .withData(Collections.singletonMap(".dockercfg", encodedSecret))
-                    .done();
-            dockerRegistrySecret.getMetadata().getName();
+                    .build();
+            dockerRegistrySecret = client.secrets().inNamespace(kubeNamespace).resource(newSecret).create();
         }
         Assert.notNull(dockerRegistrySecret, "Failed to create a secret for docker registry");
         return dockerRegistrySecret.getMetadata().getName();
@@ -238,10 +242,7 @@ public class KubernetesManager {
             secret = client.secrets()
                     .inNamespace(kubeNamespace)
                     .withName(secretName)
-                    .edit()
-                    .withData(data)
-                    .done();
-            secret.getMetadata().getName();
+                    .edit(existing -> new SecretBuilder(existing).withData(data).build());
         }
         Assert.notNull(secret, "Failed to refresh a secret");
         return secret.getMetadata().getName();
@@ -254,11 +255,10 @@ public class KubernetesManager {
             secret = client.secrets()
                     .inNamespace(kubeNamespace)
                     .withName(secretName)
-                    .edit()
-                    .addToData(toAdd)
-                    .removeFromData(toRemove)
-                    .done();
-            secret.getMetadata().getName();
+                    .edit(existing -> new SecretBuilder(existing)
+                            .addToData(toAdd)
+                            .removeFromData(toRemove)
+                            .build());
         }
         Assert.notNull(secret, "Failed to update a secret");
         return secret.getMetadata().getName();
@@ -371,9 +371,7 @@ public class KubernetesManager {
     }
 
     public KubernetesClient getKubernetesClient() {
-        Config config = new Config();
-        config.setConnectionTimeout(CONNECTION_TIMEOUT_MS);
-        return new DefaultKubernetesClient(config);
+        return getKubernetesClient(new ConfigBuilder().withConnectionTimeout(CONNECTION_TIMEOUT_MS).build());
     }
 
     public boolean refreshDeployment(final String deploymentName, final Map<String, String> labelSelector) {
@@ -384,17 +382,23 @@ public class KubernetesManager {
                                      final Map<String, String> labelSelector) {
         Assert.isTrue(StringUtils.isNotBlank(namespace),
                       messageHelper.getMessage(MessageConstants.ERROR_KUBE_NAMESPACE_NOT_SPECIFIED));
-        try {
-            deploymentAPIClient.updateDeployment(namespace, deploymentName);
-            try (KubernetesClient client = getKubernetesClient()) {
-                return waitForPodsStartup(client, namespace, labelSelector,
-                                          deploymentRefreshRetries, deploymentRefreshTimeoutSec);
-            }
+        try (KubernetesClient client = getKubernetesClient()) {
+            client.apps().deployments()
+                    .inNamespace(namespace)
+                    .withName(deploymentName)
+                    .patch(PatchContext.of(PatchType.STRATEGIC_MERGE), getUpdateTriggeringPatch());
+            return waitForPodsStartup(client, namespace, labelSelector,
+                                      deploymentRefreshRetries, deploymentRefreshTimeoutSec);
         } catch (RuntimeException e) {
             log.warn(messageHelper.getMessage(MessageConstants.ERROR_KUBE_DEPLOYMENT_REFRESH_FAILED,
                                               namespace, deploymentName, e.getMessage()));
             return false;
         }
+    }
+
+    private String getUpdateTriggeringPatch() {
+        return String.format("{\"spec\":{\"template\":{\"metadata\":{\"labels\":{\"%s\":\"%s\"}}}}}",
+                DEPLOYMENT_UPDATED_LABEL, LocalDateTime.now().format(KubernetesConstants.KUBE_LABEL_DATE_FORMATTER));
     }
 
     private boolean waitForPodsStartup(final KubernetesClient client, final String namespace,
@@ -434,11 +438,11 @@ public class KubernetesManager {
             client.services()
                 .inNamespace(kubeNamespace)
                 .withName(serviceName)
-                .edit()
-                .editMetadata()
-                .addToAnnotations(annotationUpdate)
-                .endMetadata()
-                .done();
+                .edit(existing -> new ServiceBuilder(existing)
+                        .editMetadata()
+                        .addToAnnotations(annotationUpdate)
+                        .endMetadata()
+                        .build());
             return true;
         } catch (RuntimeException e) {
             return false;
@@ -461,11 +465,11 @@ public class KubernetesManager {
                 client.services()
                     .inNamespace(kubeNamespace)
                     .withName(serviceName)
-                    .edit()
-                    .editMetadata()
-                    .removeFromAnnotations(correspondingAnnotations)
-                    .endMetadata()
-                    .done();
+                    .edit(existing -> new ServiceBuilder(existing)
+                            .editMetadata()
+                            .removeFromAnnotations(correspondingAnnotations)
+                            .endMetadata()
+                            .build());
             }
             return true;
         } catch (RuntimeException e) {
@@ -482,11 +486,11 @@ public class KubernetesManager {
             client.services()
                 .inNamespace(kubeNamespace)
                 .withName(serviceName)
-                .edit()
-                    .editSpec()
+                .edit(existing -> new ServiceBuilder(existing)
+                        .editSpec()
                         .addToPorts(newPortSpec)
-                    .endSpec()
-                .done();
+                        .endSpec()
+                        .build());
             return Optional.of(newPortSpec);
         } catch (RuntimeException e) {
             return Optional.empty();
@@ -517,11 +521,11 @@ public class KubernetesManager {
             client.services()
                 .inNamespace(kubeNamespace)
                 .withName(serviceName)
-                .edit()
-                    .editSpec()
+                .edit(existing -> new ServiceBuilder(existing)
+                        .editSpec()
                         .withPorts(portsUpdate)
-                    .endSpec()
-                .done();
+                        .endSpec()
+                        .build());
             return true;
         } catch (RuntimeException e) {
             return false;
@@ -544,9 +548,7 @@ public class KubernetesManager {
             client.configMaps()
                 .inNamespace(defaultNamespaceIfEmpty(namespace))
                 .withName(mapName)
-                .edit()
-                .addToData(key, value)
-                .done();
+                .edit(existing -> new ConfigMapBuilder(existing).addToData(key, value).build());
             return true;
         } catch (RuntimeException e) {
             return false;
@@ -562,9 +564,7 @@ public class KubernetesManager {
             client.configMaps()
                 .inNamespace(defaultNamespaceIfEmpty(namespace))
                 .withName(mapName)
-                .edit()
-                .removeFromData(key)
-                .done();
+                .edit(existing -> new ConfigMapBuilder(existing).removeFromData(key).build());
             return true;
         } catch (RuntimeException e) {
             return false;
@@ -583,7 +583,7 @@ public class KubernetesManager {
     }
 
     public KubernetesClient getKubernetesClient(Config config) {
-        return new DefaultKubernetesClient(config);
+        return new KubernetesClientBuilder().withConfig(config).build();
     }
 
     public Optional<Node> findNodeByRunId(final String runIdLabel) {
@@ -648,13 +648,13 @@ public class KubernetesManager {
 
     public void deletePod(final String podId) {
         try (KubernetesClient client = getKubernetesClient()) {
-            final Boolean deleted = client
+            final List<StatusDetails> deleted = client
                     .pods()
                     .inNamespace(kubeNamespace)
                     .withName(podId)
                     .withGracePeriod(0)
                     .delete();
-            if (Objects.isNull(deleted) || !deleted) {
+            if (CollectionUtils.isEmpty(deleted)) {
                 LOGGER.debug("Failed to delete pod with ID '{}'", podId);
             }
         }
@@ -680,7 +680,11 @@ public class KubernetesManager {
             actionOnLabel.accept(labels);
 
             node.getMetadata().setLabels(labels);
-            client.nodes().createOrReplace(node);
+            // replace() keeps the conflict retries createOrReplace() had, rereading the resource version on
+            // each retry: a kubelet writes its node all the time, and a plain update() would drop the label
+            // on the first 409. Unlike createOrReplace() it does not recreate a node deleted meanwhile -
+            // that now throws, and is logged below
+            client.nodes().resource(node).replace();
         } catch (KubernetesClientException e) {
             LOGGER.error(e.getMessage(), e);
         }
@@ -739,17 +743,19 @@ public class KubernetesManager {
     }
 
     public void waitForNodeReady(String nodeName, String runId, String cloudRegion) throws InterruptedException {
-        KubernetesClient client = getKubernetesClient();
         final int nodeReadyTimeout = preferenceManager.getPreference(SystemPreferences.CLUSTER_NODE_READY_TIMEOUT);
         final int attemptsStatusNode = nodeReadyTimeout / NODE_READY_POLLING_DELAY;
         int attempts = attemptsStatusNode;
-        while (!isReadyNode(nodeName, client)) {
-            LOGGER.debug("Waiting for node {} is ready.", nodeName);
-            attempts -= 1;
-            Thread.sleep(NODE_READY_POLLING_DELAY);
-            if (attempts <= 0) {
-                throw new IllegalStateException(String.format(
-                        "Node %s doesn't match the ready status over than %d times.", nodeName, attemptsStatusNode));
+        try (KubernetesClient client = getKubernetesClient()) {
+            while (!isReadyNode(nodeName, client)) {
+                LOGGER.debug("Waiting for node {} is ready.", nodeName);
+                attempts -= 1;
+                Thread.sleep(NODE_READY_POLLING_DELAY);
+                if (attempts <= 0) {
+                    throw new IllegalStateException(String.format(
+                            "Node %s doesn't match the ready status over than %d times.",
+                            nodeName, attemptsStatusNode));
+                }
             }
         }
         LOGGER.debug("Labeling node with run id {}", runId);
@@ -796,9 +802,11 @@ public class KubernetesManager {
     }
 
     public void deleteNode(final String nodeName) {
-        final Boolean deleted = getKubernetesClient().nodes().withName(nodeName).delete();
-        if (Objects.isNull(deleted) || !deleted) {
-            LOGGER.debug("Failed to delete node with name '{}'", nodeName);
+        try (KubernetesClient client = getKubernetesClient()) {
+            final List<StatusDetails> deleted = client.nodes().withName(nodeName).delete();
+            if (CollectionUtils.isEmpty(deleted)) {
+                LOGGER.debug("Failed to delete node with name '{}'", nodeName);
+            }
         }
     }
 
@@ -809,8 +817,10 @@ public class KubernetesManager {
      * @return region labels
      */
     public NodeRegionLabels getNodeRegion(final String runId) {
-        final List<Node> nodes = getKubernetesClient().nodes()
-                .withLabel(KubernetesConstants.RUN_ID_LABEL, runId).list().getItems();
+        final List<Node> nodes;
+        try (KubernetesClient client = getKubernetesClient()) {
+            nodes = client.nodes().withLabel(KubernetesConstants.RUN_ID_LABEL, runId).list().getItems();
+        }
         if (CollectionUtils.isEmpty(nodes)) {
             throw new IllegalArgumentException(String.format("Node matching RUN ID %s was not found.", runId));
         }
@@ -878,7 +888,7 @@ public class KubernetesManager {
     }
 
     public Set<String> getSchedulableNodesIds(KubernetesClient client) {
-        FilterWatchListDeletable<Node, NodeList, Boolean, Watch, Watcher<Node>> nodeList =
+        FilterWatchListDeletable<Node, NodeList, Resource<Node>> nodeList =
                 client.nodes()
                         .withLabel(KubernetesConstants.RUN_ID_LABEL)
                         .withoutLabel(KubernetesConstants.PAUSED_NODE_LABEL);
@@ -930,7 +940,7 @@ public class KubernetesManager {
             if (service.isPresent()) {
                 return;
             }
-            final Service newService = client.services().createNew()
+            final Service dnsService = new ServiceBuilder()
                     .withNewMetadata()
                     .withName(name)
                     .withNamespace(kubeNamespace)
@@ -941,7 +951,8 @@ public class KubernetesManager {
                     .withSelector(Collections.singletonMap(KubernetesConstants.TYPE_LABEL,
                             KubernetesConstants.PIPELINE_TYPE))
                     .endSpec()
-                    .done();
+                    .build();
+            final Service newService = client.services().inNamespace(kubeNamespace).resource(dnsService).create();
             Assert.notNull(newService, messageHelper.getMessage(MessageConstants.ERROR_KUBE_SERVICE_CREATE, name));
         }
     }
@@ -1135,7 +1146,7 @@ public class KubernetesManager {
                                   final Map<String, String> annotations,
                                   final List<ServicePort> ports,
                                   final Map<String, String> selector) {
-        final Service service = client.services().createNew()
+        final Service newService = new ServiceBuilder()
                 .withNewMetadata()
                 .withName(serviceName)
                 .withNamespace(kubeNamespace)
@@ -1146,7 +1157,8 @@ public class KubernetesManager {
                 .withPorts(ports)
                 .withSelector(selector)
                 .endSpec()
-                .done();
+                .build();
+        final Service service = client.services().inNamespace(kubeNamespace).resource(newService).create();
         Assert.notNull(service, messageHelper.getMessage(MessageConstants.ERROR_KUBE_SERVICE_CREATE, serviceName));
         return service;
     }
@@ -1198,13 +1210,15 @@ public class KubernetesManager {
     }
 
     private boolean deleteService(final KubernetesClient client, final Service service) {
-        final boolean deleted = Optional.ofNullable(
-                client.services().inNamespace(kubeNamespace).delete(service)
-        ).orElse(false);
-        if (!deleted) {
+        final List<StatusDetails> deleted = client.services()
+                .inNamespace(kubeNamespace)
+                .resource(service)
+                .delete();
+        if (CollectionUtils.isEmpty(deleted)) {
             LOGGER.debug("Failed to delete service '{}'", service.getMetadata().getName());
+            return false;
         }
-        return deleted;
+        return true;
     }
 
     private Optional<Service> findServiceByLabel(final KubernetesClient client, final String labelName,
@@ -1245,13 +1259,14 @@ public class KubernetesManager {
         endpointPort.setPort(port);
         final EndpointSubset endpointSubset = new EndpointSubset(Collections.singletonList(endpointAddress), 
                 Collections.emptyList(), Collections.singletonList(endpointPort));
-        final Endpoints endpoints = client.endpoints().createNew()
+        final Endpoints newEndpoints = new EndpointsBuilder()
                 .withNewMetadata()
                 .withName(name)
                 .withNamespace(kubeNamespace)
                 .endMetadata()
                 .withSubsets(endpointSubset)
-                .done();
+                .build();
+        final Endpoints endpoints = client.endpoints().inNamespace(kubeNamespace).resource(newEndpoints).create();
         Assert.notNull(endpoints, messageHelper.getMessage(MessageConstants.ERROR_KUBE_ENDPOINTS_CREATE, name));
         return endpoints;
     }
@@ -1294,7 +1309,7 @@ public class KubernetesManager {
     }
 
     public List<Event> getEvents(final KubernetesClient client, final String objectId) {
-        return client.events()
+        return client.v1().events()
                 .inNamespace(kubeNamespace)
                 .withField(KubernetesConstants.EVENT_SELECTOR, objectId)
                 .list()
@@ -1302,13 +1317,15 @@ public class KubernetesManager {
     }
 
     private boolean deleteEndpoints(final KubernetesClient client, final Endpoints endpoints) {
-        final boolean deleted = Optional.ofNullable(client.endpoints()
+        final List<StatusDetails> deleted = client.endpoints()
                 .inNamespace(kubeNamespace)
-                .delete(endpoints)).orElse(false);
-        if (!deleted) {
+                .resource(endpoints)
+                .delete();
+        if (CollectionUtils.isEmpty(deleted)) {
             LOGGER.debug("Failed to delete endpoints '{}'", endpoints.getMetadata().getName());
+            return false;
         }
-        return deleted;
+        return true;
     }
 
     private Optional<Endpoints> findEndpointsByName(final KubernetesClient client, final String name) {

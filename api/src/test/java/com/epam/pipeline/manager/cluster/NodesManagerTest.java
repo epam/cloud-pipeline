@@ -31,7 +31,6 @@ import com.epam.pipeline.manager.preference.PreferenceManager;
 import com.epam.pipeline.manager.preference.SystemPreferences;
 import com.epam.pipeline.manager.region.CloudRegionManager;
 import com.epam.pipeline.util.KubernetesTestUtils;
-import io.fabric8.kubernetes.api.model.DoneableNode;
 import io.fabric8.kubernetes.api.model.Node;
 import io.fabric8.kubernetes.api.model.NodeAddress;
 import io.fabric8.kubernetes.api.model.NodeCondition;
@@ -129,7 +128,6 @@ public class NodesManagerTest {
         objectMeta.setUid(TEST_UUID);
         objectMeta.setName(TEST_NODENAME);
         objectMeta.setCreationTimestamp(TEST_NODENAME);
-        objectMeta.setClusterName(TEST_NODENAME);
         objectMeta.setLabels(labels);
 
         final NodeAddress nodeAddress = new NodeAddress();
@@ -142,7 +140,7 @@ public class NodesManagerTest {
         node.setStatus(nodeStatus);
         node.setMetadata(objectMeta);
 
-        final NonNamespaceOperation<Node, NodeList, DoneableNode, Resource<Node, DoneableNode>> mockNodes =
+        final NonNamespaceOperation<Node, NodeList, Resource<Node>> mockNodes =
                 new KubernetesTestUtils.MockNodes()
                         .mockWithLabels(labels)
                         .mockNodeList(Collections.singletonList(node))
