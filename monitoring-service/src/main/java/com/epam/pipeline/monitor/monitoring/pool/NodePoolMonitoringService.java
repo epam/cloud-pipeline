@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2022 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,6 +21,8 @@ import com.epam.pipeline.entity.cluster.MachineType;
 import com.epam.pipeline.entity.cluster.NodeInstance;
 import com.epam.pipeline.entity.cluster.PodInstance;
 import com.epam.pipeline.entity.cluster.pool.NodePool;
+import com.epam.pipeline.entity.cluster.pool.NodePoolLaunchConfig;
+import com.epam.pipeline.entity.cluster.pool.NodePoolType;
 import com.epam.pipeline.monitor.monitoring.MonitoringService;
 import com.epam.pipeline.monitor.rest.CloudPipelineAPIClient;
 import com.epam.pipeline.utils.KubernetesRequestParser;
@@ -36,10 +38,12 @@ import org.apache.commons.lang3.math.NumberUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -90,13 +94,7 @@ public class NodePoolMonitoringService implements MonitoringService {
 
     private void addRunMetrics(final NodePool pool,
                                final NodePoolUsage.NodePoolUsageBuilder builder) {
-        final Map<String, String> monitoredLabels = MapUtils.emptyIfNull(pool.getKubeLabels())
-                .entrySet()
-                .stream()
-                .filter(entry -> Objects.nonNull(entry.getKey()) &&
-                        Objects.nonNull(entry.getValue())
-                        && entry.getValue().isMonitored())
-                .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().getValue()));
+        final Map<String, String> monitoredLabels = resolveMonitoredPodLabels(pool);
         if (MapUtils.isEmpty(monitoredLabels)) {
             return;
         }
@@ -124,6 +122,30 @@ public class NodePoolMonitoringService implements MonitoringService {
                                 .allMatch(ContainerInstance::isRunning)).collect(Collectors.toList());
         builder.activeRunsCount((long) activePods.size());
         addRequests(builder, pendingPods, activePods, poolNodes);
+    }
+
+    /**
+     * The labels a pool's run pods are found by. A shareable pool's runs are placed by the selector of its launch
+     * configuration, which the pod carries as a label of its own, so that selector finds them. Any other pool's
+     * pods, and a shareable pool's with no selector, are found by the pool's monitored labels.
+     */
+    private Map<String, String> resolveMonitoredPodLabels(final NodePool pool) {
+        final Optional<NodePoolLaunchConfig.Selector> selector = Optional.of(pool)
+                .filter(p -> NodePoolType.SHAREABLE_NODE == p.getPoolType())
+                .map(NodePool::getLaunchConfig)
+                .map(NodePoolLaunchConfig::getKubeAssignPolicy)
+                .map(NodePoolLaunchConfig.KubeAssignPolicy::getSelector)
+                .filter(s -> StringUtils.isNotBlank(s.getLabel()) && StringUtils.isNotBlank(s.getValue()));
+        if (selector.isPresent()) {
+            return Collections.singletonMap(selector.get().getLabel(), selector.get().getValue());
+        }
+        return MapUtils.emptyIfNull(pool.getKubeLabels())
+                .entrySet()
+                .stream()
+                .filter(entry -> Objects.nonNull(entry.getKey()) &&
+                        Objects.nonNull(entry.getValue())
+                        && entry.getValue().isMonitored())
+                .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().getValue()));
     }
 
     private void addRequests(final NodePoolUsage.NodePoolUsageBuilder builder,

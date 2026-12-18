@@ -35,6 +35,7 @@
     - [#5117 A run on a node pool backed by a capacity reservation could be paused, and then never resumed](#5117-a-run-on-a-node-pool-backed-by-a-capacity-reservation-could-be-paused-and-then-never-resumed)
     - [#4591 A run on a shareable node pool requested 1 byte of RAM unless its RAM request was changed](#4591-a-run-on-a-shareable-node-pool-requested-1-byte-of-ram-unless-its-ram-request-was-changed)
     - [#5127 A run that never asked to share a node could be given a shareable pool's node, whole](#5127-a-run-that-never-asked-to-share-a-node-could-be-given-a-shareable-pools-node-whole)
+    - [#5153 Pools usage counted no runs on a shareable node pool](#5153-pools-usage-counted-no-runs-on-a-shareable-node-pool)
 
 ***
 
@@ -376,3 +377,11 @@ See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._H
 
 The AWS price list now carries an `EBS AZ Configuration` column, and for `gp3` it lists two storage offers: the usual single-AZ one, and one for multi-AZ volumes at twice the price. The platform estimates a disk price only from a single matching storage offer, so after a price list refresh `POST /pipeline/price` returned `diskPricePerHour` as `0`, and the **Launch** form showed no estimated price.  
 Now the price list reader skips the multi-AZ offers: the platform never creates multi-AZ volumes. The disk price is estimated again after the next price list refresh of a region.
+
+### #5153 Pools usage counted no runs on a shareable node pool
+
+[#5153](https://github.com/epam/cloud-pipeline/issues/5153)
+
+The node pool usage monitor finds a pool's runs by the pool's labels marked **monitored**, which are set on the pool's nodes. Those used to match the runs only because the pod assign policy of a capacity block run named the same label, and a run's pod carries the label of its pod assign policy. A run on a shareable node pool now takes that policy from the pool's launch configuration, `pool_id=<pool ID>` by default, so its pod never carried a monitored label. The **Pools usage** tab therefore showed no active and no pending runs for a shareable pool, and no CPU, RAM or GPU in use, however many runs shared its nodes; a shareable pool with no monitored label had no such statistics recorded at all.  
+Now the runs of a shareable pool are found by the selector of the pool's own launch configuration, and the pool needs no monitored label for it. Any other pool is monitored by its monitored labels, as before.  
+See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#runs-and-resources-of-a-pool).
