@@ -5,9 +5,12 @@ import {
 import {
   CP_CAP_REQUESTS_CPU,
   CP_CAP_REQUESTS_GPU,
-  CP_CAP_REQUESTS_RAM
+  CP_CAP_REQUESTS_RAM,
+  CP_CAP_POOL_ID,
+  CP_CAP_RESCHEDULE_RUN
 } from '../../utilities/parameters';
 import capacityBlocks from '../../../../../../models/cluster/capacity-blocks';
+import {getPoolRunDiskSize} from '../../../../../../models/cluster/capacity-blocks/utilities';
 import InstanceTypes from '../../../../../../models/utils/InstanceTypes';
 import {ClusterNodeResources} from '../../../../../../models/cluster/NodeResources';
 
@@ -31,6 +34,21 @@ export function readReservationParameters (parameters = {}) {
     gpu: asNumber(gpu),
     ram: asNumber(ram)
   };
+}
+
+// Puts the CPU/RAM/GPU requests into `parameters`, the way `readReservationParameters` reads them.
+export function writeReservationParameters (parameters = {}, reservationParameters = {}) {
+  const {cpu = 0, ram = 0, gpu = 0} = reservationParameters || {};
+  const result = {...(parameters || {})};
+  [[CP_CAP_REQUESTS_CPU, cpu], [CP_CAP_REQUESTS_RAM, ram], [CP_CAP_REQUESTS_GPU, gpu]]
+    .forEach(([name, value]) => {
+      if (value > 0) {
+        result[name] = {value: String(value)};
+      } else {
+        delete result[name];
+      }
+    });
+  return result;
 }
 
 export function reservationParametersDiffer (a, b) {
@@ -125,19 +143,23 @@ export function getInstanceResourcesRestrictions (
     ramRequestsUnit = DEFAULT_RAM_REQUESTS_UNIT
   } = config;
   const ramReserved = parseRAMRequest(ramReservedRaw, ramRequestsUnit);
+  // RAM is held in bytes, so its smallest request is one step of the unit, not 1.
+  const ramStep = parseRAMRequest(DEFAULT_RAM_REQUESTS_STEP, ramRequestsUnit);
   let maxRam = Number.isFinite(maxRamRaw)
     ? parseRAMRequest(maxRamRaw, ramRequestsUnit)
     : maxRamRaw;
-  const subReserved = (value, reserved) => Number.isFinite(value) && Number.isFinite(reserved)
-    ? Math.max(1, value - reserved)
-    : value;
+  const subReserved = (value, reserved, floor = 1) =>
+    Number.isFinite(value) && Number.isFinite(reserved)
+      ? Math.max(floor, value - reserved)
+      : value;
   maxCpu = subReserved(maxCpu, cpuReserved);
   maxGpu = subReserved(maxGpu, gpuReserved);
-  maxRam = subReserved(maxRam, ramReserved);
+  // A floor of 1 here would be one byte: with no RAM left over, nothing is requested.
+  maxRam = subReserved(maxRam, ramReserved, 0);
   return {
     cpu: [Math.min(1, maxCpu), maxCpu],
     gpu: [Math.min(1, maxGpu), maxGpu],
-    ram: [Math.min(1, maxRam), maxRam]
+    ram: [Math.min(ramStep, maxRam), maxRam]
   };
 }
 
@@ -193,7 +215,6 @@ export async function buildLaunchParametersFromReservationParameters (
   options = {}
 ) {
   const {
-    applyAdditionalParameters = true,
     poolId
   } = options || {};
   const [
@@ -215,6 +236,11 @@ export async function buildLaunchParametersFromReservationParameters (
       console.warn(`error removing parameter ${key} from payload`, error);
     }
   }
+  // A pool launch carries the pool id; a plain launch carries none.
+  delete result[CP_CAP_POOL_ID];
+  if (poolId !== undefined && poolId !== null) {
+    result[CP_CAP_POOL_ID] = {value: String(poolId)};
+  }
   if (!cfg) {
     return {
       parameters: result
@@ -223,9 +249,7 @@ export async function buildLaunchParametersFromReservationParameters (
   let {
     cpuRequestsEnabled: cpuEnabled = false,
     gpuRequestsEnabled: gpuEnabled = false,
-    ramRequestsEnabled: ramEnabled = false,
-    additionalParameters = {},
-    kubeAssignPolicy: podAssignPolicy
+    ramRequestsEnabled: ramEnabled = false
   } = cfg;
   const {
     cpu = 1,
@@ -245,16 +269,9 @@ export async function buildLaunchParametersFromReservationParameters (
     result[CP_CAP_REQUESTS_GPU] = {value: String(gpu)};
   }
   if (ramEnabled) {
-    result[CP_CAP_REQUESTS_RAM] = {
-      value: ram
-    };
+    result[CP_CAP_REQUESTS_RAM] = {value: String(ram)};
   }
-  if (applyAdditionalParameters && (cpuEnabled || gpuEnabled || ramEnabled)) {
-    for (const [key, value] of Object.entries(additionalParameters || {})) {
-      result[key] = {value};
-    }
-  }
-  return {parameters: result, podAssignPolicy};
+  return {parameters: result};
 }
 
 export async function ensureValidReservationParametersForLaunchPayloads (payloads) {
@@ -263,25 +280,35 @@ export async function ensureValidReservationParametersForLaunchPayloads (payload
       readReservationParameters(p.params),
       p.instanceType,
       p.params,
-      // A caller that knows which pool the user picked - the launch form's
-      // `generateLaunchPayload`, or the launch confirmation dialog's own
-      // selector state - sets `capacityBlockPoolId` on the payload itself;
-      // this is the one place that reads it. A payload without it launches
-      // with no reservation requests at all.
+      // `capacityBlockPoolId` is the chosen pool, if any.
       {poolId: p.capacityBlockPoolId}
     ))
   );
   for (let i = 0; i < reservationRequests.length; i++) {
     const {
-      parameters: appliedReservationParameters,
-      podAssignPolicy
+      parameters: appliedReservationParameters
     } = reservationRequests[i];
     payloads[i].params = appliedReservationParameters;
-    payloads[i].podAssignPolicy = podAssignPolicy;
-    // `capacityBlockPoolId` is how a caller tells this function which pool to
-    // use - it is not a run API field, so it must never reach the request
-    // body a payload becomes. Deleting it here, rather than in every caller,
-    // keeps that one contract in one place.
+    if (payloads[i].capacityBlockPoolId) {
+      // A run on a pool takes the pool's own instance type. An empty list rather than no field:
+      // without the field, the API takes the default configuration's fallback types.
+      payloads[i].fallbackInstanceTypes = [];
+      const pool = (capacityBlocks.pools || [])
+        .find((aPool) => aPool && aPool.id === payloads[i].capacityBlockPoolId);
+      payloads[i].hddSize = getPoolRunDiskSize(pool, payloads[i].hddSize);
+      // A pool lives in one region. Left unset, the API falls back to a preference.
+      payloads[i].params = {
+        ...payloads[i].params,
+        [CP_CAP_RESCHEDULE_RUN]: {type: 'boolean', value: false}
+      };
+    } else if (
+      Array.isArray(payloads[i].fallbackInstanceTypes) &&
+      payloads[i].fallbackInstanceTypes.length === 0
+    ) {
+      // The list set above for a pool that the launch confirmation dialog has since replaced.
+      delete payloads[i].fallbackInstanceTypes;
+    }
+    // A launch form field, removed before the request.
     delete payloads[i].capacityBlockPoolId;
   }
 }

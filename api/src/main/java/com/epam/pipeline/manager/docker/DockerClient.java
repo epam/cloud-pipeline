@@ -387,6 +387,47 @@ public class DockerClient {
     }
 
     /**
+     * Lists the other tags of an image, that point to the same manifest as the given tag. A registry removes
+     * all of them together with the manifest, when it is deleted, see {@link #deleteImage}.
+     *
+     * Tags are compared by the digest of the manifest they point to, without resolving a manifest list,
+     * since it is that digest, which is deleted.
+     *
+     * A tag, which manifest cannot be read, is not reported as a sharing one: the deletion of a manifest
+     * shall not fail because of an unrelated tag of the same image.
+     *
+     * @param registry registry, where image is located
+     * @param image an image (repository) name
+     * @param tag a tag to find the other tags for
+     * @return the other tags, that share a manifest with the given tag, or an empty list if a manifest
+     * of the given tag cannot be resolved
+     */
+    public List<String> findTagsSharingManifest(final DockerRegistry registry, final String image,
+                                                final String tag) {
+        final Optional<String> digest = getManifest(registry, image, tag).map(ManifestV2::getDigest);
+        if (!digest.isPresent()) {
+            return Collections.emptyList();
+        }
+        return findImageTags(registry.getPath(), image).stream()
+                .filter(other -> !other.equals(tag))
+                .filter(other -> findManifestDigest(registry, image, other)
+                        .filter(digest.get()::equals)
+                        .isPresent())
+                .collect(Collectors.toList());
+    }
+
+    private Optional<String> findManifestDigest(final DockerRegistry registry, final String image,
+                                                final String tag) {
+        try {
+            return getManifest(registry, image, tag).map(ManifestV2::getDigest);
+        } catch (DockerConnectionException e) {
+            LOGGER.warn("Manifest of image {}:{} cannot be read in registry {}, the tag is considered "
+                    + "as not sharing a manifest: {}", image, tag, registry.getPath(), e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    /**
      * Removes a tag of the given image from a registry even if a manifest, the tag points to, cannot be resolved.
      *
      * There is no way to delete a tag itself using Docker Registry API: a tag is removed only as a side effect

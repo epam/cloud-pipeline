@@ -83,34 +83,35 @@ GIT_PROXIES="gitlab_rails['env'] = {
   \"no_proxy\" => \"$CP_GITLAB_NO_PROXY\"
 }"
 
-# If the smtp configuration is available - add it to gitlab as well
-if [ "$CP_NOTIFIER_SMTP_FROM" ] && \
-    [ "$CP_NOTIFIER_SMTP_SERVER_HOST" ] && \
-    [ "$CP_NOTIFIER_SMTP_SERVER_PORT" ]; then
+# GitLab's own smtp configuration is separate from the platform's CP_NOTIFIER_SMTP_* one,
+# so that configuring Cloud Pipeline notifications does not also turn on GitLab's e-mails
+if [ "$CP_GITLAB_SMTP_FROM" ] && \
+    [ "$CP_GITLAB_SMTP_SERVER_HOST" ] && \
+    [ "$CP_GITLAB_SMTP_SERVER_PORT" ]; then
     echo
     echo "SMTP configuration available:"
-    echo "  Host: ${CP_NOTIFIER_SMTP_SERVER_HOST}:${CP_NOTIFIER_SMTP_SERVER_PORT}"
-    echo "  User: $CP_NOTIFIER_SMTP_USER"
-    echo "  From: $CP_NOTIFIER_SMTP_FROM"
+    echo "  Host: ${CP_GITLAB_SMTP_SERVER_HOST}:${CP_GITLAB_SMTP_SERVER_PORT}"
+    echo "  User: $CP_GITLAB_SMTP_USER"
+    echo "  From: $CP_GITLAB_SMTP_FROM"
     echo
 
-    if [ "$CP_NOTIFIER_SMTP_USER" ]; then
-      SMTP_SETTINGS_USERNAME="gitlab_rails['smtp_user_name'] = \"$CP_NOTIFIER_SMTP_USER\""
+    if [ "$CP_GITLAB_SMTP_USER" ]; then
+      SMTP_SETTINGS_USERNAME="gitlab_rails['smtp_user_name'] = \"$CP_GITLAB_SMTP_USER\""
       SMTP_SETTINGS_AUTH_TYPE="gitlab_rails['smtp_authentication'] = \"login\""
     fi
 
-    if [ "$CP_NOTIFIER_SMTP_PASS" ]; then
-      SMTP_SETTINGS_PASS="gitlab_rails['smtp_password'] = \"$CP_NOTIFIER_SMTP_PASS\""
+    if [ "$CP_GITLAB_SMTP_PASS" ]; then
+      SMTP_SETTINGS_PASS="gitlab_rails['smtp_password'] = \"$CP_GITLAB_SMTP_PASS\""
       SMTP_SETTINGS_AUTH_TYPE="gitlab_rails['smtp_authentication'] = \"login\""
     fi
-    
+
 
     SMTP_SETTINGS="gitlab_rails['smtp_enable'] = true
-gitlab_rails['smtp_address'] = \"$CP_NOTIFIER_SMTP_SERVER_HOST\"
-gitlab_rails['smtp_port'] = $CP_NOTIFIER_SMTP_SERVER_PORT
-gitlab_rails['smtp_domain'] = \"$CP_NOTIFIER_SMTP_SERVER_HOST\"
-gitlab_rails['smtp_enable_starttls_auto'] = ${CP_NOTIFIER_SMTP_START_TLS:-false}
-gitlab_rails['gitlab_email_from'] = \"$CP_NOTIFIER_SMTP_FROM\"
+gitlab_rails['smtp_address'] = \"$CP_GITLAB_SMTP_SERVER_HOST\"
+gitlab_rails['smtp_port'] = $CP_GITLAB_SMTP_SERVER_PORT
+gitlab_rails['smtp_domain'] = \"$CP_GITLAB_SMTP_SERVER_HOST\"
+gitlab_rails['smtp_enable_starttls_auto'] = ${CP_GITLAB_SMTP_START_TLS:-false}
+gitlab_rails['gitlab_email_from'] = \"$CP_GITLAB_SMTP_FROM\"
 $SMTP_SETTINGS_USERNAME
 $SMTP_SETTINGS_PASS
 $SMTP_SETTINGS_AUTH_TYPE"

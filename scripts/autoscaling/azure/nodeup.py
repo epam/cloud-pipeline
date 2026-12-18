@@ -46,6 +46,7 @@ LIMIT_EXCEEDED_EXIT_CODE = 6
 LIMIT_EXCEEDED_ERROR_MASSAGE = 'Instance limit exceeded. A new one will be launched as soon as free space will be available.'
 LOW_PRIORITY_INSTANCE_ID_TEMPLATE = '(az-[a-z0-9]{16})[0-9A-Z]{6}'
 POOL_ID_KEY = 'pool_id'
+WINDOWS_PLATFORM = 'windows'
 
 DEFAULT_FS_TYPE = 'btrfs'
 SUPPORTED_FS_TYPES = [DEFAULT_FS_TYPE, 'ext4']
@@ -257,7 +258,7 @@ def run_instance(api_url, api_token, api_user, instance_name, instance_type, clo
     swap_size = get_swap_size(cloud_region, ins_type, is_spot)
     user_data_script = get_user_data_script(api_url, api_token, api_user, cloud_region, ins_type, ins_img, ins_platform, kube_ip,
                                             kubeadm_token, kubeadm_cert_hash, kube_node_token,
-                                            global_distribution_url, swap_size, pre_pull_images)
+                                            global_distribution_url, swap_size, pre_pull_images, pool_id)
     access_config = get_access_config(cloud_region)
     disable_external_access = False
     if access_config is not None:
@@ -702,6 +703,13 @@ def get_nodename(api, nodename):
         return ''
 
 
+def is_node_ready(conditions):
+    for condition in conditions:
+        if condition.get('type') == u'Ready':
+            return condition.get('status') == u'True'
+    return False
+
+
 def verify_regnode(ins_id, num_rep, time_rep, api):
     ret_namenode = ''
     rep = 0
@@ -718,8 +726,7 @@ def verify_regnode(ins_id, num_rep, time_rep, api):
         rep = 0
         while rep <= num_rep:
             node = pykube.Node.objects(api).filter(field_selector={'metadata.name': ret_namenode})
-            status = node.response['items'][0]['status']['conditions'][3]['status']
-            if status == u'True':
+            if is_node_ready(node.response['items'][0]['status']['conditions']):
                 pipe_log('- Node ({}) status is READY'.format(ret_namenode))
                 break
             rep = increment_or_fail(num_rep, rep,
@@ -982,7 +989,7 @@ def replace_docker_images(pre_pull_images, user_data_script):
 
 def get_user_data_script(api_url, api_token, api_user, cloud_region, ins_type, ins_img, ins_platform, kube_ip,
                          kubeadm_token, kubeadm_cert_hash, kube_node_token,
-                         global_distribution_url, swap_size, pre_pull_images):
+                         global_distribution_url, swap_size, pre_pull_images, pool_id):
     allowed_instance = get_allowed_instance_image(cloud_region, ins_type, ins_platform, ins_img)
     if allowed_instance and allowed_instance["init_script"]:
         init_script = open(allowed_instance["init_script"], 'r')
@@ -1010,12 +1017,13 @@ def get_user_data_script(api_url, api_token, api_user, cloud_region, ins_type, i
                                            .replace('@FS_TYPE@', fs_type) \
                                            .replace('@GLOBAL_DISTRIBUTION_URL@', global_distribution_url) \
                                            .replace('@KUBE_RESERVED_MEM@', os.getenv('KUBE_RESERVED_MEM', '')) \
-                                           .replace('@SYSTEM_RESERVED_MEM@', os.getenv('SYSTEM_RESERVED_MEM', ''))
+                                           .replace('@SYSTEM_RESERVED_MEM@', os.getenv('SYSTEM_RESERVED_MEM', '')) \
+                                           .replace('@POOL_ID@', pool_id or '')
         embedded_scripts = {}
         if allowed_instance["embedded_scripts"]:
             for embedded_name, embedded_path in allowed_instance["embedded_scripts"].items():
                 embedded_scripts[embedded_name] = open(embedded_path, 'r').read()
-        if ins_platform == 'windows':
+        if ins_platform == WINDOWS_PLATFORM:
             return pack_powershell_script_contents(user_data_script, embedded_scripts)
         else:
             return pack_script_contents(user_data_script, embedded_scripts)
@@ -1066,6 +1074,13 @@ def map_labels_to_dict(additional_labels_list):
     return additional_labels_dict
 
 
+def validate_kube_node_token(ins_platform, kube_node_token):
+    # the token is written into the node's kubeconfig by the windows init script only,
+    # a linux node never reads it, so it is required for windows and optional everywhere else
+    if ins_platform == WINDOWS_PLATFORM and not kube_node_token:
+        raise RuntimeError('Kube node token is required to create a new %s node' % WINDOWS_PLATFORM)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--ins_key", type=str, required=True)
@@ -1083,7 +1098,7 @@ def main():
     parser.add_argument("--kube_ip", type=str, required=True)
     parser.add_argument("--kubeadm_token", type=str, required=True)
     parser.add_argument("--kubeadm_cert_hash", type=str, required=True)
-    parser.add_argument("--kube_node_token", type=str, required=True)
+    parser.add_argument("--kube_node_token", type=str, required=False, default='')
     parser.add_argument("--kms_encyr_key_id", type=str, required=False)
     parser.add_argument("--region_id", type=str, default=None)
     parser.add_argument("--label", type=str, default=[], required=False, action='append')
@@ -1119,6 +1134,13 @@ def main():
         raise RuntimeError('Kubernetes configuration is required to create a new node')
 
     pipe_log_init(run_id)
+
+    # reported to the run itself, so whoever launched it sees why no node was created
+    try:
+        validate_kube_node_token(ins_platform, kube_node_token)
+    except Exception as e:
+        pipe_log('[ERROR] ' + str(e), status=TaskStatus.FAILURE)
+        raise e
 
     wait_time_sec = get_preference(NODE_WAIT_TIME_SEC)
     if wait_time_sec and wait_time_sec.isdigit():

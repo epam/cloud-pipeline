@@ -4,7 +4,7 @@ def buildNumber = hasProperty("buildNumber") ? buildNumber : ""
 def profile = hasProperty("profile") ? profile : ""
 
 allprojects {
-    version = new Version(major: 0, minor: 25, patch: 0, build: buildNumber)
+    version = new Version(major: 0, minor: 26, patch: 0, build: buildNumber)
 
     task printVersion {
         doFirst {
@@ -15,7 +15,10 @@ allprojects {
     apply plugin: "checkstyle"
     apply plugin: "pmd"
 
+    // Pinned, not inherited: the ruleset names individual rules, and which of them exist depends on
+    // the PMD major version.
     pmd {
+        toolVersion = "7.29.0"
         ruleSetFiles = files("$rootDir/config/pmd/pmd-ruleset.xml")
     }
 

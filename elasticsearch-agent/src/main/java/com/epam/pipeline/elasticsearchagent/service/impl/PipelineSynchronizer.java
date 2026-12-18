@@ -20,6 +20,7 @@ import com.epam.pipeline.elasticsearch.model.DeleteRequest;
 import com.epam.pipeline.elasticsearch.model.DocWriteRequest;
 import com.epam.pipeline.elasticsearch.model.IndexRequest;
 import com.epam.pipeline.elasticsearchagent.dao.PipelineEventDao;
+import com.epam.pipeline.elasticsearchagent.exception.EntityLoadException;
 import com.epam.pipeline.elasticsearchagent.exception.EntityNotFoundException;
 import com.epam.pipeline.elasticsearchagent.model.EntityContainer;
 import com.epam.pipeline.elasticsearchagent.model.EventType;
@@ -33,6 +34,7 @@ import com.epam.pipeline.elasticsearchagent.service.impl.converter.pipeline.Pipe
 import com.epam.pipeline.elasticsearchagent.utils.EventProcessorUtils;
 import com.epam.pipeline.entity.pipeline.Pipeline;
 import com.epam.pipeline.entity.pipeline.Revision;
+import com.epam.pipeline.exception.PipelineResponseException;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.extern.jackson.Jacksonized;
@@ -84,6 +86,7 @@ public class PipelineSynchronizer implements ElasticsearchSynchronizer {
             final @Value("${sync.pipeline-code.index.name}") String pipelineCodeIndexName,
             final @Value("${sync.pipeline-code.index.paths}") String pipelineFileIndexPaths,
             final @Value("${sync.pipeline-code.bulk.insert.size}") Integer bulkInsertSize,
+            final @Value("${sync.bulk.request.max.size:10485760}") long bulkRequestMaxSize,
             final CloudPipelineAPIClient cloudPipelineAPIClient,
             final ElasticsearchServiceClient elasticsearchServiceClient,
             final ElasticIndexService indexService,
@@ -107,7 +110,7 @@ public class PipelineSynchronizer implements ElasticsearchSynchronizer {
         PipelineIdConverter idConverter = new PipelineIdConverter(indexPrefix + pipelineIndexName,
                 indexPrefix + pipelineCodeIndexName);
         this.requestSender = new BulkRequestSender(
-                elasticsearchClient, bulkResponsePostProcessor, idConverter, bulkInsertSize);
+                elasticsearchClient, bulkResponsePostProcessor, idConverter, bulkInsertSize, bulkRequestMaxSize);
     }
 
     @Override
@@ -126,19 +129,34 @@ public class PipelineSynchronizer implements ElasticsearchSynchronizer {
             return;
         }
 
-        Stream.of(pipelineEvents, pipelineCodeEvents)
-                .flatMap(Collection::stream)
-                .collect(Collectors.groupingBy(PipelineEvent::getObjectId))
-                .forEach((id, events) -> synchronizePipelineEvents(id, events, syncStart));
+        final int failed;
+        try {
+            failed = Stream.of(pipelineEvents, pipelineCodeEvents)
+                    .flatMap(Collection::stream)
+                    .collect(Collectors.groupingBy(PipelineEvent::getObjectId))
+                    .entrySet().stream()
+                    .mapToInt(entry -> synchronizePipelineEvents(entry.getKey(), entry.getValue(), syncStart))
+                    .sum();
+        } catch (BulkRequestSender.ElasticsearchUnavailableException e) {
+            log.error("Stopped {} and {} synchronization: {}", PipelineEvent.ObjectType.PIPELINE,
+                    PipelineEvent.ObjectType.PIPELINE_CODE, e.getMessage());
+            return;
+        }
 
+        if (failed > 0) {
+            log.warn("Finished {} and {} synchronization with {} errors.",
+                    PipelineEvent.ObjectType.PIPELINE, PipelineEvent.ObjectType.PIPELINE_CODE, failed);
+            return;
+        }
         log.debug("Successfully finished {} and {} synchronization.", PipelineEvent.ObjectType.PIPELINE,
                 PipelineEvent.ObjectType.PIPELINE_CODE);
     }
 
     @SuppressWarnings("PMD.AvoidCatchingGenericException")
-    private void synchronizePipelineEvents(final Long pipelineId,
-                                           final List<PipelineEvent> events,
-                                           final LocalDateTime syncStart) {
+    private int synchronizePipelineEvents(final Long pipelineId,
+                                          final List<PipelineEvent> events,
+                                          final LocalDateTime syncStart) {
+        int failed = 0;
         try {
             final String indexNameForPipeline = indexPrefix + pipelineIndexName;
             final String indexNameForPipelineCode = String.format(
@@ -148,19 +166,41 @@ public class PipelineSynchronizer implements ElasticsearchSynchronizer {
                     indexNameForPipeline, indexNameForPipelineCode);
             indexService.createIndexIfNotExist(indexNameForPipeline, pipelineIndexMappingFile);
             if (CollectionUtils.isNotEmpty(pipelineRequests.getPipelineRequests())) {
-                requestSender.indexDocuments(indexNameForPipeline,
+                failed += requestSender.indexDocuments(indexNameForPipeline,
                         Arrays.asList(PipelineEvent.ObjectType.PIPELINE, PipelineEvent.ObjectType.PIPELINE_CODE),
                         pipelineRequests.getPipelineRequests(), syncStart);
             }
             if (CollectionUtils.isNotEmpty(pipelineRequests.getCodeRequests())) {
                 indexService.createIndexIfNotExist(indexNameForPipelineCode, pipelineCodeIndexMappingFile);
-                requestSender.indexDocuments(indexNameForPipelineCode, PipelineEvent.ObjectType.PIPELINE_CODE,
-                        pipelineRequests.getCodeRequests(), syncStart);
+                failed += requestSender.indexDocuments(indexNameForPipelineCode,
+                        PipelineEvent.ObjectType.PIPELINE_CODE, pipelineRequests.getCodeRequests(), syncStart);
             }
+            return failed;
+        } catch (BulkRequestSender.ElasticsearchUnavailableException e) {
+            throw e;
+        } catch (EntityLoadException | PipelineResponseException e) {
+            // the pipeline, or its versions or code, cannot be loaded from the API
+            log.error("An error during pipeline {} synchronization: {}", pipelineId, e.getMessage());
+            // the pipeline events are loaded without a chunk limit, so a pipeline blocks no other
+            requestSender.reportLoadFailure(getObjectTypes(events), pipelineId, syncStart, e.getMessage(), false);
+            return failed + 1;
         } catch (Exception e) {
             log.error("An error during pipeline {} synchronization: {}", pipelineId, e.getMessage());
             log.error(e.getMessage(), e);
+            return failed + 1;
         }
+    }
+
+    /**
+     * The object types whose events a pipeline's documents clear: the pipeline document clears both kinds,
+     * as it also reindexes the code.
+     */
+    private static List<PipelineEvent.ObjectType> getObjectTypes(final List<PipelineEvent> events) {
+        final boolean pipelineEvents = ListUtils.emptyIfNull(events).stream()
+                .anyMatch(event -> event.getObjectType() == PipelineEvent.ObjectType.PIPELINE);
+        return pipelineEvents
+                ? Arrays.asList(PipelineEvent.ObjectType.PIPELINE, PipelineEvent.ObjectType.PIPELINE_CODE)
+                : Collections.singletonList(PipelineEvent.ObjectType.PIPELINE_CODE);
     }
 
     private PipelineDocRequests buildDocRequests(final Long pipelineId,

@@ -28,4 +28,6 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
 public interface AsyncTaskParams {
     @JsonIgnore
     AsyncTaskType getType();
+    @JsonIgnore
+    AsyncTaskParams copy();
 }

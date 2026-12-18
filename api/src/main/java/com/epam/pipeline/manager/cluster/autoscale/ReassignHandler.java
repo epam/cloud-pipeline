@@ -26,11 +26,11 @@ import com.epam.pipeline.entity.cluster.pool.filter.instancefilter.PoolInstanceF
 import com.epam.pipeline.entity.cluster.pool.filter.instancefilter.PoolInstanceFilterType;
 import com.epam.pipeline.entity.pipeline.PipelineRun;
 import com.epam.pipeline.entity.pipeline.RunInstance;
-import com.epam.pipeline.entity.pipeline.run.parameter.PipelineRunParameter;
 import com.epam.pipeline.entity.utils.DateUtils;
 import com.epam.pipeline.manager.cloud.CloudFacade;
 import com.epam.pipeline.manager.cluster.KubernetesConstants;
 import com.epam.pipeline.manager.cluster.autoscale.filter.PoolFilterHandler;
+import com.epam.pipeline.manager.cluster.pool.NodePoolUtils;
 import com.epam.pipeline.manager.metadata.MetadataManager;
 import com.epam.pipeline.manager.pipeline.PipelineRunManager;
 import com.epam.pipeline.manager.pipeline.RunStatusManager;
@@ -60,7 +60,6 @@ import java.util.function.BiFunction;
 public class ReassignHandler {
     private static final String CP_CREATE_NEW_NODE = "CP_CREATE_NEW_NODE";
     private static final String CP_CAP_DEDICATED_INSTANCE = "CP_CAP_DEDICATED_INSTANCE";
-    private static final String CP_CAP_POOL_ID = "CP_CAP_POOL_ID";
 
     private final AutoscalerService autoscalerService;
     private final CloudFacade cloudFacade;
@@ -111,14 +110,13 @@ public class ReassignHandler {
                     (map, id) -> map.put(id, autoscalerService.getPreviousRunInstance(id, client)),
                     HashMap::putAll);
 
-        freeInstances.values()
-            .removeIf(entry -> KubernetesConstants.WINDOWS.equals(entry.getInstance().getNodePlatform()));
+        freeInstances.values().removeIf(entry -> !isNodeReassignAllowed(entry));
         if (MapUtils.isEmpty(freeInstances)) {
             log.debug("Available nodes are not suitable for the reassign.");
             return false;
         }
 
-        final Optional<Long> requiredPoolId = pipelineRun.flatMap(this::requiredPoolId);
+        final Optional<Long> requiredPoolId = pipelineRun.flatMap(PipelineRun::getRequiredPoolId);
 
         // Try to find match with pre-pulled image. This is not the last attempt on this tick, so a required
         // pool's own node that fails here does not fail the run yet. The plain attempt below may still take it.
@@ -136,30 +134,6 @@ public class ReassignHandler {
 
     }
 
-    /**
-     * A run that names a pool with {@code CP_CAP_POOL_ID} is bound to that pool only. Just the free nodes of
-     * that pool may take it - never a plain node and never a node of another pool. Any other run is free to
-     * take any matching pool or plain node. {@link AutoscaleManager} reads this as well, so such a run never
-     * falls through to a generic on-demand or spot node when this method cannot place it.
-     */
-    public Optional<Long> requiredPoolId(final PipelineRun run) {
-        return ListUtils.emptyIfNull(run.getPipelineRunParameters()).stream()
-                .filter(parameter -> Objects.equals(parameter.getName(), CP_CAP_POOL_ID))
-                .map(PipelineRunParameter::getValue)
-                .filter(StringUtils::isNotBlank)
-                .findAny()
-                .flatMap(this::parsePoolId);
-    }
-
-    private Optional<Long> parsePoolId(final String value) {
-        try {
-            return Optional.of(Long.valueOf(value));
-        } catch (NumberFormatException e) {
-            log.warn("CP_CAP_POOL_ID parameter '{}' is not a valid pool id - treating the run as unbound.", value);
-            return Optional.empty();
-        }
-    }
-
     private boolean attemptReassign(final Map<String, RunningInstance> freeInstances,
                                     final BiFunction<RunningInstance, InstanceRequest, Boolean> matcher,
                                     final InstanceRequest requiredInstance,
@@ -175,13 +149,11 @@ public class ReassignHandler {
                 .anyMatch(entry -> {
                     final String previousId = entry.getKey();
                     final RunningInstance previousInstance = entry.getValue();
-                    final Optional<NodePool> ownPool = failFast
-                            ? requiredPoolOf(previousInstance, requiredPoolId) : Optional.empty();
                     if (!matcher.apply(previousInstance, requiredInstance)) {
-                        ownPool.ifPresent(pool -> failIncompatible(
-                                MessageConstants.ERROR_NODE_POOL_RESERVED_NODE_MISMATCH, pool.getName()));
                         return false;
                     }
+                    final Optional<NodePool> ownPool = failFast
+                            ? requiredPoolOf(previousInstance, requiredPoolId) : Optional.empty();
                     ownPool.ifPresent(this::assertReservationNotExpired);
                     final boolean passedPoolFilter = Optional.ofNullable(previousInstance.getPool())
                             .map(pool -> matchesRequiredPool(pool.getId(), requiredPoolId)
@@ -196,9 +168,17 @@ public class ReassignHandler {
     }
 
     /**
-     * Returns the required pool if this free node belongs to it. Only such a node may fail the run: it is the one
-     * node the run must fit. A node of another pool that does not fit says nothing about this run, because the
-     * run was never going to use it.
+     * Whether a free node may be given to a run at all - the node's side of {@link #isReassignAllowed(PipelineRun)}.
+     */
+    private boolean isNodeReassignAllowed(final RunningInstance instance) {
+        return !KubernetesConstants.WINDOWS.equals(instance.getInstance().getNodePlatform())
+                && !NodePoolUtils.isShareable(instance.getPool());
+    }
+
+    /**
+     * Returns the required pool if this free node belongs to it. Only such a node may fail the run: its filter and
+     * reservation window are the ones the run must pass. A node of another pool that does not take the run says
+     * nothing about this run, because the run was never going to use it.
      */
     private Optional<NodePool> requiredPoolOf(final RunningInstance instance, final Optional<Long> requiredPoolId) {
         return Optional.ofNullable(instance.getPool())
@@ -353,13 +333,20 @@ public class ReassignHandler {
      * Checks whether a run may get a free node of an earlier run.
      *
      * @param run the run that waits for a node
-     * @return {@code false} if {@code cluster.disable.reassign} is {@code true}, if it is a Windows run,
-     * if it has {@code CP_CREATE_NEW_NODE} or {@code CP_CAP_DEDICATED_INSTANCE} set to {@code true},
-     * or if it matches an image config with an {@code IamInstanceProfile} in {@code cluster.networks.config}
+     * @return {@code false} if it is a Windows run. Otherwise {@code true} if it is bound to a pool with
+     * {@code CP_CAP_POOL_ID}: such a run may get nothing but a free node of that pool. Otherwise {@code false} if
+     * {@code cluster.disable.reassign} is {@code true}, if it has {@code CP_CREATE_NEW_NODE} or
+     * {@code CP_CAP_DEDICATED_INSTANCE} set to {@code true}, or if it matches an image config with an
+     * {@code IamInstanceProfile} in {@code cluster.networks.config}
      */
     public boolean isReassignAllowed(final PipelineRun run) {
+        if (KubernetesConstants.WINDOWS.equals(run.getPlatform())) {
+            return false;
+        }
+        if (run.getRequiredPoolId().isPresent()) {
+            return true;
+        }
         return !isReassignDisabled()
-                && !KubernetesConstants.WINDOWS.equals(run.getPlatform())
                 && !hasTrueParameter(run, CP_CREATE_NEW_NODE)
                 && !hasTrueParameter(run, CP_CAP_DEDICATED_INSTANCE)
                 && !iamProfileVerifier.isImageRestricted(run);

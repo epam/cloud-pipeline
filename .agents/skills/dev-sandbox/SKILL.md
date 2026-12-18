@@ -22,7 +22,11 @@ them.
   `cp-sandbox-<name>-tunnel` on the Docker network `cp-sandbox-<name>`; `connect --stop` closes
   it. `scripts/tools.sh --sandbox <name> kubectl ...` runs kubectl through it.
 - **`services` runs the platform's API from this checkout, here, against the sandbox**, once the
-  tunnel is open, and configures it: region, preferences, the master's registry and a tool.
+  tunnel is open, and configures it: region, preferences, the master's registry and its tools.
+  A tool comes either from `scripts/host/dockers/<image>-<tag>.Dockerfile`, built on the master, or
+  from `CP_SANDBOX_TOOLS_LIST`, pulled from the platform's published images — `README.md` → "The
+  tools"; adding one is a Dockerfile in that directory or an entry in that list, never a push by
+  hand.
   `--with billing,search,monitoring`, or `--with all`, runs those services too, with an
   Elasticsearch; billing bills a run only after the midnight, UTC, that follows it (`README.md` →
   "Billing, search and monitoring"). `--pipe-common-from-checkout` serves the runs this checkout's
@@ -31,6 +35,10 @@ them.
   background. `--build` builds the jars again first; `services --stop` removes its containers.
   The master's registry takes a login, deletes, and notifies the API of pushes, as a deployment's
   does (`README.md` → "The registry").
+  **A sandbox has no sign-in until `--idp` gives it one**: that runs `cp-idp` beside the API, makes
+  every key and registers the API with it, needing nothing outside the sandbox, and publishes the
+  API's port on `127.0.0.1`, where whoever reaches it signs in: stop the services once that check
+  is over (`README.md` → "An identity provider").
   The admin token is `admin-token.secret` in the local state, for scripts to read; the REST API is
   `https://api:9999/pipeline/restapi/` on the sandbox's network. **Call it with `sandbox.sh api
   <method> <path> [<json body>] [--jq <filter>]`**, which blanks out the secrets in the answer,

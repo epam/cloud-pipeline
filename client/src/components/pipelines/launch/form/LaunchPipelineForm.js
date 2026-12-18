@@ -134,7 +134,8 @@ import {
 } from './utilities/enable-gpu-scaling';
 import {mapObservableNotification} from '../dialogs/job-notifications/job-notification';
 import RescheduleRunControl, {
-  rescheduleRunParameterValue
+  rescheduleRunParameterValue,
+  rescheduleRunValue
 } from './utilities/reschedule-run-control';
 import {getSelectOptions} from '../../../special/instance-type-info';
 import {FallbackInstanceTypesInput} from '../../../special/fallback-instance-types-input';
@@ -163,6 +164,9 @@ import ParametersPayloadSelector from './parameters/payload/selector';
 import ReservationParameters from './components/reservation-parameters';
 import NodeUpRetryCountFormItem from './components/node-up-retry-count';
 import InstanceTypeSuggestion from './components/instance-type-suggestion';
+import confirmPoolOverrides from './components/pool-overrides';
+import {getPoolSelection} from './utilities/pool-overrides';
+import createFieldValueHold from './utilities/field-value-hold';
 import {
   applyNodeUpRetryCountDefault,
   getDefaultNodeUpRetryCount,
@@ -794,8 +798,7 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
   }
 
   getIsInstanceTypeWithReservation () {
-    // Only a pool picked from "Reserved capacity blocks" is a reservation: a
-    // plain instance type launches without one, even where a pool backs it.
+    // True when the chosen node type is a pool option.
     return formOffersCapacityBlocks(this.props) && !!this.selectedCapacityBlockPool;
   }
 
@@ -932,8 +935,7 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
             payload = await this.generateLaunchPayload(values);
           } else if (this.props.editConfigurationMode) {
             payload = await this.generateConfigurationPayload(values, {
-              skipReservationParameters: false,
-              applyAdditionalParameters: false
+              skipReservationParameters: false
             });
           } else if (this.props.detached) {
             // single payload
@@ -1213,8 +1215,7 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
 
   generateConfigurationPayload = async (values, options = {}) => {
     const {
-      skipReservationParameters = false,
-      applyAdditionalReservationParameters = true
+      skipReservationParameters = false
     } = options || {};
     let cmd = values[ADVANCED].cmdTemplate;
     if (this.state.useDefaultCmd && this.toolDefaultCmd) {
@@ -1357,10 +1358,11 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
         value: true
       };
     }
-    if (this.rescheduleRun !== undefined) {
+    const rescheduleRun = rescheduleRunValue(this.rescheduleRun, capacityBlockPoolId !== undefined);
+    if (rescheduleRun !== undefined) {
       payload.parameters[CP_CAP_RESCHEDULE_RUN] = {
         type: 'boolean',
-        value: this.rescheduleRun
+        value: rescheduleRun
       };
     }
     payload.parameters = getParametersFromFsConfig(
@@ -1375,10 +1377,7 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
         this.state.reservationParameters,
         instanceType,
         payload.parameters,
-        {
-          applyAdditionalParameters: applyAdditionalReservationParameters,
-          poolId: capacityBlockPoolId
-        }
+        {poolId: capacityBlockPoolId}
       );
       payload.parameters = appliedReservationParameters;
     }
@@ -1433,11 +1432,7 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
       : (values[EXEC_ENVIRONMENT].fallbackInstanceTypes || []).slice();
     const payload = {
       instanceType,
-      // The pool backing `instanceType`, if the user picked one explicitly -
-      // not a run API field. `run()` (`ensureValidReservationParametersForLaunchPayloads`)
-      // reads this to apply that pool's launch config - without it the run
-      // has no reservation - and deletes it before the payload becomes a
-      // request body.
+      // The chosen pool, if any. A launch form field, removed before the request.
       capacityBlockPoolId,
       fallbackInstanceTypes: fallbackInstanceTypes.length > 0
         ? fallbackInstanceTypes
@@ -1597,10 +1592,11 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
         value: true
       };
     }
-    if (this.rescheduleRun !== undefined) {
+    const rescheduleRun = rescheduleRunValue(this.rescheduleRun, capacityBlockPoolId !== undefined);
+    if (rescheduleRun !== undefined) {
       payload.params[CP_CAP_RESCHEDULE_RUN] = {
         type: 'boolean',
-        value: !!this.rescheduleRun
+        value: !!rescheduleRun
       };
     }
     payload.params = getParametersFromFsConfig(
@@ -1618,8 +1614,7 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
       payload.params = generateContinueRunParameters(this.props.continueRun, payload.params);
     }
     const {
-      parameters: appliedReservationParameters,
-      podAssignPolicy
+      parameters: appliedReservationParameters
     } = await buildLaunchParametersFromReservationParameters(
       this.state.reservationParameters,
       instanceType,
@@ -1633,7 +1628,6 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
         this.getParameters(parametersPayloadId),
         this.state.parametersMetadata
       );
-    payload.podAssignPolicy = podAssignPolicy;
     if (!payload.isSpot &&
       !this.state.launchCluster &&
       this.state.scheduleRules &&
@@ -2776,16 +2770,63 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
     : cpu;
 
   instanceTypeSuggestionSelected = (instanceType, pool) => {
-    // `InstanceTypeSuggestion` already knows which specific pool a suggestion
-    // row belongs to and passes it here - encode it, the same way the Select's
-    // own "Reserved capacity blocks" option for that pool would. Skipping this
-    // would set the field to the plain type, which launches without a
-    // reservation.
+    // Selects the suggested pool's own option, so the run launches on that pool.
     const value = (pool && encodeCapacityBlockValue(pool)) || instanceType;
+    if (this.confirmPoolSettings(value)) {
+      return;
+    }
     this.props.form.setFieldsValue({
       [`${EXEC_ENVIRONMENT}.type`]: value
     });
     this.instanceTypeChanged(value);
+  };
+
+  instanceTypeHold = createFieldValueHold(
+    () => this.props.form.getFieldValue(`${EXEC_ENVIRONMENT}.type`)
+  );
+
+  instanceTypeSelected = (value) => {
+    if (!this.instanceTypeHold.hold(this.confirmPoolSettings(value))) {
+      this.instanceTypeChanged(value);
+    }
+  };
+
+  // Returns true when the node type waits for the user to accept the pool settings.
+  confirmPoolSettings = (value) => {
+    if (!formOffersCapacityBlocks(this.props)) {
+      return false;
+    }
+    const selection = getPoolSelection(
+      value,
+      this.props.form.getFieldValue(`${EXEC_ENVIRONMENT}.type`),
+      {
+        pools: capacityBlocks.pools,
+        getFieldValue: this.props.form.getFieldValue,
+        rescheduleRun: rescheduleRunValue(
+          this.rescheduleRun,
+          this.getIsInstanceTypeWithReservation()
+        ),
+        rescheduleRunLocked: this.rescheduleRunInitialValue !== undefined
+      }
+    );
+    if (!selection.overrides.length) {
+      return false;
+    }
+    confirmPoolOverrides({
+      overrides: selection.overrides,
+      pool: selection.pool,
+      previousPool: selection.previousPool,
+      regions: this.awsRegions,
+      provider: this.currentCloudRegionProvider,
+      onOk: () => {
+        this.props.form.setFieldsValue(selection.acceptValues);
+        if (selection.acceptRescheduleRun !== undefined) {
+          this.rescheduleRun = selection.acceptRescheduleRun;
+        }
+        this.instanceTypeChanged(value);
+      }
+    });
+    return true;
   };
 
   get instanceTypeSelectionDisabled () {
@@ -2822,7 +2863,8 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
                 message: 'Node type is required'
               }
             ],
-            initialValue: this.correctInstanceTypeValue(this.getDefaultValue('instance_size'))
+            initialValue: this.correctInstanceTypeValue(this.getDefaultValue('instance_size')),
+            getValueFromEvent: this.instanceTypeHold.getValueFromEvent
           }
         )(
           <Select
@@ -2831,7 +2873,7 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
             allowClear={!!this.props.launchProfile}
             placeholder="Node type"
             optionFilterProp="children"
-            onChange={this.instanceTypeChanged}
+            onChange={this.instanceTypeSelected}
             filterOption={
               (input, option) =>
                 (option.props.searchValue || option.props.value)
@@ -2878,7 +2920,9 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
     if (this.state.isDts && this.props.detached) {
       return undefined;
     }
-    if (this.fallbackInstanceTypesDisabled) {
+    // A run on a pool takes the pool's own instance type. rc-form drops a field's value when its
+    // control unmounts, so hiding the control also drops the selected types.
+    if (this.fallbackInstanceTypesDisabled || this.selectedCapacityBlockPool) {
       return undefined;
     }
     const disabled = (this.props.readOnly && !this.props.canExecute) ||
@@ -3102,6 +3146,7 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
           <Select
             disabled={
               this.regionDisabledByToolSettings ||
+              this.getIsInstanceTypeWithReservation() ||
               (this.props.readOnly && !this.props.canExecute) ||
               (
                 this.props.allowedInstanceTypes &&
@@ -3156,15 +3201,13 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
     if (this.props.detached || this.props.editConfigurationMode || this.props.launchProfile) {
       return undefined;
     }
-    const {
-      rescheduleRun,
-      rescheduleRunInitialValue
-    } = this;
+    const poolSelected = this.getIsInstanceTypeWithReservation();
+    const rescheduleRun = rescheduleRunValue(this.rescheduleRun, poolSelected);
     const onChange = (value) => {
       this.rescheduleRun = value;
       (this.formFieldsChanged)();
     };
-    const disabled = rescheduleRunInitialValue !== undefined || (
+    const disabled = poolSelected || this.rescheduleRunInitialValue !== undefined || (
       this.regionDisabledByToolSettings ||
       (this.props.readOnly && !this.props.canExecute) ||
       (
@@ -3380,7 +3423,8 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
                     callback('Instance disk is required');
                     return;
                   }
-                  if (v !== undefined && !isNaN(v)) {
+                  // A pool's disk is read-only here, so a range error could not be fixed.
+                  if (v !== undefined && !isNaN(v) && !this.getIsInstanceTypeWithReservation()) {
                     if (+v > 15360) {
                       // eslint-disable-next-line
                       callback('Maximum value is 15360');
@@ -3400,6 +3444,7 @@ class LaunchPipelineForm extends localization.LocalizedReactComponent {
         )(
           <Input
             disabled={
+              this.getIsInstanceTypeWithReservation() ||
               (this.props.readOnly && !this.props.canExecute)
             }
             onChange={this.diskSizeChanged} />

@@ -59,6 +59,7 @@ LOCAL_NVME_INSTANCE_TYPES = [ 'c5d.' , 'm5d.', 'r5d.' ]
 DEFAULT_FS_TYPE = 'btrfs'
 SUPPORTED_FS_TYPES = [DEFAULT_FS_TYPE, 'ext4']
 POOL_ID_KEY = 'pool_id'
+WINDOWS_PLATFORM = 'windows'
 CAPACITY_RESERVATION_SPECIFICATION = 'CapacityReservationSpecification'
 KUBE_CONFIG_PATH = '~/.kube/config'
 # learn more about spot instance request statuses:
@@ -557,7 +558,7 @@ def run_instance(api_url, api_token, api_user, bid_price, ec2, aws_region, ins_h
     user_data_script = get_user_data_script(api_url, api_token, api_user, aws_region, ins_type, launch_configuration, ins_platform, kube_ip,
                                             kubeadm_token, kubeadm_cert_hash, kube_node_token, kube_cluster_name,
                                             global_distribution_url, swap_size, pre_pull_images, node_ssh_port,
-                                            run_id, docker_data_root, docker_storage_driver, skip_system_images_load)
+                                            run_id, docker_data_root, docker_storage_driver, skip_system_images_load, pool_id)
     if is_spot:
         instance_additional_spec = without_capacity_reservation_target(instance_additional_spec)
         ins_id, ins_ip = find_spot_instance(ec2, aws_region, bid_price, run_id, pool_id, ins_img, ins_type, ins_key, ins_hdd, kms_encyr_key_id,
@@ -937,7 +938,7 @@ def replace_docker_images(pre_pull_images, user_data_script):
 def get_user_data_script(api_url, api_token, api_user, aws_region, ins_type, launch_configuration, ins_platform, kube_ip,
                          kubeadm_token, kubeadm_cert_hash, kube_node_token, kube_cluster_name,
                          global_distribution_url, swap_size, pre_pull_images, node_ssh_port, run_id, docker_data_root, docker_storage_driver,
-                         skip_system_images_load):
+                         skip_system_images_load, pool_id):
     if launch_configuration["init_script"]:
         init_script = open(launch_configuration["init_script"], 'r')
         user_data_script = init_script.read()
@@ -970,12 +971,13 @@ def get_user_data_script(api_url, api_token, api_user, aws_region, ins_type, lau
                                            .replace('@SKIP_SYSTEM_IMAGES_LOAD@', skip_system_images_load) \
                                            .replace('@GLOBAL_DISTRIBUTION_URL@', global_distribution_url) \
                                            .replace('@KUBE_RESERVED_MEM@', os.getenv('KUBE_RESERVED_MEM', '')) \
-                                           .replace('@SYSTEM_RESERVED_MEM@', os.getenv('SYSTEM_RESERVED_MEM', ''))
+                                           .replace('@SYSTEM_RESERVED_MEM@', os.getenv('SYSTEM_RESERVED_MEM', '')) \
+                                           .replace('@POOL_ID@', pool_id or '')
         embedded_scripts = {}
         if launch_configuration["embedded_scripts"]:
             for embedded_name, embedded_path in launch_configuration["embedded_scripts"].items():
                 embedded_scripts[embedded_name] = open(embedded_path, 'r').read()
-        if ins_platform == 'windows':
+        if ins_platform == WINDOWS_PLATFORM:
             return pack_powershell_script_contents(user_data_script, embedded_scripts)
         else:
             return pack_script_contents(user_data_script, embedded_scripts)
@@ -1676,6 +1678,13 @@ def build_tags_from_input(input_tags):
     return instance_tags
 
 
+def validate_kube_node_token(ins_platform, kube_node_token):
+    # the token is written into the node's kubeconfig by the windows init script only,
+    # a linux node never reads it, so it is required for windows and optional everywhere else
+    if ins_platform == WINDOWS_PLATFORM and not kube_node_token:
+        raise RuntimeError('Kube node token is required to create a new %s node' % WINDOWS_PLATFORM)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--ins_key", type=str, required=True)
@@ -1694,7 +1703,7 @@ def main():
     parser.add_argument("--kube_ip", type=str, required=True)
     parser.add_argument("--kubeadm_token", type=str, required=True)
     parser.add_argument("--kubeadm_cert_hash", type=str, required=True)
-    parser.add_argument("--kube_node_token", type=str, required=True)
+    parser.add_argument("--kube_node_token", type=str, required=False, default='')
     parser.add_argument("--kube_cluster_name", type=str, required=False)
     parser.add_argument("--kms_encyr_key_id", type=str, required=False)
     parser.add_argument("--region_id", type=str, default=None)
@@ -1757,6 +1766,13 @@ def main():
         raise RuntimeError('Kubernetes configuration is required to create a new node')
 
     pipe_log_init(run_id)
+
+    # reported to the run itself, so whoever launched it sees why no node was created
+    try:
+        validate_kube_node_token(ins_platform, kube_node_token)
+    except Exception as e:
+        pipe_log('[ERROR] ' + str(e), status=TaskStatus.FAILURE)
+        raise e
 
     wait_time_sec = get_preference(NODE_WAIT_TIME_SEC)
     if wait_time_sec and wait_time_sec.isdigit():

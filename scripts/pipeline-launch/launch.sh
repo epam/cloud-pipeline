@@ -1917,7 +1917,19 @@ then
     # Pre-create a local (non-NFS) authorized_keys store so that AuthorizedKeysCommand
     # can serve keys even when the home directory is NFS-mounted with UID squashing or
     # group-write bits that sshd's StrictModes would otherwise reject.
+    # The command serves the store only: sshd still reads ~/.ssh/authorized_keys itself,
+    # with the StrictModes checks, so a key another user wrote there is not accepted.
     _CP_AUTH_KEYS_DIR="/var/run/cp_auth_keys"
+    # An image committed before the commit removed the store may still hold the keys of other users:
+    # keep only the run owner's ones, e.g. of this run before it was paused.
+    # A plain loop: an image may have no "find". The names are compared as they are, not as patterns.
+    for _cp_keys_entry in "$_CP_AUTH_KEYS_DIR"/* "$_CP_AUTH_KEYS_DIR"/.[!.]* "$_CP_AUTH_KEYS_DIR"/..?*; do
+        { [ -e "$_cp_keys_entry" ] || [ -L "$_cp_keys_entry" ]; } || continue
+        if [ -n "$OWNER" ] && [ "${_cp_keys_entry##*/}" = "$OWNER" ]; then
+            continue
+        fi
+        rm -rf "$_cp_keys_entry"
+    done
     mkdir -p "$_CP_AUTH_KEYS_DIR"
     chmod 755 "$_CP_AUTH_KEYS_DIR"
     if [ -n "$OWNER" ]; then
@@ -1933,8 +1945,6 @@ then
 user="${1//[^a-zA-Z0-9._-]/}"
 [ -n "$user" ] || exit 1
 cat "/var/run/cp_auth_keys/$user/authorized_keys" 2>/dev/null
-home="$(getent passwd "$user" | cut -d: -f6 2>/dev/null)"
-[ -n "$home" ] && cat "$home/.ssh/authorized_keys" 2>/dev/null
 CP_FETCH_KEYS_EOF
     chmod 755 /etc/ssh/fetch_auth_keys.sh
     sed -i '/AuthorizedKeysCommand\b/d' /etc/ssh/sshd_config

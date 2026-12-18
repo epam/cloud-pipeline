@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2022 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -169,6 +169,8 @@ public final class MessageConstants {
     public static final String ERROR_PIPELINE_RUN_ID_NOT_FOUND = "error.pipeline.run.id.not.found";
     public static final String ERROR_ON_DEMAND_REQUIRED = "error.instance.on.demand.required";
     public static final String ERROR_RUN_CANNOT_BE_PAUSED = "error.run.cannot.be.paused";
+    public static final String ERROR_RUN_CANNOT_BE_PAUSED_RESERVED_NODE =
+            "error.run.cannot.be.paused.reserved.node";
     public static final String ERROR_INSTANCE_IP_NOT_FOUND = "error.instance.ip.not.found";
     public static final String ERROR_ACTUAL_CMD_NOT_FOUND = "error.actual.cmd.not.found";
     public static final String ERROR_PIPELINE_RUN_NOT_INITIALIZED = "error.pipeline.run.not.initialized";
@@ -451,11 +453,6 @@ public final class MessageConstants {
     public static final String CLOUD_BUCKET_ALREADY_EXISTS = "cloud.bucket.already.exists";
     public static final String ERROR_SCALING_LOCAL_CLUSTER = "cluster.local.scaling.error";
     public static final String ERROR_DNS_LOCAL_CLUSTER = "cluster.local.dns.error";
-
-    //CAdvicer
-    public static final String DEBUG_SEND_CADVISOR_REQUEST = "cadvisor.send.request";
-    public static final String DEBUG_RECEIVE_CADVISOR_RESPONSE = "cadvisor.receive.response";
-    public static final String CADVISOR_STATS_REPORTS_NOT_SUPPORTED = "cadvisor.reports.not.supported";
 
     // Users
     public static final String ERROR_USER_ID_NOT_FOUND = "user.id.not.found";
@@ -804,6 +801,8 @@ public final class MessageConstants {
             "error.capacity.reservation.type.not.supported";
     public static final String ERROR_CAPACITY_RESERVATION_OFFERING_ID_REQUIRED =
             "error.capacity.reservation.offering.id.required";
+    public static final String ERROR_CAPACITY_RESERVATION_OFFERING_MISMATCH =
+            "error.capacity.reservation.offering.mismatch";
     public static final String ERROR_CAPACITY_RESERVATION_DATES_REQUIRED =
             "error.capacity.reservation.dates.required";
     public static final String ERROR_CAPACITY_RESERVATION_START_DATE_IN_PAST =
@@ -826,6 +825,16 @@ public final class MessageConstants {
             "error.capacity.reservation.platform.not.supported";
     public static final String ERROR_CAPACITY_RESERVATION_FAMILY_NOT_SUPPORTED =
             "error.capacity.reservation.family.not.supported";
+    public static final String ERROR_CAPACITY_RESERVATION_FALLBACK_NOT_SUPPORTED =
+            "error.capacity.reservation.fallback.not.supported";
+    public static final String ERROR_CAPACITY_RESERVATION_FALLBACK_INSTANCE_TYPE_REQUIRED =
+            "error.capacity.reservation.fallback.instance.type.required";
+    public static final String ERROR_CAPACITY_RESERVATION_FALLBACK_INSTANCE_COUNT_REQUIRED =
+            "error.capacity.reservation.fallback.instance.count.required";
+    public static final String ERROR_CAPACITY_RESERVATION_FALLBACK_CANDIDATES_EXCEEDS_LIMIT =
+            "error.capacity.reservation.fallback.candidates.exceeds.limit";
+    public static final String ERROR_CAPACITY_RESERVATION_INSTANCE_TYPE_NOT_FOUND =
+            "error.capacity.reservation.instance.type.not.found";
     public static final String ERROR_CAPACITY_BLOCK_OFFERING_REGION_REQUIRED =
             "error.capacity.block.offering.region.required";
     public static final String ERROR_CAPACITY_BLOCK_OFFERING_INSTANCE_TYPE_REQUIRED =
@@ -860,6 +869,7 @@ public final class MessageConstants {
     public static final String ERROR_NODE_POOL_MISSING_REGION = "error.node.pool.missing.region";
     public static final String ERROR_NODE_POOL_MISSING_INSTANCE_TYPE = "error.node.pool.missing.instance.type";
     public static final String ERROR_NODE_POOL_MISSING_POOL_TYPE = "error.node.pool.missing.pool.type";
+    public static final String ERROR_NODE_POOL_NAME_NOT_UNIQUE = "error.node.pool.name.not.unique";
     public static final String ERROR_NODE_POOL_PRICE_TYPE_NOT_ALLOWED = "error.node.pool.price.type.not.allowed";
     public static final String ERROR_NODE_POOL_INSTANCE_TYPE_NOT_ALLOWED = "error.node.pool.instance.type.not.allowed";
     public static final String ERROR_NODE_POOL_INVALID_DISK_SIZE = "error.node.pool.invalid.disk.size";
@@ -875,8 +885,9 @@ public final class MessageConstants {
     public static final String ERROR_NODE_POOL_SUBNET_NOT_IN_NETWORKS = "error.node.pool.subnet.not.in.networks";
     public static final String ERROR_NODE_POOL_INSTANCE_MISMATCH = "error.node.pool.instance.mismatch";
     public static final String ERROR_NODE_POOL_REGION_MISMATCH = "error.node.pool.region.mismatch";
+    public static final String ERROR_NODE_POOL_DISK_MISMATCH = "error.node.pool.disk.mismatch";
+    public static final String ERROR_NODE_POOL_IMAGE_MISMATCH = "error.node.pool.image.mismatch";
     public static final String ERROR_CAPACITY_POOL_ID_INVALID = "error.capacity.pool.id.invalid";
-    public static final String ERROR_NODE_POOL_RESERVED_NODE_MISMATCH = "error.node.pool.reserved.node.mismatch";
     public static final String ERROR_NODE_POOL_RESERVATION_EXPIRED = "error.node.pool.reservation.expired";
     public static final String ERROR_NODE_POOL_FILTER_MISMATCH = "error.node.pool.filter.mismatch";
     public static final String ERROR_NODE_POOL_ID_NO_LONGER_ACTIVE = "error.node.pool.id.no.longer.active";
@@ -1074,6 +1085,11 @@ public final class MessageConstants {
             "error.async.task.transition.not.allowed";
     public static final String ERROR_ASYNC_TASK_CHANGED_MEANWHILE = "error.async.task.changed.meanwhile";
     public static final String ERROR_ASYNC_TASK_ALREADY_FINISHED = "error.async.task.already.finished";
+    public static final String ERROR_ASYNC_TASK_NOT_RUNNING = "error.async.task.not.running";
+    public static final String ERROR_ASYNC_TASK_ERROR_MESSAGE_REQUIRED =
+            "error.async.task.error.message.required";
+    public static final String ERROR_ASYNC_TASK_RETRIED = "error.async.task.retried";
+    public static final String ERROR_ASYNC_TASK_RETRY_LIMIT_REACHED = "error.async.task.retry.limit.reached";
     public static final String ERROR_ASYNC_TASK_RESULT_INVALID = "error.async.task.result.invalid";
     public static final String ERROR_ASYNC_TASK_PAYLOAD_TYPE_MISMATCH =
             "error.async.task.payload.type.mismatch";

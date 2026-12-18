@@ -356,6 +356,16 @@ public class DockerRegistryManager implements SecuredEntityManager {
     }
 
     /**
+     * Lists the other tags of an image, that point to the same manifest as the given tag,
+     * see {@link DockerClient#findTagsSharingManifest(DockerRegistry, String, String)}.
+     */
+    public List<String> findTagsSharingManifest(final DockerRegistry registry, final String image,
+                                                final String tag) {
+        final String token = getImageToken(registry, image);
+        return dockerClientFactory.getDockerClient(registry, token).findTagsSharingManifest(registry, image, tag);
+    }
+
+    /**
      * Removes a tag of the given image from a registry even if a manifest, the tag points to,
      * cannot be resolved, see {@link DockerClient#untagImage(DockerRegistry, String, String)}.
      */

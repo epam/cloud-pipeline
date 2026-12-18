@@ -88,6 +88,9 @@ public class CapacityReservationMonitorTransactionTest extends AbstractManagerTe
         transaction = new TransactionTemplate(transactionManager);
         transaction.execute(status -> {
             final NodePool pool = NodePoolCreatorUtils.getPoolWithoutSchedule();
+            // committed for real, not rolled back with the test - a name distinct from every other
+            // such test class keeps a parallel run from colliding on the unique node_pool.name index.
+            pool.setName("capacity-reservation-monitor-transaction-test-pool");
             pool.setAutoscaled(false);
             pool.setCapacityReservation(true);
             pool.setCount(0);
@@ -127,7 +130,8 @@ public class CapacityReservationMonitorTransactionTest extends AbstractManagerTe
         monitor.processScheduled();
 
         assertThat(statusOfReservation()).isEqualTo(CapacityReservationStatus.ACTIVE);
-        assertThat(countOfPool()).isEqualTo(CapacityReservationCreatorUtils.getReservation(poolId).getInstanceCount());
+        assertThat(countOfPool())
+                .isEqualTo(CapacityReservationCreatorUtils.getReservation(poolId).getCandidate().getInstanceCount());
     }
 
     @Test

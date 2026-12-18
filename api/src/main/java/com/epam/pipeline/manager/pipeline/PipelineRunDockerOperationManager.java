@@ -19,6 +19,7 @@ package com.epam.pipeline.manager.pipeline;
 import com.epam.pipeline.common.MessageConstants;
 import com.epam.pipeline.common.MessageHelper;
 import com.epam.pipeline.dao.pipeline.PipelineRunDao;
+import com.epam.pipeline.entity.cluster.pool.NodePool;
 import com.epam.pipeline.entity.pipeline.DockerRegistry;
 import com.epam.pipeline.entity.pipeline.PipelineRun;
 import com.epam.pipeline.entity.pipeline.RunInstance;
@@ -30,6 +31,8 @@ import com.epam.pipeline.entity.utils.ConditionCheck;
 import com.epam.pipeline.entity.utils.TwoBoundaryLimit;
 import com.epam.pipeline.entity.utils.DateUtils;
 import com.epam.pipeline.manager.cluster.performancemonitoring.UsageMonitoringManager;
+import com.epam.pipeline.manager.cluster.pool.NodePoolManager;
+import com.epam.pipeline.manager.cluster.pool.NodePoolUtils;
 import com.epam.pipeline.manager.docker.DockerContainerOperationManager;
 import com.epam.pipeline.manager.docker.DockerRegistryManager;
 import com.epam.pipeline.manager.preference.PreferenceManager;
@@ -75,6 +78,7 @@ public class PipelineRunDockerOperationManager {
     private final PreferenceManager preferenceManager;
     private final RunLimitsService runLimitsService;
     private final PlatformUsageCreditsLaunchService platformUsageCreditsLaunchService;
+    private final NodePoolManager nodePoolManager;
 
     /**
      * Commits docker image and push it to a docker registry from specified run
@@ -144,13 +148,14 @@ public class PipelineRunDockerOperationManager {
      */
     public PipelineRun pauseRun(Long runId, boolean checkSize) {
         checkAbilityToPerformOperation();
+        PipelineRun pipelineRun = loadRunForPauseResume(runId);
+        assertNodeMayBePaused(pipelineRun);
         if (checkSize) {
             Assert.state(
                     BooleanUtils.isTrue(checkFreeSpaceAvailable(runId).getValue()),
-                    MessageConstants.ERROR_INSTANCE_DISK_NOT_ENOUGH
+                    messageHelper.getMessage(MessageConstants.ERROR_INSTANCE_DISK_NOT_ENOUGH)
             );
         }
-        PipelineRun pipelineRun = loadRunForPauseResume(runId);
         Assert.isTrue(pipelineRun.getInitialized(),
                 messageHelper.getMessage(MessageConstants.ERROR_PIPELINE_RUN_NOT_INITIALIZED, runId));
         Assert.notNull(pipelineRun.getDockerImage(),
@@ -294,6 +299,55 @@ public class PipelineRunDockerOperationManager {
                 messageHelper.getMessage(MessageConstants.ERROR_POD_ID_NOT_FOUND, runId));
         Assert.state(!pipelineRun.isPauseDisabled(),
                 messageHelper.getMessage(MessageConstants.ERROR_RUN_CANNOT_BE_PAUSED, runId));
+    }
+
+    /**
+     * A run holding a node that a pool launched into a capacity reservation may not be paused. The pause stops the
+     * instance and so hands the reserved slot back, and the pool launches a replacement node into that slot,
+     * leaving the run no capacity to resume into.
+     *
+     * <p>Checked here rather than in {@link #verifyPipelineRunForPauseResume}, which resume shares: a resume takes
+     * whatever capacity is free at the time, and refusing it would only keep an already paused run paused for good.
+     *
+     * <p>The refusal names no pool: a pool's name is readable with READ on the pool, which the owner of a run that
+     * was assigned one of its nodes need not hold. It goes to the log instead.
+     */
+    private void assertNodeMayBePaused(final PipelineRun run) {
+        final Optional<NodePool> reservationPool = findReservationPool(run);
+        if (reservationPool.isPresent()) {
+            log.debug("Run {} holds a node pool {} launches into a capacity reservation, it may not be paused.",
+                    run.getId(), reservationPool.get().getName());
+            throw new IllegalStateException(messageHelper.getMessage(
+                    MessageConstants.ERROR_RUN_CANNOT_BE_PAUSED_RESERVED_NODE, run.getId()));
+        }
+    }
+
+    /**
+     * Whether the run holds a node whose capacity is reserved, and so may not be paused - the rule
+     * {@link #assertNodeMayBePaused} refuses a pause by, asked as a question instead. It is for a caller that
+     * pauses runs on its own account, an automatic action after an idle notification among them: such a caller
+     * has to leave the run alone rather than fail over it, and failing would cost it the rest of its batch.
+     */
+    public boolean isOnReservedCapacityNode(final PipelineRun run) {
+        return findReservationPool(run).isPresent();
+    }
+
+    /**
+     * The pool holding the run's node back from a pause, where there is one: a pool whose nodes are launched into a
+     * capacity reservation ({@link NodePoolUtils#targetsCapacityReservation}).
+     *
+     * <p>Read from the pool as it is now, not as it was when the node came up: the end of a reservation takes its
+     * specification off the pool, and a pool that no longer launches into a reservation lets the pause through.
+     *
+     * <p>A node of no pool reads back as pool {@code 0} rather than {@code null}, so a positive id is the test for
+     * a run that has one.
+     */
+    private Optional<NodePool> findReservationPool(final PipelineRun run) {
+        return Optional.ofNullable(run.getInstance())
+                .map(RunInstance::getPoolId)
+                .filter(poolId -> poolId > 0)
+                .flatMap(nodePoolManager::find)
+                .filter(NodePoolUtils::targetsCapacityReservation);
     }
 
     private String retrieveImageName(PipelineRun pipelineRun) {

@@ -23,6 +23,7 @@ import com.epam.pipeline.entity.docker.ToolDescription;
 import com.epam.pipeline.entity.docker.ToolImageDockerfile;
 import com.epam.pipeline.entity.docker.ToolVersion;
 import com.epam.pipeline.entity.docker.ToolVersionAttributes;
+import com.epam.pipeline.entity.docker.ToolVersionDeletionMode;
 import com.epam.pipeline.entity.pipeline.Tool;
 import com.epam.pipeline.entity.scan.ToolScanPolicy;
 import com.epam.pipeline.entity.scan.ToolScanResult;
@@ -120,8 +121,9 @@ public class ToolApiService {
 
     @PreAuthorize(ADMIN_ONLY + OR + TOOL_ADMIN_ONLY +
             "OR @grantPermissionManager.toolPermission(#registry, #image, 'WRITE')")
-    public Tool deleteToolVersion(String registry, final String image, String version) {
-        return toolManager.deleteToolVersion(registry, image, version);
+    public Tool deleteToolVersion(final String registry, final String image, final String version,
+                                  final ToolVersionDeletionMode mode) {
+        return toolManager.deleteToolVersion(registry, image, version, mode);
     }
 
     @PreAuthorize(TOOL_READ)

@@ -16,7 +16,6 @@
   display: flex;
   flex-direction: row;
   align-items: center;
-  flex-wrap: wrap;
   padding: 3px 0;
   cursor: pointer;
 }
@@ -33,6 +32,7 @@
 .info {
   display: flex;
   flex-direction: column;
+  flex: 1;
   min-width: 0;
 }
 
@@ -44,8 +44,14 @@
   line-height: 1.4;
 }
 
+/* a one-line clamp, not nowrap: a nowrap pool name would set the card's minimum width */
 .info-details {
   line-height: 1.4;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  word-break: break-all;
+  overflow: hidden;
 }
 
 .instance-type {
@@ -76,12 +82,14 @@
 }
 
 .pools-list {
+  max-width: 400px;
   max-height: 300px;
   overflow-y: auto;
 }
 
 /* antd's menu item is a single 30px line; these rows are two lines tall. */
 .pools-list-item {
+  white-space: normal;
   height: auto;
   line-height: 1.4;
   padding-top: 5px;

@@ -45,6 +45,7 @@ import com.epam.pipeline.manager.preference.SystemPreferences;
 import com.epam.pipeline.manager.region.CloudRegionManager;
 import com.epam.pipeline.manager.security.AuthManager;
 import com.epam.pipeline.utils.CommonUtils;
+import com.google.common.collect.ImmutableSet;
 import io.fabric8.kubernetes.api.model.Node;
 import io.fabric8.kubernetes.client.Config;
 import io.fabric8.kubernetes.client.KubernetesClient;
@@ -84,7 +85,8 @@ import java.util.stream.Collectors;
 @SuppressWarnings("PMD.AvoidCatchingGenericException")
 public class NodesManager implements InitializingBean {
 
-    private static final String MASTER_LABEL = "node-role.kubernetes.io/master";
+    private static final Set<String> MASTER_LABELS = ImmutableSet
+            .of("node-role.kubernetes.io/master", "node-role.kubernetes.io/control-plane");
     private static final int NODE_DOWN_ATTEMPTS = 10;
     private static final String ACCESS_DENIED_MSG = "Access is denied.";
 
@@ -126,7 +128,7 @@ public class NodesManager implements InitializingBean {
     @Override
     public void afterPropertiesSet() throws Exception {
         protectedNodeLabels = new HashMap<>();
-        protectedNodeLabels.put(MASTER_LABEL, null);
+        MASTER_LABELS.forEach(label -> protectedNodeLabels.put(label, null));
         if (StringUtils.isBlank(protectedNodesString)) {
             return;
         }
@@ -302,11 +304,12 @@ public class NodesManager implements InitializingBean {
         final String defMasterPort =
                 String.valueOf(preferenceManager.getPreference(SystemPreferences.CLUSTER_KUBE_MASTER_PORT));
         try (KubernetesClient client = kubernetesManager.getKubernetesClient()) {
-            return client.nodes().withLabel(MASTER_LABEL).list().getItems()
-                    .stream()
+            return MASTER_LABELS.stream()
+                    .flatMap(label -> client.nodes().withLabel(label).list().getItems().stream())
                     .filter(this::nodeIsReady)
                     .map(node -> MasterNode.fromNode(node, defMasterPort))
-                    .collect(Collectors.toList());
+                    .distinct()
+                    .toList();
         }
     }
 

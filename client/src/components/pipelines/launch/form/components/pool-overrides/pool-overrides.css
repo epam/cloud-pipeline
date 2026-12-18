@@ -1,0 +1,42 @@
+.table {
+  margin-top: 8px;
+  border-collapse: collapse;
+}
+
+.row td {
+  padding: 2px 8px 2px 0;
+  vertical-align: middle;
+}
+
+.row td.label {
+  font-weight: bold;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.value {
+  display: flex;
+  column-gap: 4px;
+}
+
+.from .value {
+  justify-content: flex-end;
+}
+
+.part {
+  white-space: nowrap;
+}
+
+/* a one-line clamp, not nowrap: a nowrap pool name would widen the table past the modal */
+.pool-name {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  word-break: break-all;
+  overflow: hidden;
+}
+
+.arrow {
+  white-space: nowrap;
+}

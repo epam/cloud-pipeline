@@ -33,8 +33,21 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+/**
+ * Node schedules as entities of their own, which nothing in the platform calls any more: a pool's schedule is
+ * written by the pool's own request, as its {@code schedule}, and read from the pool it belongs to.
+ *
+ * <p>Two of these operations now lead nowhere. A schedule created here can be attached to no pool, since a pool's
+ * request no longer names one by id, and one a pool follows cannot be deleted here at all - the foreign key on
+ * {@code node_pool.schedule_id} refuses it - so a delete only ever removes a schedule left over. Rewriting a
+ * schedule a pool follows does still work here, by id, which is the other reason to prefer the pool's own request:
+ * that one is checked against the permissions of the pool whose schedule it changes.
+ *
+ * @deprecated use {@code POST /cluster/pool} with the pool's {@code schedule}, and read a schedule from its pool.
+ */
+@Deprecated
 @Controller
-@Tag(name = "node-schedule-controller", description = "Node Schedule Management")
+@Tag(name = "node-schedule-controller", description = "Node Schedule Management (deprecated)")
 @RequiredArgsConstructor
 @RequestMapping("/cluster/nodeSchedule")
 @ResponseBody
@@ -43,28 +56,28 @@ public class NodeScheduleController extends AbstractRestController {
     private final NodeScheduleApiService apiService;
 
     @GetMapping
-    @Operation(summary = "Returns all registered node schedules")
+    @Operation(summary = "Returns all registered node schedules", deprecated = true)
     @ApiResponses(value = {@ApiResponse(description = API_STATUS_DESCRIPTION)})
     public Result<List<NodeSchedule>> loadAll() {
         return Result.success(apiService.loadAll());
     }
 
     @GetMapping("{id}")
-    @Operation(summary = "Returns a node schedule by id")
+    @Operation(summary = "Returns a node schedule by id", deprecated = true)
     @ApiResponses(value = {@ApiResponse(description = API_STATUS_DESCRIPTION)})
     public Result<NodeSchedule> load(final @PathVariable long id) {
         return Result.success(apiService.load(id));
     }
 
     @PostMapping
-    @Operation(summary = "Creates or updates a node schedule")
+    @Operation(summary = "Creates or updates a node schedule", deprecated = true)
     @ApiResponses(value = {@ApiResponse(description = API_STATUS_DESCRIPTION)})
     public Result<NodeSchedule> createOrUpdate(final @RequestBody NodeScheduleVO vo) {
         return Result.success(apiService.createOrUpdate(vo));
     }
 
     @DeleteMapping("{id}")
-    @Operation(summary = "Deletes a node schedule by id")
+    @Operation(summary = "Deletes a node schedule by id", deprecated = true)
     @ApiResponses(value = {@ApiResponse(description = API_STATUS_DESCRIPTION)})
     public Result<NodeSchedule> delete(final @PathVariable long id) {
         return Result.success(apiService.delete(id));

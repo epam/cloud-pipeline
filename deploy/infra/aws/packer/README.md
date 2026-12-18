@@ -8,6 +8,22 @@ If a source AMI is not provided explicitly - the latest Amazon Linux 2023 AMI wi
 To pin a specific base image instead - pass `--source-ami` to the wrapper or set `source_ami`
 in `$TYPE/ami.pkrvars.hcl`. Note that the AMI lookup requires `ec2:DescribeImages` permissions.
 
+## Instance type of the temporary instance
+
+The image is built on a temporary instance of the `instance_type` from `$TYPE/ami.pkrvars.hcl`: `m6i.large` for `cpu`
+and `g5.xlarge` for `gpu`. Not every region, or availability zone, offers these types. If the zone of the subnet does
+not offer the type, `RunInstances` fails with an `Unsupported` error, e.g. `g5.xlarge` in `us-west-1`.
+To pick another type, pass `--instance-type` to the wrapper, together with a single `--type`, or set `instance_type` in
+`$TYPE/ami.pkrvars.hcl`. The type shall be `x86_64`, as the source AMI and the packages are. For `gpu`, any `x86_64`
+type with an Nvidia GPU, which the driver version supports, may be used: `gpu/install-deps.sh` does not depend on the
+GPU model, e.g. `g4dn.xlarge` builds an image for the `g5` nodes too.
+To list the zones of a region, which offer a type:
+
+```
+aws ec2 describe-instance-type-offerings --region us-west-1 --location-type availability-zone \
+    --filters Name=instance-type,Values=g5.xlarge --query 'InstanceTypeOfferings[].Location' --output text
+```
+
 ## Resulting AMI name and tags
 
 The AMI is named `CloudPipeline-$TYPE-$TIMESTAMP` and is tagged with `OS_Version`, `Base_AMI_Name`,
@@ -33,6 +49,9 @@ stops, and no AMI is created.
 Docker and the kubelet are not in the image: the `init_multicloud_v1.15.4_al2023.sh` user data installs them, when a
 node starts. Set it as the `init_script` of the image in the `amis` list of the region in `cluster.networks.config`,
 e.g. `"init_script": "/opt/api/scripts/init_multicloud_v1.15.4_al2023.sh"`.
+
+`init_multicloud_v1.37.4.sh` joins a Kubernetes 1.37 cluster the same way. Since this image boots cgroup v1 (see above),
+that template starts the kubelet with `--fail-cgroupv1=false`: the kubelet still runs on cgroup v1, but marks that support deprecated.
 
 The image does not pre-load the Kubernetes system images (Calico, Flannel, `kube-proxy`, `pause`) into
 `/opt/docker-system-images`, as the Amazon Linux 2 images of `deploy/infra/aws/install-*-node.sh` do. The user data
@@ -143,7 +162,32 @@ If `nvidia_driver_url_prefix` is not set, the driver runfile and the rpm package
 
 * `https://us.download.nvidia.com/tesla/$version/NVIDIA-Linux-$(arch)-$version.run`
 * `https://developer.download.nvidia.com/compute/cuda/repos/amzn2023/x86_64/<package>-$version-1.amzn2023.x86_64.rpm`
-  for `nvidia-fabricmanager`, `libnvidia-cfg` and `nvidia-persistenced`
+  for `nvidia-fabricmanager`, `nvidia-persistenced` and the package with `libnvidia-cfg`, which `nvidia-persistenced`
+  requires: `libnvidia-cfg` for the drivers before 610, and `nvidia-driver-common` for 610 and later, as Nvidia
+  no longer ships a separate `libnvidia-cfg` package since then
+
+The 610 and later `nvidia-driver-common` packages enable `nvidia-powerd` (Dynamic Boost, for notebook GPUs) via
+a systemd preset. `gpu/install-deps.sh` disables it.
+
+The `gpu` image requires Fabric Manager, so only a driver version with a `nvidia-fabricmanager-$version` package in
+that repository is supported. The 620 drivers are not: Nvidia ships Fabric Manager for them as the
+`nvidia-fabricmanager-direct` package, which does not follow the driver version, with a `libnvidia-fmdrv-$version`
+package, and these scripts do not install those. To list the driver versions, which have the package:
+
+```
+curl -s https://developer.download.nvidia.com/compute/cuda/repos/amzn2023/x86_64/ \
+    | grep -oE 'nvidia-fabricmanager-[0-9.]+-1\.amzn2023\.x86_64\.rpm' \
+    | sed -E 's/^nvidia-fabricmanager-//; s/-1\.amzn2023.*//' | sort -u -V | tail
+```
+
+A version from this list also needs its runfile at `https://us.download.nvidia.com/tesla/$version/`, which some
+versions do not have, e.g. `610.43.02`. To check a version:
+
+```
+VERSION=615.71.10
+curl -s -o /dev/null -I -L -w '%{http_code}\n' \
+    "https://us.download.nvidia.com/tesla/$VERSION/NVIDIA-Linux-x86_64-$VERSION.run"   # 200, if it exists
+```
 
 ### Custom location (e.g. an internal mirror)
 
@@ -155,6 +199,28 @@ taken from a single archive at `$nvidia_driver_url_prefix/$version.tgz`, e.g.
 * all `*.rpm` files found are installed in a single `yum install` call, so that dependencies between
   them are resolved (at least one is expected, as `nvidia-fabricmanager` and `nvidia-persistenced`
   are enabled afterwards)
+
+To create such an archive from the public Nvidia locations, with the same files as the default download:
+
+```
+VERSION=615.71.10
+RPM_URL=https://developer.download.nvidia.com/compute/cuda/repos/amzn2023/x86_64
+
+# libnvidia-cfg for the drivers before 610, nvidia-driver-common for 610 and later
+if [ "${VERSION%%.*}" -ge 610 ]; then CFG_PACKAGE=nvidia-driver-common; else CFG_PACKAGE=libnvidia-cfg; fi
+
+mkdir "nvidia-$VERSION"
+curl -f -L -o "nvidia-$VERSION/NVIDIA-Linux-x86_64-$VERSION.run" \
+    "https://us.download.nvidia.com/tesla/$VERSION/NVIDIA-Linux-x86_64-$VERSION.run"
+for PACKAGE in nvidia-fabricmanager "$CFG_PACKAGE" nvidia-persistenced; do
+    curl -f -L -o "nvidia-$VERSION/$PACKAGE-$VERSION-1.amzn2023.x86_64.rpm" \
+        "$RPM_URL/$PACKAGE-$VERSION-1.amzn2023.x86_64.rpm"
+done
+# COPYFILE_DISABLE=1 stops the macOS tar from adding "._*" files, i.e. a second "*.run" file, to the archive
+COPYFILE_DISABLE=1 tar -czf "$VERSION.tgz" -C "nvidia-$VERSION" .
+```
+
+Then upload `$VERSION.tgz` to the location, so that it is served as `$nvidia_driver_url_prefix/$VERSION.tgz`.
 
 ## Build using wrapper
 
@@ -172,6 +238,7 @@ bash build.sh --region us-east-1 \
          --subnet-id subnet-xxxxxxx \
          --type cpu|gpu|all \
          [--source-ami ami-xxxxxxx] \
+         [--instance-type g4dn.xlarge] \
          [--ssh-interface session_manager|private_ip] \
          [--security-group-ids sg-xxxxxxx,sg-yyyyyyy] \
          [--temporary-sg-source-cidrs 10.0.0.0/8] \

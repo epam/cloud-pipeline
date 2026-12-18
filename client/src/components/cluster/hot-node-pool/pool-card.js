@@ -125,10 +125,8 @@ function Schedule ({schedule}) {
 
 const CP_USE_NODES_COUNT_INFORMATION = 'CP_USE_NODES_COUNT_INFORMATION';
 
-// Keyed by `getCapacityReservationStatus`'s return value, so a status's color and label
-// stay in lockstep instead of being picked by two separate expressions. Every key but
-// `PENDING` (the client-only fallback used before any reservation record exists) is a
-// verbatim backend `CapacityReservationStatus` value.
+// Keyed by `getCapacityReservationStatus`'s return value. Every key but `PENDING` - the
+// client-only fallback before any reservation record exists - is a backend enum value.
 const RESERVATION_STATUS_PRESENTATION = {
   [RESERVATION_STATUS_REQUIRED_APPROVE]: {tag: 'warning', label: 'Requires approval'},
   [RESERVATION_STATUS_PENDING]: {tag: 'warning', label: 'Pending approval'},
@@ -153,7 +151,9 @@ function getReservationStatusPresentation (status) {
 function PoolCard ({
   awsRegions,
   disabled,
+  editDisabled = false,
   canEdit = false,
+  canView = false,
   canDelete = false,
   canViewUsage = false,
   pool,
@@ -181,9 +181,8 @@ function PoolCard ({
   const reservationStatusPresentation = reservationStatus
     ? getReservationStatusPresentation(reservationStatus)
     : undefined;
-  // A future-dated pool legitimately has no nodes until its reservation is activated,
-  // so the "disabled" treatment would read as a fault. Its reservation badge carries
-  // the real state instead.
+  // A future-dated pool has no nodes until its reservation activates, so the "disabled"
+  // treatment would read as a fault. Its reservation badge carries the real state.
   const showAsDisabled = nodeCount === 0 && !reservationStatus;
   const {
     [CP_USE_NODES_COUNT_INFORMATION]: cpUseNodesCountInformationLabelValue
@@ -296,11 +295,23 @@ function PoolCard ({
             <div className={styles.actions}>
               {canEdit && (
                 <Button
-                  disabled={disabled}
+                  aria-label="Edit pool"
+                  disabled={disabled || editDisabled}
                   size="small"
                   onClick={onEdit}
                 >
                   <Icon type="edit" />
+                </Button>
+              )}
+              {/* The same handler, so the same `editDisabled` guard: the modal's own
+                  `viewOnly` prop is what makes this one read-only. */}
+              {!canEdit && canView && (
+                <Button
+                  disabled={disabled || editDisabled}
+                  size="small"
+                  onClick={onEdit}
+                >
+                  <Icon type="eye-o" />
                 </Button>
               )}
               {canViewUsage && (

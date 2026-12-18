@@ -211,3 +211,15 @@ export function seedInstanceTypeValue (instanceType, poolId, pools) {
   const {instanceType: resolved} = decodeInstanceTypeValue(encoded, pools);
   return resolved ? encoded : instanceType;
 }
+
+/**
+ * The disk, in GB, of a run on `pool`: the pool's own, since a run asking for more fails.
+ *
+ * @param {Object} pool
+ * @param {number} [hddSize] - the disk the run asked for, kept when `pool` has none
+ * @returns {number|undefined}
+ */
+export function getPoolRunDiskSize (pool, hddSize) {
+  const disk = Number(pool && pool.instanceDisk);
+  return Number.isFinite(disk) && disk > 0 ? disk : hddSize;
+}

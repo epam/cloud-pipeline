@@ -17,7 +17,9 @@
 import Remote from '../basic/Remote';
 import {computed, isObservableArray} from 'mobx';
 import escapeRegExp, {ESCAPE_CHARACTERS} from '../../utils/escape-reg-exp';
+import whoAmI from '../user/WhoAmI';
 import {parsePermissionsRestrictionsConfig} from './utilities/parse-permissions-restrictions';
+import {userMatchesCapabilityPermissions} from './utilities/match-capability-permissions';
 import {parseRunActionCriteria} from '../../components/runs/actions/actions-availability/utilities';
 import {
   systemCapabilitiesParameters,
@@ -37,6 +39,10 @@ export const DEFAULT_NODE_UP_RETRY_COUNT = 5;
 // mirrors the api's own default for `system.async.tasks.config`
 // (SystemPreferences.SYSTEM_ASYNC_TASKS_CONFIG)
 export const DEFAULT_ASYNC_TASKS_MAX_USER_TASKS = 3;
+
+// SystemPreferences.CLUSTER_CAPACITY_BLOCK_OFFERING_CANDIDATES_MAX_COUNT's default. The preference
+// is not visible to non-admins, so they always get this value.
+export const DEFAULT_CAPACITY_BLOCK_OFFERING_CANDIDATES_MAX_COUNT = 5;
 
 const SYSTEM_CAPABILITY_PARAMETER_TO_DISPLAY = Object.entries(RUN_CAPABILITIES_PARAMETERS)
   .reduce((acc, [name, parameter]) => ({
@@ -123,6 +129,20 @@ class PreferencesLoad extends Remote {
   @computed
   get defaultNodeUpRetryCount () {
     return +this.getPreferenceValue('cluster.nodeup.retry.count') || DEFAULT_NODE_UP_RETRY_COUNT;
+  }
+
+  // The backend's `-1` (no limit) is returned as `Infinity`.
+  @computed
+  get capacityBlockOfferingCandidatesMaxCount () {
+    const value = Number(
+      this.getPreferenceValue('cluster.capacity.block.offering.candidates.max.count')
+    );
+    if (value === -1) {
+      return Infinity;
+    }
+    return Number.isInteger(value) && value > 0
+      ? value
+      : DEFAULT_CAPACITY_BLOCK_OFFERING_CANDIDATES_MAX_COUNT;
   }
 
   @computed
@@ -454,6 +474,7 @@ class PreferencesLoad extends Remote {
             .map(o => o.trim().toLowerCase())
             .filter(o => o.length);
         };
+        const currentUser = whoAmI.loaded ? whoAmI.value : undefined;
         const mapCapability = ([key, entry]) => {
           if (typeof entry === 'boolean' || entry.visible === false) {
             return undefined;
@@ -488,9 +509,19 @@ class PreferencesLoad extends Remote {
                 : {})
             };
           }
+          if (!userMatchesCapabilityPermissions(entry?.permissions, currentUser)) {
+            return undefined;
+          }
           const {
             capabilities: childCapabilities = {}
           } = entry;
+          const children = Object.entries(childCapabilities)
+            .map(mapCapability)
+            .filter(Boolean);
+          // a group without any child left would turn into a selectable leaf
+          if (Object.keys(childCapabilities).length > 0 && children.length === 0) {
+            return undefined;
+          }
           return {
             value: `CP_CAP_CUSTOM_${key}`,
             name: entry?.name || key,
@@ -501,8 +532,7 @@ class PreferencesLoad extends Remote {
             custom: true,
             params: entry?.params || {},
             disclaimer: entry?.disclaimer || '',
-            capabilities: Object.entries(childCapabilities)
-              .map(mapCapability),
+            capabilities: children,
             multiple: Boolean(entry?.multiple),
             privileged: entry?.privileged
           };

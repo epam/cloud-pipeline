@@ -93,14 +93,17 @@ public class AsyncTaskManager {
         Assert.notNull(processor, messageHelper.getMessage(
                 MessageConstants.ERROR_ASYNC_TASK_TYPE_NOT_SUPPORTED, params.getType()));
         final AsyncTaskParams prepared = processor.prepare(params);
-        return queue(owner, prepared);
+        return queue(owner, prepared, null, 0);
     }
 
     /**
      * The payload carries its own type, so the queued task takes it from there - the two cannot
      * disagree.
      */
-    private AsyncTask queue(final String owner, final AsyncTaskParams params) {
+    private AsyncTask queue(final String owner,
+                            final AsyncTaskParams params,
+                            final String originId,
+                            final int retryCount) {
         Assert.hasText(owner, messageHelper.getMessage(MessageConstants.ERROR_ASYNC_TASK_OWNER_REQUIRED));
         final LocalDateTime now = DateUtils.nowUTC();
         final AsyncTaskEntity entity = AsyncTaskEntity.builder()
@@ -110,8 +113,34 @@ public class AsyncTaskManager {
                 .params(params)
                 .created(now)
                 .statusChanged(now)
+                .originId(originId)
+                .retryCount(retryCount)
                 .build();
         return asyncTaskMapper.toDto(repository.save(entity));
+    }
+
+    @Transactional(propagation = Propagation.REQUIRED)
+    public AsyncTask reschedule(final String parentId, final String errorMessage, final int maxRetries) {
+        Assert.hasText(errorMessage, messageHelper.getMessage(
+                MessageConstants.ERROR_ASYNC_TASK_ERROR_MESSAGE_REQUIRED, parentId));
+        final AsyncTaskEntity source = find(parentId);
+        Assert.isTrue(AsyncTaskStatus.RUNNING.equals(source.getStatus()), messageHelper.getMessage(
+                MessageConstants.ERROR_ASYNC_TASK_NOT_RUNNING, parentId, source.getStatus()));
+        final AsyncTaskParams sourceParams = source.getParams();
+        Assert.notNull(sourceParams, messageHelper.getMessage(MessageConstants.ERROR_ASYNC_TASK_PARAMS_REQUIRED));
+        final AsyncTaskParams params = sourceParams.copy();
+        final int retryCount = source.getRetryCount() + 1;
+        if (retryCount > maxRetries) {
+            updateStatus(parentId, AsyncTaskStatus.FAILED, null, messageHelper.getMessage(
+                    MessageConstants.ERROR_ASYNC_TASK_RETRY_LIMIT_REACHED, errorMessage,
+                    source.getRetryCount(), maxRetries));
+            return null;
+        }
+        final String originId = Optional.ofNullable(source.getOriginId()).orElse(parentId);
+        updateStatus(parentId, AsyncTaskStatus.FAILED, null, messageHelper.getMessage(
+                MessageConstants.ERROR_ASYNC_TASK_RETRIED, errorMessage));
+        final String owner = source.getOwner();
+        return queue(owner, params, originId, retryCount);
     }
 
     public AsyncTask load(final String id) {
@@ -179,7 +208,7 @@ public class AsyncTaskManager {
         Assert.isTrue(target.isReportable(), messageHelper.getMessage(
                 MessageConstants.ERROR_ASYNC_TASK_STATUS_NOT_REPORTABLE, target));
         assertPayloadForStatus(target, result, errorMessage);
-        final AsyncTaskEntity entity = find(id);
+        final AsyncTaskEntity entity = lock(id);
         assertPayloadMatches(entity.getType(), result == null ? null : result.getType());
         final AsyncTaskStatus current = entity.getStatus();
         if (current == target) {
@@ -246,6 +275,12 @@ public class AsyncTaskManager {
     private AsyncTaskEntity find(final String id) {
         Assert.hasText(id, messageHelper.getMessage(MessageConstants.ERROR_ASYNC_TASK_ID_REQUIRED));
         return repository.findById(id).orElseThrow(() -> new IllegalArgumentException(
+                messageHelper.getMessage(MessageConstants.ERROR_ASYNC_TASK_NOT_FOUND, id)));
+    }
+
+    private AsyncTaskEntity lock(final String id) {
+        Assert.hasText(id, messageHelper.getMessage(MessageConstants.ERROR_ASYNC_TASK_ID_REQUIRED));
+        return repository.lock(id).orElseThrow(() -> new IllegalArgumentException(
                 messageHelper.getMessage(MessageConstants.ERROR_ASYNC_TASK_NOT_FOUND, id)));
     }
 

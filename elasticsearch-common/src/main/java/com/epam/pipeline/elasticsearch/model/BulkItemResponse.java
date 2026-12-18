@@ -21,4 +21,10 @@ public interface BulkItemResponse {
     String getId();
     String getFailureMessage();
     String getIndex();
+
+    /**
+     * @return the HTTP status of a failed item, e.g. 400 for a mapping error or 429 for a rejection,
+     *         or {@code null} if the item did not fail
+     */
+    Integer getFailureStatus();
 }

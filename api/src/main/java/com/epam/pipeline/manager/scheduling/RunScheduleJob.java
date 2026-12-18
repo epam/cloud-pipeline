@@ -72,8 +72,14 @@ public class RunScheduleJob implements Job {
             log.debug("Resuming a run with id: {}", runId);
             pipelineRunDockerOperationManager.resumeRun(runId);
         } else if (RunScheduledAction.PAUSE.name().equals(action)) {
-            log.debug("Pausing a run with id: {}", runId);
-            pipelineRunDockerOperationManager.pauseRun(runId, true);
+            // A rule created before the run was given a node of a capacity reservation pool, or before such a
+            // pause was refused at all, would otherwise fail on every fire with nothing but a Quartz log.
+            if (pipelineRunDockerOperationManager.isOnReservedCapacityNode(pipelineRun)) {
+                log.warn("Run {} holds a node of a capacity reservation pool, skipping the scheduled pause.", runId);
+            } else {
+                log.debug("Pausing a run with id: {}", runId);
+                pipelineRunDockerOperationManager.pauseRun(runId, true);
+            }
         } else {
             log.error("Wrong type of action for scheduling run, allowed RESUME and PAUSE, actual: {}", action);
         }

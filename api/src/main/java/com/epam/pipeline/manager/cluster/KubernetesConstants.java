@@ -104,6 +104,9 @@ public final class KubernetesConstants {
     protected static final String CONFIG_OK = "ConfigOK";
     protected static final String PID_PRESSURE = "PIDPressure";
 
+    // pod condition types
+    protected static final String POD_SCHEDULED_CONDITION_TYPE = "PodScheduled";
+
     // node condition statuses
     protected static final String TRUE = "True";
     protected static final String FALSE = "False";

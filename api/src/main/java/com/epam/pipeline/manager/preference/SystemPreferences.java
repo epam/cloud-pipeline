@@ -666,10 +666,20 @@ public class SystemPreferences {
     public static final StringPreference CLUSTER_CAPACITY_RESERVATION_MONITOR_CRON = new StringPreference(
             "cluster.capacity.reservation.monitor.cron", "0 * * * * ?", CLUSTER_GROUP, isNotBlank);
 
+    /**
+     * Whether an administrator's own capacity reservation request is auto-approved without consulting
+     * {@code cluster.capacity.reservation.policies} at all. On, an administrator's request is always
+     * auto-approved; off (the default), it goes through those same policies, exactly like any other
+     * requester's - a defense against an administrator approving a reservation by mistake.
+     */
+    public static final BooleanPreference CLUSTER_CAPACITY_RESERVATION_POLICIES_ADMIN_AUTO_APPROVE =
+            new BooleanPreference("cluster.capacity.reservation.policies.admin.autoapprove", false,
+                    CLUSTER_GROUP, pass, true);
+
     public static final ObjectPreference<List<CapacityReservationPolicy>> CLUSTER_CAPACITY_RESERVATION_POLICIES =
             new ObjectPreference<>("cluster.capacity.reservation.policies", Collections.emptyList(),
-                                   new TypeReference<List<CapacityReservationPolicy>>() {}, CLUSTER_GROUP,
-                                   isNullOrValidJson(new TypeReference<List<CapacityReservationPolicy>>() {}), true);
+                    new TypeReference<List<CapacityReservationPolicy>>() {}, CLUSTER_GROUP,
+                    isNullOrValidJson(new TypeReference<List<CapacityReservationPolicy>>() {}), true);
 
     /**
      * The instance types the platform may reserve capacity for, per {@link CapacityReservationType}. The value
@@ -698,6 +708,14 @@ public class SystemPreferences {
      */
     public static final IntPreference CLUSTER_CAPACITY_BLOCK_OFFERING_CANDIDATES_MAX_COUNT = new IntPreference(
             "cluster.capacity.block.offering.candidates.max.count", 5,
+            CLUSTER_GROUP, isGreaterThan(0).or(isEquals(-1)));
+
+    /**
+     * How many fallback instance types a {@code FUTURE_DATED} capacity reservation may list. {@code -1} disables
+     * the limit.
+     */
+    public static final IntPreference CLUSTER_CAPACITY_RESERVATION_FALLBACK_CANDIDATES_MAX_COUNT = new IntPreference(
+            "cluster.capacity.reservation.fallback.candidates.max.count", 5,
             CLUSTER_GROUP, isGreaterThan(0).or(isEquals(-1)));
 
     /**
@@ -1242,14 +1260,16 @@ public class SystemPreferences {
     // SYSTEM_GROUP
     /**
      * Everything tunable about the asynchronous tasks the platform runs outside a request: the quota
-     * shared by every task type, the stuck-task threshold, and a section per task type under
-     * {@code tasks}. Read by the api and by the executor services that drain the queue.
+     * shared by every task type, how many times one may be queued again after its worker was lost,
+     * the stuck-task threshold, and a section per task type under {@code tasks}. Read by the api and
+     * by the executor services that drain the queue.
      */
     public static final ObjectPreference<AsyncTasksConfig> SYSTEM_ASYNC_TASKS_CONFIG =
         new ObjectPreference<>(
             "system.async.tasks.config",
             AsyncTasksConfig.builder()
                 .maxUserTasks(AsyncTasksConfig.DEFAULT_MAX_USER_TASKS)
+                .maxTaskRetries(AsyncTasksConfig.DEFAULT_MAX_TASK_RETRIES)
                 .stuckTasksThresholdMinutes(360)
                 .tasks(AsyncTasksConfig.Tasks.builder()
                     .storageDownloadAsArchive(StorageDownloadArchiveTaskConfig.builder()
@@ -1269,7 +1289,7 @@ public class SystemPreferences {
                 .build(),
             new TypeReference<AsyncTasksConfig>() {},
             SYSTEM_GROUP,
-            isNullOrValidJson(new TypeReference<AsyncTasksConfig>() {}));
+            isNullOrValidJson(new TypeReference<AsyncTasksConfig>() {}), true);
     /**
      * A list of endpoint IDs of external services. Those are services, that need to get Pipeline's JWT token
      */
@@ -1554,6 +1574,12 @@ public class SystemPreferences {
             "search.elastic.billing.socket.timeout", 30000, SEARCH_GROUP, pass);
     public static final IntPreference SEARCH_ELASTIC_BILLING_RETRY_TIMEOUT = new IntPreference(
             "search.elastic.billing.retry.timeout", 30000, SEARCH_GROUP, pass);
+    /**
+     * @deprecated not used by the search any more: a search without a type filter reads the indices of
+     * {@link #SEARCH_ELASTIC_TYPE_INDEX_PREFIX}. A pattern such as {@code cp-*} also matched the indices of other
+     * services, e.g. the billing and the storage request statistics.
+     */
+    @Deprecated
     public static final StringPreference SEARCH_ELASTIC_CP_INDEX_PREFIX = new StringPreference(
             "search.elastic.index.common.prefix", null, SEARCH_GROUP, pass);
     public static final StringPreference SEARCH_ELASTIC_REQUESTS_INDEX_PREFIX = new StringPreference(
@@ -1562,7 +1588,27 @@ public class SystemPreferences {
             "search.elastic.type.field", "doc_type", SEARCH_GROUP, pass);
 
     public static final ObjectPreference<Map<SearchDocumentType, String>> SEARCH_ELASTIC_TYPE_INDEX_PREFIX =
-            new ObjectPreference<>("search.elastic.index.type.prefix", null,
+            new ObjectPreference<>("search.elastic.index.type.prefix", CommonUtils.toMap(
+                    // the indices the search agent writes: sync.index.common.prefix and sync.<type>.index.name,
+                    // with a wildcard where it writes an index per storage or per pipeline
+                    Pair.of(SearchDocumentType.PIPELINE_RUN, "cp-pipeline-run"),
+                    Pair.of(SearchDocumentType.S3_FILE, "cp-s3-file*"),
+                    Pair.of(SearchDocumentType.AZ_BLOB_FILE, "cp-az-blob*"),
+                    Pair.of(SearchDocumentType.NFS_FILE, "cp-nfs-file*"),
+                    Pair.of(SearchDocumentType.GS_FILE, "cp-gs-file*"),
+                    Pair.of(SearchDocumentType.S3_STORAGE, "cp-s3-storage"),
+                    Pair.of(SearchDocumentType.AZ_BLOB_STORAGE, "cp-az-storage"),
+                    Pair.of(SearchDocumentType.NFS_STORAGE, "cp-nfs-storage"),
+                    Pair.of(SearchDocumentType.GS_STORAGE, "cp-gs-storage"),
+                    Pair.of(SearchDocumentType.TOOL, "cp-tool"),
+                    Pair.of(SearchDocumentType.DOCKER_REGISTRY, "cp-docker-registry"),
+                    Pair.of(SearchDocumentType.TOOL_GROUP, "cp-tool-group"),
+                    Pair.of(SearchDocumentType.FOLDER, "cp-folder"),
+                    Pair.of(SearchDocumentType.CONFIGURATION, "cp-run-configuration"),
+                    Pair.of(SearchDocumentType.PIPELINE, "cp-pipeline"),
+                    Pair.of(SearchDocumentType.ISSUE, "cp-issue"),
+                    Pair.of(SearchDocumentType.METADATA_ENTITY, "cp-metadata-entity"),
+                    Pair.of(SearchDocumentType.PIPELINE_CODE, "cp-pipeline-code*")),
                     new TypeReference<Map<SearchDocumentType, String>>() {}, SEARCH_GROUP,
                     isNullOrValidJson(new TypeReference<Map<SearchDocumentType, String>>() {}));
 
