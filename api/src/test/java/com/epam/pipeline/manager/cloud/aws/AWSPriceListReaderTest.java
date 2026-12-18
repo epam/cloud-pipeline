@@ -9,6 +9,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.StringReader;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -33,6 +34,33 @@ public class AWSPriceListReaderTest {
             assertThat(offers.size(), is(2));
             assertInstance(offers.get(0), getCPUInstanceOffer(region));
             assertInstance(offers.get(1), getGPUInstanceOffer(region));
+        }
+    }
+
+    @Test
+    public void readShouldSkipNonSingleAzEbsOffersWhenEbsAzConfigurationIsPresent() throws IOException {
+        final String csv = String.join("\n",
+                "\"FormatVersion\",\"v1.0\"",
+                "\"Disclaimer\",\"test\"",
+                "\"Publication Date\",\"2026-01-01T00:00:00Z\"",
+                "\"Version\",\"20260101000000\"",
+                "\"OfferCode\",\"AmazonEC2\"",
+                "\"SKU\",\"TermType\",\"Unit\",\"PricePerUnit\",\"Currency\",\"Instance Type\","
+                        + "\"Tenancy\",\"Operating System\",\"Product Family\",\"Volume Type\","
+                        + "\"Volume API Name\",\"vCPU\",\"GPU\",\"Instance Family\",\"Memory\",\"EBS AZ Configuration\"",
+                "\"5G4TA8Z4MUKE6MJB\",\"OnDemand\",\"Hrs\",\"0.192\",\"USD\",\"m5.xlarge\","
+                        + "\"Shared\",\"Linux\",\"Compute Instance\",\"\",\"\",\"4\",\"0\",\"General purpose\",\"16 GiB\",\"\"",
+                "\"43AUDFP7M3XV6YHQ\",\"OnDemand\",\"GB-Mo\",\"0.0952\",\"USD\",\"\","
+                        + "\"\",\"\",\"Storage\",\"General Purpose\",\"gp3\",\"0\",\"0\",\"\",\"\",\"single-az\"",
+                "\"R2C26UGYSEWEE6ZW\",\"OnDemand\",\"GB-Mo\",\"0.1904\",\"USD\",\"\","
+                        + "\"\",\"\",\"Storage\",\"General Purpose\",\"gp3\",\"0\",\"0\",\"\",\"\",\"multi-az-1\""
+        );
+        try (BufferedReader br = new BufferedReader(new StringReader(csv));
+             AWSPriceListReader plr = new AWSPriceListReader(br, region, Collections.emptySet())) {
+            final List<InstanceOffer> offers = plr.read();
+            assertThat(offers.size(), is(2));
+            assertThat(offers.get(0).getSku(), is("5G4TA8Z4MUKE6MJB"));
+            assertThat(offers.get(1).getSku(), is("43AUDFP7M3XV6YHQ"));
         }
     }
 
