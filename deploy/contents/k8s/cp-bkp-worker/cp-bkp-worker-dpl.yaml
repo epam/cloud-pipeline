@@ -18,7 +18,11 @@ spec:
       nodeSelector:
         cloud-pipeline/$CP_BKP_SERVICE_NAME: "true"
       tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
       - key: node-role.kubernetes.io/master
+        operator: Exists
         effect: NoSchedule
       containers:
         - name: cp-bkp-worker-$CP_BKP_SERVICE_NAME

@@ -1,4 +1,4 @@
-apiVersion: batch/v1beta1
+apiVersion: batch/v1beta1 # batch/v1 On Kubernetes 1.25 or newer,where batch/v1beta1 were removed 
 kind: CronJob
 metadata:
   name: cp-quota-sync-job
@@ -21,7 +21,11 @@ spec:
           nodeSelector:
             cloud-pipeline/cp-api-srv: "true"
           tolerations:
+            - key: node-role.kubernetes.io/control-plane
+              operator: Exists
+              effect: NoSchedule
             - key: node-role.kubernetes.io/master
+              operator: Exists
               effect: NoSchedule
           restartPolicy: Never
           containers:

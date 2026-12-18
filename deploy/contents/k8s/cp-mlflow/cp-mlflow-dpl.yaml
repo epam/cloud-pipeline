@@ -1,9 +1,12 @@
-apiVersion: extensions/v1beta1
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: cp-mlflow
   namespace: default
 spec:
+  selector:
+    matchLabels:
+      cloud-pipeline/cp-mlflow: "true"
   template:
     metadata:
       namespace: default
@@ -21,7 +24,11 @@ spec:
       nodeSelector:
         cloud-pipeline/cp-mlflow: "true"
       tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
       - key: node-role.kubernetes.io/master
+        operator: Exists
         effect: NoSchedule
       terminationGracePeriodSeconds: 60
       containers:
