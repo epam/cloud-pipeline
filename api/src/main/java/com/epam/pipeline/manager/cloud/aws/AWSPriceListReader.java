@@ -43,8 +43,9 @@ import java.util.stream.StreamSupport;
 public class AWSPriceListReader implements InstanceOfferReader {
 
     private static final int COLUMNS_LINE_INDEX = 5;
+    private static final String PRODUCT_FAMILY = "product family";
     private static final String EBS_AZ_CONFIGURATION = "ebs az configuration";
-    private static final String MULTI_AZ_PREFIX = "multi-az";
+    private static final String SINGLE_AZ = "single-az";
 
     private final BufferedReader reader;
     private final AwsRegion region;
@@ -76,7 +77,7 @@ public class AWSPriceListReader implements InstanceOfferReader {
         log.debug("Reading price list for region {} {} #{}...",
                 region.getProvider(), region.getRegionCode(), region.getId());
         final List<InstanceOffer> offers = StreamSupport.stream(csvParser.spliterator(), false)
-                .filter(this::isSingleAz)
+                .filter(this::isNotMultiAzStorage)
                 .map(this::parseRecord)
                 .collect(Collectors.toList());
         log.debug("Read {} price list entries for region {} {} #{}.",
@@ -84,12 +85,14 @@ public class AWSPriceListReader implements InstanceOfferReader {
         return offers;
     }
 
-    // The platform never creates multi-AZ EBS volumes, and their storage offers would duplicate the gp3 one.
-    private boolean isSingleAz(final CSVRecord record) {
-        if (!record.isSet(EBS_AZ_CONFIGURATION)) {
+    // The platform creates single-AZ EBS volumes only; a multi-AZ offer has the same volume API name.
+    private boolean isNotMultiAzStorage(final CSVRecord record) {
+        if (!record.isSet(EBS_AZ_CONFIGURATION)
+                || !CloudInstancePriceService.STORAGE_PRODUCT_FAMILY.equals(record.get(PRODUCT_FAMILY))) {
             return true;
         }
-        return !StringUtils.startsWithIgnoreCase(record.get(EBS_AZ_CONFIGURATION), MULTI_AZ_PREFIX);
+        final String configuration = record.get(EBS_AZ_CONFIGURATION);
+        return StringUtils.isBlank(configuration) || SINGLE_AZ.equals(configuration);
     }
 
     private InstanceOffer parseRecord(CSVRecord record) {

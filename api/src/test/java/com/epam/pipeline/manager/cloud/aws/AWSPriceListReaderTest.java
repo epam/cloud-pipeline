@@ -38,8 +38,9 @@ public class AWSPriceListReaderTest {
         }
     }
 
+    // Real eu-central-1 rows; the last two are edited: gp2 with no AZ configuration, and m5.xlarge with "NA" in it.
     @Test
-    public void readShouldSkipMultiAzStorageOffers() throws IOException {
+    public void readShouldSkipOnlyMultiAzStorageOffers() throws IOException {
         try (InputStream is = getClass().getClassLoader().getResourceAsStream("prices/aws.price.list.multi.az.csv");
              InputStreamReader isr = new InputStreamReader(Objects.requireNonNull(is));
              BufferedReader br = new BufferedReader(isr);
@@ -47,7 +48,8 @@ public class AWSPriceListReaderTest {
             final List<String> skus = plr.read().stream()
                     .map(InstanceOffer::getSku)
                     .collect(Collectors.toList());
-            assertThat(skus, contains("43AUDFP7M3XV6YHQ", "N76XE45GGPAMACJT", "YFYY3C28K8BT5BF7"));
+            assertThat(skus, contains("43AUDFP7M3XV6YHQ", "N76XE45GGPAMACJT", "YFYY3C28K8BT5BF7",
+                    "WHD78M63XVBREKT5", "BXS2CDUKEC83Q4SH"));
         }
     }
 
