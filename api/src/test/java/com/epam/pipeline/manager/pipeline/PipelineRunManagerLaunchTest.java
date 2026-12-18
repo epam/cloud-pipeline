@@ -17,6 +17,7 @@
 package com.epam.pipeline.manager.pipeline;
 
 import com.epam.pipeline.acl.folder.FolderApiService;
+import com.epam.pipeline.common.MessageConstants;
 import com.epam.pipeline.common.MessageHelper;
 import com.epam.pipeline.dao.pipeline.PipelineRunDao;
 import com.epam.pipeline.entity.BaseEntity;
@@ -39,12 +40,17 @@ import com.epam.pipeline.entity.pipeline.run.container.RunContainerSpec;
 import com.epam.pipeline.entity.pipeline.run.parameter.PipelineRunParameter;
 import com.epam.pipeline.entity.cluster.pool.NodePool;
 import com.epam.pipeline.entity.cluster.pool.NodePoolLaunchConfig;
+import com.epam.pipeline.entity.cluster.pool.NodePoolType;
+import com.epam.pipeline.entity.cluster.pool.filter.instancefilter.PoolInstanceFilter;
+import com.epam.pipeline.entity.cluster.pool.filter.instancefilter.PoolInstanceFilterType;
 import com.epam.pipeline.entity.region.AwsRegion;
 import com.epam.pipeline.entity.security.acl.AclClass;
 import com.epam.pipeline.manager.cloud.aws.capacityreservation.AwsCapacityReservationService;
 import com.epam.pipeline.manager.cluster.InstanceOfferManager;
 import com.epam.pipeline.manager.cluster.KubernetesConstants;
 import com.epam.pipeline.manager.cluster.pool.NodePoolManager;
+import com.epam.pipeline.manager.cluster.pool.PoolFilterMatcher;
+import com.epam.pipeline.manager.cluster.pool.RunPoolCompatibilityService;
 import com.epam.pipeline.manager.credits.PlatformUsageCreditsLaunchService;
 import com.epam.pipeline.manager.datastorage.DataStorageManager;
 import com.epam.pipeline.manager.docker.ToolVersionManager;
@@ -64,10 +70,13 @@ import org.apache.commons.collections4.ListUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
 import java.util.*;
@@ -101,6 +110,7 @@ import static java.util.Collections.singletonList;
 import static java.util.function.Function.identity;
 import static java.util.stream.Collectors.toMap;
 import static org.hamcrest.core.Is.is;
+import static org.hamcrest.core.IsNull.notNullValue;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -131,7 +141,8 @@ public class PipelineRunManagerLaunchTest {
     private static final long PARENT_RUN_ID = 5L;
     private static final String INSTANCE_DISK = "1";
     private static final int POOL_DISK = 100;
-    private static final String POOL_AMI = "ami-pool";
+    private static final String POOL_NAME = "pool";
+    private static final String CLUSTER_ID = "7";
     private static final String PARENT_RUN_ID_PARAMETER = "parent-id";
     private static final String PERMISSION_NAME = "READ";
     private static final String SPOT = PriceType.SPOT.getLiteral();
@@ -156,9 +167,7 @@ public class PipelineRunManagerLaunchTest {
     private static final long PIPELINE_ID = 1L;
     private static final long FOLDER_ID = 1L;
     private static final String POOL_PARAMETER = "CP_CAP_POOL_PARAMETER";
-    private static final String EMPTY_POOL_PARAMETER = "CP_CAP_POOL_PARAMETER_EMPTY";
     private static final String POOL_PARAMETER_VALUE = "pool-value";
-    private static final String CALLER_PARAMETER_VALUE = "caller-value";
 
     @InjectMocks
     private final PipelineRunManager pipelineRunManager = new PipelineRunManager();
@@ -226,6 +235,9 @@ public class PipelineRunManagerLaunchTest {
     @Mock
     private NodePoolManager nodePoolManager;
 
+    @Mock
+    private PoolFilterMatcher poolFilterMatcher;
+
     private final Tool tool = getTool(IMAGE, DEFAULT_COMMAND);
     private final AwsRegion defaultAwsRegion = getDefaultAwsRegion(ID);
     private final AwsRegion nonAllowedAwsRegion = getNonDefaultAwsRegion(ID_2);
@@ -275,6 +287,11 @@ public class PipelineRunManagerLaunchTest {
         doReturn(Optional.empty()).when(pipelineVersionManager).resolvePipelineVersion(any(), any());
         doReturn(true).when(preferenceManager).getPreference(LAUNCH_DOCKER_IMAGE_PIN_DIGEST);
         doReturn(Optional.empty()).when(toolManager).resolveImageDigest(any(), any());
+        // the real service, not a mock: what is left here are claims about the launch - that it consults the pool
+        // at all, in the right order, and with a run that is already built. The rules themselves are pinned by
+        // RunPoolCompatibilityServiceTest.
+        ReflectionTestUtils.setField(pipelineRunManager, "poolCompatibilityService",
+                new RunPoolCompatibilityService(nodePoolManager, poolFilterMatcher, messageHelper));
     }
 
     @Test
@@ -601,113 +618,6 @@ public class PipelineRunManagerLaunchTest {
     }
 
     @Test
-    public void launchPipelineRejectsAnUnknownPool() {
-        setPoolIdParameter(configuration, String.valueOf(ID_2));
-        doReturn(Optional.empty()).when(nodePoolManager).find(ID_2);
-
-        assertThrows(IllegalArgumentException.class, () -> launchPipeline(configuration, INSTANCE_TYPE));
-    }
-
-    @Test
-    public void launchPipelineRejectsAPoolWhoseInstanceTypeDoesNotMatchTheRun() {
-        configuration.setInstanceType(INSTANCE_TYPE);
-        doReturn(Optional.empty()).when(instanceOfferManager).findOffer(anyString(), anyLong());
-        setPoolIdParameter(configuration, String.valueOf(ID_2));
-        doReturn(Optional.of(poolWithInstanceType("other.type"))).when(nodePoolManager).find(ID_2);
-
-        assertThrows(IllegalArgumentException.class, () -> launchPipeline(configuration, INSTANCE_TYPE));
-    }
-
-    @Test
-    public void launchPipelineSucceedsWhenThePoolsInstanceTypeMatchesTheRun() {
-        configuration.setInstanceType(INSTANCE_TYPE);
-        doReturn(Optional.empty()).when(instanceOfferManager).findOffer(anyString(), anyLong());
-        setPoolIdParameter(configuration, String.valueOf(ID_2));
-        doReturn(Optional.of(poolWithInstanceType(INSTANCE_TYPE))).when(nodePoolManager).find(ID_2);
-
-        assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
-    }
-
-    @Test
-    public void launchPipelineDoesNotCheckInstanceTypeWhenTheRunDoesNotRequestOne() {
-        // configuration.getInstanceType() is null in this fixture, so there is nothing to compare.
-        // A pool with any instance type must be accepted then.
-        setPoolIdParameter(configuration, String.valueOf(ID_2));
-        doReturn(Optional.of(poolWithInstanceType("other.type"))).when(nodePoolManager).find(ID_2);
-
-        assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
-    }
-
-    @Test
-    public void launchPipelineRejectsAPoolWhoseRegionDoesNotMatchTheRun() {
-        // the shared `configuration` fixture already requests defaultAwsRegion (ID)
-        setPoolIdParameter(configuration, String.valueOf(ID_2));
-        doReturn(Optional.of(poolWithRegion(NON_DEFAULT_REGION_ID))).when(nodePoolManager).find(ID_2);
-
-        assertThrows(IllegalArgumentException.class, () -> launchPipeline(configuration, INSTANCE_TYPE));
-    }
-
-    @Test
-    public void launchPipelineSucceedsWhenThePoolsRegionMatchesTheRun() {
-        setPoolIdParameter(configuration, String.valueOf(ID_2));
-        doReturn(Optional.of(poolWithRegion(REGION_ID))).when(nodePoolManager).find(ID_2);
-
-        assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
-    }
-
-    @Test
-    public void launchPipelineRejectsAPoolWhoseDiskIsSmallerThanTheRunRequests() {
-        configuration.setInstanceDisk(String.valueOf(POOL_DISK + 1));
-        setPoolIdParameter(configuration, String.valueOf(ID_2));
-        doReturn(Optional.of(poolWithRegion(REGION_ID))).when(nodePoolManager).find(ID_2);
-
-        assertThrows(IllegalArgumentException.class, () -> launchPipeline(configuration, INSTANCE_TYPE));
-    }
-
-    @Test
-    public void launchPipelineSucceedsWhenThePoolsDiskIsAsBigAsTheRunRequests() {
-        configuration.setInstanceDisk(String.valueOf(POOL_DISK));
-        setPoolIdParameter(configuration, String.valueOf(ID_2));
-        doReturn(Optional.of(poolWithRegion(REGION_ID))).when(nodePoolManager).find(ID_2);
-
-        assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
-    }
-
-    @Test
-    public void launchPipelineRejectsAPoolWhoseImageIsNotTheOneTheRunRequests() {
-        configuration.setInstanceImage("ami-other");
-        setPoolIdParameter(configuration, String.valueOf(ID_2));
-        doReturn(Optional.of(poolWithAmi(POOL_AMI))).when(nodePoolManager).find(ID_2);
-
-        assertThrows(IllegalArgumentException.class, () -> launchPipeline(configuration, INSTANCE_TYPE));
-    }
-
-    @Test
-    public void launchPipelineSucceedsWhenThePoolsImageIsTheOneTheRunRequests() {
-        configuration.setInstanceImage(POOL_AMI);
-        setPoolIdParameter(configuration, String.valueOf(ID_2));
-        doReturn(Optional.of(poolWithAmi(POOL_AMI))).when(nodePoolManager).find(ID_2);
-
-        assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
-    }
-
-    @Test
-    public void launchPipelineDoesNotCheckTheImageWhenTheRunDoesNotRequestOne() {
-        setPoolIdParameter(configuration, String.valueOf(ID_2));
-        doReturn(Optional.of(poolWithAmi(POOL_AMI))).when(nodePoolManager).find(ID_2);
-
-        assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
-    }
-
-    @Test
-    public void launchPipelineRejectsAMalformedPoolId() {
-        setPoolIdParameter(configuration, "not-a-number");
-
-        assertThrows(IllegalArgumentException.class, () -> launchPipeline(configuration, INSTANCE_TYPE));
-        verify(nodePoolManager, never()).find(any());
-    }
-
-    @Test
     public void launchPipelineDoesNotValidateAnyPoolWhenTheParameterIsAbsent() {
         launchPipeline(configuration, INSTANCE_TYPE);
 
@@ -715,29 +625,59 @@ public class PipelineRunManagerLaunchTest {
     }
 
     @Test
-    public void launchPipelineUsesThePoolsOwnPodAssignPolicyWhenOneExists() {
+    public void launchPipelineRejectsARunTheShareablePoolsFiltersDoNotAdmit() {
+        // issue 5137's own reproduction: a run naming a shareable pool whose filters admit someone else
         setPoolIdParameter(configuration, String.valueOf(ID_2));
-        doReturn(Optional.of(poolWithAssignPolicy(poolIdSelectorPolicy(ID_2)))).when(nodePoolManager).find(ID_2);
+        doReturn(Optional.of(shareablePool())).when(nodePoolManager).find(ID_2);
+        doReturn(Optional.of(poolFilter(PoolInstanceFilterType.RUN_OWNER)))
+                .when(poolFilterMatcher).findRejectingFilter(any(), any());
 
-        assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
-
-        assertTrue(configuration.getPodAssignPolicy()
-                .isMatch(KubernetesConstants.NODE_POOL_ID_LABEL, String.valueOf(ID_2)));
+        assertThrows(IllegalArgumentException.class, () -> launchPipeline(configuration, INSTANCE_TYPE));
+        verify(pipelineLauncher, never()).launch(any(), any(), any(), any());
+        verify(pipelineRunDao, never()).createPipelineRun(any());
+        verify(messageHelper).getMessage(MessageConstants.ERROR_NODE_POOL_FILTER_MISMATCH, POOL_NAME,
+                PoolInstanceFilterType.RUN_OWNER.name());
     }
 
     @Test
-    public void launchPipelineOverridesAClientSuppliedPodAssignPolicyWithThePoolsOwn() {
-        configuration.setPodAssignPolicy(RunContainerSpec.builder()
-                .selector(RunContainerSpec.PodAssignSelector.builder()
-                        .label("custom-label").value("custom-value").build())
-                .build());
+    public void launchPipelineDoesNotAskThePoolsFiltersAboutAClusterWorker() {
+        // its master passed them already, and a worker's parameters are only a subset of the master's - refusing
+        // one here would leave the master running with half a cluster
         setPoolIdParameter(configuration, String.valueOf(ID_2));
-        doReturn(Optional.of(poolWithAssignPolicy(poolIdSelectorPolicy(ID_2)))).when(nodePoolManager).find(ID_2);
+        doReturn(Optional.of(shareablePool())).when(nodePoolManager).find(ID_2);
+        doReturn(Optional.of(poolFilter(PoolInstanceFilterType.RUN_PARAMETER)))
+                .when(poolFilterMatcher).findRejectingFilter(any(), any());
+
+        assertNotNull(launchClusterWorker(configuration));
+
+        verify(poolFilterMatcher, never()).findRejectingFilter(any(), any());
+    }
+
+    @Test
+    public void launchPipelineAsksThePoolsFiltersAboutTheRunItIsAboutToLaunch() {
+        doReturn(TEST_USER).when(securityManager).getAuthorizedUser();
+        setPoolIdParameter(configuration, String.valueOf(ID_2));
+        final NodePool pool = shareablePool();
+        doReturn(Optional.of(pool)).when(nodePoolManager).find(ID_2);
+        final ArgumentCaptor<PipelineRun> captor = ArgumentCaptor.forClass(PipelineRun.class);
 
         assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
 
-        assertTrue(configuration.getPodAssignPolicy()
-                .isMatch(KubernetesConstants.NODE_POOL_ID_LABEL, String.valueOf(ID_2)));
+        verify(poolFilterMatcher).findRejectingFilter(eq(pool), captor.capture());
+        // the filters read these, so the run they are asked about must already carry them
+        final PipelineRun asked = captor.getValue();
+        assertThat(asked.getOwner(), is(TEST_USER));
+        assertThat(asked.getActualDockerImage(), is(notNullValue()));
+        assertThat(runParameterValue(asked, PipelineRun.CP_CAP_POOL_ID), is(String.valueOf(ID_2)));
+    }
+
+    @Test
+    public void launchPipelineAsksNoFilterAboutARunBoundToNoPool() {
+        // the launch unwraps the pool itself, so this is the only place the "no pool, no filters" guarantee can
+        // be asserted: checkFilters takes a pool and cannot be asked the question
+        assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
+
+        verify(poolFilterMatcher, never()).findRejectingFilter(any(), any());
     }
 
     @Test
@@ -766,33 +706,6 @@ public class PipelineRunManagerLaunchTest {
     }
 
     @Test
-    public void launchPipelineAppliesBothThePoolsSelectorAndItsAdditionalParameters() {
-        setPoolIdParameter(configuration, String.valueOf(ID_2));
-        doReturn(Optional.of(poolWithLaunchConfig(poolIdSelectorPolicy(ID_2),
-                Collections.singletonMap(POOL_PARAMETER, POOL_PARAMETER_VALUE))))
-                .when(nodePoolManager).find(ID_2);
-
-        assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
-
-        assertTrue(configuration.getPodAssignPolicy()
-                .isMatch(KubernetesConstants.NODE_POOL_ID_LABEL, String.valueOf(ID_2)));
-        assertThat(configuration.getParameters().get(POOL_PARAMETER).getValue(), is(POOL_PARAMETER_VALUE));
-    }
-
-    @Test
-    public void launchPipelineKeepsACallerParameterThePoolAlsoDeclares() {
-        setPoolIdParameter(configuration, String.valueOf(ID_2));
-        configuration.getParameters().put(POOL_PARAMETER, new PipeConfValueVO(CALLER_PARAMETER_VALUE));
-        doReturn(Optional.of(poolWithAdditionalParameters(
-                Collections.singletonMap(POOL_PARAMETER, POOL_PARAMETER_VALUE))))
-                .when(nodePoolManager).find(ID_2);
-
-        assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
-
-        assertThat(configuration.getParameters().get(POOL_PARAMETER).getValue(), is(CALLER_PARAMETER_VALUE));
-    }
-
-    @Test
     public void launchPipelineValidatesACapacityRequestThePoolSuppliesAgainstTheInstanceOffer() {
         final InstanceOffer offer = new InstanceOffer();
         offer.setInstanceType(INSTANCE_TYPE);
@@ -804,59 +717,6 @@ public class PipelineRunManagerLaunchTest {
                 .when(nodePoolManager).find(ID_2);
 
         assertThrows(IllegalArgumentException.class, () -> launchPipeline(configuration, INSTANCE_TYPE));
-    }
-
-    @Test
-    public void launchPipelineDoesNotMutateTheParameterMapItWasGiven() {
-        configuration.setParameters(Collections.singletonMap(
-                PipelineRun.CP_CAP_POOL_ID, new PipeConfValueVO(String.valueOf(ID_2))));
-        doReturn(Optional.of(poolWithAdditionalParameters(
-                Collections.singletonMap(POOL_PARAMETER, POOL_PARAMETER_VALUE))))
-                .when(nodePoolManager).find(ID_2);
-
-        assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
-
-        assertThat(configuration.getParameters().get(POOL_PARAMETER).getValue(), is(POOL_PARAMETER_VALUE));
-    }
-
-    @Test
-    public void launchPipelineSkipsAPoolParameterThatCarriesNoValue() {
-        setPoolIdParameter(configuration, String.valueOf(ID_2));
-        final Map<String, String> additionalParameters = new HashMap<>();
-        additionalParameters.put(POOL_PARAMETER, null);
-        additionalParameters.put(EMPTY_POOL_PARAMETER, "");
-        doReturn(Optional.of(poolWithAdditionalParameters(additionalParameters)))
-                .when(nodePoolManager).find(ID_2);
-
-        assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
-
-        assertFalse(configuration.getParameters().containsKey(POOL_PARAMETER));
-        assertFalse(configuration.getParameters().containsKey(EMPTY_POOL_PARAMETER));
-    }
-
-    @Test
-    public void launchPipelineKeepsTheRequestsParametersWhenThePoolDeclaresNoneOfItsOwn() {
-        setPoolIdParameter(configuration, String.valueOf(ID_2));
-        doReturn(Optional.of(poolWithAdditionalParameters(Collections.emptyMap())))
-                .when(nodePoolManager).find(ID_2);
-
-        assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
-
-        assertThat(configuration.getParameters().keySet(),
-                is(Collections.singleton(PipelineRun.CP_CAP_POOL_ID)));
-    }
-
-    @Test
-    public void launchPipelineAppliesNoAdditionalParametersWhenThePoolHasNoLaunchConfig() {
-        setPoolIdParameter(configuration, String.valueOf(ID_2));
-        configuration.getParameters().put(POOL_PARAMETER, new PipeConfValueVO(CALLER_PARAMETER_VALUE));
-        doReturn(Optional.of(poolWithInstanceType(null))).when(nodePoolManager).find(ID_2);
-
-        assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
-
-        assertThat(configuration.getParameters().keySet(),
-                is(new HashSet<>(asList(PipelineRun.CP_CAP_POOL_ID, POOL_PARAMETER))));
-        assertThat(configuration.getParameters().get(POOL_PARAMETER).getValue(), is(CALLER_PARAMETER_VALUE));
     }
 
     private String runParameterValue(final PipelineRun run, final String name) {
@@ -877,7 +737,7 @@ public class PipelineRunManagerLaunchTest {
         final NodePool pool = new NodePool();
         pool.setInstanceDisk(POOL_DISK);
         pool.setId(ID_2);
-        pool.setName("pool");
+        pool.setName(POOL_NAME);
         pool.setInstanceType(instanceType);
         return pool;
     }
@@ -894,27 +754,6 @@ public class PipelineRunManagerLaunchTest {
         return pool;
     }
 
-    private NodePool poolWithAmi(final String ami) {
-        final NodePool pool = poolWithRegion(REGION_ID);
-        final AMIConfiguration amiConfiguration = new AMIConfiguration();
-        amiConfiguration.setAmi(ami);
-        pool.setAmiConfiguration(amiConfiguration);
-        return pool;
-    }
-
-    private NodePool poolWithRegion(final Long regionId) {
-        final NodePool pool = new NodePool();
-        pool.setInstanceDisk(POOL_DISK);
-        pool.setId(ID_2);
-        pool.setName("pool");
-        pool.setRegionId(regionId);
-        return pool;
-    }
-
-    private NodePool poolWithAssignPolicy(final RunContainerSpec policy) {
-        return poolWithLaunchConfig(policy, null);
-    }
-
     private NodePool poolWithAdditionalParameters(final Map<String, String> additionalParameters) {
         return poolWithLaunchConfig(null, additionalParameters);
     }
@@ -924,12 +763,24 @@ public class PipelineRunManagerLaunchTest {
         final NodePool pool = new NodePool();
         pool.setInstanceDisk(POOL_DISK);
         pool.setId(ID_2);
-        pool.setName("pool");
+        pool.setName(POOL_NAME);
         final NodePoolLaunchConfig launchConfig = new NodePoolLaunchConfig();
         launchConfig.setKubeAssignPolicy(policy);
         launchConfig.setAdditionalParameters(additionalParameters);
         pool.setLaunchConfig(launchConfig);
         return pool;
+    }
+
+    private NodePool shareablePool() {
+        final NodePool pool = poolWithLaunchConfig(poolIdSelectorPolicy(ID_2), null);
+        pool.setPoolType(NodePoolType.SHAREABLE_NODE);
+        return pool;
+    }
+
+    private PoolInstanceFilter poolFilter(final PoolInstanceFilterType type) {
+        final PoolInstanceFilter filter = Mockito.mock(PoolInstanceFilter.class);
+        doReturn(type).when(filter).getType();
+        return filter;
     }
 
     private RunContainerSpec poolIdSelectorPolicy(final Long poolId) {
@@ -1103,6 +954,12 @@ public class PipelineRunManagerLaunchTest {
 
     private PipelineRun launchPipeline(final PipelineConfiguration configuration, final String instanceType) {
         return launchPipeline(configuration, new Pipeline(), instanceType, null, null);
+    }
+
+    /** A worker of a cluster launch, which only the two cluster paths ever start. */
+    private PipelineRun launchClusterWorker(final PipelineConfiguration configuration) {
+        return pipelineRunManager.launchPipeline(configuration, new Pipeline(), null, INSTANCE_TYPE,
+                null, CLUSTER_ID, null, null, null, null, null);
     }
 
     private PipelineRun launchPipelineWithParentId(final PipelineConfiguration configuration) {
