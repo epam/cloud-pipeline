@@ -12,9 +12,11 @@ import java.io.InputStreamReader;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.closeTo;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.is;
 
 @SuppressWarnings("checkstyle:magicnumber")
@@ -33,6 +35,19 @@ public class AWSPriceListReaderTest {
             assertThat(offers.size(), is(2));
             assertInstance(offers.get(0), getCPUInstanceOffer(region));
             assertInstance(offers.get(1), getGPUInstanceOffer(region));
+        }
+    }
+
+    @Test
+    public void readShouldSkipMultiAzStorageOffers() throws IOException {
+        try (InputStream is = getClass().getClassLoader().getResourceAsStream("prices/aws.price.list.multi.az.csv");
+             InputStreamReader isr = new InputStreamReader(Objects.requireNonNull(is));
+             BufferedReader br = new BufferedReader(isr);
+             AWSPriceListReader plr = new AWSPriceListReader(br, region, Collections.emptySet())) {
+            final List<String> skus = plr.read().stream()
+                    .map(InstanceOffer::getSku)
+                    .collect(Collectors.toList());
+            assertThat(skus, contains("43AUDFP7M3XV6YHQ", "N76XE45GGPAMACJT", "YFYY3C28K8BT5BF7"));
         }
     }
 
