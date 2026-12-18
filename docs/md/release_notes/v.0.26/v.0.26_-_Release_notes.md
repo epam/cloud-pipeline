@@ -16,6 +16,7 @@
 - [Binding a run to a node pool from the CLI, and unique node pool names](#binding-a-run-to-a-node-pool-from-the-cli-and-unique-node-pool-names)
 - [Node pools are shared by permission, and configured by JSON](#node-pools-are-shared-by-permission-and-configured-by-json)
 - [Tool version deletion: the tag only or the whole image](#tool-version-deletion-the-tag-only-or-the-whole-image)
+- [#5001 A node bootstrap template that joins a 1.37 cluster](#5001-a-node-bootstrap-template-that-joins-a-137-cluster)
 - [Notable Bug fixes](#notable-bug-fixes)
     - [#5025 A node pool's permission mask was always "all permissions"](#5025-a-node-pools-permission-mask-was-always-all-permissions)
     - [SSH to a run accepts a key from a group-writable home folder](#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder)
@@ -31,6 +32,7 @@
     - [#5121 A run bound to a node pool waited for a pool node that was already free](#5121-a-run-bound-to-a-node-pool-waited-for-a-pool-node-that-was-already-free)
     - [#5117 A run on a node pool backed by a capacity reservation could be paused, and then never resumed](#5117-a-run-on-a-node-pool-backed-by-a-capacity-reservation-could-be-paused-and-then-never-resumed)
     - [#4591 A run on a shareable node pool requested 1 byte of RAM unless its RAM request was changed](#4591-a-run-on-a-shareable-node-pool-requested-1-byte-of-ram-unless-its-ram-request-was-changed)
+    - [#5127 A run that never asked to share a node could be given a shareable pool's node, whole](#5127-a-run-that-never-asked-to-share-a-node-could-be-given-a-shareable-pools-node-whole)
 
 ***
 
@@ -152,6 +154,18 @@ When a version shares its image with other versions, the GUI confirmation dialog
 The new `pipe delete-tool` command deletes a tool version from the CLI. It deletes only the tag by default, and the image with `--mode digest`. Also, `pipe view-tools` now shows the digest of a tool version. For more details see [here](../../manual/14_CLI/14.8._View_tools_definitions_via_CLI.md#delete-a-tool-version).
 
 The `DELETE /tool/delete` API method has a new `mode` parameter: `TAG` or `DIGEST`. Without it, a version is deleted by `DIGEST`, as before.
+
+***
+
+## #5001 A node bootstrap template that joins a 1.37 cluster
+
+[#5001](https://github.com/epam/cloud-pipeline/issues/5001)
+
+A new node bootstrap template, `init_multicloud_v1.37.4.sh`, joins a Kubernetes **1.37.4** cluster on AWS, Azure or GCP: besides kubeadm, kubelet and kubectl 1.37.4, it installs cri-dockerd **0.4.11** and Docker **28.5.2** itself, and joins with `--cri-socket unix:///var/run/cri-dockerd.sock`, since 1.37 no longer talks to Docker through dockershim. The join verifies the cluster CA by its cert hash when the platform has one, and skips the verification otherwise, as the 1.15 templates always do. Name it as the `init_script` of an `amis[]` entry of the `cluster.networks.config` preference to use it. On a cgroup v1 host it starts the kubelet with `--fail-cgroupv1=false`, since the 1.37 kubelet refuses cgroup v1 by default.
+The 1.15 templates are unchanged.
+On such a node the kubelet logs to the systemd journal, so `cp-node-logger` does not collect its logs yet, and the CNI images are pulled from their registry rather than preloaded.
+
+The node Ready condition is now read by its `type` field on every cloud, rather than assumed to sit at a fixed position among a node's conditions: GCP (through `pipeline/autoscaling/kubeprovider.py`) and Azure read it this way now, matching how AWS already did.
 
 ***
 
@@ -304,7 +318,7 @@ A run bound to a node pool by the `CP_CAP_POOL_ID` parameter could stay with "Th
 - a run whose image config in `cluster.networks.config` carries an `IamInstanceProfile` never reuses an active node, and the image config's `permissions` were matched against the platform's own service account, which the autoscaler runs as, rather than against the run's owner. So an image config with `permissions` restricted no run unless it listed a role of that account, such as `ROLE_ADMIN`, and one without them restricted every run of its instance type, pool-bound runs included
 - a free node of the pool had to match the run's requested disk within **`cluster.reassign.disk.delta`**, and its instance type and image, or the run failed
 
-Now the `permissions` are matched against the roles and groups of the run's owner. A run bound to a pool takes a free node of that pool as it is, whatever its disk, instance type and image, and regardless of `CP_CREATE_NEW_NODE`, `CP_CAP_DEDICATED_INSTANCE`, an `IamInstanceProfile` and **`cluster.disable.reassign`** - the pool's nodes are the only place it may go. A free node of the pool is also kept for such a run rather than scaled down. The pool's filter and its reservation window still apply, and a Windows run is still never assigned a pool's node. A run that asks for a bigger disk than the pool's, or for a node image other than the pool's, is now refused at launch, as one asking for another instance type or region already was.  
+Now the `permissions` are matched against the roles and groups of the run's owner. A run bound to a pool takes a free node of that pool as it is, whatever its disk, instance type and image, and regardless of `CP_CREATE_NEW_NODE`, `CP_CAP_DEDICATED_INSTANCE`, an `IamInstanceProfile` and **`cluster.disable.reassign`** - the pool's nodes are the only place it may go. A free node of the pool is also kept for such a run rather than scaled down - except on a **Shareable node** pool, whose nodes are not given out this way at all, see [#5127](#5127-a-run-that-never-asked-to-share-a-node-could-be-given-a-shareable-pools-node-whole) below. The pool's filter and its reservation window still apply, and a Windows run is still never assigned a pool's node. A run that asks for a bigger disk than the pool's, or for a node image other than the pool's, is now refused at launch, as one asking for another instance type or region already was.  
 Please note: a node that a pool launches still skips an image config with `docker_image`, and one with `permissions` that names no role of the platform's service account, since no run owns the node yet. Set such a node's AMI and `IamInstanceProfile` in the pool's own launch configuration.  
 See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#guaranteeing-a-runs-capacity).
 ### #5117 A run on a node pool backed by a capacity reservation could be paused, and then never resumed
@@ -321,3 +335,11 @@ See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._H
 
 The **Launch** form holds the RAM request of a run on a shareable node pool in bytes, which is what the platform expects for the `CP_CAP_REQUESTS_RAM` parameter. Its smallest and default value, however, was the number `1`, a leftover from when the form held it in GiB. So a run whose RAM request was left as the form filled it in was launched with `CP_CAP_REQUESTS_RAM` set to `1` - one byte - while the RAM slider showed `1` GiB, so its container reserved practically no memory on the shared node. Only a value set by hand was sent in bytes.  
 Now the smallest RAM request is one unit of the pool's `ramRequestsUnit`, `1 GiB` by default, and the form always sends the request in bytes.
+
+### #5127 A run that never asked to share a node could be given a shareable pool's node, whole
+
+[#5127](https://github.com/epam/cloud-pipeline/issues/5127)
+
+A free node of a node pool is offered to any run the pool's filters admit, matched by instance type, and a pool whose **Pool type** is **Shareable node** was offered the same way. A run that never named such a pool - it only happened to ask for the pool's own instance type - could therefore be given one of its nodes. Such a run gets no part of the pool's launch configuration, which is what divides a shareable node between runs, so it took the whole node; and the node was relabelled with that run's id, which took it out of the pool as a place for further runs while it still counted towards the pool's size, so no replacement node was launched for the pool either. Once that run ended, the node went back to being scaled down as an ordinary run node - kept while the pool is active and within its node count, and terminated otherwise, with any other runs still sharing it.  
+Now a shareable pool's node is given only to the runs that name the pool, by `CP_CAP_POOL_ID` or by picking it in the launch form. A run that did not name it gets a node of its own, as it would have had the pool not existed. A free node of a shareable pool is no longer held for a pending run either, since no pending run will be given one - holding it could only keep that run from an ordinary free node it could have used.  
+See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#shareable-pool-runs-configuration).
