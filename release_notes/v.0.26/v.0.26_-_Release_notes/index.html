@@ -76,6 +76,8 @@
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#4906-kubelet-metrics-collector-in-place-of-heapster">#4906 Kubelet metrics collector in place of heapster</a>
     </li>
+    <li class="toctree-l2"><a class="reference internal" href="#4997-one-kubernetes-client-version-across-the-platform">#4997 One Kubernetes client version across the platform</a>
+    </li>
     <li class="toctree-l2"><a class="reference internal" href="#fallback-node-types-are-not-offered-for-a-node-pool">Fallback node types are not offered for a node pool</a>
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#a-node-pool-sets-the-launch-parameters-it-needs">A node pool sets the launch parameters it needs</a>
@@ -499,6 +501,7 @@
 <li><a href="#packer-node-images-the-instance-type-of-the-build">Packer node images: the instance type of the build</a></li>
 <li><a href="#service-endpoints-accept-the-authorization-bearer-header">Service endpoints accept the <code>Authorization: Bearer</code> header</a></li>
 <li><a href="#4906-kubelet-metrics-collector-in-place-of-heapster">#4906 Kubelet metrics collector in place of heapster</a></li>
+<li><a href="#4997-one-kubernetes-client-version-across-the-platform">#4997 One Kubernetes client version across the platform</a></li>
 <li><a href="#binding-a-run-to-a-node-pool-from-the-cli-and-unique-node-pool-names">Binding a run to a node pool from the CLI, and unique node pool names</a></li>
 <li><a href="#node-pools-are-shared-by-permission-and-configured-by-json">Node pools are shared by permission, and configured by JSON</a></li>
 <li><a href="#tool-version-deletion-the-tag-only-or-the-whole-image">Tool version deletion: the tag only or the whole image</a></li>
@@ -561,6 +564,11 @@ For more details see <a href="../../../manual/15_Interactive_services/15.1._Star
 <p>The monitoring data behind the node and run charts, the idle, network and overload run notifications, the free disk check before a commit or a pause, and the deployment autoscaler come from heapster <strong>1.5.4</strong>. heapster is retired, and it reads kubelet endpoints that current Kubernetes releases no longer serve.</p>
 <p>In the current version, a new service, <code>cp-metrics-collector</code>, reads each kubelet's stats summary and cAdvisor metrics and writes documents of heapster's shape into the same <code>heapster-*</code> indices of <code>cp-heapster-elk</code>, so the platform reads them unchanged. Over 30 minutes side by side with heapster on a Kubernetes <strong>1.15.4</strong> deployment, the CPU, memory, network and disk averages that the platform's monitors, charts and autoscaler read agreed within 1% on the 5 nodes that ran the whole time. The collector's rates cover even 30-second steps: for the network series of 1 KB/s or more on those nodes, its averages match the traffic counters within 2%, where heapster's were off by up to 16%. A pod's memory is lower by its pause container's few hundred KB. The service's README lists where its documents still differ from heapster's. It works on Kubernetes <strong>1.15</strong> and on current releases (checked on <strong>1.15.4</strong> and <strong>1.37.0</strong>).</p>
 <p>Before heapster is removed, the collector can run beside it under another index name, and its compare tool shows, per node and pod, how the two differ. <code>pipectl</code> does not install it yet: see <a href="../../../operation/migrate_heapster_to_metrics_collector/">Replace heapster with cp-metrics-collector</a> for the steps, and <code>deploy/docker/cp-metrics-collector/README.md</code> for the service.</p>
+<hr />
+<h2 id="4997-one-kubernetes-client-version-across-the-platform">#4997 One Kubernetes client version across the platform</h2>
+<p><a href="https://github.com/epam/cloud-pipeline/issues/4997">#4997</a></p>
+<p>The API, <code>monitoring-service</code> and <code>vm-monitor</code> talked to Kubernetes through two old versions of the fabric8 client, 3.0.3 and 4.6.1. In the current version all of them use <strong>7.9.0</strong>. The shared model no longer depends on fabric8 at all, so the billing, search, data transfer and data sharing services no longer carry it either.</p>
+<p>The API now sends all its Kubernetes calls through that client, including the two it made by its own HTTP client before: the update of the NFS network policy (<code>networking.k8s.io/v1</code>) and the restart of a deployment (<code>apps/v1</code>). Both API versions are served by Kubernetes <strong>1.15</strong> and by current releases. As a result, the <code>kube.deployment.api.url.prefix</code> property of the API, set by the <code>CP_API_KUBE_DEPLOYMENT_API_URL_PREFIX</code> variable, is removed: a deployment is always restarted through <code>apps/v1</code>, which was the property's default.</p>
 <hr />
 <h2 id="fallback-node-types-are-not-offered-for-a-node-pool">Fallback node types are not offered for a node pool</h2>
 <p><a href="https://github.com/epam/cloud-pipeline/issues/5024">#5024</a></p>
