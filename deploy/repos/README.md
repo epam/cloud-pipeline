@@ -34,8 +34,9 @@ What the repository gets:
 
 - **The packages of the 22.04 repository.** These are the lists of `download-scripts/debian` (common, dev, dind and
   cloudfuse) with the names of the newer releases, plus the Singularity prerequisites (`squashfs-tools`,
-  `libseccomp-dev`), and their dependencies that a stock image lacks. A name that the release does not have is skipped
-  with a warning, e.g. `libip4tc0`, `python2` on 24.04 and later, or `libxml2` on 26.04.
+  `libseccomp-dev`; Apptainer needs `squashfs-tools` too), and their dependencies that a stock image lacks. A name
+  that the release does not have is skipped with a warning, e.g. `libip4tc0`, `python2` on 24.04 and later, or
+  `libxml2` on 26.04.
 - **gcsfuse and blobfuse2**, from the Google and Microsoft repositories. `--no-cloud-fuse` leaves them out.
 - **From a previous repository:** SGE `8.1.9+dfsg-4+deb9u2` (the default `CP_CAP_SGE_VERSION`), LizardFS 3.12.0 and
   blobfuse 1.3.8, with the old libraries that they need and the release lacks (e.g. `libssl1.0.2`, `libtinfo5`).

@@ -17,6 +17,7 @@
 - [Node pools are shared by permission, and configured by JSON](#node-pools-are-shared-by-permission-and-configured-by-json)
 - [Tool version deletion: the tag only or the whole image](#tool-version-deletion-the-tag-only-or-the-whole-image)
 - [#5001 A node bootstrap template that joins a 1.37 cluster](#5001-a-node-bootstrap-template-that-joins-a-137-cluster)
+- [#5143 Apptainer run capability](#5143-apptainer-run-capability)
 - [Notable Bug fixes](#notable-bug-fixes)
     - [#5025 A node pool's permission mask was always "all permissions"](#5025-a-node-pools-permission-mask-was-always-all-permissions)
     - [SSH to a run accepts a key from a group-writable home folder](#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder)
@@ -166,6 +167,20 @@ The 1.15 templates are unchanged.
 On such a node the kubelet logs to the systemd journal, so `cp-node-logger` does not collect its logs yet, and the CNI images are pulled from their registry rather than preloaded.
 
 The node Ready condition is now read by its `type` field on every cloud, rather than assumed to sit at a fixed position among a node's conditions: GCP (through `pipeline/autoscaling/kubeprovider.py`) and Azure read it this way now, matching how AWS already did.
+
+***
+
+## #5143 Apptainer run capability
+
+[#5143](https://github.com/epam/cloud-pipeline/issues/5143)
+
+Previously, a run could run containers inside it only with Singularity 3.7.3, from 2021, or with Docker in Docker.
+
+Now the "_Apptainer_" run capability (the `CP_CAP_APPTAINER` system parameter) installs Apptainer 1.6.1, the Linux Foundation continuation of Singularity, on every node of the run. It pulls from the Docker registries of the platform as the run owner, and it runs the containers of the run's owner too, through its setuid starter. Root can also build images, `%post` sections included; `apptainer build --fakeroot` is not supported. It cannot be selected together with "_Singularity_": both provide the `singularity` command. In the Nextflow tool image, Nextflow runs the processes with Apptainer. See details in [10.9. Run capabilities](../../manual/10_Manage_Tools/10.9._Run_capabilities.md#apptainer).
+
+The distribution is built and checked by the `Build-Dependencies` workflow (`deploy/dependencies/apptainer`), and published to `tools/apptainer/1.6.1/apptainer.tgz` of the public distribution. Its starter carries a small patch: it requests no capability that the job container does not have, so that the containers of root also start where the container runtime is older than the kernel, e.g. Docker 20.10 on Linux 5.9 and later. A deployment with its own distribution URL needs that file there.
+
+A new deployment gets `CP_CAP_APPTAINER` in the **`launch.system.parameters`** system preference, with `"passToWorkers": true`. An existing one needs that entry added, as the entry of `CP_CAP_SINGULARITY` is: the workers of a cluster run get only the system parameters that this preference passes to them, so without it only the master node of a cluster run has Apptainer. A single-node run gets Apptainer either way.
 
 ***
 

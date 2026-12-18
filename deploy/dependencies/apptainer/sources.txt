@@ -1,0 +1,4 @@
+# Sources of the Apptainer distribution, each checked against its SHA256 before it is used.
+# <name> <version> <sha256> <url>
+apptainer 1.6.1 93f6ac63d59ab68ec618b857c38be8faf7e12d857c1129c40e01661fa39ba8b9 https://github.com/apptainer/apptainer/releases/download/v1.6.1/apptainer-1.6.1.tar.gz
+go 1.26.10 ccfe7ae822d2c2f41f4fe7c956199967a4dac22d0ee0d2b2bfdb440aab3b20c5 https://dl.google.com/go/go1.26.10.linux-amd64.tar.gz

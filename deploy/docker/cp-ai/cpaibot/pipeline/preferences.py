@@ -3,6 +3,7 @@ from typing import Any
 from logging import Logger
 from cpaibot.pipeline.parameters import (CP_CAP_DIND_CONTAINER,
                                          CP_CAP_SINGULARITY,
+                                         CP_CAP_APPTAINER,
                                          CP_CAP_SYSTEMD_CONTAINER,
                                          CP_CAP_DESKTOP_NM,
                                          CP_CAP_MODULES,
@@ -25,6 +26,11 @@ RunCapabilityDinD = RunCapability(
 RunCapabilitySingularity = RunCapability(
     name = 'Singularity',
     parameter = CP_CAP_SINGULARITY,
+    platforms = ['not windows'],
+)
+RunCapabilityApptainer = RunCapability(
+    name = 'Apptainer',
+    parameter = CP_CAP_APPTAINER,
     platforms = ['not windows'],
 )
 RunCapabilitySystemD = RunCapability(
@@ -67,6 +73,7 @@ RunCapabilityNiceDcv = RunCapability(
 predefined_capabilities: list[RunCapability] = [
     RunCapabilityDinD,
     RunCapabilitySingularity,
+    RunCapabilityApptainer,
     RunCapabilitySystemD,
     RunCapabilityNoMachine,
     RunCapabilityModule,

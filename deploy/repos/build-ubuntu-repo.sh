@@ -117,7 +117,7 @@ DEV="automake autotools-dev fuse g++ gcc libcurl4-gnutls-dev libfuse-dev libfuse
      pkg-config zlib1g-dev libncurses-dev gettext-base libjsoncpp-dev"
 DIND="btrfs-progs e2fsprogs iptables iproute2 xfsprogs xz-utils pigz kmod libkmod2 libip4tc0 libip4tc2"
 # singularity_setup installs these with "apt-get install -t stable", which also needs a source whose release is
-# "stable", i.e. this repository
+# "stable", i.e. this repository. apptainer_setup installs squashfs-tools as well, without "-t stable"
 SINGULARITY="squashfs-tools libseccomp-dev"
 # From the previous repository, pinned: the version the platform scripts expect
 PREV_PKGS="gridengine-common=8.1.9+dfsg-4* gridengine-client=8.1.9+dfsg-4* gridengine-master=8.1.9+dfsg-4*
