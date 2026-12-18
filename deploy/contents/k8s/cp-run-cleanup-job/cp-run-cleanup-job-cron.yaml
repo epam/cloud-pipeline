@@ -1,4 +1,4 @@
-apiVersion: batch/v1beta1
+apiVersion: ${CP_KUBE_CRONJOB_API_VERSION}
 kind: CronJob
 metadata:
   name: cp-run-cleanup-job
