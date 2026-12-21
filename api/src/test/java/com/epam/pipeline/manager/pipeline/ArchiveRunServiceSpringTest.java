@@ -19,6 +19,7 @@ import com.epam.pipeline.controller.vo.EntityVO;
 import com.epam.pipeline.dao.JdbcTemplateDryRunWrapper;
 import com.epam.pipeline.dao.metadata.MetadataDao;
 import com.epam.pipeline.dao.pipeline.ArchiveRunDao;
+import com.epam.pipeline.dao.pipeline.EngineRunTaskDao;
 import com.epam.pipeline.dao.pipeline.PipelineRunDao;
 import com.epam.pipeline.dao.pipeline.RestartRunDao;
 import com.epam.pipeline.dao.pipeline.RunLogDao;
@@ -29,6 +30,10 @@ import com.epam.pipeline.entity.metadata.PipeConfValue;
 import com.epam.pipeline.entity.pipeline.PipelineRun;
 import com.epam.pipeline.entity.pipeline.RunLog;
 import com.epam.pipeline.entity.pipeline.TaskStatus;
+import com.epam.pipeline.entity.pipeline.run.EngineRunTask;
+import com.epam.pipeline.entity.pipeline.run.EngineRunTaskFilter;
+import com.epam.pipeline.entity.pipeline.run.EngineTaskStatus;
+import com.epam.pipeline.entity.pipeline.run.EngineType;
 import com.epam.pipeline.entity.pipeline.run.PipelineRunServiceUrl;
 import com.epam.pipeline.entity.pipeline.run.RestartRun;
 import com.epam.pipeline.entity.pipeline.run.RunStatus;
@@ -154,6 +159,8 @@ public class ArchiveRunServiceSpringTest extends AbstractManagerTest {
     private RunServiceUrlDao runServiceUrlDao;
     @Autowired
     private RunStatusDao runStatusDao;
+    @Autowired
+    private EngineRunTaskDao engineRunTaskDao;
     @MockBean
     private MetadataDao metadataDao;
     @MockBean
@@ -374,6 +381,33 @@ public class ArchiveRunServiceSpringTest extends AbstractManagerTest {
 
     @Test
     @Transactional
+    public void shouldArchiveRunsWithEngineTasks() {
+        // engine_run_task references pipeline_run, so the tasks of a run go before the run itself
+        doReturn(usersMetadata()).when(metadataDao).searchMetadataEntriesByClassAndKey(AclClass.PIPELINE_USER, TEST);
+        doReturn(Collections.singletonList(user(USER_ID, OWNER))).when(userManager)
+                .loadUsersById(Collections.singletonList(USER_ID));
+
+        final PipelineRun run = run();
+        run.setEndDate(TEST_DATE);
+        pipelineRunDao.createPipelineRun(run);
+        engineRunTaskDao.batchUpsert(Arrays.asList(engineTask(run.getId(), "1"), engineTask(run.getId(), "2")));
+
+        final PipelineRun runAfterTestDate = run();
+        runAfterTestDate.setEndDate(AFTER_TEST_DATE);
+        pipelineRunDao.createPipelineRun(runAfterTestDate);
+        engineRunTaskDao.batchUpsert(Collections.singletonList(engineTask(runAfterTestDate.getId(), "1")));
+
+        archiveRunService.archiveRuns();
+
+        assertThat(pipelineRunDao.loadPipelineRun(run.getId())).isNull();
+        assertThat(engineTasksCount(run.getId())).isZero();
+        assertThat(pipelineRunDao.loadPipelineRun(runAfterTestDate.getId())).isNotNull();
+        assertThat(engineTasksCount(runAfterTestDate.getId())).isEqualTo(1);
+        assertArchivedRuns(run);
+    }
+
+    @Test
+    @Transactional
     public void shouldArchiveRunsByGroups() {
         doReturn(usersMetadata(USER_ID1)).when(metadataDao)
                 .searchMetadataEntriesByClassAndKey(AclClass.PIPELINE_USER, TEST);
@@ -457,8 +491,22 @@ public class ArchiveRunServiceSpringTest extends AbstractManagerTest {
                 Arrays.asList(run1.getId(), run2.getId(), run3.getId(), runAfterTestDate.getId())))
                 .hasSize(4);
 
-        // 6 deletes per chunk; RunServiceUrlDao is a mock bean of TestApplication, so 5 reach the wrapper
-        verifyDryRunInvoked(7, 5 * 2);
+        // 7 deletes per chunk; RunServiceUrlDao is a mock bean of TestApplication, so 6 reach the wrapper
+        verifyDryRunInvoked(7, 6 * 2);
+    }
+
+    private EngineRunTask engineTask(final Long runId, final String taskId) {
+        return EngineRunTask.builder()
+                .runId(runId)
+                .taskId(taskId)
+                .engineType(EngineType.NEXTFLOW)
+                .status(EngineTaskStatus.COMPLETED)
+                .build();
+    }
+
+    private int engineTasksCount(final Long runId) {
+        return engineRunTaskDao.countTasksByRunIdAndTypeAndFilter(runId, EngineType.NEXTFLOW,
+                EngineRunTaskFilter.builder().build());
     }
 
     private PipelineRun run() {

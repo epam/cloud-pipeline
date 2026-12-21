@@ -40,13 +40,21 @@ import com.epam.pipeline.entity.pipeline.PipelineRunWithTool;
 import com.epam.pipeline.entity.pipeline.PipelineTask;
 import com.epam.pipeline.entity.pipeline.RunInstance;
 import com.epam.pipeline.entity.pipeline.RunLog;
+import com.epam.pipeline.entity.pipeline.run.EngineRunTask;
+import com.epam.pipeline.entity.pipeline.run.EngineRunTaskFilter;
+import com.epam.pipeline.entity.pipeline.run.EngineRunTaskKeys;
+import com.epam.pipeline.entity.pipeline.run.EngineType;
 import com.epam.pipeline.entity.pipeline.run.PipeRunCmdStartVO;
+import com.epam.pipeline.entity.pipeline.run.PipelineRunWithEngineTasks;
 import com.epam.pipeline.entity.pipeline.run.PipelineStart;
 import com.epam.pipeline.entity.pipeline.run.RunInstanceConfigVO;
 import com.epam.pipeline.entity.pipeline.run.RunChartInfo;
 import com.epam.pipeline.entity.pipeline.run.RunInfo;
 import com.epam.pipeline.entity.pipeline.run.parameter.RunSid;
+import com.epam.pipeline.entity.pipeline.run.runtime.RunRuntimeData;
+import com.epam.pipeline.entity.pipeline.run.runtime.RunSyncRuntimeDataType;
 import com.epam.pipeline.entity.run.CommitRunConditions;
+import com.epam.pipeline.entity.run.EngineRunTaskGroupStatsEntity;
 import com.epam.pipeline.entity.run.PipelineRunPerformanceMetrics;
 import com.epam.pipeline.entity.utils.DefaultSystemParameter;
 import com.epam.pipeline.manager.filter.WrongFilterException;
@@ -61,6 +69,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.MediaType;
 import org.springframework.util.Assert;
 import org.springframework.util.StringUtils;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -81,6 +90,7 @@ public class PipelineRunController extends AbstractRestController {
 
     private static final String RUN_ID = "runId";
     private static final String TRUE = "true";
+    private static final String ENGINE_TYPE = "engineType";
 
     @Autowired
     private RunApiService runApiService;
@@ -620,5 +630,71 @@ public class PipelineRunController extends AbstractRestController {
                                               @RequestParam(required = false) final Integer days) {
         runApiService.archiveRuns(ownerSid, principal, days);
         return Result.success(true);
+    }
+
+    @PostMapping("/run/{runId}/runtime/data")
+    @Operation(
+            summary = "Get run data for the specific run by ID and data type",
+            description = "Get run data for the specific run by ID and data type")
+    @ApiResponses(value = {@ApiResponse(description = API_STATUS_DESCRIPTION)})
+    public Result<RunRuntimeData> getPipelineRunData(
+            @PathVariable(value = RUN_ID) final Long runId,
+            @RequestParam final RunSyncRuntimeDataType type,
+            @RequestBody(required = false) final Map<String, String> parameters) {
+        return Result.success(runApiService.getPipelineRunRuntimeData(runId, type, parameters));
+    }
+
+    @PostMapping("/run/{runId}/engine/tasks")
+    @Operation(
+            summary = "Consumes engine task events for run",
+            description = "Consumes engine task events for run")
+    @ApiResponses(value = {@ApiResponse(description = API_STATUS_DESCRIPTION)})
+    public Result<Integer> consumeRunEngineTaskEvents(@PathVariable(value = RUN_ID) final Long runId,
+                                                      @RequestBody final List<EngineRunTask> tasks) {
+        return Result.success(runApiService.consumeRunEngineTaskEvents(runId, tasks));
+    }
+
+    @DeleteMapping("/run/{runId}/engine/tasks")
+    @Operation(
+            summary = "Deletes engine task events for run",
+            description = "Deletes engine task events for run")
+    @ApiResponses(value = {@ApiResponse(description = API_STATUS_DESCRIPTION)})
+    public Result resetRunEngineTaskEvents(@PathVariable(value = RUN_ID) final Long runId) {
+        runApiService.resetRunEngineTaskEvents(runId);
+        return Result.success();
+    }
+
+    @GetMapping("run/{runId}/engine/{engineType}/tasks/stats")
+    @Operation(
+            summary = "Loads engine task statistics for run and engine type",
+            description = "Loads engine task statistics for run and engine type")
+    @ApiResponses(value = {@ApiResponse(description = API_STATUS_DESCRIPTION)})
+    public Result<Map<String, EngineRunTaskGroupStatsEntity>> loadEngineRunTasksStats(
+            @PathVariable(value = RUN_ID) final Long runId,
+            @PathVariable(value = ENGINE_TYPE) final EngineType engineType) {
+        return Result.success(runApiService.loadEngineRunTasksStats(runId, engineType));
+    }
+
+    @PostMapping("run/{runId}/engine/{engineType}/tasks/filter")
+    @Operation(
+            summary = "Loads engine task for run with applied filters",
+            description = "Loads engine task for run with applied filters")
+    @ApiResponses(value = {@ApiResponse(description = API_STATUS_DESCRIPTION)})
+    public Result<PagedResult<List<EngineRunTask>>> filterEngineRunTasks(
+            @PathVariable(value = RUN_ID) final Long runId,
+            @PathVariable(value = ENGINE_TYPE) final EngineType engineType,
+            @RequestBody final EngineRunTaskFilter filter) {
+        return Result.success(runApiService.filterEngineRunTasks(runId, engineType, filter));
+    }
+
+    @PostMapping("run/engine/{engineType}/tasks/runInfo")
+    @Operation(
+            summary = "Loads pipeline runs for provided engine task keys, response is grouped by pipeline run.",
+            description = "Loads pipeline runs for provided engine task keys, response is grouped by pipeline run.")
+    @ApiResponses(value = {@ApiResponse(description = API_STATUS_DESCRIPTION)})
+    public Result<List<PipelineRunWithEngineTasks>> getPipelineRunInfoByEngineTask(
+            @PathVariable(value = ENGINE_TYPE) final EngineType engineType,
+            @RequestBody final EngineRunTaskKeys keys) {
+        return Result.success(runApiService.getPipelineRunInfoByEngineTask(engineType, keys));
     }
 }

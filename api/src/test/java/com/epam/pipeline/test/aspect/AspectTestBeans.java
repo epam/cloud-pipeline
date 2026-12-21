@@ -471,6 +471,9 @@ public class AspectTestBeans {
     public StoragePathPermissionsDao storagePathPermissionsDao;
 
     @MockBean
+    public EngineRunTaskDao engineRunTaskDao;
+
+    @MockBean
     public AccessCodeCleaner accessCodeCleaner;
 
     @MockBean

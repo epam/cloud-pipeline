@@ -43,6 +43,7 @@ import com.epam.pipeline.entity.notification.filter.NotificationFilter;
 import com.epam.pipeline.entity.metadata.CommonInstanceTagsType;
 import com.epam.pipeline.entity.pipeline.run.RunVisibilityPolicy;
 import com.epam.pipeline.entity.pipeline.run.parameter.RuntimeParameter;
+import com.epam.pipeline.entity.pipeline.run.runtime.RunSyncRuntimeDataConfig;
 import com.epam.pipeline.entity.preference.Preference;
 import com.epam.pipeline.entity.region.CloudProvider;
 import com.epam.pipeline.entity.run.PipelineRunEmergencyTermAction;
@@ -863,6 +864,10 @@ public class SystemPreferences {
     public static final StringPreference LAUNCH_INSUFFICIENT_CAPACITY_MESSAGE = new StringPreference(
             "launch.insufficient.capacity.message", "Insufficient instance capacity.",
             LAUNCH_GROUP, pass);
+    public static final ObjectPreference<RunSyncRuntimeDataConfig> LAUNCH_RUN_SYNC_RUNTIME_DATA =
+            new ObjectPreference<>("launch.run.sync.runtime.data", null,
+                    new TypeReference<RunSyncRuntimeDataConfig>() {},
+                    LAUNCH_GROUP, isNullOrValidJson(new TypeReference<RunSyncRuntimeDataConfig>() {}));
 
     // UI_GROUP
     public static final StringPreference UI_PROJECT_INDICATOR = new StringPreference("ui.project.indicator",

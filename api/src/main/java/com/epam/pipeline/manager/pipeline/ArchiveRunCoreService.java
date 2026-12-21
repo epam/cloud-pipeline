@@ -16,6 +16,7 @@
 package com.epam.pipeline.manager.pipeline;
 
 import com.epam.pipeline.dao.pipeline.ArchiveRunDao;
+import com.epam.pipeline.dao.pipeline.EngineRunTaskDao;
 import com.epam.pipeline.dao.pipeline.PipelineRunDao;
 import com.epam.pipeline.dao.pipeline.RestartRunDao;
 import com.epam.pipeline.dao.pipeline.RunLogDao;
@@ -48,6 +49,7 @@ public class ArchiveRunCoreService {
     private final RestartRunDao restartRunDao;
     private final RunServiceUrlDao runServiceUrlDao;
     private final RunStatusDao runStatusDao;
+    private final EngineRunTaskDao engineRunTaskDao;
 
     @Transactional(propagation = Propagation.REQUIRED)
     public void archiveRuns(final Map<String, Date> ownersAndDates, final List<Long> terminalStates,
@@ -119,7 +121,9 @@ public class ArchiveRunCoreService {
         runServiceUrlDao.deleteByRunIdsIn(runIds, dryRun);
         log.debug("Run service urls deleted. Deleting run statuses...");
         runStatusDao.deleteRunStatusByRunIdsIn(runIds, dryRun);
-        log.debug("Run statuses deleted. Deleting runs...");
+        log.debug("Run statuses deleted. Deleting engine run tasks...");
+        engineRunTaskDao.deleteByRunIdIn(runIds, dryRun);
+        log.debug("Engine run tasks deleted. Deleting runs...");
         pipelineRunDao.deleteRunByIdIn(runIds, dryRun);
         log.debug("'{}' runs deleted.", runIds.size());
     }
