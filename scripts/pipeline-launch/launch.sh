@@ -2495,6 +2495,22 @@ fi
 
 ######################################################
 
+######################################################
+# Setup "Apptainer" support
+######################################################
+
+log "Setup Apptainer support"
+echo "-"
+
+# After Singularity: apptainer_setup leaves the "singularity" command to it, if both are requested
+if [ "$CP_CAP_APPTAINER" == "true" ]; then
+      apptainer_setup
+else
+      echo "Apptainer support is not requested"
+fi
+
+######################################################
+
 
 ######################################################
 # Install additional packages
