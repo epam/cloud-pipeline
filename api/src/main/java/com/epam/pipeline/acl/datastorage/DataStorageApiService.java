@@ -242,7 +242,9 @@ public class DataStorageApiService {
         dataStorageManager.restoreVersion(id, path, version);
     }
 
-    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR "
+    @PreAuthorize("hasRole('ADMIN') OR "
+            + "(hasRole('LIBRARY_ADMIN') AND T(org.apache.commons.lang3.StringUtils)"
+            + ".isBlank(#dataStorageVO.accessPointArn)) OR "
             + "(#dataStorageVO.parentFolderId != null AND " +
             "(hasRole('STORAGE_MANAGER') OR hasRole('STORAGE_ADMIN')) AND "
             + "hasPermission(#dataStorageVO.parentFolderId, 'com.epam.pipeline.entity.pipeline.Folder', 'WRITE'))")

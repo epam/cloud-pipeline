@@ -1094,6 +1094,17 @@ public class DataStorageApiServiceCommonTest extends AbstractDataStorageAclTest 
 
     @Test
     @WithMockUser(username = SIMPLE_USER, roles = LIBRARY_ADMIN_ROLE)
+    public void shouldDenyCreateDataStorageWithAccessPointArnForLibraryAdmin() {
+        // an access point ARN widens the credentials issued for the storage: platform admins only
+        final DataStorageVO storageVO = getDataStorageVOWithAccessPointArn(ACCESS_POINT_ARN);
+        final DataStorageManager target = AopTestUtils.getUltimateTargetObject(mockDataStorageManager);
+        doReturn(new SecuredEntityWithAction<>()).when(target).create(storageVO, true, true, true, false);
+
+        assertThrows(AccessDeniedException.class, () -> dataStorageApiService.create(storageVO, true, false));
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER, roles = LIBRARY_ADMIN_ROLE)
     public void shouldDenyUpdateAccessPointArnForLibraryAdmin() {
         // an access point ARN widens the credentials issued for the storage: platform admins only
         final DataStorageVO storageVO = getDataStorageVOWithAccessPointArn(ACCESS_POINT_ARN);
