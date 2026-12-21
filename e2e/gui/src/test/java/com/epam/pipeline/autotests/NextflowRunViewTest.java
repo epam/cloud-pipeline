@@ -105,16 +105,15 @@ public class NextflowRunViewTest
     private static final long RUN_COMPLETION_TIMEOUT = MINUTES.toMillis(30);
     private static final long TASK_FILES_TIMEOUT = MINUTES.toMillis(3);
 
-    // DSL1, as the Nextflow of the image is 20.04.1. The ALIGN task of sample3 fails, and the run goes on
+    // DSL2: the Nextflow of the image (26.10) has no DSL1. The ALIGN task of sample3 fails, and the run goes on
     private static final String PIPELINE = String.join("\n",
-            "samples = Channel.from('sample1', 'sample2', 'sample3')",
             "process ALIGN {",
             "    tag \"$s\"",
             "    errorStrategy 'ignore'",
             "    input:",
-            "    val s from samples",
+            "    val s",
             "    output:",
-            "    val s into aligned",
+            "    val s",
             "    script:",
             "    \"\"\"",
             "    echo \"aligning $s\"",
@@ -126,11 +125,14 @@ public class NextflowRunViewTest
             "process REPORT {",
             "    tag \"all\"",
             "    input:",
-            "    val all from aligned.collect()",
+            "    val all",
             "    script:",
             "    \"\"\"",
             "    echo \"report for $all\"",
             "    \"\"\"",
+            "}",
+            "workflow {",
+            "    REPORT(ALIGN(channel.of('sample1', 'sample2', 'sample3')).collect())",
             "}",
             "");
 
@@ -308,8 +310,9 @@ public class NextflowRunViewTest
         assertEquals(details.metric("exit"), "0", "the exit code of sample1");
         assertTrue(Long.parseLong(details.metric("realtime")) >= SECONDS.toMillis(60),
                 format("the realtime of sample1: %s", details.metric("realtime")));
-        // Nextflow writes the trace of a task (.command.trace) only when the task succeeds: the Metrics of the
-        // failed one have no data, while its log is there
+        // Nextflow writes the trace of a task (.command.trace) only when the task succeeds (nxf_trace of its
+        // .command.run stops on the exit code of the script): the Metrics of the failed one have no data, while its
+        // log is there
         details.close()
                 .openTask("sample3")
                 .ensureTaskName("ALIGN (sample3)")
