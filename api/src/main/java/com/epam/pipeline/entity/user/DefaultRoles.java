@@ -54,7 +54,8 @@ public enum DefaultRoles {
     ROLE_PIPELINE_READER(new Role(null, "ROLE_PIPELINE_READER", true, false, null, null, null, null)),
     ROLE_PIPELINE_EXECUTOR(new Role(null, "ROLE_PIPELINE_EXECUTOR", true, false, null, null, null, null)),
     ROLE_RUN_ADMIN(new Role(null, "ROLE_RUN_ADMIN", true, false, null, null, null, null)),
-    ROLE_SETTINGS_READER(new Role(null, "ROLE_SETTINGS_READER", true, false, null, null, null, null));
+    ROLE_SETTINGS_READER(new Role(null, "ROLE_SETTINGS_READER", true, false, null, null, null, null)),
+    ROLE_LIBRARY_ADMIN(new Role(null, "ROLE_LIBRARY_ADMIN", true, false, null, null, null, null));
 
     private Role role;
 

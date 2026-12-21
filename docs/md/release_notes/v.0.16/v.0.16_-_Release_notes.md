@@ -76,6 +76,7 @@
 - [Search indexing: storage indexes updated in place](#search-indexing-storage-indexes-updated-in-place)
 - [Read-only access to all the Settings](#read-only-access-to-all-the-settings)
 - [Apptainer run capability](#apptainer-run-capability)
+- [An administrator of the whole Library](#an-administrator-of-the-whole-library)
 
 ***
 
@@ -1359,6 +1360,18 @@ The runs download `tools/apptainer/1.6.1/apptainer.tgz` of the distribution URL;
 A new deployment gets `CP_CAP_APPTAINER` in the **`launch.system.parameters`** system preference, with `"passToWorkers": true`. An existing one needs that entry added, as the entry of `CP_CAP_SINGULARITY` is: the workers of a cluster run get only the system parameters that this preference passes to them, so without it only the master node of a cluster run has Apptainer. A single-node run gets Apptainer either way.
 
 For more details see [here](../../manual/10_Manage_Tools/10.5._Launch_a_Tool.md#apptainer).
+
+## An administrator of the whole Library
+
+[#5158](https://github.com/epam/cloud-pipeline/issues/5158)
+
+Previously, the scoped admin roles covered one kind of object each: **ROLE\_STORAGE\_ADMIN** the data storages, **ROLE\_PIPELINE\_ADMIN** the pipelines and the detached configurations. No role covered the folders, the projects or the metadata entities, so managing the whole **Library** needed **ROLE\_ADMIN**.
+
+In the current version, a new role **ROLE\_LIBRARY\_ADMIN** is introduced. A user with this role acts as an administrator on every object of the **Library**, whatever permissions the object itself grants: the folders and projects, the pipelines and versioned storages, the detached configurations, the data storages of every type and the metadata entities. The user creates them at the root of the **Library** as well, manages their permissions and owners, and does not need the manager roles to do so. `pipe` storage commands, `pipe storage mount`, the `mount` command inside a run and the Git synchronization treat the role as **ROLE\_STORAGE\_ADMIN** and **ROLE\_PIPELINE\_ADMIN** - the role gets the **Maintainer** access to all repositories in GitLab (the group name is set with `--library-admins-group` of `syncgit.py configure`). `pipe storage du --generation old` and the `--show-archive` option of `pipe storage ls` and `pipe storage mount` are allowed to **ROLE\_STORAGE\_ADMIN** and **ROLE\_LIBRARY\_ADMIN**, as to an admin.
+
+What is not a **Library** object stays with **ROLE\_ADMIN**: the entity classes of the metadata, the system dictionaries, the file share mounts, the storage request logs, creating an AWS HealthOmics reference store and the sensitive metadata keys.
+
+For more details see [here](../../manual/13_Permissions/13._Permissions.md#library-admin-role).
 ***
 
 ## Notable Bug fixes

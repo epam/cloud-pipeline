@@ -122,18 +122,21 @@ class SyncgitFlowTest(unittest.TestCase):
             server = PipelineServer()
             server.synchronize()
 
-            # ANALYSTS (from the fixture permission) plus ROLE_ADMIN, ROLE_PIPELINE_ADMIN and
-            # ROLE_PIPELINE_READER (added automatically by PipelineServer.list_pipelines() for every
-            # pipeline). The reader gets a GitLab account and joins the ROLE_PIPELINE_READER group.
+            # ANALYSTS (from the fixture permission) plus ROLE_ADMIN, ROLE_PIPELINE_ADMIN,
+            # ROLE_LIBRARY_ADMIN and ROLE_PIPELINE_READER (added automatically by
+            # PipelineServer.list_pipelines() for every pipeline). The reader gets a GitLab account
+            # and joins the ROLE_PIPELINE_READER group.
             self.assertEqual(create_user.call_count, 2)
-            self.assertEqual(create_group.call_count, 4)
+            self.assertEqual(create_group.call_count, 5)
             add_user_ssh_key.assert_called()
             self.assertEqual(append_user_to_group.call_count, 2)
             append_user_to_group.assert_any_call(group_ids['PIPELINE-ROLE_PIPELINE_READER'], 101, 40)
             add_user_to_project.assert_called_once()
-            self.assertEqual(add_group_to_project.call_count, 4)
+            self.assertEqual(add_group_to_project.call_count, 5)
             add_group_to_project.assert_any_call(
                 'research%2Fdemo-pipeline', group_ids['PIPELINE-ROLE_PIPELINE_ADMIN'], 40)
+            add_group_to_project.assert_any_call(
+                'research%2Fdemo-pipeline', group_ids['PIPELINE-ROLE_LIBRARY_ADMIN'], 40)
             add_group_to_project.assert_any_call(
                 'research%2Fdemo-pipeline', group_ids['PIPELINE-ROLE_PIPELINE_READER'], 20)
 
@@ -221,7 +224,7 @@ class SyncgitFlowTest(unittest.TestCase):
         json.dumps({'private': {'value': private_key}, 'public': {'value': public_key}})
 
 
-    def test_list_pipelines_shares_every_pipeline_with_the_admin_and_pipeline_role_groups(self):
+    def test_list_pipelines_shares_every_pipeline_with_the_admin_pipeline_and_library_role_groups(self):
         with mock.patch('internal.api.pipeline_api.Pipeline.list', return_value=([self.pipeline], 1)):
             pipelines = list(PipelineServer().list_pipelines())
 
@@ -229,6 +232,7 @@ class SyncgitFlowTest(unittest.TestCase):
         self.assertEqual(self._group_permissions(pipelines[0]), [
             ('ANALYSTS', 40),
             ('ROLE_ADMIN', 40),
+            ('ROLE_LIBRARY_ADMIN', 40),
             ('ROLE_PIPELINE_ADMIN', 40),
             ('ROLE_PIPELINE_READER', 20)
         ])
@@ -250,6 +254,7 @@ class SyncgitFlowTest(unittest.TestCase):
 
         self.assertEqual(self._group_permissions(pipelines[0]), [
             ('ROLE_ADMIN', 40),
+            ('ROLE_LIBRARY_ADMIN', 40),
             ('ROLE_PIPELINE_ADMIN', 40),
             ('ROLE_PIPELINE_READER', 40)
         ])
@@ -278,7 +283,8 @@ class SyncgitFlowTest(unittest.TestCase):
             with mock.patch.object(Config, 'config_path', return_value=os.path.join(config_dir, 'config.json')):
                 with self.assertRaises(SystemExit) as configure:
                     syncgit.main(['configure', '--pipeline-admins-group=PIPELINE_ADMINS',
-                                  '--pipeline-readers-group=PIPELINE_READERS'])
+                                  '--pipeline-readers-group=PIPELINE_READERS',
+                                  '--library-admins-group=LIBRARY_ADMINS'])
                 self.assertEqual(configure.exception.code, 0)
                 # The configuration file is read only when API and API_TOKEN are not in the environment
                 with mock.patch.dict(os.environ):
@@ -289,6 +295,7 @@ class SyncgitFlowTest(unittest.TestCase):
 
         self.assertEqual(config.pipeline_admins_group_name, 'PIPELINE_ADMINS')
         self.assertEqual(config.pipeline_readers_group_name, 'PIPELINE_READERS')
+        self.assertEqual(config.library_admins_group_name, 'LIBRARY_ADMINS')
         self.assertEqual(config.admins_group_name, 'ROLE_ADMIN')
 
     @staticmethod

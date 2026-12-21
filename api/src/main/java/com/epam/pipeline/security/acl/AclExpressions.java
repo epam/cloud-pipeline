@@ -26,6 +26,12 @@ public final class AclExpressions {
     public static final String TOOL_ADMIN_ONLY = "hasRole('TOOL_ADMIN')";
     public static final String STORAGE_ADMIN_ONLY = "hasRole('STORAGE_ADMIN')";
     public static final String PIPELINE_ADMIN_ONLY = "hasRole('PIPELINE_ADMIN')";
+    /**
+     * Admin of every Library object: folders, pipelines, versioned storages, configurations, data storages
+     * and metadata entities. Only for gates whose object is always one of these - a gate taking an arbitrary
+     * entity class relies on {@code CheckPermissionHelper.isScopedAdmin} instead.
+     */
+    public static final String LIBRARY_ADMIN_ONLY = "hasRole('LIBRARY_ADMIN')";
     public static final String USER_ADMIN_ONLY = "hasRole('USER_ADMIN')";
 
     public static final String SETTINGS_READER_ONLY = "hasRole('SETTINGS_READER')";
@@ -41,15 +47,17 @@ public final class AclExpressions {
             ADMIN_ONLY + OR + USER_ADMIN_ONLY + OR_USER_READER + OR + "hasPermission(filterObject, 'READ')";
     public static final String USER_READ_PERMISSION =
             "hasPermission(#id, 'com.epam.pipeline.entity.user.PipelineUser', 'READ')";
-    public static final String PIPELINE_CREATE = "hasRole('ADMIN') OR " +
+    public static final String PIPELINE_CREATE = "hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR " +
             "@pipelinePermissionManager.hasCreatePermission(#pipeline.pipelineType, #pipeline.parentFolderId)";
 
     public static final String PIPELINE_ID_MANAGE =
-            "hasRole('ADMIN') OR hasRole('PIPELINE_ADMIN') OR @pipelinePermissionManager.hasManagePermission(#id)";
+            "hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR hasRole('PIPELINE_ADMIN') " +
+                    "OR @pipelinePermissionManager.hasManagePermission(#id)";
 
-    public static final String PIPELINE_ID_READ = "hasRole('ADMIN') OR hasRole('PIPELINE_ADMIN')" +
+    public static final String PIPELINE_ID_READ = "hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') " +
+                    "OR hasRole('PIPELINE_ADMIN')" +
                     " OR hasPermission(#id, 'com.epam.pipeline.entity.pipeline.Pipeline', 'READ')";
-    public static final String PIPELINE_COPY = "hasRole('ADMIN') OR " +
+    public static final String PIPELINE_COPY = "hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR " +
             "(" +
             " hasRole('PIPELINE_ADMIN') " +
             " AND " +
@@ -57,17 +65,20 @@ public final class AclExpressions {
             ") " +
             "OR @pipelinePermissionManager.hasCopyPermission(#id, #parentFolderId)";
 
-    public static final String PIPELINE_ID_WRITE = "hasRole('ADMIN') OR hasRole('PIPELINE_ADMIN') " +
+    public static final String PIPELINE_ID_WRITE = "hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') " +
+            "OR hasRole('PIPELINE_ADMIN') " +
             "OR hasPermission(#id, 'com.epam.pipeline.entity.pipeline.Pipeline', 'WRITE')";
 
-    public static final String FOLDER_ID_CREATE = "hasRole('ADMIN') OR "
+    public static final String FOLDER_ID_CREATE = "hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR "
             + "(#folder.parentId != null AND hasRole('FOLDER_MANAGER') AND "
             + "hasPermission(#folder.parentId, 'com.epam.pipeline.entity.pipeline.Folder','WRITE'))";
 
     public static final String PIPELINE_OBJECT_WRITE =
-            "hasRole('ADMIN') OR hasRole('PIPELINE_ADMIN') OR hasPermission(#pipeline, 'WRITE')";
+            "hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR hasRole('PIPELINE_ADMIN') " +
+                    "OR hasPermission(#pipeline, 'WRITE')";
 
-    public static final String PIPELINE_VO_WRITE = "hasRole('ADMIN') OR hasRole('PIPELINE_ADMIN') OR " +
+    public static final String PIPELINE_VO_WRITE = "hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') " +
+            "OR hasRole('PIPELINE_ADMIN') OR " +
             "hasPermission(#pipeline.id, 'com.epam.pipeline.entity.pipeline.Pipeline', 'WRITE')";
 
     public static final String RUN_ID_READ =
@@ -88,15 +99,15 @@ public final class AclExpressions {
     public static final String STORAGE_SHARED = "@grantPermissionManager.checkStorageShared(#id)";
 
     public static final String STORAGE_ID_READ =
-            "(" + ADMIN_ONLY + OR + STORAGE_ADMIN_ONLY + OR
+            "(" + ADMIN_ONLY + OR + LIBRARY_ADMIN_ONLY + OR + STORAGE_ADMIN_ONLY + OR
                     + "@storagePermissionManager.storagePermissionById(#id, 'READ')" + ")" + AND + STORAGE_SHARED;
 
     public static final String STORAGE_ID_WRITE =
-            "(" + ADMIN_ONLY + OR + STORAGE_ADMIN_ONLY + OR
+            "(" + ADMIN_ONLY + OR + LIBRARY_ADMIN_ONLY + OR + STORAGE_ADMIN_ONLY + OR
                     + "@storagePermissionManager.storagePermissionById(#id, 'WRITE')" + ")" + AND + STORAGE_SHARED;
 
     public static final String STORAGE_ID_OWNER =
-            "(" + ADMIN_ONLY + OR + STORAGE_ADMIN_ONLY + OR
+            "(" + ADMIN_ONLY + OR + LIBRARY_ADMIN_ONLY + OR + STORAGE_ADMIN_ONLY + OR
                     + "@storagePermissionManager.storagePermissionById(#id, 'OWNER')" + ")" + AND + STORAGE_SHARED;
 
     /**
@@ -106,15 +117,16 @@ public final class AclExpressions {
     public static final String STORAGE_UPDATE_WITH_ACCESS_POINT =
             "(" + ADMIN_ONLY + OR + "@storagePermissionManager.storagePermissionById(#dataStorageVO.id, 'OWNER')"
                     + ")" + AND
-                    + "(#dataStorageVO.accessPointArn == null" + OR + ADMIN_ONLY + OR + STORAGE_ADMIN_ONLY + ")";
+                    + "(#dataStorageVO.accessPointArn == null" + OR + ADMIN_ONLY + OR + LIBRARY_ADMIN_ONLY
+                    + OR + STORAGE_ADMIN_ONLY + ")";
 
     public static final String STORAGE_ID_TAGS_WRITE =
-            "(" + ADMIN_ONLY + OR + STORAGE_ADMIN_ONLY
+            "(" + ADMIN_ONLY + OR + LIBRARY_ADMIN_ONLY + OR + STORAGE_ADMIN_ONLY
                     + OR + "@storagePermissionManager.storageTagsPermission(#id, #tags, 'WRITE')" + ")"
             + AND + STORAGE_SHARED;
 
     public static final String STORAGE_ID_TAGS_REQUEST_WRITE =
-            "(" + ADMIN_ONLY + OR + STORAGE_ADMIN_ONLY
+            "(" + ADMIN_ONLY + OR + LIBRARY_ADMIN_ONLY + OR + STORAGE_ADMIN_ONLY
                     + OR + "@storagePermissionManager.storageTagsPermission(#id, #request, 'WRITE')" + ")"
             + AND + STORAGE_SHARED;
 
@@ -132,7 +144,7 @@ public final class AclExpressions {
 
     public static final String STORAGE_ID_PERMISSIONS =
             "("
-                + "hasRole('ADMIN') OR hasRole('STORAGE_ADMIN') "
+                + "hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR hasRole('STORAGE_ADMIN') "
                     + "OR ("
                         + "@storagePermissionManager.storagePermissionById(#id, 'READ') "
                         + "AND @storagePermissionManager.storagePermissions(#id, #permissions) "
@@ -140,8 +152,8 @@ public final class AclExpressions {
             + ") "
             + AND + STORAGE_SHARED;
 
-    public static final String STORAGE_PATHS_READ = ADMIN_ONLY + OR + STORAGE_ADMIN_ONLY + OR +
-            "@grantPermissionManager.hasDataStoragePathsPermission(returnObject, 'READ')";
+    public static final String STORAGE_PATHS_READ = ADMIN_ONLY + OR + LIBRARY_ADMIN_ONLY + OR + STORAGE_ADMIN_ONLY
+            + OR + "@grantPermissionManager.hasDataStoragePathsPermission(returnObject, 'READ')";
 
     public static final String RUN_COMMIT_EXECUTE =
         "hasRole('ADMIN') OR (@runPermissionManager.runPermission(#runId, 'EXECUTE')"

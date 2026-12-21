@@ -67,20 +67,21 @@ class DataUsageCommand(object):
     def _validate_generation_permissions(self):
         """
         --generation=current - allowed for all users
-        --generation=old - allowed for admin or owner users
-        --generation=all - allowed for all users. If user is not ADMIN or OWNER the current versions shall be show.
+        --generation=old - allowed for storage admin or owner users
+        --generation=all - allowed for all users. If user is not a storage admin or OWNER the current versions shall be show.
         """
         if DuOutput.is_current(self.generation):
             return None, None
         user_manager = UserOperationsManager()
-        if user_manager.is_admin():
+        if user_manager.is_storage_admin():
             return user_manager, None
         entity = Entity.load_by_id_or_name(self.storage_name, 'DATA_STORAGE')
         storage_owner = entity.get('owner')
         if user_manager.is_owner(storage_owner):
             return user_manager, storage_owner
         if DuOutput.is_old(self.generation):
-            raise RuntimeError('The old versions loading available for ADMIN or storage OWNER only.')
+            raise RuntimeError('The old versions loading available for ADMIN, ROLE_STORAGE_ADMIN, ROLE_LIBRARY_ADMIN '
+                               'or storage OWNER only.')
         self.generation = 'current'
         return user_manager, storage_owner
 

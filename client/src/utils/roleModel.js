@@ -317,14 +317,36 @@ const executePermissionEnabled = (extendedMask) => {
   return permissionEnabled(extendedMask, 4);
 };
 
+const holdsRole = (user, roleName) => (user.roles || [])
+  .filter(r => r.name === roleName).length === 1;
+
+/**
+ * Whether the user may act as the holder of the role: an admin may act as anyone, and a
+ * ROLE_LIBRARY_ADMIN as the holder of any role that gates a Library object (LIBRARY_ROLES).
+ * @param user {{admin: boolean, roles: Array<{name: string}>}}
+ * @param roleName {string}
+ * @returns {boolean}
+ */
+const actsAs = (user, roleName) => !!user && (
+  !!user.admin ||
+  holdsRole(user, roleName) ||
+  (LIBRARY_ROLES.includes(roleName) && holdsRole(user, ROLES.ROLE_LIBRARY_ADMIN))
+);
+
+/**
+ * Whether the user administers the whole Library: an admin, or a ROLE_LIBRARY_ADMIN.
+ * @param user {{admin: boolean, roles: Array<{name: string}>}}
+ * @returns {boolean}
+ */
+const administersLibrary = (user) => !!user && (
+  !!user.admin || holdsRole(user, ROLES.ROLE_LIBRARY_ADMIN)
+);
+
 const management = (roleName) => (WrappedComponent, key) => {
   const Component = inject('authenticatedUserInfo')(
     observer(
       ({authenticatedUserInfo}) => {
-        if (authenticatedUserInfo.loaded &&
-          (authenticatedUserInfo.value.admin ||
-          (authenticatedUserInfo.value.roles || [])
-            .filter(r => r.name === roleName).length === 1)) {
+        if (authenticatedUserInfo.loaded && actsAs(authenticatedUserInfo.value, roleName)) {
           return WrappedComponent;
         }
         return null;
@@ -337,15 +359,14 @@ const management = (roleName) => (WrappedComponent, key) => {
 const hasRole = (roleName) => ({props}) => {
   const {authenticatedUserInfo} = props;
   if (authenticatedUserInfo && authenticatedUserInfo.loaded) {
-    return authenticatedUserInfo.value.admin ||
-      (authenticatedUserInfo.value.roles || []).filter(r => r.name === roleName).length === 1;
+    return actsAs(authenticatedUserInfo.value, roleName);
   }
   return false;
 };
 
 const userHasRole = (user, roleName) => {
   if (user && user.roles && user.roles.length > 0 && roleName) {
-    return user.admin || (user.roles || []).find(r => r.name === roleName);
+    return actsAs(user, roleName);
   }
   return false;
 };
@@ -384,8 +405,26 @@ const ROLES = {
   ROLE_PIPELINE_ADMIN: 'ROLE_PIPELINE_ADMIN',
   ROLE_USER_READER: 'ROLE_USER_READER',
   ROLE_RUN_ADMIN: 'ROLE_RUN_ADMIN',
-  ROLE_SETTINGS_READER: 'ROLE_SETTINGS_READER'
+  ROLE_SETTINGS_READER: 'ROLE_SETTINGS_READER',
+  ROLE_LIBRARY_ADMIN: 'ROLE_LIBRARY_ADMIN'
 };
+
+// The roles gating an object of the Library - folders, pipelines, versioned storages,
+// configurations, data storages and metadata entities. ROLE_LIBRARY_ADMIN administers all
+// of those objects, so it acts as each of these roles.
+const LIBRARY_ROLES = [
+  ROLES.ROLE_STORAGE_ARCHIVE_READER,
+  ROLES.ROLE_STORAGE_ARCHIVE_MANAGER,
+  ROLES.ROLE_STORAGE_ADMIN,
+  ROLES.ROLE_PIPELINE_MANAGER,
+  ROLES.ROLE_VERSIONED_STORAGE_MANAGER,
+  ROLES.ROLE_FOLDER_MANAGER,
+  ROLES.ROLE_CONFIGURATION_MANAGER,
+  ROLES.ROLE_STORAGE_MANAGER,
+  ROLES.ROLE_STORAGE_TAG_MANAGER,
+  ROLES.ROLE_ENTITIES_MANAGER,
+  ROLES.ROLE_PIPELINE_ADMIN
+];
 
 const userIs = {
   archiveReader: wrapUserIs(ROLES.ROLE_STORAGE_ARCHIVE_READER),
@@ -410,7 +449,8 @@ const userIs = {
   usersReader: (user) => !!(
     userHasRole(user, ROLES.ROLE_USER_READER) ||
     userHasRole(user, ROLES.ROLE_SETTINGS_READER)
-  )
+  ),
+  libraryAdmin: wrapUserIs(ROLES.ROLE_LIBRARY_ADMIN)
 };
 
 const manager = {
@@ -430,7 +470,8 @@ const manager = {
   toolAdmin: management(ROLES.ROLE_TOOL_ADMIN),
   userAdmin: management(ROLES.ROLE_USER_ADMIN),
   pipelineAdmin: management(ROLES.ROLE_PIPELINE_ADMIN),
-  runAdmin: management(ROLES.ROLE_RUN_ADMIN)
+  runAdmin: management(ROLES.ROLE_RUN_ADMIN),
+  libraryAdmin: management(ROLES.ROLE_LIBRARY_ADMIN)
 };
 
 const isManager = {
@@ -453,10 +494,12 @@ const isManager = {
   runAdmin: hasRole(ROLES.ROLE_RUN_ADMIN),
   settingsReader: hasRole(ROLES.ROLE_SETTINGS_READER),
   usersReader: (component) => hasRole(ROLES.ROLE_USER_READER)(component) ||
-    hasRole(ROLES.ROLE_SETTINGS_READER)(component)
+    hasRole(ROLES.ROLE_SETTINGS_READER)(component),
+  libraryAdmin: hasRole(ROLES.ROLE_LIBRARY_ADMIN)
 };
 
 export default {
+  administersLibrary,
   readAllowed,
   readDenied,
   writeAllowed,

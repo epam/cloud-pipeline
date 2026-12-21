@@ -70,6 +70,15 @@ const MAX_SUB_OBJECTS_WARNINGS_TO_SHOW = 5;
 
 const ALL_ALLOWED_MASK = roleModel.buildPermissionsMask(1, 1, 1, 1, 1, 1);
 
+// The ACL classes of the Library, as callers pass them in `objectType`
+const LIBRARY_OBJECT_TYPES = [
+  'FOLDER',
+  'PIPELINE',
+  'CONFIGURATION',
+  'DATA_STORAGE',
+  'METADATA_ENTITY'
+];
+
 function findMaskForSubject (config, subject, isPrincipal, defaultMask = 0) {
   if (typeof config === 'number') {
     return config;
@@ -801,6 +810,14 @@ export default class PermissionsForm extends React.Component {
     return this.props.authenticatedUserInfo.value.admin;
   };
 
+  // The API lets a ROLE_LIBRARY_ADMIN change the owner of any Library object
+  get libraryAdminOfObject () {
+    const {authenticatedUserInfo, objectType} = this.props;
+    return authenticatedUserInfo.loaded &&
+      LIBRARY_OBJECT_TYPES.includes(`${objectType || ''}`.toUpperCase()) &&
+      roleModel.administersLibrary(authenticatedUserInfo.value);
+  }
+
   renderOwner = () => {
     const {
       pending,
@@ -813,6 +830,7 @@ export default class PermissionsForm extends React.Component {
     if (!pending && !error && originalOwner && this.props.showOwner) {
       const isAdminOrOwner = this.props.editOwnerAvailable ||
         this.isAdmin() ||
+        this.libraryAdminOfObject ||
         originalOwner === this.props.authenticatedUserInfo.value.userName;
       if (isAdminOrOwner) {
         const onBlur = () => {

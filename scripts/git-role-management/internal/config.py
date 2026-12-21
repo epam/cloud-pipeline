@@ -35,6 +35,7 @@ class Config(object):
         self.admins_group_name = 'ROLE_ADMIN'
         self.pipeline_admins_group_name = 'ROLE_PIPELINE_ADMIN'
         self.pipeline_readers_group_name = 'ROLE_PIPELINE_READER'
+        self.library_admins_group_name = 'ROLE_LIBRARY_ADMIN'
         self.git_group_prefix = 'PIPELINE-'
         self.git_ssh_title = 'Cloud Pipeline'
         self.resync_user_ssh_keys = str(os.environ.get("SYNC_GIT_RESYNC_USER_SSH_KEYS", "true")).lower() == "true"
@@ -65,6 +66,8 @@ class Config(object):
                     self.pipeline_admins_group_name = data['pipeline-admins-group-name']
                 if 'pipeline-readers-group-name' in data:
                     self.pipeline_readers_group_name = data['pipeline-readers-group-name']
+                if 'library-admins-group-name' in data:
+                    self.library_admins_group_name = data['library-admins-group-name']
                 if 'git-group-prefix' in data:
                     self.git_group_prefix = data['git-group-prefix']
         elif not safe_initialization:
@@ -80,7 +83,7 @@ class Config(object):
     @classmethod
     def store(cls, access_key, api, proxy, email_attribute_name, name_attribute_name, ssh_pub_attribute_name,
               ssh_prv_attribute_name, admins_group, git_group_prefix, pipeline_admins_group,
-              pipeline_readers_group):
+              pipeline_readers_group, library_admins_group=None):
         current_config = Config.safe_instance()
         config = {
             'api': api if api is not None else current_config.api,
@@ -93,6 +96,7 @@ class Config(object):
             'admins-group-name': admins_group if admins_group is not None else current_config.admins_group_name,
             'pipeline-admins-group-name': pipeline_admins_group if pipeline_admins_group is not None else current_config.pipeline_admins_group_name,
             'pipeline-readers-group-name': pipeline_readers_group if pipeline_readers_group is not None else current_config.pipeline_readers_group_name,
+            'library-admins-group-name': library_admins_group if library_admins_group is not None else current_config.library_admins_group_name,
             'git-group-prefix': git_group_prefix if git_group_prefix is not None else current_config.git_group_prefix
         }
         config_file = cls.config_path()
