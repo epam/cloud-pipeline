@@ -41,13 +41,21 @@ import com.epam.pipeline.entity.pipeline.PipelineTask;
 import com.epam.pipeline.entity.pipeline.RunInstance;
 import com.epam.pipeline.entity.pipeline.RunLog;
 import com.epam.pipeline.entity.pipeline.TaskStatus;
+import com.epam.pipeline.entity.pipeline.run.EngineRunTask;
+import com.epam.pipeline.entity.pipeline.run.EngineRunTaskFilter;
+import com.epam.pipeline.entity.pipeline.run.EngineRunTaskKeys;
+import com.epam.pipeline.entity.pipeline.run.EngineType;
 import com.epam.pipeline.entity.pipeline.run.PipeRunCmdStartVO;
+import com.epam.pipeline.entity.pipeline.run.PipelineRunWithEngineTasks;
 import com.epam.pipeline.entity.pipeline.run.PipelineStart;
 import com.epam.pipeline.entity.pipeline.run.RunInstanceConfigVO;
 import com.epam.pipeline.entity.pipeline.run.RunChartInfo;
 import com.epam.pipeline.entity.pipeline.run.RunInfo;
 import com.epam.pipeline.entity.pipeline.run.parameter.RunSid;
+import com.epam.pipeline.entity.pipeline.run.runtime.RunRuntimeData;
+import com.epam.pipeline.entity.pipeline.run.runtime.RunSyncRuntimeDataType;
 import com.epam.pipeline.entity.run.CommitRunConditions;
+import com.epam.pipeline.entity.run.EngineRunTaskGroupStatsEntity;
 import com.epam.pipeline.entity.run.PipelineRunPerformanceMetrics;
 import com.epam.pipeline.entity.utils.DefaultSystemParameter;
 import com.epam.pipeline.manager.cluster.EdgeServiceManager;
@@ -55,20 +63,24 @@ import com.epam.pipeline.manager.cluster.InstanceOfferManager;
 import com.epam.pipeline.manager.filter.FilterManager;
 import com.epam.pipeline.manager.filter.WrongFilterException;
 import com.epam.pipeline.manager.pipeline.ArchiveRunService;
+import com.epam.pipeline.manager.pipeline.EngineRunTaskService;
 import com.epam.pipeline.manager.pipeline.PipelineRunAsManager;
 import com.epam.pipeline.manager.pipeline.PipelineRunCRUDService;
 import com.epam.pipeline.manager.pipeline.PipelineRunDockerOperationManager;
 import com.epam.pipeline.manager.pipeline.PipelineRunKubernetesManager;
 import com.epam.pipeline.manager.pipeline.PipelineRunManager;
+import com.epam.pipeline.manager.pipeline.PipelineRunRuntimeDataManager;
 import com.epam.pipeline.manager.pipeline.RunLogManager;
 import com.epam.pipeline.manager.pipeline.runner.ConfigurationRunner;
 import com.epam.pipeline.manager.security.acl.AclRunFilter;
+import com.epam.pipeline.manager.security.storage.StoragePermissionManager;
 import com.epam.pipeline.manager.security.acl.AclMask;
 import com.epam.pipeline.manager.security.acl.AclMaskList;
 import com.epam.pipeline.manager.security.acl.AclMaskPage;
 import com.epam.pipeline.manager.security.run.RunPermissionManager;
 import com.epam.pipeline.manager.utils.UtilsManager;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PostAuthorize;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
@@ -83,6 +95,7 @@ import java.util.Map;
 import java.util.Objects;
 
 import static com.epam.pipeline.security.acl.AclExpressions.*;
+import static com.epam.pipeline.security.acl.AclPermission.READ_NAME;
 
 @Service
 @RequiredArgsConstructor
@@ -102,6 +115,9 @@ public class RunApiService {
     private final RunPermissionManager runPermissionManager;
     private final EdgeServiceManager edgeServiceManager;
     private final ArchiveRunService archiveRunService;
+    private final PipelineRunRuntimeDataManager runRuntimeDataManager;
+    private final EngineRunTaskService engineRunTaskService;
+    private final StoragePermissionManager storagePermissionManager;
 
     @AclMask
     @QuotaLaunchCheck
@@ -413,5 +429,47 @@ public class RunApiService {
     @PreAuthorize(ADMIN_ONLY)
     public void archiveRuns(final String name, final boolean principal, final Integer days) {
         archiveRunService.archiveRuns(name, principal, days);
+    }
+
+    @PreAuthorize(RUN_ID_READ)
+    public RunRuntimeData getPipelineRunRuntimeData(final Long runId, final RunSyncRuntimeDataType type,
+                                                    final Map<String, String> parameters) {
+        final PipelineRunRuntimeDataManager.RuntimeDataLocation location =
+                runRuntimeDataManager.resolvePipelineRunRuntimeData(runId, type, parameters);
+        // The work directory of a task is a path of the request: the run gives no access to its storage
+        if (location.isRequestedPath()
+                && !storagePermissionManager.hasStoragePermission(location.getStorage().getId(), READ_NAME)) {
+            throw new AccessDeniedException(String.format(
+                    "Access is denied to the storage %s of the runtime data", location.getStorage().getName()));
+        }
+        return runRuntimeDataManager.readPipelineRunRuntimeData(location);
+    }
+
+    @PreAuthorize(RUN_ID_EXECUTE)
+    public int consumeRunEngineTaskEvents(final Long runId, final List<EngineRunTask> tasks) {
+        return engineRunTaskService.upsertTasks(runId, tasks);
+    }
+
+    @PreAuthorize(RUN_ID_EXECUTE)
+    public void resetRunEngineTaskEvents(final Long runId) {
+        engineRunTaskService.resetTasks(runId);
+    }
+
+    @PreAuthorize(RUN_ID_READ)
+    public Map<String, EngineRunTaskGroupStatsEntity> loadEngineRunTasksStats(final Long runId,
+                                                                              final EngineType engineType) {
+        return engineRunTaskService.loadTasksStats(runId, engineType);
+    }
+
+    @PreAuthorize(RUN_ID_READ)
+    public PagedResult<List<EngineRunTask>> filterEngineRunTasks(final Long runId, final EngineType engineType,
+                                                                 final EngineRunTaskFilter filter) {
+        return engineRunTaskService.loadTasks(runId, engineType, filter);
+    }
+
+    @PreAuthorize(ADMIN_ONLY + OR + RUN_ADMIN_ONLY)
+    public List<PipelineRunWithEngineTasks> getPipelineRunInfoByEngineTask(final EngineType engineType,
+                                                                           final EngineRunTaskKeys keys) {
+        return engineRunTaskService.loadRunInfoByTasks(engineType, keys.getEngineTaskKeys());
     }
 }

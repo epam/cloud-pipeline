@@ -20,23 +20,32 @@ import com.epam.pipeline.app.AclTestConfiguration;
 import com.epam.pipeline.controller.PagedResult;
 import com.epam.pipeline.controller.vo.PagingRunFilterVO;
 import com.epam.pipeline.entity.contextual.ContextualPreference;
+import com.epam.pipeline.entity.datastorage.aws.S3bucketDataStorage;
 import com.epam.pipeline.entity.pipeline.Pipeline;
 import com.epam.pipeline.entity.pipeline.PipelineRun;
 import com.epam.pipeline.entity.pipeline.Tool;
+import com.epam.pipeline.entity.pipeline.run.EngineRunTask;
+import com.epam.pipeline.entity.pipeline.run.EngineRunTaskFilter;
+import com.epam.pipeline.entity.pipeline.run.EngineRunTaskKeys;
+import com.epam.pipeline.entity.pipeline.run.EngineType;
 import com.epam.pipeline.entity.pipeline.run.PipeRunCmdStartVO;
 import com.epam.pipeline.entity.pipeline.run.PipelineStart;
 import com.epam.pipeline.entity.pipeline.run.RunVisibilityPolicy;
+import com.epam.pipeline.entity.pipeline.run.runtime.RunSyncRuntimeDataType;
 import com.epam.pipeline.entity.preference.PreferenceType;
 import com.epam.pipeline.entity.security.acl.AclClass;
 import com.epam.pipeline.manager.EntityManager;
 import com.epam.pipeline.manager.contextual.ContextualPreferenceManager;
+import com.epam.pipeline.manager.pipeline.EngineRunTaskService;
 import com.epam.pipeline.manager.pipeline.PipelineManager;
 import com.epam.pipeline.manager.pipeline.PipelineRunCRUDService;
 import com.epam.pipeline.manager.pipeline.PipelineRunManager;
+import com.epam.pipeline.manager.pipeline.PipelineRunRuntimeDataManager;
 import com.epam.pipeline.manager.pipeline.ToolManager;
 import com.epam.pipeline.manager.preference.PreferenceManager;
 import com.epam.pipeline.manager.preference.SystemPreferences;
 import com.epam.pipeline.manager.security.AuthManager;
+import com.epam.pipeline.security.UserContext;
 import com.epam.pipeline.manager.security.GrantPermissionManager;
 import com.epam.pipeline.manager.user.UserManager;
 import com.epam.pipeline.security.acl.AclPermission;
@@ -45,6 +54,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.acls.model.AclCache;
 import org.springframework.security.test.context.support.WithMockUser;
@@ -64,8 +74,10 @@ import static com.epam.pipeline.acl.run.RunAclFactory.TEST_RUN_ID;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(SpringExtension.class)
@@ -84,6 +96,7 @@ public class RunApiServiceTest {
     private static final String TEST_PIPELINE_EXECUTOR_ROLE = "PIPELINE_EXECUTOR";
     private static final String VISIBILITY_PREFERENCE_KEY = SystemPreferences.RUN_VISIBILITY_POLICY.getKey();
     private static final String TEST_PIPE_RUN_CMD = "pipe run";
+    private static final Long TEST_STORAGE_ID = 7L;
 
     @Autowired
     private RunApiService runApiService;
@@ -105,6 +118,13 @@ public class RunApiServiceTest {
 
     @Autowired
     private EntityManager mockEntityManager;
+    @Autowired
+    private PipelineRunRuntimeDataManager mockRunRuntimeDataManager;
+    @Autowired
+    private EngineRunTaskService mockEngineRunTaskService;
+    // The storage check of the runtime data reads the user context, which a mock user has not
+    @SpyBean
+    private AuthManager spyAuthManager;
 
     private RunAclFactory runAclFactory;
     private PipelineAclFactory pipelineAclFactory;
@@ -466,6 +486,124 @@ public class RunApiServiceTest {
 
         pipeRunCmdStartVO.setPipelineStart(pipelineStart);
         return pipeRunCmdStartVO;
+    }
+
+    @Test
+    @WithMockUser(username = TEST_OWNER)
+    public void getPipelineRunRuntimeDataShouldBeAllowedForOwner() {
+        runAclFactory.initToolPipelineRunForCurrentUser();
+        final PipelineRunRuntimeDataManager.RuntimeDataLocation location = runtimeDataLocation(false, TEST_USER2);
+
+        runApiService.getPipelineRunRuntimeData(TEST_RUN_ID, RunSyncRuntimeDataType.NF_TASK, null);
+
+        verify(mockRunRuntimeDataManager).readPipelineRunRuntimeData(location);
+    }
+
+    @Test
+    @WithMockUser(username = TEST_USER1)
+    public void getPipelineRunRuntimeDataShouldBeDeniedForNonOwner() {
+        runAclFactory.initToolPipelineRunForOwner(TEST_OWNER);
+        assertThrows(AccessDeniedException.class, () ->
+                runApiService.getPipelineRunRuntimeData(TEST_RUN_ID, RunSyncRuntimeDataType.NF_TASK, null));
+    }
+
+    @Test
+    @WithMockUser(username = TEST_OWNER)
+    public void getPipelineRunRuntimeDataOfRequestedWorkdirShouldBeAllowedWithStorageAccess() {
+        runAclFactory.initToolPipelineRunForCurrentUser();
+        final PipelineRunRuntimeDataManager.RuntimeDataLocation location = runtimeDataLocation(true, TEST_OWNER);
+
+        runApiService.getPipelineRunRuntimeData(TEST_RUN_ID, RunSyncRuntimeDataType.NF_TASK, null);
+
+        verify(mockRunRuntimeDataManager).readPipelineRunRuntimeData(location);
+    }
+
+    @Test
+    @WithMockUser(username = TEST_OWNER)
+    public void getPipelineRunRuntimeDataOfRequestedWorkdirShouldBeDeniedWithoutStorageAccess() {
+        // A reader of the run may not read any path of any storage by naming it as the work directory of a task
+        runAclFactory.initToolPipelineRunForCurrentUser();
+        runtimeDataLocation(true, TEST_USER2);
+
+        assertThrows(AccessDeniedException.class, () ->
+                runApiService.getPipelineRunRuntimeData(TEST_RUN_ID, RunSyncRuntimeDataType.NF_TASK, null));
+        verify(mockRunRuntimeDataManager, never()).readPipelineRunRuntimeData(any());
+    }
+
+    @Test
+    @WithMockUser(username = TEST_OWNER)
+    public void consumeRunEngineTaskEventsShouldBeAllowedForOwner() {
+        runAclFactory.initToolPipelineRunForCurrentUser();
+        final List<EngineRunTask> tasks = Collections.singletonList(EngineRunTask.builder().taskId("1").build());
+        runApiService.consumeRunEngineTaskEvents(TEST_RUN_ID, tasks);
+        verify(mockEngineRunTaskService).upsertTasks(TEST_RUN_ID, tasks);
+    }
+
+    @Test
+    @WithMockUser(username = TEST_USER1)
+    public void consumeRunEngineTaskEventsShouldBeDeniedForNonOwner() {
+        runAclFactory.initToolPipelineRunForOwner(TEST_OWNER);
+        assertThrows(AccessDeniedException.class, () ->
+                runApiService.consumeRunEngineTaskEvents(TEST_RUN_ID, Collections.emptyList()));
+    }
+
+    @Test
+    @WithMockUser(username = TEST_USER1)
+    public void resetRunEngineTaskEventsShouldBeDeniedForNonOwner() {
+        runAclFactory.initToolPipelineRunForOwner(TEST_OWNER);
+        assertThrows(AccessDeniedException.class, () -> runApiService.resetRunEngineTaskEvents(TEST_RUN_ID));
+    }
+
+    @Test
+    @WithMockUser(username = TEST_OWNER)
+    public void loadEngineRunTasksShouldBeAllowedForOwner() {
+        runAclFactory.initToolPipelineRunForCurrentUser();
+        final EngineRunTaskFilter filter = EngineRunTaskFilter.builder().page(1).pageSize(10).build();
+        runApiService.loadEngineRunTasksStats(TEST_RUN_ID, EngineType.NEXTFLOW);
+        runApiService.filterEngineRunTasks(TEST_RUN_ID, EngineType.NEXTFLOW, filter);
+        verify(mockEngineRunTaskService).loadTasksStats(TEST_RUN_ID, EngineType.NEXTFLOW);
+        verify(mockEngineRunTaskService).loadTasks(TEST_RUN_ID, EngineType.NEXTFLOW, filter);
+    }
+
+    @Test
+    @WithMockUser(username = TEST_USER1)
+    public void loadEngineRunTasksShouldBeDeniedForNonOwner() {
+        runAclFactory.initToolPipelineRunForOwner(TEST_OWNER);
+        assertThrows(AccessDeniedException.class, () ->
+                runApiService.loadEngineRunTasksStats(TEST_RUN_ID, EngineType.NEXTFLOW));
+        assertThrows(AccessDeniedException.class, () ->
+                runApiService.filterEngineRunTasks(TEST_RUN_ID, EngineType.NEXTFLOW,
+                        EngineRunTaskFilter.builder().page(1).pageSize(10).build()));
+    }
+
+    @Test
+    @WithMockUser(username = TEST_ADMIN_NAME, roles = {TEST_ADMIN_ROLE})
+    public void getPipelineRunInfoByEngineTaskShouldBeAllowedForAdmin() {
+        final EngineRunTaskKeys keys = new EngineRunTaskKeys(Collections.singletonList("key"));
+        runApiService.getPipelineRunInfoByEngineTask(EngineType.NEXTFLOW, keys);
+        verify(mockEngineRunTaskService).loadRunInfoByTasks(EngineType.NEXTFLOW, keys.getEngineTaskKeys());
+    }
+
+    @Test
+    @WithMockUser(username = TEST_OWNER)
+    public void getPipelineRunInfoByEngineTaskShouldBeDeniedForUser() {
+        runAclFactory.initToolPipelineRunForCurrentUser();
+        assertThrows(AccessDeniedException.class, () -> runApiService.getPipelineRunInfoByEngineTask(
+                EngineType.NEXTFLOW, new EngineRunTaskKeys(Collections.singletonList("key"))));
+    }
+
+    private PipelineRunRuntimeDataManager.RuntimeDataLocation runtimeDataLocation(final boolean requestedPath,
+                                                                                    final String storageOwner) {
+        doReturn(new UserContext()).when(spyAuthManager).getUserContext();
+        final S3bucketDataStorage storage = new S3bucketDataStorage(TEST_STORAGE_ID, "storage", "storage");
+        storage.setOwner(storageOwner);
+        doReturn(storage).when(mockEntityManager).load(AclClass.DATA_STORAGE, TEST_STORAGE_ID);
+        final PipelineRunRuntimeDataManager.RuntimeDataLocation location =
+                new PipelineRunRuntimeDataManager.RuntimeDataLocation(storage, "work/3f/1a2b/.command.out",
+                        requestedPath, null, null);
+        doReturn(location).when(mockRunRuntimeDataManager)
+                .resolvePipelineRunRuntimeData(TEST_RUN_ID, RunSyncRuntimeDataType.NF_TASK, null);
+        return location;
     }
 
     private void enableVisibilityPolicy(final RunVisibilityPolicy policy) {

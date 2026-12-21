@@ -268,6 +268,7 @@ class PipelineAPI:
     STORAGE_REQUESTS = "log/storage/requests"
     BILLING_EXPORT = "billing/export"
     DATA_STORAGE_MOUNT_LOAD = '/filesharemount/{id}'
+    RUN_ENGINE_EVENTS_URL = '/run/{id}/engine/tasks'
     AUDIT_LOG = '/log'
     ASYNC_TASK_NEXT_URL = '/async-task/next'
     ASYNC_TASK_FILTER_URL = '/async-task/filter'
@@ -1574,3 +1575,16 @@ class PipelineAPI:
             data['errorMessage'] = error_message
         return self._request(endpoint=self.ASYNC_TASK_STATUS_URL.format(id=task_id),
                              http_method='post', data=data)
+
+    def log_pipeline_run_engine_task_events(self, run_id, events):
+        """
+        Sends the task events of the workflow engine a run executes, e.g. Nextflow: a list of
+        `{"engineType": ..., "taskId": ..., "taskName": ..., "status": ..., ...}` objects, as the
+        `EngineRunTask` of the API. Answers the number of tasks the API stored.
+        """
+        try:
+            return self._request(endpoint=self.RUN_ENGINE_EVENTS_URL.format(id=str(run_id)),
+                                 http_method='post', data=events)
+        except Exception as e:
+            raise RuntimeError("Failed to put engine task events for run ID '{}', error: {}"
+                               .format(str(run_id), str(e)))

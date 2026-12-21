@@ -132,3 +132,72 @@ def test_transfer_makes_no_tag_api_calls():
 
     assert manager.transfer.call_count == 150
     assert data_storage.mock_calls == []
+
+
+def test_file_list_third_column_sets_the_destination_path(tmpdir):
+    # <path>\t<size>\t<destination_path> lines, as the batch mode of sync_to_storage writes them.
+    items = _read_file_list(tmpdir, b'a.txt\t5\tdest/a.txt\nb.txt\t3\n')
+
+    assert items == [
+        ('File', os.path.join(SOURCE_PATH, u'a.txt'), u'a.txt', 5, None, u'dest/a.txt'),
+        ('File', os.path.join(SOURCE_PATH, u'b.txt'), u'b.txt', 3),
+    ]
+
+
+def _transfer_params(manager):
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    destination = MagicMock()
+    destination.is_local.return_value = True
+    return SimpleNamespace(manager=manager, source_wrapper=MagicMock(), destination_wrapper=destination,
+                           clean=False, quiet=True, tags=(), io_threads=None)
+
+
+def test_transfer_uses_the_destination_path_of_the_item():
+    from unittest.mock import MagicMock
+
+    manager = MagicMock()
+    manager.transfer.return_value = None
+    items = [('File', '/data/a.txt', 'a.txt', 5, None, 'dest/a.txt'), ('File', '/data/b.txt', 'b.txt', 3)]
+
+    DataStorageOperations._transfer_items(items, _transfer_params(manager))
+
+    relative_paths = [call.kwargs['relative_path'] for call in manager.transfer.call_args_list]
+    assert relative_paths == ['dest/a.txt', 'b.txt']
+
+
+def test_unsafe_chars_processing_keeps_the_destination_path():
+    from src.utilities.datastorage_operations import AllowedUnsafeCharsValues
+
+    item = ('File', u'/data/файл.txt', u'файл.txt', 5, None, u'dest/file.txt')
+
+    processed = DataStorageOperations._process_unsafe_chars(item, True, AllowedUnsafeCharsValues.REPLACE, u'_')
+
+    assert processed[0] == 'File'
+    assert processed[2] != u'файл.txt'
+    assert processed[4:] == (None, u'dest/file.txt')
+
+
+def test_filter_checks_the_destination_path_of_the_item():
+    from unittest.mock import MagicMock
+    from src.utilities.datastorage_operations import AllowedUnsafeCharsValues, EmptyFilesValues
+
+    manager = MagicMock()
+    source = MagicMock()
+    source.is_local.return_value = False
+    source.is_file.return_value = False
+    source.path_with_trailing_separator.return_value = '/'
+    source.path_separator = '/'
+    items = [('File', '/data/a.txt', 'a.txt', 5, None, 'dest/a.txt'), ('File', '/data/b.txt', 'b.txt', 3)]
+
+    filtered = DataStorageOperations._filter_items(items, manager, source, MagicMock(), os.R_OK,
+                                                   include=[], exclude=[], force=True, quiet=True,
+                                                   skip_existing=False, verify_destination=False,
+                                                   unsafe_chars=AllowedUnsafeCharsValues.ALLOW,
+                                                   unsafe_chars_replacement=None,
+                                                   empty_files=EmptyFilesValues.ALLOW)
+
+    assert filtered == items
+    destination_paths = [call.args[1] for call in manager.get_destination_key.call_args_list]
+    assert destination_paths == ['dest/a.txt', 'b.txt']

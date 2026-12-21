@@ -21,6 +21,7 @@ RUN apt update && \
                    curl \
                    openjdk-8-jdk \
                     graphviz \
+                   procps \
                    python && \
     curl https://cloud-pipeline-oss-builds.s3.amazonaws.com/tools/pip/2.7/get-pip.py | python -
 
@@ -51,3 +52,8 @@ ADD default.config /etc/nextflow/default.config
 
 ADD nextflow /usr/bin/nextflow
 RUN chmod +x /usr/bin/nextflow
+
+# Nextflow run view: nf-weblog-handler sends the task events of a run to the API. It runs with the Python of the
+# platform, which a run installs at its start
+ADD nf-weblog-handler /opt/nf-weblog-handler
+RUN chmod +x /opt/nf-weblog-handler/nf-weblog-handler.sh
