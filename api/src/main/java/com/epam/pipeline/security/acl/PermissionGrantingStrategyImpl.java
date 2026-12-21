@@ -17,11 +17,14 @@
 package com.epam.pipeline.security.acl;
 
 import com.epam.pipeline.entity.configuration.RunConfiguration;
+import com.epam.pipeline.entity.datastorage.aws.AWSOmicsReferenceDataStorage;
+import com.epam.pipeline.entity.datastorage.aws.AWSOmicsSequenceDataStorage;
 import com.epam.pipeline.entity.datastorage.aws.S3bucketDataStorage;
 import com.epam.pipeline.entity.datastorage.azure.AzureBlobStorage;
 import com.epam.pipeline.entity.datastorage.gcp.GSBucketStorage;
 import com.epam.pipeline.entity.datastorage.nfs.NFSDataStorage;
 import com.epam.pipeline.entity.pipeline.DockerRegistry;
+import com.epam.pipeline.entity.pipeline.Folder;
 import com.epam.pipeline.entity.pipeline.Pipeline;
 import com.epam.pipeline.entity.pipeline.PipelineRun;
 import com.epam.pipeline.entity.pipeline.Tool;
@@ -50,6 +53,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 public class PermissionGrantingStrategyImpl implements PermissionGrantingStrategy {
@@ -74,6 +78,15 @@ public class PermissionGrantingStrategyImpl implements PermissionGrantingStrateg
             Arrays.asList(PipelineUser.class.getName(), Role.class.getName()));
 
     private static final Set<String> RUN_CLASSES = Collections.singleton(PipelineRun.class.getName());
+
+    // what ROLE_LIBRARY_ADMIN administers - every object of the Library, storages of any type included;
+    // metadata entities carry no ACL of their own and inherit their folder's
+    private static final Set<String> LIBRARY_CLASSES = Stream.concat(
+            Stream.concat(STORAGE_CLASSES.stream(), PIPELINE_CLASSES.stream()),
+            Stream.of(Folder.class.getName(),
+                    AWSOmicsReferenceDataStorage.class.getName(),
+                    AWSOmicsSequenceDataStorage.class.getName()))
+            .collect(Collectors.toSet());
 
     @Autowired
     private PermissionsService permissionsService;
@@ -219,6 +232,10 @@ public class PermissionGrantingStrategyImpl implements PermissionGrantingStrateg
 
         if (objectType == null) {
             return false;
+        }
+
+        if (LIBRARY_CLASSES.contains(objectType) && hasRole(roleSids, DefaultRoles.ROLE_LIBRARY_ADMIN)) {
+            return true;
         }
 
         if (STORAGE_CLASSES.contains(objectType)) {

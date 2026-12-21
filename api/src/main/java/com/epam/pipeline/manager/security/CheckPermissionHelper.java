@@ -20,6 +20,7 @@ import com.epam.pipeline.entity.AbstractSecuredEntity;
 import com.epam.pipeline.entity.cluster.NodeInstance;
 import com.epam.pipeline.entity.configuration.RunConfiguration;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorage;
+import com.epam.pipeline.entity.metadata.MetadataEntity;
 import com.epam.pipeline.entity.pipeline.*;
 import com.epam.pipeline.entity.security.acl.AclClass;
 import com.epam.pipeline.entity.user.DefaultRoles;
@@ -43,7 +44,9 @@ import org.springframework.stereotype.Service;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -56,6 +59,9 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class CheckPermissionHelper {
+    private static final Set<AclClass> LIBRARY_ACL_CLASSES = EnumSet.of(AclClass.FOLDER, AclClass.PIPELINE,
+            AclClass.CONFIGURATION, AclClass.DATA_STORAGE, AclClass.METADATA_ENTITY);
+
     private final PermissionEvaluator permissionEvaluator;
     private final AuthManager authManager;
     private final SidRetrievalStrategy sidRetrievalStrategy;
@@ -166,6 +172,10 @@ public class CheckPermissionHelper {
             return false;
         }
 
+        if (isLibraryEntity(entity) && hasAnyRole(sids, DefaultRoles.ROLE_LIBRARY_ADMIN)) {
+            return true;
+        }
+
         if (entity instanceof AbstractDataStorage) {
             return hasAnyRole(sids, DefaultRoles.ROLE_STORAGE_ADMIN);
         } else if (entity instanceof PipelineRun || entity instanceof NodeInstance) {
@@ -189,6 +199,10 @@ public class CheckPermissionHelper {
             return false;
         }
 
+        if (LIBRARY_ACL_CLASSES.contains(aclClass) && hasAnyRole(sids, DefaultRoles.ROLE_LIBRARY_ADMIN)) {
+            return true;
+        }
+
         if (aclClass == AclClass.DATA_STORAGE) {
             return hasAnyRole(sids, DefaultRoles.ROLE_STORAGE_ADMIN);
         } else if (aclClass == AclClass.PIPELINE || aclClass == AclClass.CONFIGURATION) {
@@ -200,6 +214,19 @@ public class CheckPermissionHelper {
             return hasAnyRole(sids, DefaultRoles.ROLE_USER_ADMIN);
         }
         return false;
+    }
+
+    /**
+     * The objects of the Library — folders (projects included), pipelines and versioned storages,
+     * detached configurations, data storages of every type and metadata entities.
+     * {@link DefaultRoles#ROLE_LIBRARY_ADMIN} administers all of them.
+     */
+    private static boolean isLibraryEntity(final AbstractSecuredEntity entity) {
+        return entity instanceof Folder
+                || entity instanceof Pipeline
+                || entity instanceof RunConfiguration
+                || entity instanceof AbstractDataStorage
+                || entity instanceof MetadataEntity;
     }
 
     /**

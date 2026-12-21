@@ -70,6 +70,6 @@ public class PipelinePermissionManager {
         } else {
             roleToVerify = DefaultRoles.ROLE_PIPELINE_MANAGER;
         }
-        return permissionHelper.hasAnyRole(roleToVerify, DefaultRoles.ROLE_PIPELINE_ADMIN);
+        return permissionHelper.hasAnyRole(roleToVerify) || permissionHelper.isScopedAdmin(AclClass.PIPELINE);
     }
 }

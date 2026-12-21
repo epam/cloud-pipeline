@@ -26,7 +26,7 @@ import com.epam.pipeline.dto.async.AsyncTaskConsumeResult;
 import com.epam.pipeline.dto.async.AsyncTaskParams;
 import com.epam.pipeline.dto.async.AsyncTaskType;
 import com.epam.pipeline.entity.async.AsyncTasksConfig;
-import com.epam.pipeline.entity.user.DefaultRoles;
+import com.epam.pipeline.entity.security.acl.AclClass;
 import com.epam.pipeline.manager.async.AsyncTaskManager;
 import com.epam.pipeline.manager.preference.PreferenceManager;
 import com.epam.pipeline.manager.preference.SystemPreferences;
@@ -110,7 +110,7 @@ public class AsyncTaskApiService {
     }
 
     private boolean mayReachForeignTask() {
-        return authManager.isAdmin() || permissionHelper.hasAnyRole(DefaultRoles.ROLE_STORAGE_ADMIN);
+        return authManager.isAdmin() || permissionHelper.isScopedAdmin(AclClass.DATA_STORAGE);
     }
 
     private void assertUserQuota(final String owner) {
