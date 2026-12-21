@@ -153,7 +153,7 @@ public class RunPoolCompatibilityService {
      * Refuses a run the pool's filters do not admit, naming the filter that rejected it. The filters ask about the
      * run, so this waits until it is built; for a shareable pool it is the only moment they can be asked at all,
      * such a run's pod carrying no {@code type=pipeline} label for the autoscaler's pending query to find, while
-     * {@code ReassignHandler} asks again later, the answer not being frozen here. Every run bound to the pool is
+     * {@code ReassignHandler} asks again later. Every run bound to the pool is
      * asked, a cluster worker included - which it is only where {@link PipelineRun#CP_CAP_POOL_ID} is inherited.
      *
      * @param pool the pool the run is bound to, as {@link #resolvePoolForRun} validated it in the same launch
