@@ -210,6 +210,7 @@ What is not a Library object stays with **ROLE_ADMIN**: the entity classes of th
 Outside the API:
 
 - `pipe` storage commands and `pipe storage mount` skip the storage path permissions for **ROLE_STORAGE_ADMIN** and **ROLE_LIBRARY_ADMIN**, as for an admin, and both roles may mount storages in a run where the mount is restricted (the `mount_restrictor`)
+- `pipe storage du` counts the old file versions (`--generation`), and the archived objects, of any storage for **ROLE_STORAGE_ADMIN** and **ROLE_LIBRARY_ADMIN**, as for an admin. `pipe storage ls` and `pipe storage mount` with `--show-archive` show them the archived objects as well
 - the Git synchronization (`syncgit.py`) gives the **ROLE_PIPELINE_ADMIN** and **ROLE_LIBRARY_ADMIN** groups maintainer access, and the **ROLE_PIPELINE_READER** group reporter access, to every pipeline repository. The group names are set with `--pipeline-admins-group`, `--library-admins-group` and `--pipeline-readers-group` of `syncgit.py configure`
 
 See details in [13. Permissions](../../manual/13_Permissions/13._Permissions.md#library-admin-role).
