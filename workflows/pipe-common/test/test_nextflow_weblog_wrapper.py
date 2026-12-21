@@ -29,6 +29,7 @@ NEXTFLOW_WRAPPER = os.path.join(
 NEXTFLOW_STUB = '''#!/bin/bash
 printf '%s\\n' "$@" > "$NEXTFLOW_ARGS"
 echo "$NXF_WORK" > "$NEXTFLOW_WORK"
+echo "${NXF_PLUGINS_DEFAULT-<unset>}" > "$NEXTFLOW_PLUGINS"
 _previous=
 for _arg in "$@"; do
     if [ "$_previous" == "-c" ]; then
@@ -69,6 +70,8 @@ def wrapper(tmpdir):
                                 NEXTFLOW_ARGS=str(tmpdir.join('args')),
                                 NEXTFLOW_WORK=str(tmpdir.join('work')),
                                 NEXTFLOW_CONFIGS=str(tmpdir.join('configs')),
+                                NEXTFLOW_PLUGINS=str(tmpdir.join('plugins')),
+                                CP_NF_WEBLOG_PLUGIN='nf-weblog@1.3.0',
                                 HANDLER_CALLS=str(tmpdir.join('handler_calls'))))
 
 
@@ -78,7 +81,8 @@ class Wrapper(object):
         self.tmpdir = tmpdir
         self.env = env
         for name in ('NXF_WORK', 'CP_NF_WORKDIR', 'CP_NF_TRACE_FILE_DIR', 'CP_NF_WEBLOG_HANDLER_ENABLED',
-                     'CP_NF_WEBLOG_HANDLER_PORT', 'CP_NF_WEBLOG_HANDLER_CLEANUP_ON_RUN', 'CP_NF_WEBLOG_CONFIG'):
+                     'CP_NF_WEBLOG_HANDLER_PORT', 'CP_NF_WEBLOG_HANDLER_CLEANUP_ON_RUN', 'CP_NF_WEBLOG_CONFIG',
+                     'NXF_PLUGINS_DEFAULT'):
             self.env.pop(name, None)
 
     def run(self, *args, **env):
@@ -90,6 +94,9 @@ class Wrapper(object):
 
     def work(self):
         return self._read('work')[0]
+
+    def plugins(self):
+        return self._read('plugins')[0]
 
     def configs(self):
         return self._read('configs')
@@ -195,3 +202,43 @@ def test_a_configured_weblog_config_file_is_kept(wrapper):
 
     assert wrapper.args()[:4] == ['-c', '/etc/nextflow/default.config', '-c', weblog_config]
     assert 'weblog.enabled = true' in open(weblog_config).read().splitlines()
+
+
+def test_names_the_weblog_plugin_of_the_image_as_a_default_plugin(wrapper):
+    wrapper.run('run', 'main.nf', CP_NF_WEBLOG_HANDLER_ENABLED='1', STUB_HANDLER_RUNNING='true')
+
+    # A default plugin: a plugins block or -plugins would replace the plugins of the pipeline
+    assert wrapper.plugins() == 'nf-weblog@1.3.0'
+    assert not [line for line in wrapper.configs() if line.startswith('plugins')]
+    assert '-plugins' not in wrapper.args()
+
+
+@pytest.mark.parametrize('default_plugins,expected', [
+    ('true', 'nf-weblog@1.3.0'),
+    ('nf-amazon', 'nf-amazon,nf-weblog@1.3.0'),
+    ('nf-weblog@1.2.0', 'nf-weblog@1.2.0'),
+])
+def test_adds_the_weblog_plugin_to_the_default_plugins_of_the_run(wrapper, default_plugins, expected):
+    wrapper.run('run', 'main.nf', CP_NF_WEBLOG_HANDLER_ENABLED='1', STUB_HANDLER_RUNNING='true',
+                NXF_PLUGINS_DEFAULT=default_plugins)
+
+    assert wrapper.plugins() == expected
+
+
+def test_keeps_the_default_plugins_disabled_with_a_warning(wrapper):
+    result = wrapper.run('run', 'main.nf', CP_NF_WEBLOG_HANDLER_ENABLED='1', STUB_HANDLER_RUNNING='true',
+                         NXF_PLUGINS_DEFAULT='false')
+
+    assert wrapper.plugins() == 'false'
+    assert 'NXF_PLUGINS_DEFAULT=false' in result.stdout
+
+
+@pytest.mark.parametrize('env', [
+    dict(),
+    dict(CP_NF_WEBLOG_HANDLER_ENABLED='1', STUB_HANDLER_RUNNING='false'),
+    dict(CP_NF_WEBLOG_HANDLER_ENABLED='1', STUB_HANDLER_RUNNING='true', CP_NF_WEBLOG_PLUGIN=''),
+])
+def test_does_not_set_the_default_plugins_without_the_weblog_or_its_plugin(wrapper, env):
+    wrapper.run('run', 'main.nf', **env)
+
+    assert wrapper.plugins() == '<unset>'

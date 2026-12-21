@@ -19,6 +19,7 @@
 
 import os
 import subprocess
+import time
 
 import pytest
 
@@ -60,6 +61,7 @@ def handler(tmpdir):
                CP_NF_WEBLOG_HANDLER_PID_FILE=str(tmpdir.join('handler.pid')),
                CP_NF_RUNTIME_DATA_SYNC_PID_FILE=str(tmpdir.join('sync.pid')),
                CP_NF_RUNTIME_DATA_SYNC_LOG_FILE=str(tmpdir.join('sync.log')),
+               CP_NF_SYNC_PROCESSED_TASKS_FILE=str(tmpdir.join('processed')),
                CP_NF_RUNTIME_DATA_SYNC_PERIOD='2',
                CP_NF_RUNTIME_DATA_SYNC_BACKOFF_SEC='1')
 
@@ -126,3 +128,96 @@ def test_a_forced_restart_of_the_sync_keeps_the_handler_pid_file(handler):
     assert previous_sync.wait(timeout=10) != 0
     assert handler.tmpdir.join('handler.pid').read() == '100'
     assert handler.tmpdir.join('sync.pid').read().strip() not in ('', str(previous_sync.pid))
+
+
+def _trace(handler, *tasks):
+    # the trace file of the run, as the task file sync reads it: task_id, hash, ..., status
+    trace = handler.tmpdir.join('trace.txt')
+    trace.write('task_id\thash\tname\tstatus\n' + ''.join(
+        '{}\t{}\tALIGN ({})\t{}\n'.format(i, task_hash, i, status) for i, (task_hash, status) in enumerate(tasks)))
+    return str(trace)
+
+
+def _workdirs(handler, *hashes):
+    # the work directories of the tasks: <work>/<hash>... , as Nextflow names them
+    work = handler.tmpdir.join('work')
+    for task_hash in hashes:
+        work.join(task_hash + 'e1f2a3b4c5').ensure(dir=True)
+    return str(work)
+
+
+def _wait(handler, trace, **env):
+    started = time.time()
+    result = handler('--wait-runtime-data', '-tf', trace, STUB_SYNC_COUNT='1', **env)
+    return result, time.time() - started
+
+
+def test_waits_for_the_files_of_the_tasks_that_finished_last(handler):
+    # The task file sync reads the trace file once a sync period: the last finished task is taken during the wait,
+    # and the wait ends then, not with the period
+    trace = _trace(handler, ('3f/1a2b', 'COMPLETED'), ('3a/9c8d', 'FAILED'))
+    work = _workdirs(handler, '3f/1a2b', '3a/9c8d')
+    _spec(handler, '{} s3://bucket/runs/42/trace/trace.txt'.format(trace))
+    handler.tmpdir.join('processed').write('3f/1a2b\n')
+    taker = subprocess.Popen(['bash', '-c', 'sleep 3; echo 3a/9c8d >> {}'.format(handler.tmpdir.join('processed'))])
+
+    result, elapsed = _wait(handler, trace, CP_NF_WORKDIR=work, CP_NF_RUNTIME_DATA_SYNC_PERIOD='30')
+
+    taker.wait()
+    assert result.returncode == 0, result.stdout
+    assert 'Waiting for the files of 1 finished task(s)' in result.stdout
+    assert '[WARN] The files of' not in result.stdout
+    assert 3 <= elapsed < 15, elapsed
+    assert 'Synchronization of nextflow task runtime files finished.' in result.stdout
+
+
+def test_does_not_wait_for_the_tasks_taken_already(handler):
+    trace = _trace(handler, ('3f/1a2b', 'COMPLETED'), ('3a/9c8d', 'RUNNING'))
+    work = _workdirs(handler, '3f/1a2b', '3a/9c8d')
+    _spec(handler, '{} s3://bucket/runs/42/trace/trace.txt'.format(trace))
+    handler.tmpdir.join('processed').write('3f/1a2b\n')
+
+    result, elapsed = _wait(handler, trace, CP_NF_WORKDIR=work)
+
+    assert result.returncode == 0, result.stdout
+    assert 'Waiting for the files of' not in result.stdout
+    assert elapsed < 5, elapsed
+
+
+def test_does_not_wait_for_a_task_without_a_work_directory(handler):
+    # e.g. a pipeline with another work directory: the sync can't take the task, so the wait would only stall
+    trace = _trace(handler, ('3f/1a2b', 'COMPLETED'))
+    work = _workdirs(handler)
+    _spec(handler, '{} s3://bucket/runs/42/trace/trace.txt'.format(trace))
+    handler.tmpdir.join('processed').write('')
+
+    result, elapsed = _wait(handler, trace, CP_NF_WORKDIR=work)
+
+    assert result.returncode == 0, result.stdout
+    assert 'Waiting for the files of' not in result.stdout
+    assert elapsed < 5, elapsed
+
+
+def test_warns_when_the_tasks_are_not_taken_in_the_sync_period(handler):
+    trace = _trace(handler, ('3f/1a2b', 'COMPLETED'))
+    work = _workdirs(handler, '3f/1a2b')
+    _spec(handler, '{} s3://bucket/runs/42/trace/trace.txt'.format(trace))
+    handler.tmpdir.join('processed').write('')
+
+    result, elapsed = _wait(handler, trace, CP_NF_WORKDIR=work, CP_NF_RUNTIME_DATA_SYNC_PERIOD='3')
+
+    assert '[WARN] The files of 1 finished task(s) are not in the synchronization after 3 seconds' in result.stdout
+    assert elapsed < 15, elapsed
+
+
+def test_does_not_wait_for_tasks_without_the_task_file_sync(handler):
+    # evalType WORKDIR: there is no task file sync, and no list of the tasks it took
+    trace = _trace(handler, ('3f/1a2b', 'COMPLETED'))
+    work = _workdirs(handler, '3f/1a2b')
+    _spec(handler, '{} s3://bucket/runs/42/trace/trace.txt'.format(trace))
+
+    result, elapsed = _wait(handler, trace, CP_NF_WORKDIR=work)
+
+    assert result.returncode == 0, result.stdout
+    assert 'Waiting for the files of' not in result.stdout
+    assert elapsed < 5, elapsed

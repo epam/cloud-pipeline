@@ -175,7 +175,7 @@ function enable_nf_runtime_data_sync() {
             nf_task_file_sync_path="${nf_task_run_folder_sync_path#/}/${RUN_ID}/${nf_task_data_sync_path#/}"
         fi
 
-        nf_sync_to_storage_processed_task_file="/tmp/sync_to_storage_processed_nf_task"
+        nf_sync_to_storage_processed_task_file="$CP_NF_SYNC_PROCESSED_TASKS_FILE"
         touch $nf_sync_to_storage_processed_task_file
         while true; do
             sleep "$(( CP_SYNC_TO_STORAGE_TIMEOUT_SEC / 2 ))"
@@ -227,6 +227,8 @@ export CP_NF_WEBLOG_HANDLER_LOG_FILE=${CP_NF_WEBLOG_HANDLER_LOG_FILE:-/var/log/n
 export CP_NF_RUNTIME_DATA_SYNC_PID_FILE=${CP_NF_RUNTIME_DATA_SYNC_PID_FILE:-/var/run/nf_runtime_data_sync.pid}
 export CP_NF_RUNTIME_DATA_SYNC_LOG_FILE=${CP_NF_RUNTIME_DATA_SYNC_LOG_FILE:-/var/run/nf_runtime_data_sync.log}
 export CP_NF_WEBLOG_HANDLER_LOCATION=${CP_NF_WEBLOG_HANDLER_LOCATION:-/opt/nf-weblog-handler}
+# The hashes of the tasks whose files the task file sync has added to sync_to_storage and marked done
+export CP_NF_SYNC_PROCESSED_TASKS_FILE=${CP_NF_SYNC_PROCESSED_TASKS_FILE:-/tmp/sync_to_storage_processed_nf_task}
 
 parse_options "$@"
 
@@ -326,6 +328,39 @@ if [ "$CP_NF_WAIT_RUNTIME_DATA_SYNC" == 1 ]; then
 
     if sync_to_storage check &> /dev/null ; then
         echo "Waiting for synchronization of nextflow task runtime files... "
+        # The task file sync reads the lookup file once a sync period: the files of the tasks that finished after its
+        # last read are not in the sync yet. Wait until it has taken every finished task, as long as the sync period
+        if [ -f "$CP_NF_SYNC_PROCESSED_TASKS_FILE" ]; then
+            if [ -n "${CP_NF_TASK_LOOKUP_FILE}" ]; then
+                _lookup_file=$(_expand "${CP_NF_TRACE_FILE_DIR:-$CP_NF_WORKDIR}/${CP_NF_TASK_LOOKUP_FILE}")
+            else
+                _lookup_file="${CP_NF_TASK_LOOKUP_FILE_PATH:-$CP_NF_TRACE_FILE_TO_SYNC}"
+            fi
+            # The sync takes a task whose work directory it finds (see enable_nf_runtime_data_sync): a task without
+            # one, e.g. with another work directory, is not waited for
+            _task_workdir_root=$(_expand "${CP_NF_WORKDIR:-${ANALYSIS_DIR}/work}")
+            _wait_count=0
+            _pending_tasks=0
+            while [ -f "$_lookup_file" ] \
+                    && [ "$_wait_count" -lt "$((CP_NF_RUNTIME_DATA_SYNC_PERIOD / CP_NF_RUNTIME_DATA_SYNC_BACKOFF_SEC))" ]; do
+                _pending_tasks=0
+                while read -r _task_hash; do
+                    [ -n "$_task_hash" ] || continue
+                    grep -q -x -F "$_task_hash" "$CP_NF_SYNC_PROCESSED_TASKS_FILE" && continue
+                    [ -d "$(realpath ${_task_workdir_root}/${_task_hash}* 2>/dev/null)" ] || continue
+                    _pending_tasks=$((_pending_tasks + 1))
+                done <<< "$(tail -n +2 "$_lookup_file" | grep -E "COMPLETE|FAILED|CACHED|ABORTED" | awk '{ print $2 }')"
+                if [ "$_pending_tasks" -eq 0 ]; then
+                    break
+                fi
+                echo "Waiting for the files of ${_pending_tasks} finished task(s) to be added to the synchronization..."
+                _wait_count=$((_wait_count + 1))
+                sleep "$CP_NF_RUNTIME_DATA_SYNC_BACKOFF_SEC"
+            done
+            if [ "$_pending_tasks" -gt 0 ]; then
+                echo "[WARN] The files of ${_pending_tasks} finished task(s) are not in the synchronization after ${CP_NF_RUNTIME_DATA_SYNC_PERIOD} seconds: they may be missing in the Nextflow run view"
+            fi
+        fi
         # The trace file stays in the sync spec, if NF_TRACE is configured: the task files are synced
         # when nothing else is left
         _trace_entries=0

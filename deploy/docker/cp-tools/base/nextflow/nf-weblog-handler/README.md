@@ -19,6 +19,9 @@ It can be enabled in the Nextflow configuration by specifying the URL to which H
 weblog.enabled = true
 weblog.url = 'http://localhost:8080/nextflow/event'
 ```
+   The weblog is the `nf-weblog` plugin. The Nextflow image installs it and its `/usr/bin/nextflow` names the version
+   with `NXF_PLUGINS_DEFAULT=nf-weblog@<version>` (`CP_NF_WEBLOG_PLUGIN`): otherwise Nextflow asks the plugin registry
+   for the latest version, and Nextflow 26.10 and later do not load the plugin for the weblog config at all.
 3. Start the Nextflow run:
 ```bash
   nextflow run <path-to-nf-file>

@@ -1,4 +1,4 @@
-# Copyright 2017-2019 EPAM Systems, Inc. (https://www.epam.com/)
+# Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -12,24 +12,30 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-FROM library/ubuntu:18.04
+# Docker Hub's library/rockylinux has no 9.8 tag: the image of the Rocky Linux project
+ARG BASE_IMAGE=rockylinux/rockylinux:9.8
+FROM ${BASE_IMAGE}
 
-# Common applications
-RUN apt update && \
-    apt install -y wget \
+# Common applications. procps-ng and gawk: the task wrapper of Nextflow (.command.run) collects the metrics of a
+# task (.command.trace) with ps and awk
+RUN dnf install -y --allowerasing \
+                   wget \
                    git \
                    curl \
-                   openjdk-8-jdk \
-                    graphviz \
-                   procps \
-                   python && \
-    curl https://cloud-pipeline-oss-builds.s3.amazonaws.com/tools/pip/2.7/get-pip.py | python -
+                   java-21-openjdk-headless \
+                   graphviz \
+                   procps-ng \
+                   gawk \
+                   which && \
+    dnf clean all
 
 # Stick to a specific version, as the installation script at get.nextflow.io may be upgraded without a notification
 # NXF_VER will be considered in the installation script
-ENV NXF_VER="20.04.1"
+ARG NEXTFLOW_VERSION=26.10.9
+ENV NXF_VER="$NEXTFLOW_VERSION"
 ENV NXF_HOME_ROOT="/opt/nextflow"
 ENV NXF_HOME="$NXF_HOME_ROOT/$NXF_VER"
+ENV JAVA_HOME="/usr/lib/jvm/jre-21"
 
 # Always use sge setup to leverge multi-node autoscaled capabilities
 ENV CP_CAP_SGE="true"
@@ -47,6 +53,13 @@ RUN mkdir -p $NXF_HOME && \
     cd $NXF_HOME_ROOT && \
     curl -fsSL get.nextflow.io | bash && \
     mv nextflow "$NXF_HOME/nextflow"
+
+# Nextflow run view: the nf-weblog plugin sends the events of the tasks. It is installed into $NXF_HOME/plugins
+# here, and /usr/bin/nextflow names this version (NXF_PLUGINS_DEFAULT) for a run with the run view, so that the run
+# neither downloads it nor asks the plugin registry for it
+ARG NF_WEBLOG_PLUGIN_VERSION=1.3.0
+ENV CP_NF_WEBLOG_PLUGIN="nf-weblog@$NF_WEBLOG_PLUGIN_VERSION"
+RUN "$NXF_HOME/nextflow" plugin install "$CP_NF_WEBLOG_PLUGIN"
 
 ADD default.config /etc/nextflow/default.config
 
