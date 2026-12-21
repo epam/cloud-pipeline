@@ -33,7 +33,7 @@ def verify_storage_path_permissions_allowed(storage):
     sys.exit(1)
 
 
-STORAGE_ADMIN_ROLES = ['ROLE_ADMIN', 'ROLE_STORAGE_ADMIN']
+STORAGE_ADMIN_ROLES = ['ROLE_ADMIN', 'ROLE_STORAGE_ADMIN', 'ROLE_LIBRARY_ADMIN']
 
 
 def is_user_admin_or_owner(user, storage_owner):

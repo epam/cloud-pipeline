@@ -190,6 +190,7 @@ class PipelineServer(object):
                 for pipeline in pipelines:
                     pipeline.add_group_permission(self.__config__.admins_group_name, 40)
                     pipeline.add_group_permission(self.__config__.pipeline_admins_group_name, 40)
+                    pipeline.add_group_permission(self.__config__.library_admins_group_name, 40)
                     pipeline.add_group_permission(self.__config__.pipeline_readers_group_name, 20)
                     yield pipeline
                 page += 1

@@ -86,7 +86,7 @@ _debug_logging_level = 'DEBUG'
 _info_logging_level = 'INFO'
 _xattrs_operations = ['setxattr', 'getxattr', 'listxattr', 'removexattr']
 _xattrs_include_prefix = 'user'
-_storage_admin_roles = ['ROLE_ADMIN', 'ROLE_STORAGE_ADMIN']
+_storage_admin_roles = ['ROLE_ADMIN', 'ROLE_STORAGE_ADMIN', 'ROLE_LIBRARY_ADMIN']
 
 
 def start(mountpoint, webdav, bucket,
