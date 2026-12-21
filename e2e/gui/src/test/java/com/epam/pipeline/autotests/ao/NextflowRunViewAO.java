@@ -356,6 +356,29 @@ public class NextflowRunViewAO implements AccessObject<NextflowRunViewAO> {
                     .shouldBe(visible).text().trim();
         }
 
+        /**
+         * Waits until the Metrics tab has loaded: it shows either the trace of the task (true) or "No data
+         * available." (false), which it shows for an empty trace and for a failed request alike.
+         */
+        public boolean waitForMetrics(final long timeoutMillis) {
+            final By metrics = byXpath(".//tr[th[normalize-space(.)='exit:']]");
+            final By noData = byXpath(".//*[contains(@class, 'ant-alert')][contains(normalize-space(.), 'No data available.')]");
+            final long deadline = System.currentTimeMillis() + timeoutMillis;
+            while (true) {
+                if (modal().find(metrics).is(visible)) {
+                    return true;
+                }
+                if (modal().find(noData).is(visible)) {
+                    return false;
+                }
+                if (System.currentTimeMillis() > deadline) {
+                    throw new AssertionError(format("The Metrics tab shows neither the trace nor its absence: %s",
+                            modal().text()));
+                }
+                com.epam.pipeline.autotests.utils.Utils.sleep(1, SECONDS);
+            }
+        }
+
         public TaskDetails ensureContentMatches(final String regex, final long timeoutMillis) {
             modal().shouldHave(Condition.matchText(regex), Duration.ofMillis(timeoutMillis));
             return this;

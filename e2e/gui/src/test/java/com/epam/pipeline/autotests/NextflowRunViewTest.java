@@ -310,22 +310,29 @@ public class NextflowRunViewTest
         assertEquals(details.metric("exit"), "0", "the exit code of sample1");
         assertTrue(Long.parseLong(details.metric("realtime")) >= SECONDS.toMillis(60),
                 format("the realtime of sample1: %s", details.metric("realtime")));
-        // Nextflow writes the trace of a task (.command.trace) only when the task succeeds (nxf_trace of its
-        // .command.run stops on the exit code of the script): the Metrics of the failed one have no data, while its
-        // log is there
-        details.close()
+        // The log of the failed task is there. Its metrics may be not: Nextflow writes the trace of a task
+        // (.command.trace) only when the task succeeds, up to 26.10 at least (nxf_trace of its .command.run stops on
+        // the exit code of the script). Either the trace or "No data available." is shown
+        final TaskDetails failed = details.close()
                 .openTask("sample3")
                 .ensureTaskName("ALIGN (sample3)")
                 .openTab(TASK_LOG_TAB)
                 .ensureContent("warning for sample3", TASK_FILES_TIMEOUT)
-                .openTab(TASK_METRICS_TAB)
-                .ensureContent("No data available.", TASK_FILES_TIMEOUT)
-                .close();
-        // ...because its trace is empty, not because the API fails to read it
+                .openTab(TASK_METRICS_TAB);
+        final boolean failedMetrics = failed.waitForMetrics(TASK_FILES_TIMEOUT);
+        if (failedMetrics) {
+            assertEquals(failed.metric("exit"), "1", "the exit code of sample3");
+        }
+        failed.close();
+        // The tab shows "No data available." for a failed request too: the API reads the trace of the failed task,
+        // and the tab shows what it answers
         final Map<String, String> hashes = taskHashes(nextflowRunId);
         final JsonNode trace = PlatformApi.call("POST", format("run/%s/runtime/data?type=NF_TASK", nextflowRunId),
                 format("{\"hash\": \"%s\", \"type\": \"trace\"}", hashes.get("sample3"))).path("payload");
-        assertEquals(trace.path("data").path("content").asText("").trim(), "", "the trace of sample3");
+        final String traceContent = trace.path("data").path("content").asText("").trim();
+        assertEquals(!traceContent.isEmpty(), failedMetrics,
+                format("the Metrics tab of sample3 (%s) and its trace: '%s'",
+                        failedMetrics ? "the trace" : "No data available.", traceContent));
 
         // the task files in the storage of the class: a folder per task hash, the last task (REPORT) included
         final String storageId = PlatformApi.get(format("datastorage/findByPath?id=%s", storage)).path("id").asText();
