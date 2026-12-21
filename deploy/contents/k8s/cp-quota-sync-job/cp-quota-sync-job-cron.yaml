@@ -1,4 +1,4 @@
-apiVersion: batch/v1beta1 # batch/v1 On Kubernetes 1.25 or newer,where batch/v1beta1 were removed 
+apiVersion: ${CP_KUBE_CRONJOB_API_VERSION}
 kind: CronJob
 metadata:
   name: cp-quota-sync-job

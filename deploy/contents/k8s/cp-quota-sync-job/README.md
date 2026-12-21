@@ -78,20 +78,21 @@ address only when you trust the network: the request carries an admin token.
 
 The job runs the stock `python:3.12-slim` image from Docker Hub, on the node labelled
 `cloud-pipeline/cp-api-srv=true`. If that node cannot reach Docker Hub, change `image` to a copy in a
-registry it can reach. `cp-quota-sync-job-cron.yaml` uses `batch/v1beta1`, which is what the
-Kubernetes version installed by `pipectl` supports up to 1.24. On Kubernetes 1.25 or newer, where
-`batch/v1beta1` CronJobs were removed, apply `cp-quota-sync-job-cron-v1.yaml` instead — identical
-except for `apiVersion: batch/v1`.
+registry it can reach. The CronJob `apiVersion` is `${CP_KUBE_CRONJOB_API_VERSION}`, filled in at
+deploy time: `batch/v1beta1` where the cluster serves it (Kubernetes 1.24 and older, including the
+1.15 that `pipectl` installs), `batch/v1` otherwise.
 
 ## Deploy
 
 `pipectl` does not deploy this job. Run these commands from this directory on the cluster's master
-node, picking the manifest that matches the cluster's Kubernetes version (see above):
+node:
 
 ```bash
 kubectl create configmap cp-quota-sync-job-script --from-file=sync_quotas.py -n default
-kubectl apply -f cp-quota-sync-job-cron.yaml       # Kubernetes 1.24 and older
-kubectl apply -f cp-quota-sync-job-cron-v1.yaml     # Kubernetes 1.25 and newer
+kubectl api-versions | grep -qx batch/v1beta1 \
+    && export CP_KUBE_CRONJOB_API_VERSION=batch/v1beta1 \
+    || export CP_KUBE_CRONJOB_API_VERSION=batch/v1
+envsubst '${CP_KUBE_CRONJOB_API_VERSION}' < cp-quota-sync-job-cron.yaml | kubectl apply -f -
 ```
 
 To update the script later, recreate the ConfigMap:
