@@ -16,7 +16,6 @@
 
 package com.epam.pipeline.manager.cluster;
 
-import io.fabric8.kubernetes.api.model.DoneableNode;
 import io.fabric8.kubernetes.api.model.Node;
 import io.fabric8.kubernetes.api.model.NodeCondition;
 import io.fabric8.kubernetes.api.model.NodeList;
@@ -24,8 +23,6 @@ import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodCondition;
 import io.fabric8.kubernetes.api.model.PodStatus;
 import io.fabric8.kubernetes.client.KubernetesClient;
-import io.fabric8.kubernetes.client.Watch;
-import io.fabric8.kubernetes.client.Watcher;
 import io.fabric8.kubernetes.client.dsl.FilterWatchListDeletable;
 import io.fabric8.kubernetes.client.dsl.NonNamespaceOperation;
 import io.fabric8.kubernetes.client.dsl.Resource;
@@ -141,11 +138,11 @@ public class KubernetesManagerTest {
     @SuppressWarnings("unchecked")
     private KubernetesClient getClient(final Node node) {
         final KubernetesClient client = mock(KubernetesClient.class);
-        final NonNamespaceOperation<Node, NodeList, DoneableNode, Resource<Node, DoneableNode>> nodes =
+        final NonNamespaceOperation<Node, NodeList, Resource<Node>> nodes =
                 mock(NonNamespaceOperation.class);
-        final FilterWatchListDeletable<Node, NodeList, Boolean, Watch, Watcher<Node>> runNodes =
+        final FilterWatchListDeletable<Node, NodeList, Resource<Node>> runNodes =
                 mock(FilterWatchListDeletable.class);
-        final FilterWatchListDeletable<Node, NodeList, Boolean, Watch, Watcher<Node>> notPausedRunNodes =
+        final FilterWatchListDeletable<Node, NodeList, Resource<Node>> notPausedRunNodes =
                 mock(FilterWatchListDeletable.class);
         doReturn(nodes).when(client).nodes();
         doReturn(runNodes).when(nodes).withLabel(KubernetesConstants.RUN_ID_LABEL, NODE_ID);

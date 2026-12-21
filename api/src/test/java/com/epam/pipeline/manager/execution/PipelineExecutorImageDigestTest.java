@@ -30,8 +30,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import io.fabric8.kubernetes.client.Config;
 import io.fabric8.kubernetes.client.ConfigBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
+import io.fabric8.kubernetes.client.KubernetesClientBuilder;
 import org.apache.commons.io.IOUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -69,9 +71,9 @@ public class PipelineExecutorImageDigestTest {
 
     private final PreferenceManager preferenceManager = mock(PreferenceManager.class);
     private final KubernetesManager kubernetesManager = mock(KubernetesManager.class);
-    private final KubernetesClient client = mock(KubernetesClient.class);
     private final AtomicReference<byte[]> createdPod = new AtomicReference<>();
     private HttpServer kubernetesApi;
+    private KubernetesClient client;
     private PipelineExecutor executor;
 
     @BeforeEach
@@ -79,10 +81,12 @@ public class PipelineExecutorImageDigestTest {
         kubernetesApi = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         kubernetesApi.createContext("/", this::createPod);
         kubernetesApi.start();
-        doReturn(new ConfigBuilder()
-                .withMasterUrl("http://127.0.0.1:" + kubernetesApi.getAddress().getPort())
-                .build())
-                .when(client).getConfiguration();
+        client = new KubernetesClientBuilder()
+                .withConfig(new ConfigBuilder(Config.empty())
+                        .withMasterUrl("http://127.0.0.1:" + kubernetesApi.getAddress().getPort())
+                        .withNamespace(NAMESPACE)
+                        .build())
+                .build();
         doReturn(client).when(kubernetesManager).getKubernetesClient();
         doAnswer(invocation -> ((AbstractSystemPreference<?>) invocation.getArguments()[0]).getDefaultValue())
                 .when(preferenceManager).getPreference(any(AbstractSystemPreference.class));
@@ -92,6 +96,7 @@ public class PipelineExecutorImageDigestTest {
 
     @AfterEach
     public void tearDown() {
+        client.close();
         kubernetesApi.stop(0);
     }
 

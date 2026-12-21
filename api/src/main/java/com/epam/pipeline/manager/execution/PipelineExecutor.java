@@ -56,10 +56,7 @@ import io.fabric8.kubernetes.api.model.SecurityContext;
 import io.fabric8.kubernetes.api.model.Volume;
 import io.fabric8.kubernetes.api.model.VolumeMount;
 import io.fabric8.kubernetes.client.KubernetesClient;
-import io.fabric8.kubernetes.client.dsl.internal.PodOperationsImpl;
-import io.fabric8.kubernetes.client.utils.HttpClientUtils;
 import lombok.extern.slf4j.Slf4j;
-import okhttp3.OkHttpClient;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.collections4.ListUtils;
 import org.apache.commons.collections4.MapUtils;
@@ -174,7 +171,6 @@ public class PipelineExecutor {
 
             labels.putAll(getServiceLabels(endpoints));
 
-            final OkHttpClient httpClient = HttpClientUtils.createHttpClient(client.getConfiguration());
             final Optional<String> pinnedDockerImage = PodSpecMapperHelper.buildPinnedDockerImage(run,
                     pinImageDigest);
             final ObjectMeta metadata = getObjectMeta(run, labels, pinnedDockerImage.isPresent());
@@ -186,7 +182,7 @@ public class PipelineExecutor {
                     assignContainerRequests,
                     verifiedKubeServiceAccount, commandTemplate, podAssignPolicy);
             final Pod pod = new Pod("v1", "Pod", metadata, spec, null);
-            final Pod created = new PodOperationsImpl(httpClient, client.getConfiguration(), kubeNamespace).create(pod);
+            final Pod created = client.pods().inNamespace(kubeNamespace).resource(pod).create();
             LOGGER.debug("Created POD: {}", created.toString());
         }
     }
@@ -323,7 +319,8 @@ public class PipelineExecutor {
             new NodeSelectorRequirement(KubernetesConstants.RUN_ID_LABEL,
                                         KubernetesConstants.POD_NODE_SELECTOR_OPERATOR_IN,
                                         Collections.singletonList(runId));
-        final NodeSelectorTerm nodeSelectorTerm = new NodeSelectorTerm(Collections.singletonList(selectorRequirement));
+        final NodeSelectorTerm nodeSelectorTerm = new NodeSelectorTerm(
+            Collections.singletonList(selectorRequirement), Collections.emptyList());
         final NodeSelector nodeSelector = new NodeSelector(Collections.singletonList(nodeSelectorTerm));
         final NodeAffinity nodeAffinity = new NodeAffinity();
         nodeAffinity.setRequiredDuringSchedulingIgnoredDuringExecution(nodeSelector);
@@ -467,7 +464,7 @@ public class PipelineExecutor {
 
     private String toResourceString(final Map<String, Quantity> resources) {
         return MapUtils.emptyIfNull(resources).entrySet().stream()
-                .map(entry -> entry.getKey() + "=" + entry.getValue().getAmount())
+                .map(entry -> entry.getKey() + "=" + entry.getValue().toString())
                 .collect(Collectors.joining(","));
     }
 

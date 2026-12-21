@@ -13,10 +13,12 @@
 - [Packer node images: the instance type of the build](#packer-node-images-the-instance-type-of-the-build)
 - [Service endpoints accept the `Authorization: Bearer` header](#service-endpoints-accept-the-authorization-bearer-header)
 - [#4906 Kubelet metrics collector in place of heapster](#4906-kubelet-metrics-collector-in-place-of-heapster)
+- [#4997 One Kubernetes client version across the platform](#4997-one-kubernetes-client-version-across-the-platform)
 - [Binding a run to a node pool from the CLI, and unique node pool names](#binding-a-run-to-a-node-pool-from-the-cli-and-unique-node-pool-names)
 - [Node pools are shared by permission, and configured by JSON](#node-pools-are-shared-by-permission-and-configured-by-json)
 - [Tool version deletion: the tag only or the whole image](#tool-version-deletion-the-tag-only-or-the-whole-image)
 - [#5001 A node bootstrap template that joins a 1.37 cluster](#5001-a-node-bootstrap-template-that-joins-a-137-cluster)
+- [#5143 Apptainer run capability](#5143-apptainer-run-capability)
 - [Notable Bug fixes](#notable-bug-fixes)
     - [#5025 A node pool's permission mask was always "all permissions"](#5025-a-node-pools-permission-mask-was-always-all-permissions)
     - [SSH to a run accepts a key from a group-writable home folder](#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder)
@@ -33,6 +35,7 @@
     - [#5117 A run on a node pool backed by a capacity reservation could be paused, and then never resumed](#5117-a-run-on-a-node-pool-backed-by-a-capacity-reservation-could-be-paused-and-then-never-resumed)
     - [#4591 A run on a shareable node pool requested 1 byte of RAM unless its RAM request was changed](#4591-a-run-on-a-shareable-node-pool-requested-1-byte-of-ram-unless-its-ram-request-was-changed)
     - [#5127 A run that never asked to share a node could be given a shareable pool's node, whole](#5127-a-run-that-never-asked-to-share-a-node-could-be-given-a-shareable-pools-node-whole)
+    - [#5153 Pools usage counted no runs on a shareable node pool](#5153-pools-usage-counted-no-runs-on-a-shareable-node-pool)
 
 ***
 
@@ -97,6 +100,16 @@ The monitoring data behind the node and run charts, the idle, network and overlo
 In the current version, a new service, `cp-metrics-collector`, reads each kubelet's stats summary and cAdvisor metrics and writes documents of heapster's shape into the same `heapster-*` indices of `cp-heapster-elk`, so the platform reads them unchanged. Over 30 minutes side by side with heapster on a Kubernetes **1.15.4** deployment, the CPU, memory, network and disk averages that the platform's monitors, charts and autoscaler read agreed within 1% on the 5 nodes that ran the whole time. The collector's rates cover even 30-second steps: for the network series of 1 KB/s or more on those nodes, its averages match the traffic counters within 2%, where heapster's were off by up to 16%. A pod's memory is lower by its pause container's few hundred KB. The service's README lists where its documents still differ from heapster's. It works on Kubernetes **1.15** and on current releases (checked on **1.15.4** and **1.37.0**).
 
 Before heapster is removed, the collector can run beside it under another index name, and its compare tool shows, per node and pod, how the two differ. `pipectl` does not install it yet: see [Replace heapster with cp-metrics-collector](../../operation/migrate_heapster_to_metrics_collector.md) for the steps, and `deploy/docker/cp-metrics-collector/README.md` for the service.
+
+***
+
+## #4997 One Kubernetes client version across the platform
+
+[#4997](https://github.com/epam/cloud-pipeline/issues/4997)
+
+The API, `monitoring-service` and `vm-monitor` talked to Kubernetes through two old versions of the fabric8 client, 3.0.3 and 4.6.1. In the current version all of them use **7.9.0**. The shared model no longer depends on fabric8 at all, so the billing, search, data transfer and data sharing services no longer carry it either.
+
+The API now sends all its Kubernetes calls through that client, including the two it made by its own HTTP client before: the update of the NFS network policy (`networking.k8s.io/v1`) and the restart of a deployment (`apps/v1`). Both API versions are served by Kubernetes **1.15** and by current releases. As a result, the `kube.deployment.api.url.prefix` property of the API, set by the `CP_API_KUBE_DEPLOYMENT_API_URL_PREFIX` variable, is removed: a deployment is always restarted through `apps/v1`, which was the property's default.
 
 ***
 
@@ -166,6 +179,20 @@ The 1.15 templates are unchanged.
 On such a node the kubelet logs to the systemd journal, so `cp-node-logger` does not collect its logs yet, and the CNI images are pulled from their registry rather than preloaded.
 
 The node Ready condition is now read by its `type` field on every cloud, rather than assumed to sit at a fixed position among a node's conditions: GCP (through `pipeline/autoscaling/kubeprovider.py`) and Azure read it this way now, matching how AWS already did.
+
+***
+
+## #5143 Apptainer run capability
+
+[#5143](https://github.com/epam/cloud-pipeline/issues/5143)
+
+Previously, a run could run containers inside it only with Singularity 3.7.3, from 2021, or with Docker in Docker.
+
+Now the "_Apptainer_" run capability (the `CP_CAP_APPTAINER` system parameter) installs Apptainer 1.6.1, the Linux Foundation continuation of Singularity, on every node of the run. It pulls from the Docker registries of the platform as the run owner, and it runs the containers of the run's owner too, through its setuid starter. Root can also build images, `%post` sections included; `apptainer build --fakeroot` is not supported. It cannot be selected together with "_Singularity_": both provide the `singularity` command. In the Nextflow tool image, Nextflow runs the processes with Apptainer. See details in [10.9. Run capabilities](../../manual/10_Manage_Tools/10.9._Run_capabilities.md#apptainer).
+
+The distribution is built and checked by the `Build-Dependencies` workflow (`deploy/dependencies/apptainer`), and published to `tools/apptainer/1.6.1/apptainer.tgz` of the public distribution. Its starter carries a small patch: it requests no capability that the job container does not have, so that the containers of root also start where the container runtime is older than the kernel, e.g. Docker 20.10 on Linux 5.9 and later. A deployment with its own distribution URL needs that file there.
+
+A new deployment gets `CP_CAP_APPTAINER` in the **`launch.system.parameters`** system preference, with `"passToWorkers": true`. An existing one needs that entry added, as the entry of `CP_CAP_SINGULARITY` is: the workers of a cluster run get only the system parameters that this preference passes to them, so without it only the master node of a cluster run has Apptainer. A single-node run gets Apptainer either way.
 
 ***
 
@@ -343,3 +370,18 @@ Now the smallest RAM request is one unit of the pool's `ramRequestsUnit`, `1 GiB
 A free node of a node pool is offered to any run the pool's filters admit, matched by instance type, and a pool whose **Pool type** is **Shareable node** was offered the same way. A run that never named such a pool - it only happened to ask for the pool's own instance type - could therefore be given one of its nodes. Such a run gets no part of the pool's launch configuration, which is what divides a shareable node between runs, so it took the whole node; and the node was relabelled with that run's id, which took it out of the pool as a place for further runs while it still counted towards the pool's size, so no replacement node was launched for the pool either. Once that run ended, the node went back to being scaled down as an ordinary run node - kept while the pool is active and within its node count, and terminated otherwise, with any other runs still sharing it.  
 Now a shareable pool's node is given only to the runs that name the pool, by `CP_CAP_POOL_ID` or by picking it in the launch form. A run that did not name it gets a node of its own, as it would have had the pool not existed. A free node of a shareable pool is no longer held for a pending run either, since no pending run will be given one - holding it could only keep that run from an ordinary free node it could have used.  
 See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#shareable-pool-runs-configuration).
+
+### #5148 AWS: the disk price was 0 once the price list listed multi-AZ EBS volumes
+
+[#5148](https://github.com/epam/cloud-pipeline/issues/5148)
+
+The AWS price list now carries an `EBS AZ Configuration` column, and for `gp3` it lists two storage offers: the usual single-AZ one, and one for multi-AZ volumes at twice the price. The platform estimates a disk price only from a single matching storage offer, so after a price list refresh `POST /pipeline/price` returned `diskPricePerHour` as `0`, and the **Launch** form showed no estimated price.  
+Now the price list reader skips the multi-AZ offers: the platform never creates multi-AZ volumes. The disk price is estimated again after the next price list refresh of a region.
+
+### #5153 Pools usage counted no runs on a shareable node pool
+
+[#5153](https://github.com/epam/cloud-pipeline/issues/5153)
+
+The node pool usage monitor finds a pool's runs by the pool's labels marked **monitored**, which are set on the pool's nodes. Those used to match the runs only because the pod assign policy of a capacity block run named the same label, and a run's pod carries the label of its pod assign policy. A run on a shareable node pool now takes that policy from the pool's launch configuration, `pool_id=<pool ID>` by default, so its pod never carried a monitored label. The **Pools usage** tab therefore showed no active and no pending runs for a shareable pool, and no CPU, RAM or GPU in use, however many runs shared its nodes; a shareable pool with no monitored label had no such statistics recorded at all.  
+Now the runs of a shareable pool are found by the selector of the pool's own launch configuration, and the pool needs no monitored label for it. Any other pool is monitored by its monitored labels, as before.  
+See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#runs-and-resources-of-a-pool).

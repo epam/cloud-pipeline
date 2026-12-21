@@ -7,6 +7,7 @@ folder builds one dependency from pinned sources, and checks the result.
 |---|---|
 | [python3](python3/README.md) | the Python 3.12 distribution of `/usr/local/python3.12` |
 | [pypi3](pypi3/README.md) | the pypi3 mirror, the Python package index that the platform installs from |
+| [apptainer](apptainer/README.md) | the Apptainer distribution of `/var/lib/apptainer`, for the `CP_CAP_APPTAINER` runs |
 
 A folder is a dependency when it has:
 
