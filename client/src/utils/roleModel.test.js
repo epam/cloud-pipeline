@@ -314,3 +314,21 @@ describe('roleModel role predicates for everyone else', () => {
     expect(roleModel.isManager.libraryAdmin(notLoaded)).toBe(false);
   });
 });
+
+describe('roleModel administersLibrary', () => {
+  it('holds for an admin and for a library administrator', () => {
+    expect(roleModel.administersLibrary({admin: true, roles: []})).toBe(true);
+    expect(roleModel.administersLibrary(userWith('ROLE_USER', 'ROLE_LIBRARY_ADMIN'))).toBe(true);
+  });
+
+  it('does not hold for a narrower administrator or a manager of Library objects', () => {
+    ['ROLE_STORAGE_ADMIN', 'ROLE_PIPELINE_ADMIN', 'ROLE_FOLDER_MANAGER'].forEach(role => {
+      expect(roleModel.administersLibrary(userWith('ROLE_USER', role))).toBe(false);
+    });
+  });
+
+  it('does not hold without a user', () => {
+    expect(roleModel.administersLibrary(undefined)).toBe(false);
+    expect(roleModel.administersLibrary(null)).toBe(false);
+  });
+});

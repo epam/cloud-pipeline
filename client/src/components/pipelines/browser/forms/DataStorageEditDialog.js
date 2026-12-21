@@ -160,11 +160,7 @@ export class DataStorageEditDialog extends React.Component {
       authenticatedUserInfo
     } = this.props;
     const isAdmin = authenticatedUserInfo.loaded &&
-      authenticatedUserInfo.value &&
-      (
-        authenticatedUserInfo.value.admin ||
-        roleModel.userIs.libraryAdmin(authenticatedUserInfo.value)
-      );
+      roleModel.administersLibrary(authenticatedUserInfo.value);
     const {isAdvancedUser, isUserDefaultStorage} = this;
     if (preferences.loaded && !isAdmin && !isAdvancedUser) {
       const restrictions = preferences.uiStoragesPermissionsRestrictions;

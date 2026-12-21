@@ -340,6 +340,15 @@ const actsAs = (user, roleName) => !!user && (
   (LIBRARY_ROLES.includes(roleName) && holdsRole(user, ROLES.ROLE_LIBRARY_ADMIN))
 );
 
+/**
+ * Whether the user administers the whole Library: an admin, or a ROLE_LIBRARY_ADMIN.
+ * @param user {{admin: boolean, roles: Array<{name: string}>}}
+ * @returns {boolean}
+ */
+const administersLibrary = (user) => !!user && (
+  !!user.admin || holdsRole(user, ROLES.ROLE_LIBRARY_ADMIN)
+);
+
 const management = (roleName) => (WrappedComponent, key) => {
   const Component = inject('authenticatedUserInfo')(
     observer(
@@ -491,6 +500,7 @@ const isManager = {
 };
 
 export default {
+  administersLibrary,
   readAllowed,
   readDenied,
   writeAllowed,
