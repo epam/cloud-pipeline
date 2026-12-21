@@ -126,7 +126,8 @@ public final class AclExpressions {
      */
     public static final String STORAGE_MGMT_UPDATE_WITH_ACCESS_POINT =
             "(" + STORAGE_MGMT_UPDATE + ")" + AND
-                    + "(#storage.accessPointArn == null" + OR + ADMIN_ONLY + OR + STORAGE_ADMIN_ONLY + ")";
+                    + "(#storage.accessPointArn == null" + OR + ADMIN_ONLY + OR + LIBRARY_ADMIN_ONLY
+                    + OR + STORAGE_ADMIN_ONLY + ")";
 
     public static final String STORAGE_ID_MGMT_DELETE =
             ADMIN_ONLY + OR + LIBRARY_ADMIN_ONLY + OR + STORAGE_ADMIN_ONLY + OR + "(" + "hasRole('STORAGE_MANAGER')"

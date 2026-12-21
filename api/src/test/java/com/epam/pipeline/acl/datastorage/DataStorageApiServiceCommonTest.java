@@ -1094,25 +1094,26 @@ public class DataStorageApiServiceCommonTest extends AbstractDataStorageAclTest 
 
     @Test
     @WithMockUser(username = SIMPLE_USER, roles = LIBRARY_ADMIN_ROLE)
-    public void shouldDenyCreateDataStorageWithAccessPointArnForLibraryAdmin() {
-        // an access point ARN widens the credentials issued for the storage: platform admins only
+    public void shouldCreateDataStorageWithAccessPointArnForLibraryAdmin() {
+        // as for ROLE_STORAGE_ADMIN, the role may set the access point ARN of a storage it creates
+        final SecuredEntityWithAction<AbstractDataStorage> created = new SecuredEntityWithAction<>();
+        created.setEntity(s3bucket);
         final DataStorageVO storageVO = getDataStorageVOWithAccessPointArn(ACCESS_POINT_ARN);
         final DataStorageManager target = AopTestUtils.getUltimateTargetObject(mockDataStorageManager);
-        doReturn(new SecuredEntityWithAction<>()).when(target).create(storageVO, true, true, true, false);
+        doReturn(created).when(target).create(storageVO, true, true, true, false);
 
-        assertThrows(AccessDeniedException.class, () -> dataStorageApiService.create(storageVO, true, false));
+        assertThat(dataStorageApiService.create(storageVO, true, false)).isEqualTo(created);
     }
 
     @Test
     @WithMockUser(username = SIMPLE_USER, roles = LIBRARY_ADMIN_ROLE)
-    public void shouldDenyUpdateAccessPointArnForLibraryAdmin() {
-        // an access point ARN widens the credentials issued for the storage: platform admins only
+    public void shouldUpdateAccessPointArnForLibraryAdmin() {
         final DataStorageVO storageVO = getDataStorageVOWithAccessPointArn(ACCESS_POINT_ARN);
         initAclEntity(s3bucket);
         initUserAndEntityMocks(SIMPLE_USER, s3bucket, context);
         final DataStorageManager target = AopTestUtils.getUltimateTargetObject(mockDataStorageManager);
         doReturn(s3bucket).when(target).update(storageVO);
 
-        assertThrows(AccessDeniedException.class, () -> dataStorageApiService.update(storageVO));
+        assertThat(dataStorageApiService.update(storageVO)).isEqualTo(s3bucket);
     }
 }
