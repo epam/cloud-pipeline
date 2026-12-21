@@ -215,6 +215,8 @@
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#pool-utilization">Pool utilization</a>
         <ul>
+    <li class="toctree-l4"><a class="reference internal" href="#runs-and-resources-of-a-pool">Runs and resources of a pool</a>
+    </li>
     <li class="toctree-l4"><a class="reference internal" href="#navigation-from-the-hot-node-pool-tab">Navigation from the Hot node pool tab</a>
     </li>
     <li class="toctree-l4"><a class="reference internal" href="#managing-preferences">Managing preferences</a>
@@ -1027,6 +1029,20 @@ itself - and every other <code>CP_CAP_*</code> parameter, handled inside the con
 <img alt="CP_HotNodePoolsUtilization" src="../attachments/PoolUtilization_07.png" /></p>
 <p>To view details of the another hot node pool utilization - select it in the dropdown above the right chart, e.g.:<br />
 <img alt="CP_HotNodePoolsUtilization" src="../attachments/PoolUtilization_08.png" /></p>
+<h3 id="runs-and-resources-of-a-pool">Runs and resources of a pool</h3>
+<p>Besides the nodes, each measurement can record how many of the pool's runs are active and how many are pending, and how much CPU, RAM and GPU those runs request:</p>
+<ul>
+<li>the <strong>active</strong> runs are the runs whose containers are all running on one of the pool's nodes</li>
+<li>the <strong>pending</strong> runs are the runs whose pod is not scheduled yet, or has a container in the waiting state - not started yet, or restarting after a failure</li>
+<li>for each resource named in the <strong><code>monitoring.node.pool.request.names</code></strong> preference, the measurement records the total amount the pool's nodes can allocate, and the sum of the requests of the active and of the pending runs</li>
+</ul>
+<p>How the pool's runs are found depends on the pool type:</p>
+<ul>
+<li>a <strong>Shareable node</strong> pool - by the selector of the pool's <a href="#shareable-pool-runs-configuration">launch configuration</a>, <code>pool_id=&lt;pool ID&gt;</code> unless the configuration pins another one. Every run launched onto the pool - by picking it in the launch form or by <code>CP_CAP_POOL_ID</code> - carries that selector as a label, so nothing has to be configured for it</li>
+<li>any other pool - by the pool's labels marked <strong>Monitored</strong>. A run counts only if its own labels include all of them. A pool with no monitored label has no runs and resources recorded</li>
+</ul>
+<p>The pool type at the time of a measurement decides which of the two is used. So once a pool is switched between <strong>Standard</strong> and <strong>Shareable node</strong>, the runs launched before the switch are no longer counted.</p>
+<p><strong><em>Note</em></strong>: pending runs are not checked against the pool's nodes, so a pending run is counted for every pool whose monitored labels or selector it matches, not only for the pool it will land on.</p>
 <h3 id="navigation-from-the-hot-node-pool-tab">Navigation from the Hot node pool tab</h3>
 <p>There is the ability to open the utilization for the certain hot node pool from the <strong>Hot node pools</strong> tab at the <strong>Cluster state</strong> section.<br />
 For that, click the "chart" button at the pool's tile:<br />
@@ -1066,6 +1082,10 @@ For that, click the "chart" button at the pool's tile:<br />
 <tr>
 <td><strong><code>monitoring.node.pool.usage.clean.delay</code></strong></td>
 <td>Determines the frequency of cleaning of pools usage monitoring data (in <em>milliseconds</em>).<br>Data will be cleaned every <code>monitoring.node.pool.usage.clean.delay</code> period, if <code>monitoring.node.pool.usage.clean.enable</code> is set to <code>true</code>.<br>Default value - 24 hours</td>
+</tr>
+<tr>
+<td><strong><code>monitoring.node.pool.request.names</code></strong></td>
+<td>Determines the resources whose requests are measured for each pool - see <a href="#runs-and-resources-of-a-pool">Runs and resources of a pool</a>.<br>Default value - <code>["cpu", "memory", "nvidia.com/gpu"]</code></td>
 </tr>
 </tbody>
 </table>
