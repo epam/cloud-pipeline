@@ -498,7 +498,7 @@ public class PipelineRunManager {
                 region, parentRun.orElse(null), entityIds, configurationId, sensitive);
         run.setActualDockerImageDigest(findDigestToPin(run.getActualDockerImage(), tool));
         // pool filters are matched against a PipelineRun, so they can only be checked once the run has been built
-        targetNodePool.ifPresent(pool -> poolCompatibilityService.checkFilters(pool, run, clusterId));
+        targetNodePool.ifPresent(pool -> poolCompatibilityService.checkFilters(pool, run));
 
         // If there is no podAssignPolicy, then run is scheduled to a dedicated node
         if (configuration.getPodAssignPolicy() == null || !configuration.getPodAssignPolicy().isValid()) {

@@ -640,17 +640,31 @@ public class PipelineRunManagerLaunchTest {
     }
 
     @Test
-    public void launchPipelineDoesNotAskThePoolsFiltersAboutAClusterWorker() {
-        // its master passed them already, and a worker's parameters are only a subset of the master's - refusing
-        // one here would leave the master running with half a cluster
-        setPoolIdParameter(configuration, String.valueOf(ID_2));
-        doReturn(Optional.of(shareablePool())).when(nodePoolManager).find(ID_2);
+    public void launchPipelineAsksNoFilterAboutAClusterWorkerThatInheritedNoPool() {
+        // the usual case, since a worker's parameters are rebuilt as a subset of its master's and the pool
+        // parameter is not among them (PipelineConfigurationManagerTest covers that drop): bound to no pool, the
+        // worker has no filters to be asked about
         doReturn(Optional.of(poolFilter(PoolInstanceFilterType.RUN_PARAMETER)))
                 .when(poolFilterMatcher).findRejectingFilter(any(), any());
 
         assertNotNull(launchClusterWorker(configuration));
 
+        verify(nodePoolManager, never()).find(any());
         verify(poolFilterMatcher, never()).findRejectingFilter(any(), any());
+    }
+
+    @Test
+    public void launchPipelineRejectsAClusterWorkerThatInheritedAPoolWhoseFiltersDoNotAdmitIt() {
+        // pins that a cluster launch buys no exemption: where CP_CAP_POOL_ID was named inheritable the worker
+        // arrives bound to the pool, and the launch refuses it as it refuses any other run
+        setPoolIdParameter(configuration, String.valueOf(ID_2));
+        doReturn(Optional.of(shareablePool())).when(nodePoolManager).find(ID_2);
+        doReturn(Optional.of(poolFilter(PoolInstanceFilterType.RUN_PARAMETER)))
+                .when(poolFilterMatcher).findRejectingFilter(any(), any());
+
+        assertThrows(IllegalArgumentException.class, () -> launchClusterWorker(configuration));
+        verify(pipelineLauncher, never()).launch(any(), any(), any(), any());
+        verify(pipelineRunDao, never()).createPipelineRun(any());
     }
 
     @Test

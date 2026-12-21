@@ -23,7 +23,6 @@ import com.epam.pipeline.entity.configuration.PipeConfValueVO;
 import com.epam.pipeline.entity.configuration.PipelineConfiguration;
 import com.epam.pipeline.entity.pipeline.PipelineRun;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.MapUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.math.NumberUtils;
@@ -39,7 +38,6 @@ import java.util.Optional;
  */
 @Service
 @RequiredArgsConstructor
-@Slf4j
 public class RunPoolCompatibilityService {
 
     private final NodePoolManager nodePoolManager;
@@ -152,29 +150,15 @@ public class RunPoolCompatibilityService {
     }
 
     /**
-     * Refuses a run the pool's filters do not admit, naming the filter that rejected it.
+     * Refuses a run the pool's filters do not admit, naming the filter that rejected it. The filters ask about the
+     * run, so this waits until it is built; for a shareable pool it is the only moment they can be asked at all,
+     * such a run's pod carrying no {@code type=pipeline} label for the autoscaler's pending query to find, while
+     * {@code ReassignHandler} asks again later, the answer not being frozen here. Every run bound to the pool is
+     * asked, a cluster worker included - which it is only where {@link PipelineRun#CP_CAP_POOL_ID} is inherited.
      *
-     * <p>The filters ask about the run - its owner, image, pipeline, configuration and parameters - so this waits
-     * until the run has been built, apart from the checks in {@link #resolvePoolForRun} that need only the pool.
-     *
-     * <p>For a run bound to a <b>shareable</b> pool it is the only moment the question can be asked at all: such a
-     * run is placed by the pool's own node selector rather than by its own run id, so {@code PipelineExecutor}
-     * gives its pod no {@code type=pipeline} label and the autoscaler's pending-pod query never returns it. A run
-     * bound to any other pool type does reach the autoscaler, so there this only moves the refusal earlier.
-     *
-     * <p>The answer is not frozen here - a {@code RUN_OWNER_GROUP} filter reads the owner's current groups, and a
-     * pool's filters can be edited after the launch - so {@code ReassignHandler} asking the same question of every
-     * pool node it hands out is not redundant.
-     *
-     * @param pool      the pool the run is bound to, as {@link #resolvePoolForRun} validated it in the same launch
-     * @param clusterId set only for a worker of a cluster launch, which is exempt - see {@link #isClusterWorker}
+     * @param pool the pool the run is bound to, as {@link #resolvePoolForRun} validated it in the same launch
      */
-    public void checkFilters(final NodePool pool, final PipelineRun run, final String clusterId) {
-        if (isClusterWorker(clusterId)) {
-            log.debug("Run #{} is a worker of cluster {}, so the pool's filters are not asked about it again.",
-                    run.getId(), clusterId);
-            return;
-        }
+    public void checkFilters(final NodePool pool, final PipelineRun run) {
         poolFilterMatcher.findRejectingFilter(pool, run)
                 .ifPresent(filter -> {
                     throw new IllegalArgumentException(messageHelper.getMessage(
@@ -201,25 +185,6 @@ public class RunPoolCompatibilityService {
         return Optional.of(nodePoolManager.find(poolId)
                 .orElseThrow(() -> new IllegalArgumentException(
                         messageHelper.getMessage(MessageConstants.ERROR_NODE_POOL_NOT_FOUND, poolId))));
-    }
-
-    /**
-     * Whether this launch is one of the workers a cluster launch starts with it, whose master has already passed
-     * the pool's filters. A node an autoscaled cluster adds later is not one: the grid engine's autoscaler starts
-     * it through {@code pipe run}, as a run in its own right, so it is checked like any other.
-     *
-     * <p>A worker's parameters are rebuilt as a subset of its master's
-     * ({@code PipelineConfigurationManager#generateWorkerConfiguration}), so a {@code RUN_PARAMETER} filter the
-     * master satisfies can reject every worker of it - and by then the master is committed and its pod created,
-     * each launch committing on its own, so refusing the worker would leave half a cluster running. The master's
-     * admission covers its workers, and cannot admit anyone the pool refused: it carries the same owner and image.
-     *
-     * <p>{@code clusterId} is the signal because only the two cluster paths set it, at the call site. Nothing a
-     * launch request carries reaches it - unlike {@code cluster_role}, which a pipeline's {@code config.json} may
-     * declare.
-     */
-    private boolean isClusterWorker(final String clusterId) {
-        return StringUtils.isNotBlank(clusterId);
     }
 
     private Long parsePoolId(final String value) {

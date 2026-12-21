@@ -65,7 +65,6 @@ public class RunPoolCompatibilityServiceTest {
     private static final String EMPTY_POOL_PARAMETER = "CP_CAP_POOL_PARAMETER_EMPTY";
     private static final String POOL_PARAMETER_VALUE = "pool-value";
     private static final String CALLER_PARAMETER_VALUE = "caller-value";
-    private static final String CLUSTER_ID = "7";
 
     private final NodePoolManager nodePoolManager = mock(NodePoolManager.class);
     private final PoolFilterMatcher poolFilterMatcher = mock(PoolFilterMatcher.class);
@@ -315,7 +314,7 @@ public class RunPoolCompatibilityServiceTest {
         doReturn(Optional.of(poolFilter(PoolInstanceFilterType.RUN_OWNER)))
                 .when(poolFilterMatcher).findRejectingFilter(pool, run);
 
-        assertThrows(IllegalArgumentException.class, () -> service.checkFilters(pool, run, null));
+        assertThrows(IllegalArgumentException.class, () -> service.checkFilters(pool, run));
         verify(messageHelper).getMessage(MessageConstants.ERROR_NODE_POOL_FILTER_MISMATCH, POOL_NAME,
                 PoolInstanceFilterType.RUN_OWNER.name());
     }
@@ -327,29 +326,30 @@ public class RunPoolCompatibilityServiceTest {
         doReturn(Optional.of(poolFilter(PoolInstanceFilterType.DOCKER_IMAGE)))
                 .when(poolFilterMatcher).findRejectingFilter(pool, run);
 
-        assertThrows(IllegalArgumentException.class, () -> service.checkFilters(pool, run, null));
+        assertThrows(IllegalArgumentException.class, () -> service.checkFilters(pool, run));
     }
 
     @Test
     public void shouldAcceptARunThePoolsFiltersAdmit() {
         final NodePool pool = shareablePool();
 
-        service.checkFilters(pool, run, null);
+        service.checkFilters(pool, run);
 
         verify(poolFilterMatcher).findRejectingFilter(pool, run);
     }
 
     @Test
-    public void shouldNotAskThePoolsFiltersAboutAClusterWorker() {
-        // its master passed them already, and a worker's parameters are only a subset of the master's - refusing
-        // one here would leave the master running with half a cluster
+    public void shouldRejectAWorkerRunBoundToThePoolTheFiltersDoNotAdmit() {
+        // pins that no run is exempt: a worker reaching here is one bound to the pool like any other, which is why
+        // nothing in this service looks at the run's parent or its cluster
         final NodePool pool = shareablePool();
+        run.setParentRunId(ID_2);
         doReturn(Optional.of(poolFilter(PoolInstanceFilterType.RUN_PARAMETER)))
                 .when(poolFilterMatcher).findRejectingFilter(pool, run);
 
-        service.checkFilters(pool, run, CLUSTER_ID);
-
-        verify(poolFilterMatcher, never()).findRejectingFilter(any(), any());
+        assertThrows(IllegalArgumentException.class, () -> service.checkFilters(pool, run));
+        verify(messageHelper).getMessage(MessageConstants.ERROR_NODE_POOL_FILTER_MISMATCH, POOL_NAME,
+                PoolInstanceFilterType.RUN_PARAMETER.name());
     }
 
     private static PipelineConfiguration configuration() {
