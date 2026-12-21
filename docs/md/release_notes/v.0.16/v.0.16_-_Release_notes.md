@@ -75,6 +75,7 @@
 - [Search indexing: separate schedules and several storages at once](#search-indexing-separate-schedules-and-several-storages-at-once)
 - [Search indexing: storage indexes updated in place](#search-indexing-storage-indexes-updated-in-place)
 - [Read-only access to all the Settings](#read-only-access-to-all-the-settings)
+- [Apptainer run capability](#apptainer-run-capability)
 
 ***
 
@@ -1343,6 +1344,20 @@ In the current version, a new role **ROLE\_SETTINGS\_READER** is introduced. A u
 The role does not give access to the cloud regions beyond their settings: a user still launches runs only in the regions the user was granted access to.
 
 For more details see [here](../../manual/13_Permissions/13._Permissions.md#settings-reader-role).
+
+## Apptainer run capability
+
+[#5143](https://github.com/epam/cloud-pipeline/issues/5143)
+
+Previously, a run could run containers inside it only with Singularity 3.7.3, from 2021, or with Docker in Docker.
+
+In the current version, the "_Apptainer_" run capability (the `CP_CAP_APPTAINER` system parameter) installs Apptainer 1.6.1, the Linux Foundation continuation of Singularity, on every node of the run. It pulls from the Docker registries of the platform as the run owner, and it runs the containers of the run's owner too, through its setuid starter. Root can also build images, `%post` sections included; `apptainer build --fakeroot` is not supported. It cannot be selected together with "_Singularity_": both provide the `singularity` command.
+
+The runs download `tools/apptainer/1.6.1/apptainer.tgz` of the distribution URL; a deployment with its own distribution URL needs that file there. Its starter carries a small patch: it requests no capability that the job container does not have, so that the containers of root also start where the container runtime is older than the kernel, e.g. Docker 20.10 on Linux 5.9 and later.
+
+A new deployment gets `CP_CAP_APPTAINER` in the **`launch.system.parameters`** system preference, with `"passToWorkers": true`. An existing one needs that entry added, as the entry of `CP_CAP_SINGULARITY` is: the workers of a cluster run get only the system parameters that this preference passes to them, so without it only the master node of a cluster run has Apptainer. A single-node run gets Apptainer either way.
+
+For more details see [here](../../manual/10_Manage_Tools/10.5._Launch_a_Tool.md#apptainer).
 ***
 
 ## Notable Bug fixes
