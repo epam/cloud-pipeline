@@ -289,7 +289,7 @@ if [ "$CP_NF_ENABLE_RUNTIME_DATA_SYNC" == 1 ]; then
             if [ "$CP_NF_WEBLOG_HANDLER_FORCE_OPERATION" == 1 ]; then
                 echo "Killing ${_process_pid} process before continue ..."
                 kill "${_process_pid}"
-                rm -f "$CP_NF_WEBLOG_HANDLER_PID_FILE"
+                rm -f "$CP_NF_RUNTIME_DATA_SYNC_PID_FILE"
             else
                 echo "If you want forcefully rerun process, specify -f/--force flag. Exiting."
                 exit 14
@@ -331,8 +331,8 @@ if [ "$CP_NF_WAIT_RUNTIME_DATA_SYNC" == 1 ]; then
           _wait_count=$((_wait_count + 1))
           _files_to_sync=$(sync_to_storage count)
 
-          # "$_files_to_sync" -eq "1" because there always will be trace file in sync
-          if [ "$?" -eq 0 ] && [ "$_files_to_sync" -eq "1" ]; then
+          # The trace file stays in the sync spec, if NF_TRACE is configured: one entry, or none without it
+          if [ "$?" -eq 0 ] && [ "$_files_to_sync" -le "1" ]; then
               echo "Synchronization of nextflow task runtime files finished."
               exit 0
           fi

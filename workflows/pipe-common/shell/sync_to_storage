@@ -219,9 +219,18 @@ function perform_batch_sync() {
         fi
 
         echo_debug "Source path: $_source_path Destination path: $_dest_path"
+        # A file removed since it was added (e.g. a cleaned up work directory) is skipped, as without the batch mode
+        if [ ! -f "$_source_path" ]; then
+            echo_debug "$_source_path not found"
+            continue
+        fi
         printf "%s\t%s\t%s\n" "${_source_path_trim}" "$(stat -c%s "${_source_path}")" "${_dest_path}" >> "${_file_list}"
     done <"$_spec_file"
-    echo_debug "Prepare file-list file: ${_file_list} with $(wc -l "$_spec_file") lines"
+    if [ ! -s "${_file_list}" ]; then
+        echo_debug "None of the files of the sync spec exists, nothing to sync"
+        return 0
+    fi
+    echo_debug "Prepare file-list file: ${_file_list} with $(wc -l < "${_file_list}") lines"
 
     local _pipe_extra_args="${CP_SYNC_TO_STORAGE_PIPE_EXTRA_ARGS}"
     if [ "$CP_SYNC_TO_STORAGE_DEBUG" != "true" ]; then

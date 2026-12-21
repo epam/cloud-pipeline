@@ -38,10 +38,14 @@ import org.mockito.MockitoAnnotations;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
 import static com.epam.pipeline.util.CustomAssertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 
 public class PipelineRunRuntimeDataManagerUnitTest {
@@ -265,5 +269,60 @@ public class PipelineRunRuntimeDataManagerUnitTest {
                 .getStreamingContent(Mockito.eq(STORAGE_ID),
                         Mockito.eq(S3_COMMAND_FILE_FULL_PATH), Mockito.eq(null));
 
+    }
+
+    @Test
+    public void resolvePipelineRunRuntimeDataShouldMarkTheRunFolderAsNotRequestedTest() {
+        final PipelineRunRuntimeDataManager manager = nfTaskManager(RunSyncRuntimeEvalType.HASH);
+
+        final PipelineRunRuntimeDataManager.RuntimeDataLocation location = manager.resolvePipelineRunRuntimeData(
+                RUN_ID, RunSyncRuntimeDataType.NF_TASK, Collections.singletonMap(HASH_PARAMETER, NF_TASK_HASH));
+
+        assertFalse(location.isRequestedPath());
+        assertEquals(S3_COMMAND_FILE_FULL_PATH, location.getPath());
+    }
+
+    @Test
+    public void resolvePipelineRunRuntimeDataShouldMarkTheWorkdirAsRequestedTest() {
+        // The work directory is a path of the request: the ACL layer checks the storage access for it
+        final PipelineRunRuntimeDataManager manager = nfTaskManager(RunSyncRuntimeEvalType.WORKDIR);
+
+        final PipelineRunRuntimeDataManager.RuntimeDataLocation location = manager.resolvePipelineRunRuntimeData(
+                RUN_ID, RunSyncRuntimeDataType.NF_TASK,
+                Collections.singletonMap(WORKDIR_PARAMETER, STORAGE_PATH + "/" + S3_COMMAND_FILE_DIR_FULL_PATH));
+
+        assertTrue(location.isRequestedPath());
+        assertEquals(S3_COMMAND_FILE_FULL_PATH, location.getPath());
+    }
+
+    @Test
+    public void resolvePipelineRunRuntimeDataShouldFailForAHashThatIsNotATaskHashTest() {
+        // The hash is a part of the path in the run folder: '..' or another folder must not reach other files
+        final PipelineRunRuntimeDataManager manager = nfTaskManager(RunSyncRuntimeEvalType.HASH);
+
+        for (final String hash : Arrays.asList("../../2/prefix/aa/123asd", "aa/123asd/../../x", "aa", "aa/12 3")) {
+            assertThrows(IllegalArgumentException.class, () -> manager.resolvePipelineRunRuntimeData(
+                    RUN_ID, RunSyncRuntimeDataType.NF_TASK, Collections.singletonMap(HASH_PARAMETER, hash)));
+        }
+    }
+
+    private PipelineRunRuntimeDataManager nfTaskManager(final RunSyncRuntimeEvalType evalType) {
+        Mockito.when(preferenceManager.getPreference(Mockito.eq(SystemPreferences.LAUNCH_RUN_SYNC_RUNTIME_DATA)))
+                .thenReturn(new RunSyncRuntimeDataConfig(SYNC_TIMEOUT, Collections.singletonMap(
+                        RunSyncRuntimeDataType.NF_TASK,
+                        new RunSyncRuntimeDataConfigEntry(S3_STORAGE_PATH + FOLDER_STORAGE_PREFIX, DATA_PATH_PREFIX,
+                                evalType))));
+        final DataStorageManager dataStorageManagerMock = Mockito.mock(DataStorageManager.class);
+        final S3bucketDataStorage storage = new S3bucketDataStorage();
+        storage.setId(STORAGE_ID);
+        storage.setPath(STORAGE_PATH);
+        Mockito.when(dataStorageManagerMock.loadByPathOrId(Mockito.startsWith(STORAGE_PATH + FOLDER_STORAGE_PREFIX)))
+                .thenReturn(storage);
+        final PipelineRunNextflowTaskDataExtractor extractorMock =
+                Mockito.mock(PipelineRunNextflowTaskDataExtractor.class);
+        Mockito.when(extractorMock.getDataType()).thenReturn(RunSyncRuntimeDataType.NF_TASK);
+        Mockito.when(extractorMock.getDataFilePath(Mockito.any())).thenReturn(COMMAND_TXT);
+        return new PipelineRunRuntimeDataManager(preferenceManager, dataStorageManagerMock,
+                Collections.singletonList(extractorMock));
     }
 }

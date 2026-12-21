@@ -62,6 +62,7 @@ def wrapper(tmpdir):
     handler.chmod(0o755)
     return Wrapper(tmpdir, dict(os.environ,
                                 NXF_HOME=str(nxf_home),
+                                TMPDIR=str(tmpdir.mkdir('tmp')),
                                 ANALYSIS_DIR=str(tmpdir.join('analysis')),
                                 CP_NF_DEFAULT_CONFIG='/etc/nextflow/default.config',
                                 CP_NF_WEBLOG_HANDLER_LOCATION=str(handler_location),
@@ -130,8 +131,12 @@ def test_enables_the_weblog_and_the_trace_file(wrapper):
     wrapper.run('run', 'main.nf', CP_NF_WEBLOG_HANDLER_ENABLED='1', STUB_HANDLER_RUNNING='true',
                 CP_NF_WEBLOG_HANDLER_PORT='8081')
 
-    weblog_config = os.path.join(wrapper.env['NXF_HOME'], 'cp-weblog.config')
-    assert wrapper.args() == ['-c', '/etc/nextflow/default.config', '-c', weblog_config, 'run', 'main.nf']
+    args = wrapper.args()
+    assert args[:3] == ['-c', '/etc/nextflow/default.config', '-c']
+    assert args[4:] == ['run', 'main.nf']
+    # A new file of the run, in TMPDIR, removed when Nextflow finishes
+    assert os.path.dirname(args[3]) == wrapper.env['TMPDIR']
+    assert not os.path.exists(args[3])
     configs = wrapper.configs()
     assert "weblog.url = 'http://localhost:8081/nextflow/event'" in configs
     assert 'weblog.enabled = true' in configs
@@ -170,3 +175,23 @@ def test_weblog_cleanup_option_is_not_passed_to_nextflow(wrapper):
     assert '-wc' not in wrapper.args()
     assert wrapper.args()[-2:] == ['run', 'main.nf']
     assert wrapper.handler_calls()[:2] == ['--check', '--cleanup']
+
+
+def test_runs_nextflow_without_the_weblog_if_its_config_cannot_be_written(wrapper):
+    result = wrapper.run('run', 'main.nf', CP_NF_WEBLOG_HANDLER_ENABLED='1', STUB_HANDLER_RUNNING='true',
+                         CP_NF_WEBLOG_CONFIG=str(wrapper.tmpdir.join('missing', 'weblog.config')))
+
+    assert result.returncode == 0
+    assert 'Cannot write the Nextflow run view config' in result.stdout
+    assert wrapper.args() == ['-c', '/etc/nextflow/default.config', 'run', 'main.nf']
+    assert wrapper.handler_calls() == ['--check']
+
+
+def test_a_configured_weblog_config_file_is_kept(wrapper):
+    weblog_config = str(wrapper.tmpdir.join('weblog.config'))
+
+    wrapper.run('run', 'main.nf', CP_NF_WEBLOG_HANDLER_ENABLED='1', STUB_HANDLER_RUNNING='true',
+                CP_NF_WEBLOG_CONFIG=weblog_config)
+
+    assert wrapper.args()[:4] == ['-c', '/etc/nextflow/default.config', '-c', weblog_config]
+    assert 'weblog.enabled = true' in open(weblog_config).read().splitlines()

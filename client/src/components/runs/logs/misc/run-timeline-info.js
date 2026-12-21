@@ -140,7 +140,8 @@ function getRunTimelineInfoDescription (
     analyseSchedulingPhase,
     runTasks || []
   );
-  if (!runningDate) {
+  if (!runningDate || (analyseSchedulingPhase && (runTasks || []).length === 0)) {
+    // The duration of a run depends on its tasks, when the scheduling phase is analysed
     return null;
   }
   const isStopped = ['SUCCESS', 'FAILURE', 'STOPPED'].includes((status || '').toUpperCase());

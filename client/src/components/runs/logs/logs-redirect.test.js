@@ -19,7 +19,9 @@ import {pipelineRun, renderWithStores, screen, stubApi} from '@test';
 import preferences from '../../../models/preferences/PreferencesLoad';
 import LogsRedirect from './logs-redirect';
 
-// The two views are replaced by stubs, which show the view and the modes they are given
+// The subject is which view LogsRedirect picks for a run. The two views are replaced
+// by stubs, which show the view and the modes they are given: rendering the real ones
+// would need every request of both forms
 jest.mock('../run-details', () => (props) => (
   <div>{`nextflow view: ${props.currentMode} of ${props.modes.join(',')}`}</div>
 ));

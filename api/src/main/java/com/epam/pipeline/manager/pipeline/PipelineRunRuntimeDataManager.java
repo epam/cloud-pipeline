@@ -28,6 +28,7 @@ import com.epam.pipeline.manager.pipeline.runtime.PipelineRunRuntimeDataExtracto
 import com.epam.pipeline.manager.preference.PreferenceManager;
 import com.epam.pipeline.manager.preference.SystemPreferences;
 import lombok.AllArgsConstructor;
+import lombok.Value;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.MapUtils;
 import org.apache.commons.lang.StringUtils;
@@ -38,6 +39,7 @@ import org.springframework.util.Assert;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -49,6 +51,8 @@ public class PipelineRunRuntimeDataManager {
 
 
     private static final String PATH_DELIMITER = "/";
+    // A Nextflow task hash, as the work directory of a task is named: '3f/1a2b3c...'
+    private static final Pattern TASK_HASH_PATTERN = Pattern.compile("^[A-Za-z0-9]{2}/[A-Za-z0-9]+$");
 
     @Autowired
     private final PreferenceManager preferenceManager;
@@ -61,6 +65,16 @@ public class PipelineRunRuntimeDataManager {
 
     public RunRuntimeData getPipelineRunRuntimeData(final Long runId, final RunSyncRuntimeDataType type,
                                                     final Map<String, String> parameters) {
+        return readPipelineRunRuntimeData(resolvePipelineRunRuntimeData(runId, type, parameters));
+    }
+
+    /**
+     * Where the runtime data of the run is: the storage, and the path of the file in it. The path is either
+     * under the run folder the preference configures (the 'hash' of a task), or the work directory of a task
+     * given by the request itself ('workdir', see {@link RuntimeDataLocation#isRequestedPath()}).
+     */
+    public RuntimeDataLocation resolvePipelineRunRuntimeData(final Long runId, final RunSyncRuntimeDataType type,
+                                                             final Map<String, String> parameters) {
         log.debug("For the run {} runtime data {} was requested, with parameters {}.", runId, type, parameters);
 
         final RunSyncRuntimeDataConfigEntry dataSyncEntry = Optional.ofNullable(
@@ -86,6 +100,7 @@ public class PipelineRunRuntimeDataManager {
         if (evalType == RunSyncRuntimeEvalType.HASH || type.equals(RunSyncRuntimeDataType.NF_TRACE)) {
             if (evalType == RunSyncRuntimeEvalType.HASH) {
                 validateParams(RunSyncRuntimeEvalType.HASH.getValue(), parameters, evalType);
+                validateTaskHash(parameters.get(RunSyncRuntimeEvalType.HASH.getValue()));
             }
             runtimeDataDirPath = Stream.of(
                             dataSyncEntry.runFolderPathPrefix(),
@@ -116,10 +131,31 @@ public class PipelineRunRuntimeDataManager {
         log.debug("Constructed file path '{}' in storage {}, to get runtime data for the run {}.",
                 runtimeDataFileStoragePath, dataStorage.getId(), runId);
 
-        final DataStorageStreamingContent fileContent = dataStorageManager
-                .getStreamingContent(dataStorage.getId(), runtimeDataFileStoragePath, null);
+        final boolean requestedPath = evalType == RunSyncRuntimeEvalType.WORKDIR
+                && !type.equals(RunSyncRuntimeDataType.NF_TRACE);
+        return new RuntimeDataLocation(dataStorage, runtimeDataFileStoragePath, requestedPath, dataExtractor,
+                parameters);
+    }
 
-        return dataExtractor.parseData(parameters, fileContent.getContent());
+    public RunRuntimeData readPipelineRunRuntimeData(final RuntimeDataLocation location) {
+        final DataStorageStreamingContent fileContent = dataStorageManager
+                .getStreamingContent(location.getStorage().getId(), location.getPath(), null);
+        return location.getExtractor().parseData(location.getParameters(), fileContent.getContent());
+    }
+
+    private static void validateTaskHash(final String hash) {
+        Assert.isTrue(StringUtils.isNotBlank(hash) && TASK_HASH_PATTERN.matcher(hash).matches(),
+                String.format("Invalid task hash '%s': a Nextflow task hash, e.g. '3f/1a2b3c', is expected", hash));
+    }
+
+    @Value
+    public static class RuntimeDataLocation {
+        AbstractDataStorage storage;
+        String path;
+        // The path comes from the request rather than from the preference, so reading it needs the storage access
+        boolean requestedPath;
+        PipelineRunRuntimeDataExtractor extractor;
+        Map<String, String> parameters;
     }
 
     private static void validateParams(final String parameterKey,

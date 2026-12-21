@@ -53,7 +53,16 @@ if [ "$_IS_RUN_COMMAND" == "1" ] && [ "$CP_NF_WEBLOG_HANDLER_ENABLED" == "1" ] \
         "$CP_NF_WEBLOG_HANDLER" --cleanup
     fi
 
-    _WEBLOG_CONFIG="${CP_NF_WEBLOG_CONFIG:-$NXF_HOME/cp-weblog.config}"
+    # A new file of the run, writable by the user that runs Nextflow: NXF_HOME of the image belongs to root
+    _WEBLOG_CONFIG="${CP_NF_WEBLOG_CONFIG:-$(mktemp "${TMPDIR:-/tmp}/cp-weblog.XXXXXX")}"
+fi
+
+if [ "$_WEBLOG_ENABLED" == "1" ] && ! { [ -n "$_WEBLOG_CONFIG" ] && : > "$_WEBLOG_CONFIG"; } 2>/dev/null; then
+    echo "[WARN] Cannot write the Nextflow run view config ${_WEBLOG_CONFIG}, running Nextflow without the weblog"
+    _WEBLOG_ENABLED=
+fi
+
+if [ "$_WEBLOG_ENABLED" == "1" ]; then
     echo "Running Nextflow with the weblog feature enabled at http://localhost:${CP_NF_WEBLOG_HANDLER_PORT:-8080}/nextflow/event"
     cat > "$_WEBLOG_CONFIG" <<EOF
 weblog.enabled = true
@@ -73,6 +82,7 @@ fi
 _result_code="$?"
 
 if [ "$_WEBLOG_ENABLED" == "1" ]; then
+    [ -z "$CP_NF_WEBLOG_CONFIG" ] && rm -f "$_WEBLOG_CONFIG"
     "$CP_NF_WEBLOG_HANDLER" --wait-runtime-data -tf "$CP_NF_TRACE_FILE"
 fi
 

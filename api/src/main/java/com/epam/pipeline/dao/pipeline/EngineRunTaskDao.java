@@ -39,6 +39,7 @@ import java.sql.Timestamp;
 import java.util.Date;
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -48,6 +49,10 @@ public class EngineRunTaskDao extends DryRunJdbcDaoSupport {
     private static final Pattern SORT_PATTERN = Pattern.compile("@SORT@");
     private static final int CLAUSE_LENGTH = 200;
     private static final String AND = " AND ";
+    private static final String FILTER_TASK_ID = "FILTER_TASK_ID";
+    private static final String FILTER_TASK_GROUP = "FILTER_TASK_GROUP";
+    private static final String FILTER_TASK_TAG = "FILTER_TASK_TAG";
+    private static final String FILTER_TASK_KEY = "FILTER_TASK_KEY";
 
     private String upsertEngineRunTaskQuery;
     private String deleteEngineRunTaskByRunIdsQuery;
@@ -82,18 +87,24 @@ public class EngineRunTaskDao extends DryRunJdbcDaoSupport {
                 .addValue(Parameters.OFFSET.name(), (filter.getPage() - 1) * filter.getPageSize());
 
         final String query = buildQuerySort(
-                buildQueryFilter(findEngineRunTaskByRunIdAndTypeQuery, filter), filter.getSorts());
+                buildQueryFilter(findEngineRunTaskByRunIdAndTypeQuery, filter, parameters), filter.getSorts());
         return getNamedParameterJdbcTemplate().query(query, parameters, Parameters.getRowMapper());
     }
 
     public int countTasksByRunIdAndTypeAndFilter(final Long runId, final EngineType engineType,
                                                  final EngineRunTaskFilter filter) {
         final MapSqlParameterSource parameters = Parameters.buildRunIdAndTypeParameter(runId, engineType);
-        final String query = buildQueryFilter(countEngineRunTaskByRunIdAndTypeQuery, filter);
+        final String query = buildQueryFilter(countEngineRunTaskByRunIdAndTypeQuery, filter, parameters);
         return getNamedParameterJdbcTemplate().queryForObject(query, parameters, Integer.class);
     }
 
-    private String buildQueryFilter(final String query, final EngineRunTaskFilter filter) {
+    /**
+     * Adds the conditions of the filter to the query, and their values to the parameters: the values come from
+     * the request, so they are bound rather than written into the query. The task group is the exact process
+     * name, as the task groups of the stats are; the others are matched as a part of the value.
+     */
+    private String buildQueryFilter(final String query, final EngineRunTaskFilter filter,
+                                    final MapSqlParameterSource parameters) {
         final StringBuilder whereBuilder = new StringBuilder(CLAUSE_LENGTH);
         if (CollectionUtils.isNotEmpty(filter.getStatuses())) {
             whereBuilder
@@ -106,26 +117,36 @@ public class EngineRunTaskDao extends DryRunJdbcDaoSupport {
                     .append(')');
         }
         if (StringUtils.isNotBlank(filter.getTaskId())) {
-            ilike(whereBuilder.append(AND), "r.task_id", filter.getTaskId());
+            ilike(whereBuilder.append(AND), "r.task_id", FILTER_TASK_ID, filter.getTaskId(), parameters);
         }
         if (StringUtils.isNotBlank(filter.getTaskGroup())) {
-            ilike(whereBuilder.append(AND), "r.task_group", filter.getTaskGroup());
+            whereBuilder.append(AND).append("r.task_group = :").append(FILTER_TASK_GROUP);
+            parameters.addValue(FILTER_TASK_GROUP, filter.getTaskGroup());
         }
         if (StringUtils.isNotBlank(filter.getTaskTag())) {
-            ilike(whereBuilder.append(AND), "r.task_tag", filter.getTaskTag());
+            ilike(whereBuilder.append(AND), "r.task_tag", FILTER_TASK_TAG, filter.getTaskTag(), parameters);
         }
         if (StringUtils.isNotBlank(filter.getTaskKey())) {
-            ilike(whereBuilder.append(AND), "r.task_key", filter.getTaskKey());
+            ilike(whereBuilder.append(AND), "r.task_key", FILTER_TASK_KEY, filter.getTaskKey(), parameters);
         }
-        return WHERE_PATTERN.matcher(query).replaceFirst(whereBuilder.toString());
+        return WHERE_PATTERN.matcher(query).replaceFirst(Matcher.quoteReplacement(whereBuilder.toString()));
     }
 
-    private void ilike(final StringBuilder queryBuilder, final String column, final String keyword) {
+    private void ilike(final StringBuilder queryBuilder, final String column, final String parameter,
+                       final String keyword, final MapSqlParameterSource parameters) {
         queryBuilder
                 .append(column)
-                .append(" ILIKE '%")
-                .append(keyword)
-                .append("%'");
+                .append(" ILIKE :")
+                .append(parameter)
+                .append(" ESCAPE '\\'");
+        parameters.addValue(parameter, "%" + escapeLikePattern(keyword) + "%");
+    }
+
+    private static String escapeLikePattern(final String keyword) {
+        return keyword
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
     }
 
     private String buildQuerySort(final String query, final List<EngineRunTaskSortVO> sorts) {
@@ -137,7 +158,7 @@ public class EngineRunTaskDao extends DryRunJdbcDaoSupport {
                             .collect(Collectors.joining(", ")))
                     .append(" NULLS LAST");
         }
-        return SORT_PATTERN.matcher(query).replaceFirst(sortBuilder.toString());
+        return SORT_PATTERN.matcher(query).replaceFirst(Matcher.quoteReplacement(sortBuilder.toString()));
     }
 
     private String buildDbSorting(final EngineRunTaskSortVO sorting) {

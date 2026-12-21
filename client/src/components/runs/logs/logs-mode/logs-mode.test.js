@@ -31,8 +31,8 @@ it('switches to another view of the run', async () => {
   );
 
   expect(screen.getByText('nextflow')).toBeInTheDocument();
-  hover(screen.getByText('nextflow'));
-  click(await screen.findByText('basic'));
+  await hover(screen.getByText('nextflow'));
+  await click(await screen.findByText('basic'));
 
   await waitFor(() => expect(onChangeMode).toHaveBeenCalledWith('basic'));
 });

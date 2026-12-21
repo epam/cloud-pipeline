@@ -70,7 +70,11 @@ class NextflowEventHandler(object):
             def run(cls):
                 while True:
                     time.sleep(5)
-                    self._send_events_if_needed()
+                    # A failed batch must not stop the sync: the next events are sent on the next cycle
+                    try:
+                        self._send_events_if_needed()
+                    except Exception:
+                        self.logger.exception("Failed to send the events batch")
 
         continuous_thread = ScheduleThread()
         continuous_thread.daemon = True

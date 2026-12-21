@@ -73,12 +73,14 @@ import com.epam.pipeline.manager.pipeline.PipelineRunRuntimeDataManager;
 import com.epam.pipeline.manager.pipeline.RunLogManager;
 import com.epam.pipeline.manager.pipeline.runner.ConfigurationRunner;
 import com.epam.pipeline.manager.security.acl.AclRunFilter;
+import com.epam.pipeline.manager.security.storage.StoragePermissionManager;
 import com.epam.pipeline.manager.security.acl.AclMask;
 import com.epam.pipeline.manager.security.acl.AclMaskList;
 import com.epam.pipeline.manager.security.acl.AclMaskPage;
 import com.epam.pipeline.manager.security.run.RunPermissionManager;
 import com.epam.pipeline.manager.utils.UtilsManager;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PostAuthorize;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
@@ -93,6 +95,7 @@ import java.util.Map;
 import java.util.Objects;
 
 import static com.epam.pipeline.security.acl.AclExpressions.*;
+import static com.epam.pipeline.security.acl.AclPermission.READ_NAME;
 
 @Service
 @RequiredArgsConstructor
@@ -114,6 +117,7 @@ public class RunApiService {
     private final ArchiveRunService archiveRunService;
     private final PipelineRunRuntimeDataManager runRuntimeDataManager;
     private final EngineRunTaskService engineRunTaskService;
+    private final StoragePermissionManager storagePermissionManager;
 
     @AclMask
     @QuotaLaunchCheck
@@ -430,7 +434,15 @@ public class RunApiService {
     @PreAuthorize(RUN_ID_READ)
     public RunRuntimeData getPipelineRunRuntimeData(final Long runId, final RunSyncRuntimeDataType type,
                                                     final Map<String, String> parameters) {
-        return runRuntimeDataManager.getPipelineRunRuntimeData(runId, type, parameters);
+        final PipelineRunRuntimeDataManager.RuntimeDataLocation location =
+                runRuntimeDataManager.resolvePipelineRunRuntimeData(runId, type, parameters);
+        // The work directory of a task is a path of the request: the run gives no access to its storage
+        if (location.isRequestedPath()
+                && !storagePermissionManager.hasStoragePermission(location.getStorage().getId(), READ_NAME)) {
+            throw new AccessDeniedException(String.format(
+                    "Access is denied to the storage %s of the runtime data", location.getStorage().getName()));
+        }
+        return runRuntimeDataManager.readPipelineRunRuntimeData(location);
     }
 
     @PreAuthorize(RUN_ID_EXECUTE)

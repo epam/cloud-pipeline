@@ -5,14 +5,6 @@ import classNames from 'classnames';
 import styles from './logs-mode.css';
 
 class LogsModeButton extends React.Component {
-  componentDidUpdate (prevProps, prevState, snapshot) {
-    if (
-      this.props.current !== prevProps.current
-    ) {
-      this.closeMenu();
-    }
-  }
-
   render () {
     const {
       className,

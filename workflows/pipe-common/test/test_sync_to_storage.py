@@ -217,3 +217,28 @@ def test_removed_entries_are_synced_once_more_and_dropped(sync):
 
     assert len(sync.calls()) == 2
     assert sync.spec() == ['{} {}/runs/42/running.txt'.format(running, BUCKET)]
+
+
+def test_batch_mode_skips_a_removed_file(sync):
+    kept = sync.file('a.txt', content='12345')
+    removed = sync.file('b.txt')
+    sync.run('add', kept, BUCKET + '/runs/42/a.txt')
+    sync.run('add', removed, BUCKET + '/runs/42/b.txt')
+    os.remove(removed)
+
+    sync.cycle(CP_SYNC_TO_STORAGE_BATCH_MODE='1')
+
+    assert sync.file_list() == [[kept.lstrip('/'), '5', 'a.txt']]
+
+
+def test_batch_mode_runs_no_command_if_no_file_exists(sync):
+    first = sync.file('a.txt')
+    second = sync.file('b.txt')
+    sync.run('add', first, BUCKET + '/runs/42/a.txt')
+    sync.run('add', second, BUCKET + '/runs/42/b.txt')
+    os.remove(first)
+    os.remove(second)
+
+    sync.cycle(CP_SYNC_TO_STORAGE_BATCH_MODE='1')
+
+    assert sync.calls() == []

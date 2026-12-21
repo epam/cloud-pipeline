@@ -36,6 +36,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -95,7 +96,7 @@ public class EngineRunTaskDaoTest extends AbstractJdbcTest {
 
         engineRunTaskDao.batchUpsert(tasks(run.getId()));
 
-        final EngineRunTaskFilter filter = pagingBuilder().taskGroup("1").build();
+        final EngineRunTaskFilter filter = pagingBuilder().taskGroup(TASK_GROUP_1).build();
         final List<EngineRunTask> actual = engineRunTaskDao.filterTasksByRunIdAndTypeAndFilter(
                 run.getId(), EngineType.NEXTFLOW, filter);
 
@@ -373,6 +374,58 @@ public class EngineRunTaskDaoTest extends AbstractJdbcTest {
     private PipelineRun run() {
         return TestUtils.createPipelineRun(null, null, TaskStatus.RUNNING, "USER",
                 null, null, true, null, null, "POD", 1L);
+    }
+
+    @Test
+    public void shouldFilterEngineRunTasksByExactTaskGroup() {
+        // The tasks of the TRIM process are not the tasks of TRIM_GALORE, as in the task groups of the stats
+        final PipelineRun run = run();
+        pipelineRunDao.createPipelineRun(run);
+        engineRunTaskDao.batchUpsert(Arrays.asList(
+                taskOf(run.getId(), "1", "TRIM", "sample1"),
+                taskOf(run.getId(), "2", "TRIM_GALORE", "sample1")));
+
+        final EngineRunTaskFilter filter = pagingBuilder().taskGroup("TRIM").build();
+
+        assertThat(engineRunTaskDao.filterTasksByRunIdAndTypeAndFilter(run.getId(), EngineType.NEXTFLOW, filter))
+                .extracting(EngineRunTask::getTaskId)
+                .containsExactly("1");
+        assertThat(engineRunTaskDao.countTasksByRunIdAndTypeAndFilter(run.getId(), EngineType.NEXTFLOW, filter))
+                .isEqualTo(1);
+    }
+
+    @Test
+    public void shouldMatchFilterValuesAsText() {
+        // The values come from the request: SQL, a quote, '$' and '\' are a part of the value to find,
+        // and '%' and '_' are not wildcards
+        final PipelineRun run = run();
+        pipelineRunDao.createPipelineRun(run);
+        engineRunTaskDao.batchUpsert(Arrays.asList(
+                taskOf(run.getId(), "1", TASK_GROUP_1, "a%b"),
+                taskOf(run.getId(), "2", TASK_GROUP_1, "axb"),
+                taskOf(run.getId(), "3", TASK_GROUP_1, "it's $1 \\ done")));
+
+        assertThat(filteredTaskIds(run, pagingBuilder().taskTag("x' OR '1'='1").build())).isEmpty();
+        assertThat(filteredTaskIds(run, pagingBuilder().taskTag("a%b").build())).containsExactly("1");
+        assertThat(filteredTaskIds(run, pagingBuilder().taskTag("a_b").build())).isEmpty();
+        assertThat(filteredTaskIds(run, pagingBuilder().taskTag("'s $1 \\").build())).containsExactly("3");
+        assertThat(filteredTaskIds(run, pagingBuilder().taskId("1' OR task_id <> '1").build())).isEmpty();
+        assertThat(engineRunTaskDao.countTasksByRunIdAndTypeAndFilter(run.getId(), EngineType.NEXTFLOW,
+                pagingBuilder().taskKey("x' OR '1'='1").build())).isZero();
+    }
+
+    private List<String> filteredTaskIds(final PipelineRun run, final EngineRunTaskFilter filter) {
+        return engineRunTaskDao.filterTasksByRunIdAndTypeAndFilter(run.getId(), EngineType.NEXTFLOW, filter)
+                .stream()
+                .map(EngineRunTask::getTaskId)
+                .collect(Collectors.toList());
+    }
+
+    private EngineRunTask taskOf(final Long runId, final String taskId, final String group, final String tag) {
+        final EngineRunTask task = event(runId, taskId);
+        task.setTaskGroup(group);
+        task.setTaskTag(tag);
+        return task;
     }
 
     private EngineRunTaskFilter.EngineRunTaskFilterBuilder pagingBuilder() {
