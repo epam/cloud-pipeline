@@ -16,9 +16,12 @@
 package com.epam.pipeline.acl.library;
 
 import com.epam.pipeline.controller.vo.DataStorageVO;
+import com.epam.pipeline.controller.vo.data.storage.UpdateDataStorageItemVO;
 import com.epam.pipeline.controller.vo.security.EntityWithPermissionVO;
 import com.epam.pipeline.entity.SecuredEntityWithAction;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorage;
+import com.epam.pipeline.entity.datastorage.AbstractDataStorageItem;
+import com.epam.pipeline.entity.datastorage.DataStorageListing;
 import com.epam.pipeline.entity.datastorage.StorageUsage;
 import com.epam.pipeline.entity.datastorage.rules.DataStorageRule;
 import com.epam.pipeline.entity.pipeline.Pipeline;
@@ -37,6 +40,10 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.util.AopTestUtils;
+
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
 
 import static com.epam.pipeline.test.creator.CommonCreatorConstants.ID;
 import static com.epam.pipeline.test.creator.CommonCreatorConstants.TEST_INT;
@@ -63,6 +70,10 @@ public class LibraryAdminDataStorageApiServiceTest extends AbstractAclTest {
     private final Pipeline pipeline = PipelineCreatorUtils.getPipeline(OWNER_USER);
     private final StorageUsage storageUsage = mock(StorageUsage.class);
     private final UserContext context = new UserContext();
+    private final DataStorageListing listing = mock(DataStorageListing.class);
+    private final List<AbstractDataStorageItem> items = Collections.emptyList();
+    private final List<UpdateDataStorageItemVO> itemVOs = Collections.emptyList();
+    private final Map<String, String> tags = Collections.singletonMap(TEST_STRING, TEST_STRING);
 
     @Autowired
     private DataStorageApiService dataStorageApiService;
@@ -136,6 +147,46 @@ public class LibraryAdminDataStorageApiServiceTest extends AbstractAclTest {
 
         assertThat(dataStorageApiService.createRule(dataStorageRule)).isEqualTo(dataStorageRule);
         assertThat(dataStorageApiService.getStoragePermission(TEST_INT, TEST_INT, TEST_INT)).isEqualTo(permissions);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER, roles = LIBRARY_ADMIN_ROLE)
+    public void shouldReadWriteAndTagStorageItemsWithoutPermissionsForLibraryAdmin() {
+        initStorage();
+        doReturn(listing).when(mockDataStorageManager)
+                .getDataStorageItems(ID, TEST_STRING, true, TEST_INT, TEST_STRING, false);
+        doReturn(items).when(mockDataStorageManager).updateDataStorageItems(ID, itemVOs);
+        doReturn(tags).when(mockDataStorageManager)
+                .updateDataStorageObjectTags(ID, TEST_STRING, tags, TEST_STRING, true);
+
+        assertThat(dataStorageApiService.getDataStorageItems(ID, TEST_STRING, true, TEST_INT, TEST_STRING, false))
+                .isEqualTo(listing);
+        assertThat(dataStorageApiService.updateDataStorageItems(ID, itemVOs)).isEqualTo(items);
+        assertThat(dataStorageApiService.updateDataStorageObjectTags(ID, TEST_STRING, tags, TEST_STRING, true))
+                .isEqualTo(tags);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER, roles = LIBRARY_ADMIN_ROLE)
+    public void shouldDenyStorageItemsOfANotSharedStorageForExternalLibraryAdmin() {
+        // like ROLE_ADMIN, the role does not lift the sharing restriction for an external user
+        final AbstractDataStorage notSharedStorage =
+                DatastorageCreatorUtils.getS3bucketDataStorage(ID, OWNER_USER, false);
+        final UserContext externalContext = new UserContext();
+        externalContext.setExternal(true);
+        initAclEntity(notSharedStorage);
+        mockAuthUser(SIMPLE_USER);
+        doReturn(notSharedStorage).when(mockEntityManager).load(AclClass.DATA_STORAGE, ID);
+        doReturn(externalContext).when(mockAuthManager).getUserContext();
+        doReturn(listing).when(mockDataStorageManager)
+                .getDataStorageItems(ID, TEST_STRING, true, TEST_INT, TEST_STRING, false);
+        doReturn(tags).when(mockDataStorageManager)
+                .updateDataStorageObjectTags(ID, TEST_STRING, tags, TEST_STRING, true);
+
+        assertThrows(AccessDeniedException.class, () ->
+                dataStorageApiService.getDataStorageItems(ID, TEST_STRING, true, TEST_INT, TEST_STRING, false));
+        assertThrows(AccessDeniedException.class, () ->
+                dataStorageApiService.updateDataStorageObjectTags(ID, TEST_STRING, tags, TEST_STRING, true));
     }
 
     private void initStorage() {
