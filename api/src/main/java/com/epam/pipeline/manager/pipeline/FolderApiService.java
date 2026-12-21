@@ -43,7 +43,7 @@ public class FolderApiService {
         return folderManager.createFromTemplate(folder, templateName);
     }
 
-    @PreAuthorize("hasRole('ADMIN') OR hasPermission(#folder, 'WRITE')")
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR hasPermission(#folder, 'WRITE')")
     public Folder update(final Folder folder) {
         return folderManager.update(folder);
     }
@@ -69,25 +69,25 @@ public class FolderApiService {
         return folderManager.load(id);
     }
 
-    @PostAuthorize("hasRole('ADMIN') OR hasPermission(returnObject, 'READ')")
+    @PostAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR hasPermission(returnObject, 'READ')")
     @AclTree
     public Folder loadByIdOrPath(String pathOrIdentifier) {
         return folderManager.loadByNameOrId(pathOrIdentifier);
     }
 
-    @PreAuthorize("hasRole('ADMIN') OR (hasRole('FOLDER_MANAGER') AND "
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR (hasRole('FOLDER_MANAGER') AND "
             + "hasPermission(#id, 'com.epam.pipeline.entity.pipeline.Folder', 'WRITE'))")
     public Folder delete(final Long id) {
         return folderManager.delete(id);
     }
 
-    @PreAuthorize("hasRole('ADMIN') OR (hasRole('FOLDER_MANAGER') AND "
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR (hasRole('FOLDER_MANAGER') AND "
             +"@grantPermissionManager.childrenFolderPermission(#id, 'WRITE'))")
     public Folder deleteForce(final Long id) {
         return folderManager.deleteForce(id);
     }
 
-    @PreAuthorize("hasRole('ADMIN') OR (hasRole('FOLDER_MANAGER') AND "
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR (hasRole('FOLDER_MANAGER') AND "
             + "hasPermission(#id, 'com.epam.pipeline.entity.pipeline.Folder', 'READ') AND "
             + "hasPermission(#destinationFolderId, 'com.epam.pipeline.entity.pipeline.Folder', 'WRITE'))")
     public Folder cloneFolder(final Long id, final Long destinationFolderId, String name) {
@@ -95,13 +95,15 @@ public class FolderApiService {
     }
 
     @AclMask
-    @PreAuthorize("hasRole('ADMIN') or @grantPermissionManager.ownerPermission(#id, {'FOLDER'})")
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR "
+            + "@grantPermissionManager.ownerPermission(#id, {'FOLDER'})")
     public Folder lockFolder(Long id) {
         return folderManager.lockFolder(id);
     }
 
     @AclMask
-    @PreAuthorize("hasRole('ADMIN') or @grantPermissionManager.ownerPermission(#id, {'FOLDER'})")
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR "
+            + "@grantPermissionManager.ownerPermission(#id, {'FOLDER'})")
     public Folder unlockFolder(Long id) {
         return folderManager.unlockFolder(id);
     }

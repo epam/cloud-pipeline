@@ -114,13 +114,15 @@ public class DataStorageApiService {
         return dataStorageManager.load(id);
     }
 
-    @PostAuthorize("hasRole('ADMIN') OR @storagePermissionManager.storagePermission(returnObject, 'READ')")
+    @PostAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR "
+            + "@storagePermissionManager.storagePermission(returnObject, 'READ')")
     @AclMask
     public AbstractDataStorage loadByNameOrId(final String identifier) {
         return dataStorageManager.loadByNameOrId(identifier);
     }
 
-    @PostAuthorize("hasRole('ADMIN') OR @storagePermissionManager.storagePermission(returnObject, 'READ')")
+    @PostAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR "
+            + "@storagePermissionManager.storagePermission(returnObject, 'READ')")
     @AclMask
     public AbstractDataStorage loadByPathOrId(final String identifier) {
         return dataStorageManager.loadByPathOrId(identifier);
@@ -231,6 +233,8 @@ public class DataStorageApiService {
     }
 
     @PreAuthorize("hasRole('ADMIN') OR "
+            + "(hasRole('LIBRARY_ADMIN') AND T(org.apache.commons.lang3.StringUtils)"
+            + ".isBlank(#dataStorageVO.accessPointArn)) OR "
             + "(#dataStorageVO.parentFolderId != null AND " +
             "(hasRole('STORAGE_MANAGER') OR hasRole('STORAGE_ADMIN')) AND "
             + "hasPermission(#dataStorageVO.parentFolderId, 'com.epam.pipeline.entity.pipeline.Folder', 'WRITE'))")
@@ -246,18 +250,20 @@ public class DataStorageApiService {
         return dataStorageManager.update(dataStorageVO);
     }
 
-    @PreAuthorize("hasRole('ADMIN') OR @storagePermissionManager.storagePermissionById(#dataStorageVO.id, 'OWNER')")
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR "
+            + "@storagePermissionManager.storagePermissionById(#dataStorageVO.id, 'OWNER')")
     public AbstractDataStorage updatePolicy(DataStorageVO dataStorageVO) {
         return dataStorageManager.updatePolicy(dataStorageVO);
     }
 
-    @PreAuthorize("hasRole('ADMIN') OR hasRole('STORAGE_ADMIN') OR (hasRole('STORAGE_MANAGER') AND "
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR "
+            + "hasRole('STORAGE_ADMIN') OR (hasRole('STORAGE_MANAGER') AND "
             + "@storagePermissionManager.storagePermissionById(#id, 'OWNER'))")
     public AbstractDataStorage delete(Long id, boolean proceedOnCloud) {
         return dataStorageManager.delete(id, proceedOnCloud);
     }
 
-    @PreAuthorize("hasRole('ADMIN') OR "
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR "
             + "hasPermission(#rule.pipelineId, 'com.epam.pipeline.entity.pipeline.Pipeline', 'WRITE')")
     public DataStorageRule createRule(DataStorageRule rule) {
         return dataStorageRuleManager.createRule(rule);
@@ -349,7 +355,7 @@ public class DataStorageApiService {
         return dataStorageConvertManager.convert(id, request);
     }
 
-    @PreAuthorize(AclExpressions.ADMIN_ONLY)
+    @PreAuthorize(AclExpressions.ADMIN_ONLY + AclExpressions.OR + AclExpressions.LIBRARY_ADMIN_ONLY)
     public EntityWithPermissionVO getStoragePermission(Integer page, Integer pageSize, Integer filterMask) {
         Integer mask = Optional.ofNullable(filterMask)
                 .orElse(AclPermission.WRITE.getMask() | AclPermission.READ.getMask());
@@ -362,7 +368,8 @@ public class DataStorageApiService {
         return dataStorageManager.getDataSizes(paths);
     }
 
-    @PreAuthorize("hasRole('ADMIN') OR @storagePermissionManager.storagePermissionByName(#id, 'READ')")
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR "
+            + "@storagePermissionManager.storagePermissionByName(#id, 'READ')")
     public StorageUsage getStorageUsage(final String id, final String path) {
         return dataStorageManager.getStorageUsage(id, path);
     }
@@ -382,7 +389,8 @@ public class DataStorageApiService {
         dataStorageManager.callOffDataStorageDavMount(id);
     }
 
-    @PreAuthorize("hasRole('ADMIN') OR @storagePermissionManager.storagePermissionByName(#id, 'WRITE')")
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR "
+            + "@storagePermissionManager.storagePermissionByName(#id, 'WRITE')")
     public void updateStorageUsage(final String id) {
         eventsService.ifPresent(s -> s.addReindexEvent(id));
         requestSearchReindex(id);

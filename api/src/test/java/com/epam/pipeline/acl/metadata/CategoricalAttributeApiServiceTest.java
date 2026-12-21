@@ -85,4 +85,13 @@ public class CategoricalAttributeApiServiceTest extends AbstractAclTest {
             () -> categoricalAttributeApiService.deleteAttributeValues(TEST_STRING));
         verify(mockCategoricalAttributeManager, never()).deleteAttributeValues(TEST_STRING);
     }
+
+    @Test
+    @WithMockUser(roles = LIBRARY_ADMIN_ROLE)
+    public void shouldDenyUpdateForLibraryAdmin() {
+        // system dictionaries are platform-wide, not Library objects
+        assertThrows(AccessDeniedException.class,
+            () -> categoricalAttributeApiService.updateCategoricalAttributes(attributes));
+        verify(mockCategoricalAttributeManager, never()).updateCategoricalAttributes(attributes);
+    }
 }

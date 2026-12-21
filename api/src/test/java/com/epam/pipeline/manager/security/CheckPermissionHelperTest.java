@@ -73,7 +73,7 @@ public class CheckPermissionHelperTest {
         versionedStorage.setPipelineType(PipelineType.VERSIONED_STORAGE);
         final List<AbstractSecuredEntity> libraryEntities = Arrays.asList(
                 new Folder(), new Pipeline(), versionedStorage, new RunConfiguration(), new MetadataEntity(),
-                new S3bucketDataStorage(ID, NAME, NAME), new AzureBlobStorage(), new GSBucketStorage(),
+                new S3bucketDataStorage(ID, NAME, NAME), mock(AzureBlobStorage.class), mock(GSBucketStorage.class),
                 new NFSDataStorage(ID, NAME, NAME), new AWSOmicsReferenceDataStorage(ID, NAME, NAME),
                 new AWSOmicsSequenceDataStorage(ID, NAME, NAME));
 
