@@ -56,6 +56,7 @@ public class NodePool {
     private Map<String, PoolLabel> kubeLabels;
     private String owner;
     private NodePoolType poolType = NodePoolType.STANDARD;
+    private NodePoolLaunchConfig launchConfig;
     private LocalDateTime startDate;
     private LocalDateTime endDate;
     @JsonProperty(IS_CAPACITY_RESERVATION)
