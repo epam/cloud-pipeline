@@ -95,7 +95,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Cluster_nodes</b> (48 tests, 15 automated)</summary>
+<summary><b>Cluster_nodes</b> (53 tests, 15 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
@@ -131,6 +131,12 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**4591_10**](Cluster_nodes/Hot_node_pools/4591/4591_10.md) | [MANUAL] A new ML Block pool hides its own-config fields; an existing one shows them read-only | |
 | [**4591_11**](Cluster_nodes/Hot_node_pools/4591/4591_11.md) | [MANUAL] ML Block candidate limits: 64 nodes per row, and the row limit preference | |
 | [**4591_12**](Cluster_nodes/Hot_node_pools/4591/4591_12.md) | [MANUAL] ML Block offers only the instance types the user is allowed to launch | |
+| [**4591_13**](Cluster_nodes/Hot_node_pools/4591/4591_13.md) | Selecting a node pool shows the parameters it overrides | |
+| [**4591_14**](Cluster_nodes/Hot_node_pools/4591/4591_14.md) | Cancelling the node pool overrides keeps the launch form as it was | |
+| [**4591_15**](Cluster_nodes/Hot_node_pools/4591/4591_15.md) | A node pool that matches the launch form locks its parameters without a pop-up | |
+| [**4591_16**](Cluster_nodes/Hot_node_pools/4591/4591_16.md) | A run on a shareable node pool requests its RAM in bytes | |
+| [**4591_17**](Cluster_nodes/Hot_node_pools/4591/4591_17.md) | The launch pop-up does not offer a larger disk for a run on a node pool | |
+| [**4591_18**](Cluster_nodes/Hot_node_pools/4591/4591_18.md) | A node pool turns off rescheduling to a different region | |
 | [**4960_1**](Cluster_nodes/Hot_node_pools/4960_pools_on_launch_form/4960_1.md) | "Pools" group in the Node type list of the launch form | |
 | [**4960_2**](Cluster_nodes/Hot_node_pools/4960_pools_on_launch_form/4960_2.md) | A run on a standard pool gets CP_CAP_POOL_ID, a run on a plain instance type does not | |
 | [**4960_3**](Cluster_nodes/Hot_node_pools/4960_pools_on_launch_form/4960_3.md) | A run on a shareable pool gets the CPU/RAM/GPU requests set on the launch form | |
