@@ -117,7 +117,8 @@ public final class AclExpressions {
     public static final String STORAGE_UPDATE_WITH_ACCESS_POINT =
             "(" + ADMIN_ONLY + OR + "@storagePermissionManager.storagePermissionById(#dataStorageVO.id, 'OWNER')"
                     + ")" + AND
-                    + "(#dataStorageVO.accessPointArn == null" + OR + ADMIN_ONLY + OR + STORAGE_ADMIN_ONLY + ")";
+                    + "(#dataStorageVO.accessPointArn == null" + OR + ADMIN_ONLY + OR + LIBRARY_ADMIN_ONLY
+                    + OR + STORAGE_ADMIN_ONLY + ")";
 
     public static final String STORAGE_ID_TAGS_WRITE =
             "(" + ADMIN_ONLY + OR + LIBRARY_ADMIN_ONLY + OR + STORAGE_ADMIN_ONLY
