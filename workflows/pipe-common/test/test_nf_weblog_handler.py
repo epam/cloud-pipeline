@@ -290,3 +290,19 @@ def test_a_setting_without_a_default_is_required(monkeypatch):
 
     with pytest.raises(RuntimeError):
         parse.get_required_env('API')
+
+
+def test_a_failed_sync_cycle_keeps_the_events_and_backs_off():
+    # E.g. the lookup file cannot be written: the thread goes on, and does not retry the batch every cycle
+    handler, api_client = _handler(batch_size=1)
+    handler._update_nf_lookup_file_with_events = MagicMock(side_effect=OSError('No space left on device'))
+
+    handler.put_event(_event(1, 'RUNNING', event='process_started'))
+    handler._sync_cycle()
+    handler._sync_cycle()
+
+    assert handler._update_nf_lookup_file_with_events.call_count == 1
+    assert handler.failed_sync_timestamp > 0
+    with handler.events as event_list:
+        assert [event.taskId for event in event_list] == ['1']
+    assert _sent(api_client) == []

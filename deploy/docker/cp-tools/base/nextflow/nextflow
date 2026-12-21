@@ -82,7 +82,6 @@ fi
 _result_code="$?"
 
 if [ "$_WEBLOG_ENABLED" == "1" ]; then
-    [ -z "$CP_NF_WEBLOG_CONFIG" ] && rm -f "$_WEBLOG_CONFIG"
     "$CP_NF_WEBLOG_HANDLER" --wait-runtime-data -tf "$CP_NF_TRACE_FILE"
 fi
 

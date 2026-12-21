@@ -325,4 +325,42 @@ public class PipelineRunRuntimeDataManagerUnitTest {
         return new PipelineRunRuntimeDataManager(preferenceManager, dataStorageManagerMock,
                 Collections.singletonList(extractorMock));
     }
+
+    @Test
+    public void resolvePipelineRunRuntimeDataShouldFailForAWorkdirWithParentFoldersTest() {
+        // The storage access is checked for the storage of the path, so '..' must not lead to another one
+        final PipelineRunRuntimeDataManager manager = nfTaskManager(RunSyncRuntimeEvalType.WORKDIR);
+
+        assertThrows(IllegalArgumentException.class, () -> manager.resolvePipelineRunRuntimeData(
+                RUN_ID, RunSyncRuntimeDataType.NF_TASK,
+                Collections.singletonMap(WORKDIR_PARAMETER, STORAGE_PATH + "/../other/work/aa/123asd")));
+    }
+
+    @Test
+    public void resolvePipelineRunRuntimeDataShouldIgnoreTheHashOfTheTraceTest() {
+        // The trace file is one per run: a hash of the request does not become a part of its path
+        Mockito.when(preferenceManager.getPreference(Mockito.eq(SystemPreferences.LAUNCH_RUN_SYNC_RUNTIME_DATA)))
+                .thenReturn(new RunSyncRuntimeDataConfig(SYNC_TIMEOUT, Collections.singletonMap(
+                        RunSyncRuntimeDataType.NF_TRACE,
+                        new RunSyncRuntimeDataConfigEntry(S3_STORAGE_PATH + FOLDER_STORAGE_PREFIX, DATA_PATH_PREFIX,
+                                null))));
+        final DataStorageManager dataStorageManagerMock = Mockito.mock(DataStorageManager.class);
+        final S3bucketDataStorage storage = new S3bucketDataStorage();
+        storage.setId(STORAGE_ID);
+        storage.setPath(STORAGE_PATH);
+        Mockito.when(dataStorageManagerMock.loadByPathOrId(Mockito.startsWith(STORAGE_PATH + FOLDER_STORAGE_PREFIX)))
+                .thenReturn(storage);
+        final PipelineRunNextflowTraceDataExtractor extractorMock =
+                Mockito.mock(PipelineRunNextflowTraceDataExtractor.class);
+        Mockito.when(extractorMock.getDataType()).thenReturn(RunSyncRuntimeDataType.NF_TRACE);
+        Mockito.when(extractorMock.getDataFilePath(Mockito.any())).thenReturn(TRACE_TXT);
+        final PipelineRunRuntimeDataManager manager = new PipelineRunRuntimeDataManager(preferenceManager,
+                dataStorageManagerMock, Collections.singletonList(extractorMock));
+
+        final PipelineRunRuntimeDataManager.RuntimeDataLocation location = manager.resolvePipelineRunRuntimeData(
+                RUN_ID, RunSyncRuntimeDataType.NF_TRACE, Collections.singletonMap(HASH_PARAMETER, "../../2/prefix"));
+
+        assertEquals(S3_TRACE_FILE_FULL_PATH, location.getPath());
+        assertFalse(location.isRequestedPath());
+    }
 }

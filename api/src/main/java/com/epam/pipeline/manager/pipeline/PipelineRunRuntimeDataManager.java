@@ -30,7 +30,6 @@ import com.epam.pipeline.manager.preference.SystemPreferences;
 import lombok.AllArgsConstructor;
 import lombok.Value;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.collections4.MapUtils;
 import org.apache.commons.lang.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -63,8 +62,9 @@ public class PipelineRunRuntimeDataManager {
     @Autowired
     private final List<PipelineRunRuntimeDataExtractor> dataExtractors;
 
-    public RunRuntimeData getPipelineRunRuntimeData(final Long runId, final RunSyncRuntimeDataType type,
-                                                    final Map<String, String> parameters) {
+    // Without the storage check of the ACL layer (RunApiService): for the tests of this class only
+    RunRuntimeData getPipelineRunRuntimeData(final Long runId, final RunSyncRuntimeDataType type,
+                                             final Map<String, String> parameters) {
         return readPipelineRunRuntimeData(resolvePipelineRunRuntimeData(runId, type, parameters));
     }
 
@@ -106,13 +106,17 @@ public class PipelineRunRuntimeDataManager {
                             dataSyncEntry.runFolderPathPrefix(),
                             String.valueOf(runId),
                             dataSyncEntry.dataPathPrefix(),
-                            MapUtils.emptyIfNull(parameters).get(RunSyncRuntimeEvalType.HASH.getValue())
+                            // The hash is a part of the path in HASH mode only, where it is checked
+                            evalType == RunSyncRuntimeEvalType.HASH
+                                    ? parameters.get(RunSyncRuntimeEvalType.HASH.getValue())
+                                    : null
                     ).filter(StringUtils::isNotBlank)
                     .map(this::cleanupPath)
                     .collect(Collectors.joining(PATH_DELIMITER));
 
         } else if (evalType == RunSyncRuntimeEvalType.WORKDIR) {
             validateParams(RunSyncRuntimeEvalType.WORKDIR.getValue(), parameters, evalType);
+            validateWorkdir(parameters.get(RunSyncRuntimeEvalType.WORKDIR.getValue()));
             runtimeDataDirPath = cleanupPath(parameters.get(RunSyncRuntimeEvalType.WORKDIR.getValue()));
         } else {
             throw new IllegalArgumentException(String.format("Incorrect data evaluation type '%s' for '%s' " +
@@ -141,6 +145,13 @@ public class PipelineRunRuntimeDataManager {
         final DataStorageStreamingContent fileContent = dataStorageManager
                 .getStreamingContent(location.getStorage().getId(), location.getPath(), null);
         return location.getExtractor().parseData(location.getParameters(), fileContent.getContent());
+    }
+
+    // The storage access is checked for the storage of the path: '..' must not lead out of it, e.g. on NFS
+    private static void validateWorkdir(final String workdir) {
+        Assert.isTrue(StringUtils.isNotBlank(workdir)
+                        && Stream.of(workdir.split(PATH_DELIMITER)).noneMatch(part -> part.equals("..")),
+                String.format("Invalid task work directory '%s'", workdir));
     }
 
     private static void validateTaskHash(final String hash) {

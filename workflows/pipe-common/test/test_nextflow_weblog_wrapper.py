@@ -134,9 +134,9 @@ def test_enables_the_weblog_and_the_trace_file(wrapper):
     args = wrapper.args()
     assert args[:3] == ['-c', '/etc/nextflow/default.config', '-c']
     assert args[4:] == ['run', 'main.nf']
-    # A new file of the run, in TMPDIR, removed when Nextflow finishes
+    # A new file of the run, in TMPDIR. It is kept: with -bg, Nextflow reads it after the wrapper returns
     assert os.path.dirname(args[3]) == wrapper.env['TMPDIR']
-    assert not os.path.exists(args[3])
+    assert os.path.exists(args[3])
     configs = wrapper.configs()
     assert "weblog.url = 'http://localhost:8081/nextflow/event'" in configs
     assert 'weblog.enabled = true' in configs

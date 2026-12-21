@@ -307,7 +307,7 @@ fi
 
 if [ "$CP_NF_WAIT_RUNTIME_DATA_SYNC" == 1 ]; then
     CP_NF_RUNTIME_DATA_SYNC_PERIOD=${CP_NF_RUNTIME_DATA_SYNC_PERIOD:-300}
-    CP_NF_RUNTIME_DATA_SYNC_BACKOFF_SEC=10
+    CP_NF_RUNTIME_DATA_SYNC_BACKOFF_SEC=${CP_NF_RUNTIME_DATA_SYNC_BACKOFF_SEC:-10}
     if [ "$CP_NF_WEBLOG_HANDLER_ENABLED" != "1" ]; then
         echo "[WARN] Nextflow weblog handler is not enabled..."
         exit 14
@@ -326,13 +326,19 @@ if [ "$CP_NF_WAIT_RUNTIME_DATA_SYNC" == 1 ]; then
 
     if sync_to_storage check &> /dev/null ; then
         echo "Waiting for synchronization of nextflow task runtime files... "
+        # The trace file stays in the sync spec, if NF_TRACE is configured: the task files are synced
+        # when nothing else is left
+        _trace_entries=0
+        if [ -n "$CP_NF_TRACE_FILE_TO_SYNC" ]; then
+            _trace_entries=$(grep -c -F "${CP_NF_TRACE_FILE_TO_SYNC} " "${CP_SYNC_TO_STORAGE_SPEC:-/etc/sync_to_storage.list}" 2>/dev/null)
+            _trace_entries=${_trace_entries:-0}
+        fi
         _wait_count=0
         while [ "$_wait_count" -lt "$((CP_NF_RUNTIME_DATA_SYNC_PERIOD / CP_NF_RUNTIME_DATA_SYNC_BACKOFF_SEC))" ]; do
           _wait_count=$((_wait_count + 1))
           _files_to_sync=$(sync_to_storage count)
 
-          # The trace file stays in the sync spec, if NF_TRACE is configured: one entry, or none without it
-          if [ "$?" -eq 0 ] && [ "$_files_to_sync" -le "1" ]; then
+          if [ "$?" -eq 0 ] && [ "$_files_to_sync" -le "$_trace_entries" ]; then
               echo "Synchronization of nextflow task runtime files finished."
               exit 0
           fi
