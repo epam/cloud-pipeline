@@ -196,6 +196,9 @@ class DataStorageOperations(object):
                                       skip_existing, verify_destination, on_unsafe_chars,
                                       on_unsafe_chars_replacement, on_empty_files)
             sys.exit(0)
+        # Each item is a tuple: (object_type, full_path, relative_path, source_size[, source_timestamp,
+        # destination_relative_path]). The destination relative path is set only by a --file-list line
+        # with a third column, and defaults to the relative path.
         items = files_to_copy if file_list else source_wrapper.get_items(quiet=quiet)
         if source_type not in [WrapperType.STREAM]:
             items = cls._filter_items(items, manager, source_wrapper, destination_wrapper, permission_to_check,
@@ -368,6 +371,7 @@ class DataStorageOperations(object):
             full_path = item[1]
             relative_path = item[2]
             source_size = item[3]
+            destination_relative_path = cls._get_tuple_item(item, 5, relative_path)
 
             logging.debug(u'Preprocessing path {}...'.format(full_path))
 
@@ -385,7 +389,7 @@ class DataStorageOperations(object):
                 continue
             if not source_wrapper.get_path_permissions_manager().is_file_allowed(full_path):
                 continue
-            destination_key = manager.get_destination_key(destination_wrapper, relative_path)
+            destination_key = manager.get_destination_key(destination_wrapper, destination_relative_path)
             if not destination_wrapper.get_path_permissions_manager().is_file_allowed(destination_key):
                 continue
             if not include and not exclude and not skip_existing and not verify_destination:
@@ -820,7 +824,11 @@ class DataStorageOperations(object):
                 splitted = line.split('\t')
                 path = splitted[0]
                 size = int(float(splitted[1]))
-                yield ('File', os.path.join(source_path, path), path, size)
+                # An optional third column overrides the destination path: <path>\t<size>\t<destination_path>
+                if len(splitted) > 2 and splitted[2]:
+                    yield ('File', os.path.join(source_path, path), path, size, None, splitted[2])
+                else:
+                    yield ('File', os.path.join(source_path, path), path, size)
 
     @classmethod
     def mount_storage(cls, mountpoint, file=False, bucket=None, log_file=None, log_level=None, options=None,
@@ -914,12 +922,13 @@ class DataStorageOperations(object):
         full_path = item[1]
         relative_path = item[2]
         size = item[3]
+        destination_relative_path = cls._get_tuple_item(item, 5, relative_path)
         fail_after_exception = None
         try:
             transfer_result = transfer_params.manager.transfer(transfer_params.source_wrapper,
                                                                transfer_params.destination_wrapper,
                                                                path=full_path,
-                                                               relative_path=relative_path,
+                                                               relative_path=destination_relative_path,
                                                                clean=transfer_params.clean,
                                                                quiet=transfer_params.quiet,
                                                                size=size,
@@ -1042,7 +1051,13 @@ class DataStorageOperations(object):
             relative_path = to_ascii(relative_path, removing=True)
         else:
             logging.warn(u'Ignoring unsafe characters in path {}...'.format(full_path))
-        return item[0], full_path, relative_path, item[3]
+        return (item[0], full_path, relative_path, item[3]) + tuple(item[4:])
+
+    @classmethod
+    def _get_tuple_item(cls, collection, index, default=None):
+        if len(collection) > index:
+            return collection[index]
+        return default
 
     @classmethod
     def _process_empty_files(cls, item, quiet, empty_files):
