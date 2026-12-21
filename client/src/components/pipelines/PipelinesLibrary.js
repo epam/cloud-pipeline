@@ -89,7 +89,11 @@ export default class PipelinesLibrary extends localization.LocalizedReactCompone
   get dragEnabled () {
     const {authenticatedUserInfo, preferences} = this.props;
     const dragEnabled = preferences.getPreferenceValue('ui.library.drag');
-    if (!authenticatedUserInfo.loaded || authenticatedUserInfo.value.admin) {
+    if (
+      !authenticatedUserInfo.loaded ||
+      authenticatedUserInfo.value.admin ||
+      roleModel.userIs.libraryAdmin(authenticatedUserInfo.value)
+    ) {
       return true;
     }
     return `${dragEnabled}` !== 'false';
