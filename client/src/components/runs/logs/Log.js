@@ -75,6 +75,7 @@ import AWSRegionTag from '../../special/AWSRegionTag';
 import DataStorageList from '../controls/data-storage-list';
 import CommitRunDialog from './forms/CommitRunDialog';
 import ShareWithForm, {ROLE_ALL, shouldCombineRoles} from './forms/ShareWithForm';
+import LogsModeButton from './logs-mode';
 import DockerImageLink from './DockerImageLink';
 import {getResumeFailureReason} from '../utilities/map-resume-failure-reason';
 import RunTags, {KNOWN_TAG_NAMES, networkLimitValueRender} from '../run-tags';
@@ -123,7 +124,10 @@ const MAX_KUBE_SERVICES_TO_DISPLAY = 3;
   'authenticatedUserInfo'
 )
 @VSActions.check
-@inject(({routing, pipelines, multiZoneManager}, {params}) => {
+@inject(({routing, pipelines, multiZoneManager}, props) => {
+  // currentMode, modes and onChangeMode: the views of the run (basic, nextflow),
+  // which LogsRedirect offers
+  const {params, currentMode, modes, onChangeMode} = props;
   const queryParameters = parseQueryParameters(routing);
   let task = null;
   if (params.taskName) {
@@ -144,7 +148,10 @@ const MAX_KUBE_SERVICES_TO_DISPLAY = 3;
     pipelines,
     roles: new Roles(),
     routing,
-    multiZone: multiZoneManager
+    multiZone: multiZoneManager,
+    currentMode,
+    modes,
+    onChangeMode
   };
 })
 @observer
@@ -1818,6 +1825,12 @@ class Logs extends localization.LocalizedReactComponent {
             {failureReason} - </span>
           {pipelineLink}
           <span>{pipelineLink && ' -'} Logs</span>
+          <LogsModeButton
+            current={this.props.currentMode}
+            modes={this.props.modes}
+            onChangeMode={this.props.onChangeMode}
+            style={{marginLeft: 5}}
+          />
         </h1>
       );
       const {
