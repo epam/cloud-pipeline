@@ -1,0 +1,20 @@
+--- a/cmd/starter/c/starter.c
++++ b/cmd/starter/c/starter.c
+@@ -272,6 +272,17 @@
+         privileges->capabilities.ambient &= ~capflag(caps_index);
+     }
+ 
++    /*
++     * adjust capabilities to those this process holds: a container runtime older than the kernel
++     * (e.g. Docker 20.10 on Linux 5.9 and later) does not grant the newest capabilities of the
++     * kernel, and the full set requested for root would fail every container. This only drops
++     * capabilities, which the capset() below could not grant anyway.
++     */
++    privileges->capabilities.effective &= current->permitted;
++    privileges->capabilities.permitted &= current->permitted;
++    privileges->capabilities.inheritable &= current->permitted;
++    privileges->capabilities.ambient &= current->permitted;
++
+     debugf("Effective capabilities:   0x%016llx\n", privileges->capabilities.effective);
+     debugf("Permitted capabilities:   0x%016llx\n", privileges->capabilities.permitted);
+     debugf("Bounding capabilities:    0x%016llx\n", privileges->capabilities.bounding);

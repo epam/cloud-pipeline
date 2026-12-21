@@ -21,8 +21,8 @@ import com.epam.pipeline.vmmonitor.service.Monitor;
 import io.fabric8.kubernetes.api.model.apps.Deployment;
 import io.fabric8.kubernetes.client.Config;
 import io.fabric8.kubernetes.client.ConfigBuilder;
-import io.fabric8.kubernetes.client.DefaultKubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClient;
+import io.fabric8.kubernetes.client.KubernetesClientBuilder;
 import io.fabric8.kubernetes.client.KubernetesClientException;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
@@ -72,7 +72,7 @@ public class KubernetesDeploymentMonitor implements Monitor {
 
     private void checkDeploymentStatus(final String deploymentName) {
         final Config config = new ConfigBuilder().withConnectionTimeout(CONNECTION_TIMEOUT_MS).build();
-        try (KubernetesClient client = new DefaultKubernetesClient(config)) {
+        try (KubernetesClient client = new KubernetesClientBuilder().withConfig(config).build()) {
             final String namespace = getDeploymentNamespace(deploymentName);
             final Deployment deployment = client.apps().deployments()
                     .inNamespace(namespace)

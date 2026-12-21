@@ -64,11 +64,11 @@ import com.epam.pipeline.manager.preference.PreferenceManager;
 import com.epam.pipeline.manager.preference.SystemPreferences;
 import com.epam.pipeline.test.creator.user.UserCreatorUtils;
 import com.epam.pipeline.util.KubernetesTestUtils;
-import io.fabric8.kubernetes.api.model.DoneablePod;
 import io.fabric8.kubernetes.api.model.ObjectMeta;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodList;
 import io.fabric8.kubernetes.api.model.PodStatus;
+import io.fabric8.kubernetes.api.model.PodStatusBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.dsl.MixedOperation;
 import io.fabric8.kubernetes.client.dsl.PodResource;
@@ -284,15 +284,22 @@ public class NotificationManagerTest extends AbstractManagerTest {
         noAdmins.setUsers(Collections.emptyList());
 
         Pod mockPod = mock(Pod.class);
-        PodStatus podStatus = new PodStatus(null, null, "hostIp", null, "", "",
-                                            "podIp", "bla-bla", "5 o'clock",  "");
+        PodStatus podStatus = new PodStatusBuilder()
+                .withHostIP("hostIp")
+                .withMessage("")
+                .withPhase("")
+                .withPodIP("podIp")
+                .withQosClass("bla-bla")
+                .withReason("5 o'clock")
+                .withStartTime("")
+                .build();
         podMetadata = new ObjectMeta();
         podMetadata.setLabels(Collections.emptyMap());
 
         when(mockPod.getStatus()).thenReturn(podStatus);
         when(mockPod.getMetadata()).thenReturn(podMetadata);
 
-        MixedOperation<Pod, PodList, DoneablePod, PodResource<Pod, DoneablePod>> mockPods =
+        MixedOperation<Pod, PodList, PodResource> mockPods =
             new KubernetesTestUtils.MockPods()
                 .mockNamespace(Matchers.any(String.class))
                     .mockWithName(Matchers.any(String.class))

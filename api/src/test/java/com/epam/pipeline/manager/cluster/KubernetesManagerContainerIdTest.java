@@ -19,7 +19,6 @@ package com.epam.pipeline.manager.cluster;
 import com.epam.pipeline.util.KubernetesTestUtils;
 import io.fabric8.kubernetes.api.model.ContainerStatus;
 import io.fabric8.kubernetes.api.model.ContainerStatusBuilder;
-import io.fabric8.kubernetes.api.model.DoneablePod;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodBuilder;
 import io.fabric8.kubernetes.api.model.PodList;
@@ -129,7 +128,7 @@ public class KubernetesManagerContainerIdTest {
                 .withContainerStatuses(containerStatus)
                 .endStatus()
                 .build();
-        final MixedOperation<Pod, PodList, DoneablePod, PodResource<Pod, DoneablePod>> pods =
+        final MixedOperation<Pod, PodList, PodResource> pods =
                 new KubernetesTestUtils.MockPods()
                         .mockNamespace(NAMESPACE)
                         .mockWithName(POD_ID)

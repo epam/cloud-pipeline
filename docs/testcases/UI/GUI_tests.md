@@ -95,7 +95,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Cluster_nodes</b> (51 tests, 15 automated)</summary>
+<summary><b>Cluster_nodes</b> (53 tests, 15 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
@@ -150,6 +150,9 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**841_5_pool_usage_non_admin**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_5_pool_usage_non_admin.md) | Checking hot node pool usage by non-admin user | |
 | [**841_6_pool_autoscaled**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_6_pool_autoscaled.md) | Checking the autoscaling of the hot node pool | |
 | [**1489**](Cluster_nodes/Lustre_mount/1489.md) | Check the Lustre FS mount options | :white_check_mark: |
+| [**5024_1**](Cluster_nodes/Hot_node_pools/5024/5024_1.md) | "Fallback node types" are not offered for a node type from a pool |  |
+| [**5024_2**](Cluster_nodes/Hot_node_pools/5024/5024_2.md) | Resuming a run launched on a pool offers no "Fallback node types" |  |
+| [**5024_3**](Cluster_nodes/Hot_node_pools/5024/5024_3.md)| Run assigned to Capacity reservation pool node can't be paused|
 
 </details>
 
@@ -912,7 +915,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Run_tools_in_sandbox</b> (150 tests, 75 automated)</summary>
+<summary><b>Run_tools_in_sandbox</b> (151 tests, 75 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
