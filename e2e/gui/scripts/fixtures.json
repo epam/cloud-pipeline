@@ -69,6 +69,15 @@
             }
         },
         {
+            "image": "tests/e2e-nextflow",
+            "settings": {
+                "shortDescription": "Docker image used in E2E automated tests: deploy/docker/cp-tools/base/nextflow, with nf-weblog-handler",
+                "defaultCommand": "sleep infinity",
+                "disk": 50,
+                "instanceType": "m6i.xlarge"
+            }
+        },
+        {
             "image": "library/rockylinux",
             "settings": {}
         },
