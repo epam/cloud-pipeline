@@ -19,7 +19,7 @@ a non-refundable AWS Capacity Block.
 | 4 | Click the "**+ Create**" button | The *Create hot node pool* dialog opens |
 | 5 | Click the **Mode** dropdown list and select `ML Block` | The section below "Pool type" is renamed `ML Block`|
 | 6 | Specify "_Search from_" - a day in the future (e.g. tomorrow) | |
-| 7 | Specify `1` for "_Duration (days)_" | The error from step 7 disappears - `1` day is accepted |
+| 7 | Specify `1` for "_Duration (days)_" |  |
 | 8 | Click the **Search in region** dropdown list and select the AWS region from the prerequisites | |
 | 9 | Click the "**+ Add instance type**" button | A candidate row appears, with an _Instance type_ dropdown and a _Nodes count_ field set to `1` by default|
 | 10 | Select an instance type from the prerequisites in the row's _Instance type_ dropdown | A blue offering alert renders beside the row, showing the availability zone, the instance type, the offering's time window and its up-front price (`$`-prefixed) |

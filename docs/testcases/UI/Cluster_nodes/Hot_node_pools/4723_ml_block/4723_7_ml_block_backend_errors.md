@@ -21,5 +21,5 @@ one candidate row, never clicks `CREATE`, and so never purchases anything.
 | 8 | Click the **Search in region** dropdown list and select the AWS region from the prerequisites | |
 | 9 | Click the "**+ Add instance type**" button, then select an instance type and specify `1` in the row's _Nodes count_ field | After the search settles, the row shows a red error alert with the full message `Capacity block duration must be a whole number of days, in 1-day steps up to 14 days or 7-day steps up to 182 days; 480 hours is neither.` |
 | 10 | Specify `21` for _Duration (days)_ | The row is searched again; the error disappears, and the row shows either offering alerts or a `No offerings` warning |
-| 11 | Specify `100` in the row's _Nodes count_ field | <ul><li> Error `Duration must be 1 to 14 days, or a 7-day step up to 182 days.` with 2 links `Set it to 98` and `Set it to 105` are shown under _Duration (days)_ field <li>After the search settles, the row shows a red error alert with the full message `Capacity block duration must be a whole number of days, in 1-day steps up to 14 days or 7-day steps up to 182 days; 2400 hours is neither.` |
+| 11 | Specify `100` in the row's _Nodes count_ field | Error `A capacity block holds at most 64 nodes` appears|
 | 12 | Click the **CANCEL** button | The dialog closes without creating a pool |
