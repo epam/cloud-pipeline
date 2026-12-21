@@ -48,6 +48,7 @@ import com.epam.pipeline.utils.CommonUtils;
 import com.google.common.collect.ImmutableSet;
 import io.fabric8.kubernetes.api.model.Node;
 import io.fabric8.kubernetes.client.Config;
+import io.fabric8.kubernetes.client.ConfigBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClientException;
 import lombok.extern.slf4j.Slf4j;
@@ -614,7 +615,7 @@ public class NodesManager implements InitializingBean {
 
     private List<NodeInstance> filterKubeNodes(final FilterNodesVO filterNodesVO) {
         List<NodeInstance> result;
-        Config config = new Config();
+        Config config = new ConfigBuilder().build();
         try (KubernetesClient client = kubernetesManager.getKubernetesClient(config)) {
             Map<String, String> labelsMap = new HashedMap<>();
             if (StringUtils.isNotBlank(filterNodesVO.getRunId())) {

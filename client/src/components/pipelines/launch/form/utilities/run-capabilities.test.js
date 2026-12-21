@@ -14,10 +14,15 @@
  * limitations under the License.
  */
 
-import {stubApi} from '@test';
+import {stubApi, spyOn, restoreMocks} from '@test';
 import capacityBlocks from '../../../../../models/cluster/capacity-blocks';
 import {getReservationParametersConfig} from '../components/reservation-parameters/utilities';
-import {isEnabledByReservationConfig} from './run-capabilities';
+import {
+  isEnabledByReservationConfig,
+  normalizeCapabilities,
+  removeExclusiveCapabilities,
+  RUN_CAPABILITIES
+} from './run-capabilities';
 
 // The store is a module-level singleton, so every test starts it off as if
 // nothing had been fetched yet - the same arrangement
@@ -85,5 +90,108 @@ describe('isEnabledByReservationConfig, fed a pool explicitly chosen among ' +
     const config = await getReservationParametersConfig(undefined);
 
     expect(config).toBeUndefined();
+  });
+});
+
+// `RunCapabilities#toggleValue` drops, before it adds a capability, the ones it
+// cannot be selected with - the same seam as above: the component calls this.
+describe('removeExclusiveCapabilities', () => {
+  beforeEach(() => {
+    spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    restoreMocks();
+  });
+
+  it('switches Singularity off when Apptainer is selected', () => {
+    const selection = [RUN_CAPABILITIES.dinD, RUN_CAPABILITIES.singularity];
+
+    expect(removeExclusiveCapabilities(selection, RUN_CAPABILITIES.apptainer))
+      .toEqual([RUN_CAPABILITIES.dinD]);
+  });
+
+  it('switches Apptainer off when Singularity is selected', () => {
+    const selection = [RUN_CAPABILITIES.apptainer, RUN_CAPABILITIES.systemD];
+
+    expect(removeExclusiveCapabilities(selection, RUN_CAPABILITIES.singularity))
+      .toEqual([RUN_CAPABILITIES.systemD]);
+  });
+
+  it('keeps NICE DCV and NoMachine exclusive', () => {
+    expect(removeExclusiveCapabilities([RUN_CAPABILITIES.noMachine], RUN_CAPABILITIES.dcv))
+      .toEqual([]);
+    expect(removeExclusiveCapabilities([RUN_CAPABILITIES.dcv], RUN_CAPABILITIES.noMachine))
+      .toEqual([]);
+  });
+
+  it('keeps Apptainer together with NICE DCV, and NoMachine with Singularity', () => {
+    expect(removeExclusiveCapabilities([RUN_CAPABILITIES.dcv], RUN_CAPABILITIES.apptainer))
+      .toEqual([RUN_CAPABILITIES.dcv]);
+    expect(removeExclusiveCapabilities([RUN_CAPABILITIES.noMachine], RUN_CAPABILITIES.singularity))
+      .toEqual([RUN_CAPABILITIES.noMachine]);
+  });
+
+  it('keeps everything for a capability that excludes none', () => {
+    const selection = [RUN_CAPABILITIES.singularity, RUN_CAPABILITIES.noMachine, 'CP_CAP_CUSTOM_X'];
+
+    expect(removeExclusiveCapabilities(selection, RUN_CAPABILITIES.dinD)).toEqual(selection);
+  });
+});
+
+// The parameters of a launch can enable both, e.g. a tool default and a role's
+// capabilities: the parameters sent are corrected as for NICE DCV and NoMachine.
+describe('normalizeCapabilities', () => {
+  beforeEach(() => {
+    spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    restoreMocks();
+  });
+
+  const enabled = {type: 'boolean', value: true};
+  const disabled = {type: 'boolean', value: false};
+
+  it('switches Singularity off when Apptainer is enabled too', () => {
+    const parameters = normalizeCapabilities({
+      CP_CAP_APPTAINER: {...enabled},
+      CP_CAP_SINGULARITY: {type: 'boolean', value: 'true'}
+    });
+
+    expect(parameters.CP_CAP_APPTAINER).toEqual(enabled);
+    expect(parameters.CP_CAP_SINGULARITY).toEqual(disabled);
+  });
+
+  // The API fills in a parameter the launch does not send from the tool defaults
+  it('sends Singularity switched off with Apptainer alone', () => {
+    const parameters = normalizeCapabilities({CP_CAP_APPTAINER: {...enabled}});
+
+    expect(parameters.CP_CAP_APPTAINER).toEqual(enabled);
+    expect(parameters.CP_CAP_SINGULARITY).toEqual(disabled);
+  });
+
+  it('sends Apptainer switched off with Singularity alone', () => {
+    const parameters = normalizeCapabilities({CP_CAP_SINGULARITY: {...enabled}});
+
+    expect(parameters.CP_CAP_SINGULARITY).toEqual(enabled);
+    expect(parameters.CP_CAP_APPTAINER).toEqual(disabled);
+  });
+
+  it('sends neither of them without Apptainer and Singularity', () => {
+    const parameters = normalizeCapabilities({CP_CAP_DIND_CONTAINER: {...enabled}});
+
+    expect(parameters).not.toHaveProperty('CP_CAP_APPTAINER');
+    expect(parameters).not.toHaveProperty('CP_CAP_SINGULARITY');
+  });
+
+  it('still switches NICE DCV off when NoMachine is enabled too', () => {
+    const parameters = normalizeCapabilities({
+      CP_CAP_DCV: {...enabled},
+      CP_CAP_DESKTOP_NM: {...enabled}
+    });
+
+    expect(parameters.CP_CAP_DCV).toEqual(disabled);
+    expect(parameters.CP_CAP_DESKTOP_NM).toEqual(enabled);
   });
 });

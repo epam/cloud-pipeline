@@ -16,14 +16,10 @@
 
 package com.epam.pipeline.util;
 
-import io.fabric8.kubernetes.api.model.DoneableNode;
-import io.fabric8.kubernetes.api.model.DoneablePod;
 import io.fabric8.kubernetes.api.model.Node;
 import io.fabric8.kubernetes.api.model.NodeList;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodList;
-import io.fabric8.kubernetes.client.Watch;
-import io.fabric8.kubernetes.client.Watcher;
 import io.fabric8.kubernetes.client.dsl.FilterWatchListDeletable;
 import io.fabric8.kubernetes.client.dsl.MixedOperation;
 import io.fabric8.kubernetes.client.dsl.NonNamespaceOperation;
@@ -53,7 +49,7 @@ public class KubernetesTestUtils {
      * Constructs mock object for results of KubernetesClient::nodes() method.
      * A typical usage could be the following:
      * <pre>
-     *     NonNamespaceOperation&lt;Node, NodeList, DoneableNode, Resource&lt;Node, DoneableNode>> mockNodes =
+     *     NonNamespaceOperation&lt;Node, NodeList, Resource&lt;Node>> mockNodes =
      *         new KubernetesTestUtils.MockNodes()
      *             .mockWithLabel(KubernetesConstants.RUN_ID_LABEL)
      *                 .mockWithoutLabel(KubernetesConstants.PAUSED_NODE_LABEL)
@@ -65,31 +61,31 @@ public class KubernetesTestUtils {
      * </pre>
      */
     public static class MockNodes implements MockParentEntity<NonNamespaceOperation> {
-        private NonNamespaceOperation<Node, NodeList, DoneableNode, Resource<Node, DoneableNode>> nodes =
+        private NonNamespaceOperation<Node, NodeList, Resource<Node>> nodes =
             mock(NonNamespaceOperation.class);
 
-        public MockFilter<MockNodes, Node, NodeList> mockWithLabel(String label) {
+        public MockNodeFilter mockWithLabel(String label) {
             return mockWithLabel(Matchers.is(label));
         }
 
-        public MockFilter<MockNodes, Node, NodeList> mockWithLabel(Matcher<String> matcher) {
-            MockFilter<MockNodes, Node, NodeList> mockFilter = new MockFilter<>(this);
+        public MockNodeFilter mockWithLabel(Matcher<String> matcher) {
+            MockNodeFilter mockFilter = new MockNodeFilter(this);
             when(nodes.withLabel(argThat(matcher))).thenReturn(mockFilter.getFilter());
             return mockFilter;
         }
 
-        public MockFilter<MockNodes, Node, NodeList> mockWithLabels(Map<String, String> labelsMap) {
+        public MockNodeFilter mockWithLabels(Map<String, String> labelsMap) {
             return mockWithLabels(Matchers.is(labelsMap));
         }
 
-        public MockFilter<MockNodes, Node, NodeList> mockWithLabels(Matcher<Map<String, String>> matcher) {
-            MockFilter<MockNodes, Node, NodeList> mockFilter = new MockFilter<>(this);
+        public MockNodeFilter mockWithLabels(Matcher<Map<String, String>> matcher) {
+            MockNodeFilter mockFilter = new MockNodeFilter(this);
             when(nodes.withLabels(argThat(matcher))).thenReturn(mockFilter.getFilter());
             return mockFilter;
         }
 
         @Override
-        public NonNamespaceOperation<Node, NodeList, DoneableNode, Resource<Node, DoneableNode>> getMockedEntity() {
+        public NonNamespaceOperation<Node, NodeList, Resource<Node>> getMockedEntity() {
             return nodes;
         }
     }
@@ -98,7 +94,7 @@ public class KubernetesTestUtils {
      * Constructs mock object for results of KubernetesClient::pods() method.
      * A typical usage could be the following:
      * <pre>
-     *     MixedOperation&lt;Pod, PodList, DoneablePod, PodResource&lt;Pod, DoneablePod>> mockPods =
+     *     MixedOperation&lt;Pod, PodList, PodResource> mockPods =
      *         new KubernetesTestUtils.MockPods()
      *             .mockNamespace(Matchers.any(String.class))
      *                 .mockWithName(Matchers.any(String.class))
@@ -110,8 +106,8 @@ public class KubernetesTestUtils {
      * </pre>
      */
     public static class MockPods implements MockParentEntity<MixedOperation> {
-        private MixedOperation<Pod, PodList, DoneablePod, PodResource<Pod, DoneablePod>> pods =
-            (MixedOperation<Pod, PodList, DoneablePod, PodResource<Pod, DoneablePod>>) mock(MixedOperation.class);
+        private MixedOperation<Pod, PodList, PodResource> pods =
+            (MixedOperation<Pod, PodList, PodResource>) mock(MixedOperation.class);
 
         public MockNamespace mockNamespace(String namespace) {
             return mockNamespace(Matchers.equalTo(namespace));
@@ -124,7 +120,7 @@ public class KubernetesTestUtils {
         }
 
         @Override
-        public MixedOperation<Pod, PodList, DoneablePod, PodResource<Pod, DoneablePod>> getMockedEntity() {
+        public MixedOperation<Pod, PodList, PodResource> getMockedEntity() {
             return pods;
         }
     }
@@ -134,51 +130,93 @@ public class KubernetesTestUtils {
      * @param <T> the class of parent mock entity (e.g. MockNodes, MockPods)
      * @param <E> the class of content entity (e.g. Node, Pod)
      * @param <L> the class of content list entity (e.g. NodeList, PodList)
+     * @param <R> the class of the resource the filter yields (e.g. Resource&lt;Node>, PodResource)
      */
-    public static class MockFilter<T extends MockParentEntity, E, L> {
+    public abstract static class AbstractMockFilter<T extends MockParentEntity, E, L, R,
+            S extends AbstractMockFilter<T, E, L, R, S>> {
         private T parent;
         @Getter
-        private FilterWatchListDeletable<E, L, Boolean, Watch, Watcher<E>> filter;
+        private FilterWatchListDeletable<E, L, R> filter;
 
-        public MockFilter(T mockNodes) {
+        public AbstractMockFilter(T mockNodes) {
             this.parent = mockNodes;
             this.filter = mock(FilterWatchListDeletable.class);
         }
+
+        protected abstract S newFilter();
 
         public T and() {
             return parent;
         }
 
-        public MockFilter<T, E, L> mockWithoutLabel(String label) {
+        protected T parent() {
+            return parent;
+        }
+
+        public S mockWithoutLabel(String label) {
             return mockWithoutLabel(Matchers.is(label));
         }
 
-        public MockFilter<T, E, L> mockWithoutLabel(Matcher<String> matcher) {
-            MockFilter<T, E, L> mockFilter = new MockFilter<>(parent);
+        public S mockWithoutLabel(Matcher<String> matcher) {
+            final S mockFilter = newFilter();
             when(filter.withoutLabel(argThat(matcher))).thenReturn(mockFilter.getFilter());
             return mockFilter;
         }
 
-        public MockFilter<T, E, L> mockWithLabel(String label) {
+        public S mockWithLabel(String label) {
             return mockWithLabel(Matchers.is(label));
         }
 
-        public MockFilter<T, E, L> mockWithLabel(Matcher<String> matcher) {
-            MockFilter<T, E, L> mockFilter = new MockFilter<>(parent);
+        public S mockWithLabel(Matcher<String> matcher) {
+            final S mockFilter = newFilter();
             when(filter.withLabel(argThat(matcher))).thenReturn(mockFilter.getFilter());
             return mockFilter;
         }
 
-        public MockFilter<T, E, L> mockNodeList(List<Node> nodes) {
-            NodeList list = new NodeList("", nodes, "", null);
+        @SuppressWarnings("unchecked")
+        public S mockNodeList(List<Node> nodes) {
+            final NodeList list = new NodeList("", nodes, "", null);
             when(filter.list()).thenReturn((L) list);
-            return this;
+            return (S) this;
         }
 
-        public MockFilter<T, E, L> mockPodList(List<Pod> pods) {
-            PodList list = new PodList("", pods, "", null);
+        @SuppressWarnings("unchecked")
+        public S mockPodList(List<Pod> pods) {
+            final PodList list = new PodList("", pods, "", null);
             when(filter.list()).thenReturn((L) list);
-            return this;
+            return (S) this;
+        }
+    }
+
+    /**
+     * The filter chain hanging off {@link MockNodes}.
+     */
+    public static class MockNodeFilter
+            extends AbstractMockFilter<MockNodes, Node, NodeList, Resource<Node>, MockNodeFilter> {
+
+        public MockNodeFilter(final MockNodes parent) {
+            super(parent);
+        }
+
+        @Override
+        protected MockNodeFilter newFilter() {
+            return new MockNodeFilter(parent());
+        }
+    }
+
+    /**
+     * The filter chain hanging off {@link MockPods}, through {@link MockNamespace}.
+     */
+    public static class MockPodFilter
+            extends AbstractMockFilter<MockPods, Pod, PodList, PodResource, MockPodFilter> {
+
+        public MockPodFilter(final MockPods parent) {
+            super(parent);
+        }
+
+        @Override
+        protected MockPodFilter newFilter() {
+            return new MockPodFilter(parent());
         }
     }
 
@@ -189,7 +227,7 @@ public class KubernetesTestUtils {
         private MockPods mockPods;
 
         @Getter
-        private NonNamespaceOperation<Pod, PodList, DoneablePod, PodResource<Pod, DoneablePod>> namespace;
+        private NonNamespaceOperation<Pod, PodList, PodResource> namespace;
 
         public MockNamespace(MockPods mockPods) {
             this.mockPods = mockPods;
@@ -200,8 +238,8 @@ public class KubernetesTestUtils {
             return mockPods;
         }
 
-        public MockFilter<MockPods, Pod, PodList> mockWithLabel(String label, String value) {
-            MockFilter<MockPods, Pod, PodList> mockFilter = new MockFilter<>(mockPods);
+        public MockPodFilter mockWithLabel(String label, String value) {
+            final MockPodFilter mockFilter = new MockPodFilter(mockPods);
             when(namespace.withLabel(Mockito.eq(label), Mockito.eq(value))).thenReturn(mockFilter.getFilter());
             return mockFilter;
         }
@@ -219,7 +257,7 @@ public class KubernetesTestUtils {
 
     public static class MockPodResource {
         private MockPods mockPods;
-        private PodResource<Pod, DoneablePod> podResource = mock(PodResource.class);
+        private PodResource podResource = mock(PodResource.class);
 
         public MockPodResource(MockPods mockPods) {
             this.mockPods = mockPods;
