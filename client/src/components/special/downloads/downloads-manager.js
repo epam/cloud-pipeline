@@ -432,9 +432,9 @@ class DownloadsManager extends React.Component {
   };
 
   // The Owner column (async-tasks-list.js) is admin-only and omitted, not
-  // merely hidden, for anyone else. A `ROLE_STORAGE_ADMIN` sees it too: the
-  // server lets that role reach any owner's tasks, the same as a full admin
-  // (`AsyncTaskApiService.mayReachForeignTask`).
+  // merely hidden, for anyone else. A `ROLE_STORAGE_ADMIN` or a `ROLE_LIBRARY_ADMIN`
+  // (which `userIs.storageAdmin` takes in) sees it too: the server lets those roles reach
+  // any owner's tasks, the same as a full admin (`AsyncTaskApiService.mayReachForeignTask`).
   get isAdmin () {
     const {authenticatedUserInfo} = this.props;
     if (!authenticatedUserInfo || !authenticatedUserInfo.loaded || !authenticatedUserInfo.value) {
