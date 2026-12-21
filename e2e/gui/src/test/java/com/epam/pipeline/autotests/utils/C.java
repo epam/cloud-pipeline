@@ -66,6 +66,7 @@ public class C {
         CLEAN_HISTORY_PASSWORD = conf.getProperty("e2e.ui.clean.history.password");
         TESTING_TOOL_NAME = conf.getProperty("e2e.ui.testing.tool");
         TOOL_WITHOUT_DEFAULT_SETTINGS = conf.getProperty("e2e.ui.tool.without.default.settings");
+        NEXTFLOW_TOOL = conf.getProperty("e2e.ui.nextflow.tool", "tests/e2e-nextflow");
         REGISTRY_LOGIN_FOR_TOOL = conf.getProperty("e2e.ui.registry.login");
         REGISTRY_PASSWORD_FOR_TOOL = conf.getProperty("e2e.ui.registry.password");
         REGISTRY_PATH_FOR_TOOL = conf.getProperty("e2e.ui.tool.registry.path");
@@ -177,6 +178,8 @@ public class C {
 
     public static final String TESTING_TOOL_NAME;
     public static final String TOOL_WITHOUT_DEFAULT_SETTINGS;
+    // the Nextflow image of this line with nf-weblog-handler (NextflowRunViewTest)
+    public static final String NEXTFLOW_TOOL;
     public static final String ANOTHER_TESTING_TOOL_NAME;
 
     public static final String REGISTRY_PATH_FOR_TOOL;

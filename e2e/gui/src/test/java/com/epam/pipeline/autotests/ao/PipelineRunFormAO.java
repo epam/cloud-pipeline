@@ -182,6 +182,20 @@ public class PipelineRunFormAO implements AccessObject<PipelineRunFormAO> {
         return this;
     }
 
+    /**
+     * Ticks or unticks "Start idle" of the command template: a tool whose default command is "sleep infinity" starts
+     * with it ticked, which hides the command editor.
+     */
+    public PipelineRunFormAO setStartIdle(final boolean idle) {
+        final SelenideElement startIdle = $(byXpath(
+                "//label[contains(@class, 'ant-checkbox-wrapper') and .//*[text() = 'Start idle']]"));
+        if (startIdle.exists()
+                && startIdle.find(byClassName("ant-checkbox")).has(cssClass("ant-checkbox-checked")) != idle) {
+            startIdle.click();
+        }
+        return this;
+    }
+
     public PipelineRunFormAO setPriceType(final String priceType) {
         click(PRICE_TYPE);
         context().find(PipelineSelectors.visible(byClassName("ant-select-dropdown"))).find(byText(priceType))

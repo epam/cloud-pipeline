@@ -292,6 +292,7 @@ _endpoint_port="$(cp_api_payload GET "tool/load?registry=$(jq -r '.path' <<< "$_
 [ "$_endpoint_port" ] || { _warn "tests/e2e-endpoints is not registered or has no endpoint: 8081 is used"; _endpoint_port=8081; }
 _set e2e.ui.valid.endpoint "$_endpoint_port" "endpoint port of tests/e2e-endpoints"
 _set e2e.ui.tool.without.default.settings tests/e2e-empty "deploy/docker/cp-tests/e2e-empty"
+_set e2e.ui.nextflow.tool tests/e2e-nextflow "deploy/docker/cp-tools/base/nextflow, with nf-weblog-handler"
 _set e2e.ui.another.group library "tool group of the base images"
 _set e2e.ui.another.testing.tool rstudio "library/rstudio (the group is prepended by the tests)"
 _set e2e.ui.test.docker.image rockylinux "library/rockylinux (the group is prepended by the tests)"
