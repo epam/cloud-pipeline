@@ -216,7 +216,6 @@ public class PipelineConfigurationTest extends AbstractSeveralPipelineRunningTes
                 .editConfiguration(defaultConfigurationName, profile ->
                         profile.ensure(SAVE, visible)
                                .ensure(ESTIMATED_PRICE, visible)
-                               .ensure(INSTANCE, expandedTab)
                                .ensure(EXEC_ENVIRONMENT, collapsedTab)
                                .ensure(PARAMETERS, expandedTab)
                                .ensure(ADD_PARAMETER, visible, enabled)

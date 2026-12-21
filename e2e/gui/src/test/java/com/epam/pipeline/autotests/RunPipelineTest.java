@@ -61,6 +61,7 @@ import static java.util.stream.Collectors.toSet;
 import static org.openqa.selenium.By.className;
 
 public class RunPipelineTest extends AbstractSeveralPipelineRunningTest implements Authorization {
+    private static final String CMD_PYTHON = "$CP_PYTHON_PATH $SCRIPTS_DIR/src/[main_file]";
     private String pipeline100 = resourceName("epmcmbibpc-100");
     private final String pipeline298 = resourceName("epmcmbibpc-298");
     private final String pipeline299 = resourceName("epmcmbibpc-299");
@@ -121,7 +122,7 @@ public class RunPipelineTest extends AbstractSeveralPipelineRunningTest implemen
             .firstVersion()
             .runPipeline()
             .expandTab(collapsiblePanel("Advanced"))
-            .ensure(inputOf(fieldWithLabel("Cmd template")), have(value("python $SCRIPTS_DIR/src/[main_file]")));
+            .ensure(inputOf(fieldWithLabel("Cmd template")), have(value(CMD_PYTHON)));
     }
 
     /**
@@ -194,7 +195,7 @@ public class RunPipelineTest extends AbstractSeveralPipelineRunningTest implemen
             .instanceParameters(
                 p -> p.ensure(parameterWithName("Node type"), have(text(C.DEFAULT_INSTANCE)))
                       .ensure(parameterWithName("Disk"), have(text("20 Gb")))
-                      .ensure(parameterWithName("Cmd template"), have(text("python $SCRIPTS_DIR/src/[main_file]")))
+                      .ensure(parameterWithName("Cmd template"), have(text(CMD_PYTHON)))
             );
     }
 
