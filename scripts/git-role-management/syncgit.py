@@ -30,7 +30,7 @@ def configure(argv):
         "a:k:p:",
         ["api=", "key=", "proxy=", "email-attribute=", "name-attribute=", "ssh-pub-attribute=",
          "ssh-prv-attribute=", "admins-group=", "pipeline-admins-group=", "pipeline-readers-group=",
-         "git-group-prefix="]
+         "library-admins-group=", "git-group-prefix="]
     )
     api = None
     key = None
@@ -42,6 +42,7 @@ def configure(argv):
     admins_group = None
     pipeline_admins_group = None
     pipeline_readers_group = None
+    library_admins_group = None
     git_group_prefix = None
     for opt, arg in opts:
         if opt in ("-a", "--api"):
@@ -64,10 +65,12 @@ def configure(argv):
             pipeline_admins_group = arg
         elif opt == "--pipeline-readers-group":
             pipeline_readers_group = arg
+        elif opt == "--library-admins-group":
+            library_admins_group = arg
         elif opt == "--git-group-prefix":
             git_group_prefix = arg
     Config.store(key, api, proxy, email, name, ssh_pub, ssh_prv, admins_group, git_group_prefix,
-                 pipeline_admins_group, pipeline_readers_group)
+                 pipeline_admins_group, pipeline_readers_group, library_admins_group)
     print('syncgit configuration updated')
     exit(0)
 
@@ -86,6 +89,8 @@ def help():
           'repositories, default - \'ROLE_PIPELINE_ADMIN\'> ' \
           '--pipeline-readers-group=<pipeline readers group name, reporter access to all repositories, ' \
           'default - \'ROLE_PIPELINE_READER\'> ' \
+          '--library-admins-group=<library administrators group name, maintainer access to all ' \
+          'repositories, default - \'ROLE_LIBRARY_ADMIN\'> ' \
           '--git-group-prefix=<prefix for group names, default - \'PIPELINE-\'>')
     print('')
     print('Use \'sync\' command to synchronize git users, groups and project members.')

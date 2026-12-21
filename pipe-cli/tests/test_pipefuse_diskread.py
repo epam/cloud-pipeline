@@ -403,3 +403,21 @@ def test_pipe_fuse_accepts_the_download_workers_option(capsys):
     stderr = capsys.readouterr().err
     assert 'unrecognized arguments' not in stderr
     assert 'Either --webdav or --bucket parameter should be specified.' in stderr
+
+
+@pytest.mark.parametrize('role', ['ROLE_ADMIN', 'ROLE_STORAGE_ADMIN', 'ROLE_LIBRARY_ADMIN'])
+def test_storage_administrators_mount_without_path_permissions(pipe_fuse, role):
+    # Every storage is theirs to read and write whole, so the per-path permissions are never loaded
+    storage = MagicMock(owner='OWNER', path_permissions_enabled=True)
+    by_role = {'userName': 'USER', 'roles': [{'name': role}], 'groups': []}
+    by_group = {'userName': 'USER', 'roles': [], 'groups': [role]}
+
+    assert pipe_fuse['need_to_load_path_permissions'](by_role, storage, False) is False
+    assert pipe_fuse['need_to_load_path_permissions'](by_group, storage, False) is False
+
+
+def test_other_users_mount_with_path_permissions(pipe_fuse):
+    storage = MagicMock(owner='OWNER', path_permissions_enabled=True)
+    user = {'userName': 'USER', 'roles': [{'name': 'ROLE_STORAGE_MANAGER'}], 'groups': ['ROLE_PIPELINE_ADMIN']}
+
+    assert pipe_fuse['need_to_load_path_permissions'](user, storage, False) is True
