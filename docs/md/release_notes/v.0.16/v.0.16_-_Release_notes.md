@@ -1369,7 +1369,7 @@ Previously, the scoped admin roles covered one kind of object each: **ROLE\_STOR
 
 In the current version, a new role **ROLE\_LIBRARY\_ADMIN** is introduced. A user with this role acts as an administrator on every object of the **Library**, whatever permissions the object itself grants: the folders and projects, the pipelines and versioned storages, the detached configurations, the data storages of every type and the metadata entities. The user creates them at the root of the **Library** as well, manages their permissions and owners, and does not need the manager roles to do so. `pipe` storage commands, `pipe storage mount`, the `mount` command inside a run and the Git synchronization treat the role as **ROLE\_STORAGE\_ADMIN** and **ROLE\_PIPELINE\_ADMIN** - the role gets the **Maintainer** access to all repositories in GitLab (the group name is set with `--library-admins-group` of `syncgit.py configure`).
 
-What is not a **Library** object stays with **ROLE\_ADMIN**: the entity classes of the metadata, the system dictionaries, the file share mounts, the storage request logs, creating an AWS HealthOmics reference store, setting the S3 access point ARN of a storage and the sensitive metadata keys.
+What is not a **Library** object stays with **ROLE\_ADMIN**: the entity classes of the metadata, the system dictionaries, the file share mounts, the storage request logs, creating an AWS HealthOmics reference store and the sensitive metadata keys.
 
 For more details see [here](../../manual/13_Permissions/13._Permissions.md#library-admin-role).
 ***
