@@ -283,4 +283,23 @@ public class RunConfigurationApiServiceTest extends AbstractAclTest {
 
         assertThat(runConfigurationApiService.loadAll()).isEmpty();
     }
+
+    @Test
+    @WithMockUser(username = ANOTHER_SIMPLE_USER, roles = LIBRARY_ADMIN_ROLE)
+    public void shouldManageARunConfigurationWithoutPermissionsForLibraryAdmin() {
+        // the configuration is owned by another user and its ACL grants nothing
+        final RunConfigurationVO rootConfigurationVO = ConfigurationCreatorUtils.getRunConfigurationVO(ID, null);
+        initAclEntity(runConfiguration);
+        doReturn(runConfiguration).when(mockRunConfigurationManager).create(rootConfigurationVO);
+        doReturn(runConfiguration).when(mockRunConfigurationManager).update(runConfigurationVO);
+        doReturn(runConfiguration).when(mockRunConfigurationManager).delete(ID);
+        doReturn(runConfiguration).when(mockRunConfigurationManager).load(ID);
+        doReturn(mutableListOf(runConfiguration)).when(mockRunConfigurationManager).loadAll();
+
+        assertThat(runConfigurationApiService.save(rootConfigurationVO)).isEqualTo(runConfiguration);
+        assertThat(runConfigurationApiService.update(runConfigurationVO)).isEqualTo(runConfiguration);
+        assertThat(runConfigurationApiService.delete(ID)).isEqualTo(runConfiguration);
+        assertThat(runConfigurationApiService.load(ID)).isEqualTo(runConfiguration);
+        assertThat(runConfigurationApiService.loadAll()).hasSize(1).contains(runConfiguration);
+    }
 }

@@ -28,13 +28,14 @@ public class NgsPreprocessingApiService {
 
     private final NgsPreprocessingManager preprocessingManager;
 
-    @PreAuthorize("hasRole('ADMIN') OR hasPermission(#registrationVO.folderId, " +
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR hasPermission(#registrationVO.folderId, " +
             "'com.epam.pipeline.entity.pipeline.Folder', 'WRITE')")
     public void registerSampleSheet(final SampleSheetRegistrationVO registrationVO) {
         preprocessingManager.registerSampleSheet(registrationVO);
     }
 
-    @PreAuthorize("hasRole('ADMIN') OR hasPermission(#folderId, 'com.epam.pipeline.entity.pipeline.Folder', 'WRITE')")
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR "
+            + "hasPermission(#folderId, 'com.epam.pipeline.entity.pipeline.Folder', 'WRITE')")
     public void unregisterSampleSheet(final Long folderId, final Long machineRunId, final boolean deleteFile) {
         preprocessingManager.unregisterSampleSheet(folderId, machineRunId, deleteFile);
     }
