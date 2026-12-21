@@ -18,6 +18,7 @@ package com.epam.pipeline.autotests;
 import com.epam.pipeline.autotests.ao.LogAO;
 import com.epam.pipeline.autotests.ao.PipelineRunFormAO;
 import com.epam.pipeline.autotests.ao.RunsMenuAO;
+import com.epam.pipeline.autotests.ao.ShellAO;
 import com.epam.pipeline.autotests.ao.ToolDescription;
 import com.epam.pipeline.autotests.ao.ToolPageAO;
 import com.epam.pipeline.autotests.mixins.Authorization;
@@ -38,6 +39,7 @@ import static com.codeborne.selenide.Condition.cssClass;
 import static com.codeborne.selenide.Condition.exactText;
 import static com.codeborne.selenide.Condition.exist;
 import static com.codeborne.selenide.Condition.matchText;
+import static com.codeborne.selenide.Condition.not;
 import static com.codeborne.selenide.Condition.text;
 import static com.codeborne.selenide.Condition.value;
 import static com.codeborne.selenide.Selectors.byId;
@@ -81,10 +83,18 @@ public class RunToolsInSandBoxTest
     private final String tool = C.TESTING_TOOL_NAME;
     private final String group = C.DEFAULT_GROUP;
     private final String endpoint = C.VALID_ENDPOINT;
-    // a Docker Hub image as repository[:tag], pulled inside the runs of the DinD and Singularity cases
+    // a Docker Hub image as repository[:tag], pulled inside the runs of the DinD, Singularity and Apptainer cases
     private final String dindImage = C.DIND_DOCKER_IMAGE;
     // how long the DinD case waits for the pull of that image to end
     private static final long DIND_PULL_TIMEOUT = MINUTES.toMillis(10);
+    // the registry path (host:port) of the testing tool, which the Apptainer case pulls with the run's credentials
+    private final String registryIp = C.DEFAULT_REGISTRY_IP;
+    private static final String APPTAINER_SETUP_TASK = "SetupApptainer";
+    // the SIF of the testing tool in the run of the Apptainer case, readable by another user than root
+    private static final String PLATFORM_SIF = "/tmp/e2e-platform.sif";
+    private static final String APPTAINER_TEST_USER = "e2e-apptainer";
+    // how long a command of the Apptainer case may take: a pull or a build of the testing tool's image
+    private static final long APPTAINER_COMMAND_TIMEOUT = MINUTES.toMillis(15);
     private final String priceType = C.DEFAULT_INSTANCE_PRICE_TYPE;
     private String nodeName;
 
@@ -341,7 +351,114 @@ public class RunToolsInSandBoxTest
                         .close());
     }
 
-    // e2e.ui.dind.docker.image, read where it is used: a missing key fails these two cases only
+    @Test
+    @TestCase(value = {"5143_1", "5143_2"})
+    public void validationOfApptainerLaunchAndFunctionality() {
+        tools()
+                .perform(registry, group, tool, runTool())
+                .selectValue(RUN_CAPABILITIES, "Apptainer")
+                .ensureRunCapabilities("Apptainer")
+                .setPriceType(priceType)
+                .withoutMounts()
+                .launch(this);
+        final String runId = getLastRunId();
+        final String prompt = format("pipeline-%s", runId);
+        // the image of the testing tool in the platform's registry: the run pulls it with the owner's credentials
+        final String platformImage = format("docker://%s/%s:latest", registryIp(), tool);
+        runsMenu()
+                .showLog(runId)
+                .expandTab(PARAMETERS)
+                .ensure(configurationParameter("CP_CAP_APPTAINER", "true"), exist)
+                .waitForTaskStatus(APPTAINER_SETUP_TASK, SUCCESS)
+                .waitForSshLink()
+                .ssh(shell -> {
+                    shell.waitUntilTextAppears(runId);
+                    // Each command prints a value the shell computes, so that its typed text cannot pass the check.
+                    // An output must fit on the screen, and a command on a row of it: the long outputs go to files,
+                    // and the paths and images to shell variables
+                    apptainerCommand(shell, prompt, "apptainer --version", "apptainer version 1.6.1");
+                    // without the Singularity capability, the singularity command is Apptainer
+                    apptainerCommand(shell, prompt, "singularity --version", "apptainer version 1.6.1");
+                    // the platform's credentials are preset for the user who launched the run. The platform may
+                    // keep the user name in another case than the login
+                    apptainerCommand(shell, prompt, "u=$APPTAINER_DOCKER_USERNAME; echo \"credentials=${u,,};\"",
+                            format("credentials=%s;", getUserNameByAccountLogin(admin.login).toLowerCase()));
+                    apptainerCommand(shell, prompt, format("s=%s; echo \"s=${#s};\"", PLATFORM_SIF),
+                            format("s=%d;", PLATFORM_SIF.length()));
+                    apptainerCommand(shell, prompt, format("i=%s; echo \"i=${#i};\"", platformImage),
+                            format("i=%d;", platformImage.length()));
+                    apptainerCommand(shell, prompt, "apptainer -s pull $s $i &> /tmp/e2e-pull.log; echo \"pull=$?;\"",
+                            "pull=0;");
+                    apptainerCommand(shell, prompt, "echo \"exec=$(apptainer -s exec $s id -u);\"", "exec=0;");
+                    // sent to a public registry, the platform's credentials fail the pull: the subshell unsets them,
+                    // APPTAINER_DOCKER_USERNAME and APPTAINER_DOCKER_PASSWORD
+                    final String publicImage = format("docker://%s", dindImage());
+                    apptainerCommand(shell, prompt, format("p=%s; echo \"p=${#p};\"", publicImage),
+                            format("p=%d;", publicImage.length()));
+                    apptainerCommand(shell, prompt, "(unset ${!APPTAINER_DOCKER_*}; apptainer -s exec $p true) "
+                            + "&> /tmp/e2e-public.log; echo \"public=$?;\"", "public=0;");
+                    // a build with %post runs a nested container with all the capabilities of root
+                    apptainerCommand(shell, prompt, "printf '%s\\n' 'Bootstrap: localimage' \"From: $s\" '%post' "
+                            + "> /tmp/e2e.def; echo \"def=$(wc -l < /tmp/e2e.def);\"", "def=3;");
+                    // no indentation in the %post line: the page shows a run of spaces as one, and the command
+                    // would not be found there
+                    apptainerCommand(shell, prompt, "echo 'echo built > /built' >> /tmp/e2e.def; "
+                            + "echo \"def=$(wc -l < /tmp/e2e.def);\"", "def=4;");
+                    apptainerCommand(shell, prompt, "apptainer build /tmp/e2e-built.sif /tmp/e2e.def "
+                            + "&> /tmp/e2e-build.log; echo \"build=$?;\"", "build=0;");
+                    // its log: the %post section ran, and the build completed
+                    apptainerCommand(shell, prompt, "echo \"logged=$(grep -c -e 'post scriptlet' "
+                            + "-e 'Build complete' /tmp/e2e-build.log);\"", "logged=2;");
+                    apptainerCommand(shell, prompt, "echo \"built=$(apptainer -s exec /tmp/e2e-built.sif cat /built);\"",
+                            "built=built;");
+                    // another user than root runs it through the setuid starter
+                    apptainerCommand(shell, prompt, format("useradd -m %s &> /dev/null; chmod 644 $s; "
+                            + "echo \"ready=$((3 * 3));\"", APPTAINER_TEST_USER), "ready=9;");
+                    apptainerCommand(shell, prompt, format("echo \"user=$(su %s -c \"cd /tmp && apptainer -s exec $s "
+                            + "id -un\");\"", APPTAINER_TEST_USER), format("user=%s;", APPTAINER_TEST_USER));
+                    shell.close();
+                });
+    }
+
+    @Test
+    @TestCase(value = {"5143_3"})
+    public void validationOfApptainerAndSingularityExclusiveSelection() {
+        tools()
+                .perform(registry, group, tool, runTool())
+                .selectValue(RUN_CAPABILITIES, "Singularity")
+                .ensureRunCapabilities("Singularity")
+                .selectValue(RUN_CAPABILITIES, "Apptainer")
+                .ensureRunCapabilities("Apptainer")
+                .selectValue(RUN_CAPABILITIES, "Singularity")
+                .ensureRunCapabilities("Singularity")
+                .selectValue(RUN_CAPABILITIES, "DinD")
+                .ensureRunCapabilities("DinD", "Singularity")
+                .selectValue(RUN_CAPABILITIES, "Apptainer")
+                .ensureRunCapabilities("DinD", "Apptainer")
+                .setPriceType(priceType)
+                .withoutMounts()
+                .launch(this)
+                .showLog(getLastRunId())
+                .expandTab(PARAMETERS)
+                .ensure(configurationParameter("CP_CAP_APPTAINER", "true"), exist)
+                .ensure(configurationParameter("CP_CAP_DIND_CONTAINER", "true"), exist)
+                .ensure(configurationParameter("CP_CAP_SINGULARITY", "true"), not(exist));
+    }
+
+    // Runs a command of the Apptainer case and checks its output, once the prompt is back after it
+    private void apptainerCommand(final ShellAO shell, final String prompt, final String command,
+                                  final String expected) {
+        shell.executeAndWaitForPrompt(command, prompt, APPTAINER_COMMAND_TIMEOUT)
+                .assertOutputOfLastCommandContains(command, expected);
+    }
+
+    // e2e.ui.default.registry.ip, read where it is used
+    private String registryIp() {
+        assertTrue(StringUtils.isNotBlank(registryIp), "e2e.ui.default.registry.ip is not set");
+        return registryIp.trim();
+    }
+
+    // e2e.ui.dind.docker.image, read where it is used: a missing key fails these three cases only
     private String dindImage() {
         assertTrue(StringUtils.isNotBlank(dindImage), "e2e.ui.dind.docker.image is not set");
         return dindImage.trim();
