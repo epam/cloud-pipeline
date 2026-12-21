@@ -32,6 +32,7 @@ import org.openqa.selenium.By;
 import org.openqa.selenium.Keys;
 import org.openqa.selenium.NoSuchWindowException;
 
+import static com.codeborne.selenide.CollectionCondition.exactTexts;
 import static com.codeborne.selenide.CollectionCondition.size;
 import static com.codeborne.selenide.CollectionCondition.sizeGreaterThan;
 import static com.codeborne.selenide.Condition.*;
@@ -229,6 +230,14 @@ public class PipelineRunFormAO implements AccessObject<PipelineRunFormAO> {
         context().find(PipelineSelectors.visible(byClassName("ant-select-dropdown")))
                 .find(byText(priceType))
                 .shouldBe(visible);
+    }
+
+    // the selected capabilities, as the tags of the field show them: in the order of the capability list
+    // (launch/form/utilities/run-capabilities.js), not in the order they were selected
+    public PipelineRunFormAO ensureRunCapabilities(final String... capabilities) {
+        get(RUN_CAPABILITIES).$$(byClassName("cp-run-capabilities-input-tag"))
+                .shouldHave(exactTexts(capabilities));
+        return this;
     }
 
     // a selected capability is a tag with the capability name, the title of the name is the description
