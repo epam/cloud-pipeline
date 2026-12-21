@@ -45,6 +45,10 @@ public class PermissionGrantingStrategyImplTest {
     public static final String GS_STORAGE_ENTITY_TYPE = "com.epam.pipeline.entity.datastorage.azure.AzureBlobStorage";
     public static final String AZ_STORAGE_ENTITY_TYPE = "com.epam.pipeline.entity.datastorage.gcp.GSBucketStorage";
     public static final String NFS_STORAGE_ENTITY_TYPE = "com.epam.pipeline.entity.datastorage.nfs.NFSDataStorage";
+    public static final String OMICS_REFERENCE_STORAGE_ENTITY_TYPE =
+            "com.epam.pipeline.entity.datastorage.aws.AWSOmicsReferenceDataStorage";
+    public static final String OMICS_SEQUENCE_STORAGE_ENTITY_TYPE =
+            "com.epam.pipeline.entity.datastorage.aws.AWSOmicsSequenceDataStorage";
 
     public static final String USER_ENTITY_TYPE = "com.epam.pipeline.entity.user.PipelineUser";
     public static final String ROLE_ENTITY_TYPE = "com.epam.pipeline.entity.user.Role";
@@ -69,6 +73,7 @@ public class PermissionGrantingStrategyImplTest {
     GrantedAuthoritySid scopedToolAdminSid;
     GrantedAuthoritySid scopedPipelineAdminSid;
     GrantedAuthoritySid scopedUserAdminSid;
+    GrantedAuthoritySid scopedLibraryAdminSid;
 
     PermissionGrantingStrategyImpl permissionGrantingStrategy;
 
@@ -87,6 +92,7 @@ public class PermissionGrantingStrategyImplTest {
         scopedToolAdminSid = new GrantedAuthoritySid("ROLE_TOOL_ADMIN");
         scopedPipelineAdminSid = new GrantedAuthoritySid("ROLE_PIPELINE_ADMIN");
         scopedUserAdminSid = new GrantedAuthoritySid("ROLE_USER_ADMIN");
+        scopedLibraryAdminSid = new GrantedAuthoritySid("ROLE_LIBRARY_ADMIN");
 
         permissionGrantingStrategy = new PermissionGrantingStrategyImpl(
                 Mockito.mock(AuditLogger.class), new PermissionsService()
@@ -570,5 +576,58 @@ public class PermissionGrantingStrategyImplTest {
                         Arrays.asList(user2Sid, scopedToolAdminSid), false
                 )
         );
+    }
+
+    @Test
+    public void permissionShouldBeGrantedForEveryLibraryEntityIfUserHasLibraryAdmin() {
+        Arrays.asList(FOLDER_ENTITY_TYPE, PIPELINE_ENTITY_TYPE, RUN_CONFIGURATION_ENTITY_TYPE,
+                S3_STORAGE_ENTITY_TYPE, GS_STORAGE_ENTITY_TYPE, AZ_STORAGE_ENTITY_TYPE, NFS_STORAGE_ENTITY_TYPE,
+                OMICS_REFERENCE_STORAGE_ENTITY_TYPE, OMICS_SEQUENCE_STORAGE_ENTITY_TYPE)
+                .forEach(type -> assertTrue(
+                        permissionGrantingStrategy.isGranted(
+                                ownedByUser(type), Collections.singletonList(AclPermission.OWNER),
+                                Arrays.asList(user2Sid, scopedLibraryAdminSid), false
+                        ), type));
+    }
+
+    @Test
+    public void permissionShouldBeGrantedForLibraryEntityIfUserHasLibraryAdminAndDeny() {
+        // admin-alike: an explicit deny on the object does not take the object away from the role
+        final AclImpl folder = ownedByUser(FOLDER_ENTITY_TYPE);
+        folder.insertAce(0, AclPermission.NO_WRITE, user2Sid, false);
+
+        assertTrue(
+                permissionGrantingStrategy.isGranted(
+                        folder, Collections.singletonList(AclPermission.WRITE),
+                        Arrays.asList(user2Sid, scopedLibraryAdminSid), false
+                )
+        );
+    }
+
+    @Test
+    public void permissionShouldNotBeGrantedOutsideTheLibraryByLibraryAdmin() {
+        Arrays.asList(TOOL_ENTITY_TYPE, TOOL_GROUP_ENTITY_TYPE, REGISTRY_ENTITY_TYPE, PIPELINE_RUN_ENTITY_TYPE,
+                NODE_POOL_ENTITY_TYPE, USER_ENTITY_TYPE, ROLE_ENTITY_TYPE)
+                .forEach(type -> assertThrows(NotFoundException.class,
+                        () -> permissionGrantingStrategy.isGranted(
+                                ownedByUser(type), Collections.singletonList(AclPermission.READ),
+                                Arrays.asList(user2Sid, scopedLibraryAdminSid), false
+                        ), type));
+    }
+
+    @Test
+    public void permissionShouldNotBeGrantedForFolderByStorageOrPipelineAdmin() {
+        assertThrows(NotFoundException.class,
+                () -> permissionGrantingStrategy.isGranted(
+                        ownedByUser(FOLDER_ENTITY_TYPE), Collections.singletonList(AclPermission.READ),
+                        Arrays.asList(user2Sid, scopedStorageAdminSid, scopedPipelineAdminSid), false
+                )
+        );
+    }
+
+    private AclImpl ownedByUser(final String type) {
+        return new AclImpl(new ObjectIdentityImpl(type, IDENTIFIER), IDENTIFIER,
+                new AllowAllAuthStrategy(), permissionGrantingStrategy, null,
+                null, true, userSid);
     }
 }
