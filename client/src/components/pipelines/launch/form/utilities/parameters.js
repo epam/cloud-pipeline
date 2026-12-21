@@ -10,6 +10,7 @@ export const CP_CAP_AUTOSCALE_PRICE_TYPE = 'CP_CAP_AUTOSCALE_PRICE_TYPE';
 export const CP_CAP_DIND_CONTAINER = 'CP_CAP_DIND_CONTAINER';
 export const CP_CAP_SYSTEMD_CONTAINER = 'CP_CAP_SYSTEMD_CONTAINER';
 export const CP_CAP_SINGULARITY = 'CP_CAP_SINGULARITY';
+export const CP_CAP_APPTAINER = 'CP_CAP_APPTAINER';
 export const CP_CAP_DESKTOP_NM = 'CP_CAP_DESKTOP_NM';
 export const CP_CAP_MODULES = 'CP_CAP_MODULES';
 export const CP_DISABLE_HYPER_THREADING = 'CP_DISABLE_HYPER_THREADING';
@@ -40,6 +41,7 @@ export const CP_CAP_REQUESTS_RAM = 'CP_CAP_REQUESTS_RAM';
 export const systemCapabilitiesParameters = [
   CP_CAP_DIND_CONTAINER,
   CP_CAP_SINGULARITY,
+  CP_CAP_APPTAINER,
   CP_CAP_SYSTEMD_CONTAINER,
   CP_CAP_DESKTOP_NM,
   CP_CAP_MODULES,
@@ -77,6 +79,7 @@ export const reservedParameters = [
 export const RUN_CAPABILITIES = {
   dinD: 'DinD',
   singularity: 'Singularity',
+  apptainer: 'Apptainer',
   systemD: 'SystemD',
   noMachine: 'NoMachine',
   module: 'Module',
@@ -87,6 +90,7 @@ export const RUN_CAPABILITIES = {
 export const RUN_CAPABILITIES_PARAMETERS = {
   [RUN_CAPABILITIES.dinD]: CP_CAP_DIND_CONTAINER,
   [RUN_CAPABILITIES.singularity]: CP_CAP_SINGULARITY,
+  [RUN_CAPABILITIES.apptainer]: CP_CAP_APPTAINER,
   [RUN_CAPABILITIES.systemD]: CP_CAP_SYSTEMD_CONTAINER,
   [RUN_CAPABILITIES.noMachine]: CP_CAP_DESKTOP_NM,
   [RUN_CAPABILITIES.module]: CP_CAP_MODULES,

@@ -296,6 +296,13 @@
         "passToWorkers": true
     },
     {
+        "name": "CP_CAP_APPTAINER",
+        "type": "boolean",
+        "description": "Enable Apptainer for a current run",
+        "defaultValue": "true",
+        "passToWorkers": true
+    },
+    {
         "name": "CP_CAP_SHARE_FS_TYPE",
         "type": "string",
         "description": "Defines which file system shall be used as shared for cluster runs",

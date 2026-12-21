@@ -25,11 +25,14 @@ import {
   applyCustomCapabilitiesParameters,
   getCapabilitiesPlatformInfo,
   normalizeCapabilities,
+  removeExclusiveCapabilities,
   updateCapabilities
 } from './run-capabilities';
 import {
+  CP_CAP_APPTAINER,
   CP_CAP_DCV,
   CP_CAP_DESKTOP_NM,
+  CP_CAP_SINGULARITY,
   CP_CAP_SYSTEMD_CONTAINER,
   RUN_CAPABILITIES
 } from './parameters';
@@ -188,5 +191,79 @@ describe('getCapabilitiesPlatformInfo', () => {
     fetchToolOS.mockReturnValue(Promise.reject(new Error('no registry')));
     const info = await getCapabilitiesPlatformInfo({dockerImage: 'image'}, undefined, undefined);
     expect(info).toEqual({platform: undefined, os: undefined, provider: undefined});
+  });
+});
+
+// `RunCapabilities#toggleValue` drops, before it adds a capability, the ones it
+// cannot be selected with.
+describe('removeExclusiveCapabilities', () => {
+  it('switches Singularity off when Apptainer is selected', () => {
+    const selection = [RUN_CAPABILITIES.dinD, RUN_CAPABILITIES.singularity];
+
+    expect(removeExclusiveCapabilities(selection, RUN_CAPABILITIES.apptainer))
+      .toEqual([RUN_CAPABILITIES.dinD]);
+  });
+
+  it('switches Apptainer off when Singularity is selected', () => {
+    const selection = [RUN_CAPABILITIES.apptainer, RUN_CAPABILITIES.systemD];
+
+    expect(removeExclusiveCapabilities(selection, RUN_CAPABILITIES.singularity))
+      .toEqual([RUN_CAPABILITIES.systemD]);
+  });
+
+  it('keeps NICE DCV and NoMachine exclusive', () => {
+    expect(removeExclusiveCapabilities([RUN_CAPABILITIES.noMachine], RUN_CAPABILITIES.dcv))
+      .toEqual([]);
+    expect(removeExclusiveCapabilities([RUN_CAPABILITIES.dcv], RUN_CAPABILITIES.noMachine))
+      .toEqual([]);
+  });
+
+  it('keeps Apptainer together with NICE DCV, and NoMachine with Singularity', () => {
+    expect(removeExclusiveCapabilities([RUN_CAPABILITIES.dcv], RUN_CAPABILITIES.apptainer))
+      .toEqual([RUN_CAPABILITIES.dcv]);
+    expect(removeExclusiveCapabilities([RUN_CAPABILITIES.noMachine], RUN_CAPABILITIES.singularity))
+      .toEqual([RUN_CAPABILITIES.noMachine]);
+  });
+
+  it('keeps everything for a capability that excludes none', () => {
+    const selection = [RUN_CAPABILITIES.singularity, RUN_CAPABILITIES.noMachine, 'CP_CAP_CUSTOM_X'];
+
+    expect(removeExclusiveCapabilities(selection, RUN_CAPABILITIES.dinD)).toEqual(selection);
+  });
+});
+
+// The parameters of a launch can enable both, e.g. a tool default and a role's capabilities.
+// The API fills in a parameter the launch does not send from the tool defaults, so the other
+// one is sent as false.
+describe('normalizeCapabilities with Apptainer and Singularity', () => {
+  it('switches Singularity off when Apptainer is enabled too', () => {
+    const parameters = normalizeCapabilities({
+      [CP_CAP_APPTAINER]: enabled(),
+      [CP_CAP_SINGULARITY]: enabled('true')
+    });
+
+    expect(parameters[CP_CAP_APPTAINER]).toEqual(enabled());
+    expect(parameters[CP_CAP_SINGULARITY]).toEqual(enabled(false));
+  });
+
+  it('sends Singularity switched off with Apptainer alone', () => {
+    const parameters = normalizeCapabilities({[CP_CAP_APPTAINER]: enabled()});
+
+    expect(parameters[CP_CAP_APPTAINER]).toEqual(enabled());
+    expect(parameters[CP_CAP_SINGULARITY]).toEqual(enabled(false));
+  });
+
+  it('sends Apptainer switched off with Singularity alone', () => {
+    const parameters = normalizeCapabilities({[CP_CAP_SINGULARITY]: enabled()});
+
+    expect(parameters[CP_CAP_SINGULARITY]).toEqual(enabled());
+    expect(parameters[CP_CAP_APPTAINER]).toEqual(enabled(false));
+  });
+
+  it('sends neither of them without Apptainer and Singularity', () => {
+    const parameters = normalizeCapabilities({CP_CAP_DIND_CONTAINER: enabled()});
+
+    expect(parameters).not.toHaveProperty(CP_CAP_APPTAINER);
+    expect(parameters).not.toHaveProperty(CP_CAP_SINGULARITY);
   });
 });
