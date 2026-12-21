@@ -1,0 +1,172 @@
+# Copyright 2026 EPAM Systems, Inc. (https://www.epam.com/)
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#    http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Covers deploy/docker/cp-tools/base/nextflow/nextflow, the nextflow wrapper of the Nextflow tool image: the command
+# it runs, and the Nextflow run view configuration it adds when nf-weblog-handler is enabled. Runs the wrapper with
+# bash. $NXF_HOME/nextflow is a stub, which records its arguments, NXF_WORK and the configs it is given, and
+# nf-weblog-handler.sh is a stub, which records its calls and answers --check with STUB_HANDLER_RUNNING.
+
+import os
+import subprocess
+
+import pytest
+
+NEXTFLOW_WRAPPER = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
+    'deploy', 'docker', 'cp-tools', 'base', 'nextflow', 'nextflow')
+
+NEXTFLOW_STUB = '''#!/bin/bash
+printf '%s\\n' "$@" > "$NEXTFLOW_ARGS"
+echo "$NXF_WORK" > "$NEXTFLOW_WORK"
+_previous=
+for _arg in "$@"; do
+    if [ "$_previous" == "-c" ]; then
+        printf '== %s\\n' "$_arg" >> "$NEXTFLOW_CONFIGS"
+        cat "$_arg" >> "$NEXTFLOW_CONFIGS" 2>/dev/null
+    fi
+    _previous="$_arg"
+done
+exit "${STUB_NEXTFLOW_EXIT_CODE:-0}"
+'''
+
+HANDLER_STUB = '''#!/bin/bash
+printf '%s\\n' "$*" >> "$HANDLER_CALLS"
+if [ "$1" == "--check" ]; then
+    [ "$STUB_HANDLER_RUNNING" == "true" ]
+    exit $?
+fi
+exit 0
+'''
+
+
+@pytest.fixture
+def wrapper(tmpdir):
+    nxf_home = tmpdir.mkdir('nxf-home')
+    nextflow = nxf_home.join('nextflow')
+    nextflow.write(NEXTFLOW_STUB)
+    nextflow.chmod(0o755)
+    handler_location = tmpdir.mkdir('nf-weblog-handler')
+    handler = handler_location.join('nf-weblog-handler.sh')
+    handler.write(HANDLER_STUB)
+    handler.chmod(0o755)
+    return Wrapper(tmpdir, dict(os.environ,
+                                NXF_HOME=str(nxf_home),
+                                ANALYSIS_DIR=str(tmpdir.join('analysis')),
+                                CP_NF_DEFAULT_CONFIG='/etc/nextflow/default.config',
+                                CP_NF_WEBLOG_HANDLER_LOCATION=str(handler_location),
+                                NEXTFLOW_ARGS=str(tmpdir.join('args')),
+                                NEXTFLOW_WORK=str(tmpdir.join('work')),
+                                NEXTFLOW_CONFIGS=str(tmpdir.join('configs')),
+                                HANDLER_CALLS=str(tmpdir.join('handler_calls'))))
+
+
+class Wrapper(object):
+
+    def __init__(self, tmpdir, env):
+        self.tmpdir = tmpdir
+        self.env = env
+        for name in ('NXF_WORK', 'CP_NF_WORKDIR', 'CP_NF_TRACE_FILE_DIR', 'CP_NF_WEBLOG_HANDLER_ENABLED',
+                     'CP_NF_WEBLOG_HANDLER_PORT', 'CP_NF_WEBLOG_HANDLER_CLEANUP_ON_RUN', 'CP_NF_WEBLOG_CONFIG'):
+            self.env.pop(name, None)
+
+    def run(self, *args, **env):
+        return subprocess.run(['bash', NEXTFLOW_WRAPPER] + list(args), env=dict(self.env, **env),
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+
+    def args(self):
+        return self._read('args')
+
+    def work(self):
+        return self._read('work')[0]
+
+    def configs(self):
+        return self._read('configs')
+
+    def handler_calls(self):
+        return self._read('handler_calls')
+
+    def _read(self, name):
+        path = self.tmpdir.join(name)
+        return path.read().splitlines() if path.exists() else []
+
+
+def test_runs_nextflow_with_the_default_config(wrapper):
+    result = wrapper.run('run', 'main.nf', '--input', 'a b.txt')
+
+    assert result.returncode == 0
+    assert wrapper.args() == ['-c', '/etc/nextflow/default.config', 'run', 'main.nf', '--input', 'a b.txt']
+    assert wrapper.work() == ''
+    assert wrapper.handler_calls() == []
+
+
+def test_does_not_enable_the_weblog_if_the_handler_is_not_running(wrapper):
+    wrapper.run('run', 'main.nf', CP_NF_WEBLOG_HANDLER_ENABLED='1', STUB_HANDLER_RUNNING='false')
+
+    assert wrapper.args() == ['-c', '/etc/nextflow/default.config', 'run', 'main.nf']
+    assert wrapper.handler_calls() == ['--check']
+
+
+def test_does_not_enable_the_weblog_for_other_commands(wrapper):
+    wrapper.run('info', CP_NF_WEBLOG_HANDLER_ENABLED='1', STUB_HANDLER_RUNNING='true')
+
+    assert wrapper.args() == ['-c', '/etc/nextflow/default.config', 'info']
+    assert wrapper.handler_calls() == []
+
+
+def test_enables_the_weblog_and_the_trace_file(wrapper):
+    workdir = str(wrapper.tmpdir.join('analysis', 'work'))
+
+    wrapper.run('run', 'main.nf', CP_NF_WEBLOG_HANDLER_ENABLED='1', STUB_HANDLER_RUNNING='true',
+                CP_NF_WEBLOG_HANDLER_PORT='8081')
+
+    weblog_config = os.path.join(wrapper.env['NXF_HOME'], 'cp-weblog.config')
+    assert wrapper.args() == ['-c', '/etc/nextflow/default.config', '-c', weblog_config, 'run', 'main.nf']
+    configs = wrapper.configs()
+    assert "weblog.url = 'http://localhost:8081/nextflow/event'" in configs
+    assert 'weblog.enabled = true' in configs
+    assert 'trace.raw = true' in configs
+    assert 'trace.file = "{}/trace.txt"'.format(workdir) in configs
+    trace_fields = [line for line in configs if line.startswith('trace.fields')][0]
+    for field in ('task_id', 'hash', 'native_id', 'process', 'tag', 'name', 'status', 'submit', 'complete'):
+        assert field in trace_fields.split("'")[1].split(',')
+    # The handler finds the files of a task in the work directory it syncs
+    assert wrapper.work() == workdir
+    assert os.path.isdir(workdir)
+
+
+def test_sends_the_last_events_after_nextflow_finishes_and_keeps_its_exit_code(wrapper):
+    workdir = str(wrapper.tmpdir.join('analysis', 'work'))
+
+    result = wrapper.run('run', 'main.nf', CP_NF_WEBLOG_HANDLER_ENABLED='1', STUB_HANDLER_RUNNING='true',
+                         STUB_NEXTFLOW_EXIT_CODE='3')
+
+    assert result.returncode == 3
+    assert wrapper.handler_calls() == ['--check', '--wait-runtime-data -tf {}/trace.txt'.format(workdir)]
+
+
+def test_trace_file_and_work_directory_can_be_set_with_variables(wrapper):
+    wrapper.run('run', 'main.nf', CP_NF_WEBLOG_HANDLER_ENABLED='1', STUB_HANDLER_RUNNING='true',
+                CP_NF_WORKDIR='${ANALYSIS_DIR}/nf-work', CP_NF_TRACE_FILE_DIR='${ANALYSIS_DIR}/trace')
+
+    analysis = str(wrapper.tmpdir.join('analysis'))
+    assert wrapper.work() == analysis + '/nf-work'
+    assert 'trace.file = "{}/trace/trace.txt"'.format(analysis) in wrapper.configs()
+
+
+def test_weblog_cleanup_option_is_not_passed_to_nextflow(wrapper):
+    wrapper.run('run', '-wc', 'main.nf', CP_NF_WEBLOG_HANDLER_ENABLED='1', STUB_HANDLER_RUNNING='true')
+
+    assert '-wc' not in wrapper.args()
+    assert wrapper.args()[-2:] == ['run', 'main.nf']
+    assert wrapper.handler_calls()[:2] == ['--check', '--cleanup']

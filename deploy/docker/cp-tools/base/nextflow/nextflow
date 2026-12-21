@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Copyright 2017-2019 EPAM Systems, Inc. (https://www.epam.com/)
+# Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -14,4 +14,66 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-$NXF_HOME/nextflow -c /etc/nextflow/default.config $@
+function _expand() { eval "echo \"$1\""; }
+
+CP_NF_DEFAULT_CONFIG="${CP_NF_DEFAULT_CONFIG:-/etc/nextflow/default.config}"
+CP_NF_WEBLOG_HANDLER_LOCATION="${CP_NF_WEBLOG_HANDLER_LOCATION:-/opt/nf-weblog-handler}"
+CP_NF_WEBLOG_HANDLER="$CP_NF_WEBLOG_HANDLER_LOCATION/nf-weblog-handler.sh"
+
+_ARGS=()
+_IS_RUN_COMMAND=
+for param in "$@"; do
+    if [ "$param" == "run" ]; then
+        _IS_RUN_COMMAND="1"
+    fi
+
+    if [ "$param" == "--weblog-cleanup" ] || [ "$param" == "-wc" ]; then
+        CP_NF_WEBLOG_HANDLER_CLEANUP_ON_RUN="1"
+        continue
+    fi
+    _ARGS+=("$param")
+done
+
+_CONFIG_ARGS=('-c' "$CP_NF_DEFAULT_CONFIG")
+
+# Nextflow run view: the events of the tasks go to nf-weblog-handler, which sends them to the API, and the
+# trace file and the task files are synced to the storage of the run by the handler
+_WEBLOG_ENABLED=
+if [ "$_IS_RUN_COMMAND" == "1" ] && [ "$CP_NF_WEBLOG_HANDLER_ENABLED" == "1" ] \
+        && "$CP_NF_WEBLOG_HANDLER" --check; then
+    _WEBLOG_ENABLED="1"
+    CP_NF_WORKDIR=$(_expand "${CP_NF_WORKDIR:-${ANALYSIS_DIR}/work}")
+    CP_NF_TRACE_FILE=$(_expand "${CP_NF_TRACE_FILE_DIR:-$CP_NF_WORKDIR}/trace.txt")
+    # The handler looks for the files of a task in this work directory
+    export NXF_WORK="$CP_NF_WORKDIR"
+    mkdir -p "$NXF_WORK"
+
+    if [ "$CP_NF_WEBLOG_HANDLER_CLEANUP_ON_RUN" == "1" ]; then
+        echo "[INFO] Cleanup for nextflow engine view configured by -wc/--weblog-cleanup or CP_NF_WEBLOG_HANDLER_CLEANUP_ON_RUN env, proceeding ..."
+        "$CP_NF_WEBLOG_HANDLER" --cleanup
+    fi
+
+    _WEBLOG_CONFIG="${CP_NF_WEBLOG_CONFIG:-$NXF_HOME/cp-weblog.config}"
+    echo "Running Nextflow with the weblog feature enabled at http://localhost:${CP_NF_WEBLOG_HANDLER_PORT:-8080}/nextflow/event"
+    cat > "$_WEBLOG_CONFIG" <<EOF
+weblog.enabled = true
+weblog.url = 'http://localhost:${CP_NF_WEBLOG_HANDLER_PORT:-8080}/nextflow/event'
+trace.enabled = true
+trace.raw = true
+trace.file = "${CP_NF_TRACE_FILE}"
+trace.fields = 'task_id,hash,native_id,process,tag,name,status,exit,module,container,cpus,time,disk,memory,attempt,submit,start,complete,duration,realtime,queue,%cpu,%mem,rss,vmem,peak_rss,peak_vmem,rchar,wchar,syscr,syscw,read_bytes,write_bytes'
+EOF
+    echo "[INFO] Nextflow run view config ($_WEBLOG_CONFIG):"
+    cat "$_WEBLOG_CONFIG"
+    echo
+    _CONFIG_ARGS+=('-c' "$_WEBLOG_CONFIG")
+fi
+
+"$NXF_HOME/nextflow" "${_CONFIG_ARGS[@]}" "${_ARGS[@]}"
+_result_code="$?"
+
+if [ "$_WEBLOG_ENABLED" == "1" ]; then
+    "$CP_NF_WEBLOG_HANDLER" --wait-runtime-data -tf "$CP_NF_TRACE_FILE"
+fi
+
+exit $_result_code
