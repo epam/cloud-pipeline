@@ -20,6 +20,7 @@ import com.epam.pipeline.entity.pipeline.Folder;
 import com.epam.pipeline.entity.security.acl.AclClass;
 import com.epam.pipeline.manager.pipeline.FolderApiService;
 import com.epam.pipeline.manager.pipeline.FolderManager;
+import com.epam.pipeline.security.acl.AclPermission;
 import com.epam.pipeline.test.acl.AbstractAclTest;
 import com.epam.pipeline.test.creator.folder.FolderCreatorUtils;
 import org.junit.jupiter.api.Test;
@@ -108,5 +109,39 @@ public class LibraryAdminFolderApiServiceTest extends AbstractAclTest {
         doReturn(rootFolder).when(mockFolderManager).create(rootFolder);
 
         assertThrows(AccessDeniedException.class, () -> folderApiService.create(rootFolder));
+    }
+
+    @Test
+    @WithMockUser(roles = LIBRARY_ADMIN_ROLE, username = SIMPLE_USER)
+    public void shouldGiveTheLibraryRootAllPermissionsForLibraryAdmin() {
+        // the GUI offers "+ Create" at the root of the Library only where the root's mask allows writing
+        final Folder root = new Folder();
+        doReturn(root).when(mockFolderManager).loadTree();
+        mockAuthUser(SIMPLE_USER);
+
+        final Folder tree = folderApiService.loadTree();
+
+        assertThat(tree.getMask() & AclPermission.READ.getMask()).isEqualTo(AclPermission.READ.getMask());
+        assertThat(tree.getMask() & AclPermission.WRITE.getMask()).isEqualTo(AclPermission.WRITE.getMask());
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
+    public void shouldGiveTheLibraryRootNoPermissionsForUser() {
+        final Folder root = new Folder();
+        doReturn(root).when(mockFolderManager).loadTree();
+        mockAuthUser(SIMPLE_USER);
+
+        assertThat(folderApiService.loadTree().getMask()).isZero();
+    }
+
+    @Test
+    @WithMockUser(roles = STORAGE_ADMIN_ROLE, username = SIMPLE_USER)
+    public void shouldGiveTheLibraryRootNoPermissionsForStorageAdmin() {
+        final Folder root = new Folder();
+        doReturn(root).when(mockFolderManager).loadTree();
+        mockAuthUser(SIMPLE_USER);
+
+        assertThat(folderApiService.loadTree().getMask()).isZero();
     }
 }
