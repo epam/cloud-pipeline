@@ -57,7 +57,7 @@ Full variable reference and behavior: [scripts/dev-proxy.md](scripts/dev-proxy.m
 
 **`npm run serve`** builds the client with `PUBLIC_URL` set to the path of **`SERVER`** (`/pipeline` if it has none), then serves `build/` on one local port. A request for a built file gets the file; every other request — the API included — goes to `SERVER`. The bundle calls the API on its own origin, so there is no CORS to handle. It needs only Node core modules, so it also runs on branches that have no dev server.
 
-- It reads the same `.env` files as `npm start`.
+- It reads the same `.env` files as `npm start`; the build reads the production ones, as `npm run build` does.
 - `PORT` — the local port, **3000** by default.
 - `PROXY_BEARER_TOKEN`, `PROXY_COOKIE_<NAME>`, `PROXY_INSECURE=1` — the same as for the dev proxy. Set a token or a cookie: the deployment's sign-in cookie does not reach `localhost`.
 - WebSocket requests are not forwarded.

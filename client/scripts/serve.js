@@ -170,13 +170,13 @@ function createHandler (buildDir, prefix, forwardRequest) {
   };
 }
 
-function build (appPath, prefix) {
+function build (appPath, prefix, env) {
   console.log(`[serve] Building with PUBLIC_URL=${prefix}`);
   const result = spawnSync('npm', ['run', 'build'], {
     cwd: appPath,
     stdio: 'inherit',
     shell: process.platform === 'win32',
-    env: Object.assign({}, process.env, {PUBLIC_URL: prefix})
+    env: Object.assign({}, env, {PUBLIC_URL: prefix})
   });
   if (result.error) {
     console.error(`[serve] Cannot run npm run build: ${result.error.message}`);
@@ -185,8 +185,10 @@ function build (appPath, prefix) {
 }
 
 function main () {
+  // the build loads the production .env files itself, so it gets the env before ours are loaded
+  const buildEnv = Object.assign({}, process.env);
   process.env.BABEL_ENV = 'development';
-  // the same .env files as npm start; the build loads the production ones itself
+  // the same .env files as npm start
   process.env.NODE_ENV = 'development';
   require('../config/env');
   const paths = require('../config/paths');
@@ -207,7 +209,7 @@ function main () {
   });
   // listen first, so a busy port fails before the build; requests wait until it ends
   server.listen(port, '127.0.0.1', () => {
-    if (!process.argv.includes('--skip-build') && !build(paths.appPath, prefix)) {
+    if (!process.argv.includes('--skip-build') && !build(paths.appPath, prefix, buildEnv)) {
       process.exit(1);
     }
     console.log(`[serve] http://localhost:${port}${prefix}/ -> ${upstream.origin}`);
