@@ -29,7 +29,7 @@ A push to a branch listed under `push` in `.github/workflows/main.yml` runs its 
 
 1. `Build_All` builds the distribution tarball and uploads it to `s3://cloud-pipeline-oss-builds/builds/<branch>/`
 2. `Build_Pipectl` runs the `Build-Pipectl-And-Dockers` workflow (`.github/workflows/build-pipectl.yml`) with that tarball:
-    - it builds the docker images that `docker/build-dockers.sh` builds, without the test images (`-t`). A new image is added to both files
+    - it builds the docker images that `docker/build-dockers.sh` builds, without the test images (`-t`). A new image is added to both files. The one exception is the repositories mirror (`cp-repo-mirror`), which only the workflow builds
     - it pushes each image to `${CP_DOCKER_DIST_SRV}${CP_DOCKER_USER}/cloud-pipeline` as `<service>-<major>.<minor>.<commit>` (the first 8 characters of the commit), e.g. `api-srv-0.16.df88d16f`. If `DOCKERS_PUSH_FLOATING_TAG` is `true` (in `build-pipectl.yml`), it also pushes `<service>-<major>.<minor>`, e.g. `api-srv-0.16`, which every build overwrites, on any branch of the same version that has this workflow
     - it builds pipectl, as `build.sh` does with the `-p` packages of the Jenkins `build-pipectl` job, and uploads it to `s3://cloud-pipeline-oss-builds/builds/<branch>/pipectl.<major>.<minor>.<patch>.<build>.<commit>`. This pipectl installs the `<service>-<major>.<minor>` images if `DOCKERS_PUSH_FLOATING_TAG` is `true`, and the `<service>-<major>.<minor>.<commit>` images otherwise
 

@@ -37,7 +37,8 @@ env:
 #                   to S3
 #
 # The matrix follows deploy/docker/build-dockers.sh. The test
-# images (its "-t" option) are not built.
+# images (its "-t" option) are not built. cp-repo-mirror is
+# built here only.
 #
 # build-push-action with push: true sends directly to the
 # registry without loading to the local daemon, so no
@@ -205,6 +206,11 @@ jobs:
           - service: cp-tinyproxy
             context: cp-tinyproxy
             tag: tinyproxy-$DOCKERS_VERSION
+
+          # The repositories mirror: built for a deployment by hand, nothing in deploy/contents installs it
+          - service: cp-repo-mirror
+            context: cp-repo-mirror
+            tag: repo-mirror-$DOCKERS_VERSION
 
           - service: cp-leader-elector
             context: cp-leader-elector
