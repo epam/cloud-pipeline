@@ -362,12 +362,12 @@ $pki, which services --idp makes"
       docker_change volume create --label "$LABEL_SANDBOX=$name" "$volume" >/dev/null
     fi
     if ! docker image inspect "$IDP_IMAGE" >/dev/null 2>&1; then
-      docker_change pull --quiet "$IDP_IMAGE" >/dev/null
+      docker_change pull --quiet --platform "$IDP_PLATFORM" "$IDP_IMAGE" >/dev/null
     fi
     docker_change run --detach --init --name "$container" --label "$LABEL_SANDBOX=$name" \
       --label "$LABEL_ROLE=idp" --label "$LABEL_CONFIG=$hash" \
       --network "$(sandbox_network "$name")" --network-alias "$IDP_HOST" \
-      --publish "127.0.0.1:$IDP_PUBLISHED_PORT:$IDP_PORT" \
+      --publish "127.0.0.1:$IDP_PUBLISHED_PORT:$IDP_PORT" --platform "$IDP_PLATFORM" \
       --volume "$pki:$IDP_PKI_IN_CONTAINER:ro" --volume "$volume:$(dirname "$IDP_PROFILE_DB")" \
       "$IDP_IMAGE" >/dev/null
   fi

@@ -93,6 +93,8 @@ JAR_SERVICES='billing search monitoring'
 # sandbox's network as IDP_HOST, serving HTTPS on IDP_PORT there and published on
 # IDP_PUBLISHED_PORT here, for the browser the sign-in happens in.
 IDP_IMAGE=quay.io/lifescience/cloud-pipeline:idp-0.25
+# Built for amd64 only, which Docker on an arm64 workstation emulates.
+IDP_PLATFORM=linux/amd64
 IDP_HOST=idp
 IDP_PORT=8080
 IDP_PUBLISHED_PORT=8443

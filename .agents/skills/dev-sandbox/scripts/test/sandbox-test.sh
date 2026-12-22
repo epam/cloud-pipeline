@@ -911,6 +911,8 @@ expect "it runs on the platform's own image, on the network, published on the lo
 expect "with its keys read-only, its users in a volume of its own, and nothing of the config" \
   "$(calls 'docker run --detach --init --name cp-sandbox-dev-abcd-idp' | grep -cF -- "--volume $STATE/dev-abcd/idp-pki:/opt/idp/pki:ro --volume cp-sandbox-dev-abcd-idp:/opt/idp/pdb quay.io/lifescience/cloud-pipeline:idp-0.25" || true) $(calls 'docker run --detach --init --name cp-sandbox-dev-abcd-idp' | grep -c -e --env-file -e "$CONFIG" || true)" \
   '1 0'
+expect "it runs the image for amd64, the one platform it is built for" \
+  "$(calls 'docker run --detach --init --name cp-sandbox-dev-abcd-idp' | grep -cF -- '--publish 127.0.0.1:8443:8080 --platform linux/amd64 --volume' || true)" 1
 expect "the API's issuer is registered with it, with the certificate of the key the API signs with" \
   "$(calls 'docker exec cp-sandbox-dev-abcd-idp saml-idp')" \
   "docker exec cp-sandbox-dev-abcd-idp saml-idp add-connection https://localhost:9999/pipeline/ --certificate /opt/idp/pki/api-sso-public-cert.pem --profileDatabase /opt/idp/pdb/saml-idp-profiles.json"
