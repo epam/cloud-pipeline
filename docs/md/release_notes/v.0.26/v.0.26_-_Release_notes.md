@@ -15,6 +15,7 @@
 - [Service endpoints accept the `Authorization: Bearer` header](#service-endpoints-accept-the-authorization-bearer-header)
 - [#4906 Kubelet metrics collector in place of heapster](#4906-kubelet-metrics-collector-in-place-of-heapster)
 - [#4997 One Kubernetes client version across the platform](#4997-one-kubernetes-client-version-across-the-platform)
+- [#5006 The NAT gateway restarts the DNS deployment by its configured name](#5006-the-nat-gateway-restarts-the-dns-deployment-by-its-configured-name)
 - [Binding a run to a node pool from the CLI, and unique node pool names](#binding-a-run-to-a-node-pool-from-the-cli-and-unique-node-pool-names)
 - [Node pools are shared by permission, and configured by JSON](#node-pools-are-shared-by-permission-and-configured-by-json)
 - [Tool version deletion: the tag only or the whole image](#tool-version-deletion-the-tag-only-or-the-whole-image)
@@ -121,6 +122,18 @@ The API now sends all its Kubernetes calls through that client, including the tw
 [#5171](https://github.com/epam/cloud-pipeline/issues/5171)
 
 A star to the left of a storage path adds the folder, or at the root the storage itself, to the favourites. Favourites are listed first on the **All storages** page, which can also show only them, and in the Dashboard **Data** widget, where a favourite beyond the first page is no longer hidden. See [Manage Data Storage](../../manual/08_Manage_Data_Storage/8._Manage_Data_Storage.md#favourite-folders).
+
+## #5006 The NAT gateway restarts the DNS deployment by its configured name
+
+[#5006](https://github.com/epam/cloud-pipeline/issues/5006)
+
+Making a NAT route resolvable ends with a restart of the cluster's DNS deployment, so that it picks up the new record. The API addressed that deployment as `kube-dns` — the name a `classic` deployment gets because the platform's own kubeadm configuration asks for it. An `aws-native` deployment, and any cluster left to kubeadm's own default, runs **CoreDNS** instead, whose deployment is named `coredns`: the restart failed with "not found", and the route never became `ACTIVE`.
+
+In the current version the name comes from the new `nat.gateway.kube.dns.deployment.name` property of the API, set by the `CP_KUBE_DNS_DEPLOYMENT_NAME` variable the installer already resolves per deployment type, and `kube-dns` by default. The pods are still awaited by the `k8s-app=kube-dns` label, which CoreDNS keeps as well. An `aws-native` deployment resolves the name to `coredns`; a `classic` one resolves it to `kube-dns` unless `-env CP_KUBE_DNS_DEPLOYMENT_NAME=coredns` is passed at install time, which it now respects. The resolved name is kept in the installation config, so a re-install of the same deployment keeps it without the option being passed again.
+
+The records themselves still go to the `cp-dnsmasq-hosts` ConfigMap, in the same format, and a CoreDNS deployment that reads that ConfigMap serves them through its `hosts` plugin — there the name is all a route needs to reach `ACTIVE`. Wiring that ConfigMap into CoreDNS is not part of an installation yet, and is tracked by [#5000](https://github.com/epam/cloud-pipeline/issues/5000).
+
+***
 
 ## Fallback node types are not offered for a node pool
 

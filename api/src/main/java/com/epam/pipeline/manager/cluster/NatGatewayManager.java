@@ -100,6 +100,7 @@ public class NatGatewayManager {
     private final Map<String, String> portForwardingRuleMapping;
     private final String hostsKey;
     private final String defaultCustomDnsIP;
+    private final String kubeDnsDeploymentName;
 
     public NatGatewayManager(final NatGatewayDao natGatewayDao,
                              final KubernetesManager kubernetesManager,
@@ -118,7 +119,9 @@ public class NatGatewayManager {
                              final Map<String, String> portForwardingRuleMapping,
                              @Value("${nat.gateway.custom.dns.server.ip:}")
                              final String defaultCustomDnsIP,
-                             @Value("${nat.gateway.hosts.key:hosts}") final String hostsKey) {
+                             @Value("${nat.gateway.hosts.key:hosts}") final String hostsKey,
+                             @Value("${nat.gateway.kube.dns.deployment.name:kube-dns}")
+                             final String kubeDnsDeploymentName) {
         this.natGatewayDao = natGatewayDao;
         this.kubernetesManager = kubernetesManager;
         this.messageHelper = messageHelper;
@@ -130,6 +133,7 @@ public class NatGatewayManager {
         this.portForwardingRuleMapping = portForwardingRuleMapping;
         this.hostsKey = hostsKey;
         this.defaultCustomDnsIP = defaultCustomDnsIP;
+        this.kubeDnsDeploymentName = kubeDnsDeploymentName;
     }
 
     @SchedulerLock(name = "NatGatewayManager_updateStatus", lockAtMostForString = "PT5M")
@@ -874,7 +878,8 @@ public class NatGatewayManager {
     @SneakyThrows
     private boolean checkNewDnsRecord(final String externalName, final String clusterIP) {
         if (!refreshKubeDns()) {
-            log.warn(messageHelper.getMessage(MessageConstants.NAT_ROUTE_CONFIG_KUBE_DNS_RESTART_FAILED));
+            log.warn(messageHelper.getMessage(MessageConstants.NAT_ROUTE_CONFIG_KUBE_DNS_RESTART_FAILED,
+                                              kubeDnsDeploymentName));
             return false;
         }
         int attempts = preferenceManager.getPreference(SystemPreferences.SYSTEM_NAT_HOST_CHECK_ATTEMPTS);
@@ -901,9 +906,10 @@ public class NatGatewayManager {
                                      KubernetesConstants.TRUE_LABEL_VALUE));
     }
 
+    // The deployment name varies between kube-dns and coredns, the 'k8s-app=kube-dns' pod label does not
     private boolean refreshKubeDns() {
         return kubernetesManager.refreshDeployment(
-            KubernetesConstants.SYSTEM_NAMESPACE, KubernetesConstants.KUBE_DNS_APP,
+            KubernetesConstants.SYSTEM_NAMESPACE, kubeDnsDeploymentName,
             Collections.singletonMap(KubernetesConstants.KUBERNETES_APP_LABEL, KubernetesConstants.KUBE_DNS_APP));
     }
 
