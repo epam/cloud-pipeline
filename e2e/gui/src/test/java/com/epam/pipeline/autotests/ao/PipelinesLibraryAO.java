@@ -489,6 +489,25 @@ public class PipelinesLibraryAO implements AccessObject<PipelinesLibraryAO> {
         return new StorageContentAO();
     }
 
+    /**
+     * Opens the "All storages" page with its item of the library tree.
+     */
+    public AllStoragesAO allStorages() {
+        click(ALL_STORAGES);
+        return new AllStoragesAO();
+    }
+
+    /**
+     * Opens the "All pipelines" page with its item of the library tree.
+     */
+    public PipelinesLibraryAO allPipelines() {
+        click(ALL_PIPELINES);
+        // "Search <the deployment's word for pipeline>s" (Browser.js)
+        $(byXpath(".//*[@id='pipelines-library-split-pane-right']//input[starts-with(@placeholder, 'Search ')]"))
+                .shouldBe(visible);
+        return this;
+    }
+
     public PipelinesLibraryAO validateStoragePictogram(final String storage) {
         $(treeItem(storage)).$(byClassName("ant-tree-switcher")).shouldHave(cssClass("ant-tree-switcher-noop"));
         return this;

@@ -355,6 +355,8 @@ e2e.ui.backup.storage.offset=<hours>
 * `storage.allow.signed.urls=false` (DataStoragesFeaturesTest asserts it when auth.token=true).
 * `storage.object.prefix`: any. A storage the tests create with the path `<name>` gets the bucket `<prefix><name>` and
   is mounted at `/cloud-data/<prefix><name>`; the tests read the prefix (`e2e.ui.storage.name.prefix`).
+* More than 10 storages in the Dashboard "Data" widget of the admin, the storages it can read or write
+  (FavouriteStorageFoldersTest, 5171_3: it stars a storage past the first page of the widget, which shows 10).
 * A DNS hosted zone (base and id) for the cloud region of the `default.edge.region` edge (the region's own, or
   `instance.dns.hosted.zone.*`), where the edge creates the records of the sub-domain endpoints, named by
   `CP_EDGE_DNS_RECORD_FORMAT` (e.g. `pipeline-<run>-<port>-0-<region>` and `<friendly>-e2e-endpoint-<region>` for
