@@ -92,6 +92,8 @@
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#5001-a-node-bootstrap-template-that-joins-a-137-cluster">#5001 A node bootstrap template that joins a 1.37 cluster</a>
     </li>
+    <li class="toctree-l2"><a class="reference internal" href="#4999-kubelet-log-collection-on-kubernetes-137">#4999 Kubelet log collection on Kubernetes 1.37+</a>
+    </li>
     <li class="toctree-l2"><a class="reference internal" href="#5143-apptainer-run-capability">#5143 Apptainer run capability</a>
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#5158-role_library_admin-an-administrator-of-the-whole-library">#5158 ROLE_LIBRARY_ADMIN: an administrator of the whole Library</a>
@@ -133,6 +135,8 @@
     <li class="toctree-l3"><a class="reference internal" href="#5153-pools-usage-counted-no-runs-on-a-shareable-node-pool">#5153 Pools usage counted no runs on a shareable node pool</a>
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#5132-a-cluster-run-could-be-committed-and-a-committed-image-kept-the-grid-engine-of-its-run">#5132 A cluster run could be committed, and a committed image kept the Grid Engine of its run</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#5137-a-shareable-node-pools-filters-restricted-no-run">#5137 A shareable node pool's Filters restricted no run</a>
     </li>
         </ul>
     </li>
@@ -517,6 +521,7 @@
 <li><a href="#node-pools-are-shared-by-permission-and-configured-by-json">Node pools are shared by permission, and configured by JSON</a></li>
 <li><a href="#tool-version-deletion-the-tag-only-or-the-whole-image">Tool version deletion: the tag only or the whole image</a></li>
 <li><a href="#5001-a-node-bootstrap-template-that-joins-a-137-cluster">#5001 A node bootstrap template that joins a 1.37 cluster</a></li>
+<li><a href="#4999-kubelet-log-collection-on-kubernetes-137">#4999 Kubelet log collection on Kubernetes 1.37+</a></li>
 <li><a href="#5143-apptainer-run-capability">#5143 Apptainer run capability</a></li>
 <li><a href="#5158-role_library_admin-an-administrator-of-the-whole-library">#5158 ROLE_LIBRARY_ADMIN: an administrator of the whole Library</a></li>
 <li><a href="#notable-bug-fixes">Notable Bug fixes</a><ul>
@@ -622,8 +627,12 @@ For more details see <a href="../../../manual/15_Interactive_services/15.1._Star
 <p><a href="https://github.com/epam/cloud-pipeline/issues/5001">#5001</a></p>
 <p>A new node bootstrap template, <code>init_multicloud_v1.37.4.sh</code>, joins a Kubernetes <strong>1.37.4</strong> cluster on AWS, Azure or GCP: besides kubeadm, kubelet and kubectl 1.37.4, it installs cri-dockerd <strong>0.4.11</strong> and Docker <strong>28.5.2</strong> itself, and joins with <code>--cri-socket unix:///var/run/cri-dockerd.sock</code>, since 1.37 no longer talks to Docker through dockershim. The join verifies the cluster CA by its cert hash when the platform has one, and skips the verification otherwise, as the 1.15 templates always do. Name it as the <code>init_script</code> of an <code>amis[]</code> entry of the <code>cluster.networks.config</code> preference to use it. On a cgroup v1 host it starts the kubelet with <code>--fail-cgroupv1=false</code>, since the 1.37 kubelet refuses cgroup v1 by default.
 The 1.15 templates are unchanged.
-On such a node the kubelet logs to the systemd journal, so <code>cp-node-logger</code> does not collect its logs yet, and the CNI images are pulled from their registry rather than preloaded.</p>
+On such a node the kubelet logs to the systemd journal rather than to a file, and the CNI images are pulled from their registry rather than preloaded. See <a href="#4999-kubelet-log-collection-on-kubernetes-137">#4999</a> for <code>cp-node-logger</code> picking up those journal logs.</p>
 <p>The node Ready condition is now read by its <code>type</code> field on every cloud, rather than assumed to sit at a fixed position among a node's conditions: GCP (through <code>pipeline/autoscaling/kubeprovider.py</code>) and Azure read it this way now, matching how AWS already did.</p>
+<hr />
+<h2 id="4999-kubelet-log-collection-on-kubernetes-137">#4999 Kubelet log collection on Kubernetes 1.37+</h2>
+<p><a href="https://github.com/epam/cloud-pipeline/issues/4999">#4999</a></p>
+<p>On a Kubernetes 1.37+ node (see <a href="#5001-a-node-bootstrap-template-that-joins-a-137-cluster">#5001</a>) kubelet logs to the systemd journal instead of a file, so <code>cp-node-logger</code> could not collect them. It now reads the journal with <code>journalctl</code> when <code>CP_LOGGER_LOG_PATH</code> is set to <code>journalctl</code>, instead of the default <code>kubelet.log</code> filename-based collection pre-1.26 nodes still use. The DaemonSet mounts <code>/var/log/journal</code> and <code>/run/log/journal</code> read-only and passes the node name through <code>NODE_NAME</code>.</p>
 <hr />
 <h2 id="5143-apptainer-run-capability">#5143 Apptainer run capability</h2>
 <p><a href="https://github.com/epam/cloud-pipeline/issues/5143">#5143</a></p>
@@ -790,6 +799,13 @@ See details in <a href="../../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_po
 Now only a single node run can be committed: the <strong>COMMIT</strong> button is not shown for any cluster run, and the commit request for one is rejected. The request is also rejected for a run launched from another run, e.g. by <code>parent-id</code>, for which the <strong>COMMIT</strong> button was not shown already.<br />
 Also, a commit of a run with <code>CP_CAP_SGE</code> set to <code>true</code> or <code>yes</code> removes the Grid Engine, which the run installed at its startup, from the committed image - its packages, its configuration with the name of the master host, its spools and the links to its binaries in <code>/bin</code>. Where <code>CP_CAP_SGE_PREINSTALLED</code> is <code>true</code> as well, the Grid Engine came with the image and is kept, except its configuration that the run made on a RedHat family image, <code>/opt/sge/default</code>, and the links in <code>/bin</code>.<br />
 See details in <a href="../../../manual/10_Manage_Tools/10.4._Edit_a_Tool/#commit-a-tool">10.4. Edit a Tool</a>.</p>
+<h3 id="5137-a-shareable-node-pools-filters-restricted-no-run">#5137 A shareable node pool's Filters restricted no run</h3>
+<p><a href="https://github.com/epam/cloud-pipeline/issues/5137">#5137</a></p>
+<p>A node pool's <strong>Filters</strong> - <strong>Run owner</strong>, <strong>Run owner group</strong>, <strong>Pipeline</strong>, <strong>Docker image</strong>, <strong>Run configuration</strong> and <strong>Parameter</strong> - decide whose jobs the pool serves. On a pool whose <strong>Pool type</strong> is <strong>Shareable node</strong> they decided nothing: any run that named the pool reached its nodes whatever the filters said. The filters were matched in one place only, the autoscaler's own cycle over the pending jobs, and a run bound to a pool is placed by the pool's own <code>pool_id</code> node selector instead of by its run id, which keeps it out of that cycle altogether - so no filter was ever matched against it.</p>
+<p>Now the pool's filters are checked when a run bound to a pool is launched - by the <code>CP_CAP_POOL_ID</code> parameter, or by picking the pool on the <strong>Launch</strong> form, which sets that parameter - for every pool type, and the launch is refused naming the filter that rejected it. Every run bound to a pool is checked, the workers a cluster launch starts with its master included - though a worker is bound only where <code>CP_CAP_POOL_ID</code> is named inheritable, which it is not by default, so the filters are normally asked about the master alone. Where it is made inheritable, every parameter a <strong>Parameter</strong> filter asks for a value of has to be named inheritable with it: otherwise the master starts, the first worker is refused, and the launch request ends with that error having created no workers at all. A node an autoscaled cluster adds later is launched as a run in its own right, so the filters apply to it. The autoscaler keeps its own check, which still covers a free pool node offered to a run that named no pool, and a filter edited after a run was launched.<br />
+Please note: this supersedes what <a href="../../v.0.25/v.0.25_-_Release_notes/#node-pools-backed-by-an-aws-capacity-reservation-or-capacity-block">Node pools backed by an AWS capacity reservation or capacity block</a> says in the <strong>v.0.25</strong> notes, where a run bound to a pool whose "own filter rejects the run" fails on the autoscaler's cycle, among the reasons a free pool node still cannot take it. That was so in 0.25. From this version the filters are met at launch, so a run the filters reject never starts, and the two reasons that remain on the autoscaler's side are the pool's reservation window having ended and the pool's end date having passed.<br />
+Please also note: a run bound to a <strong>Shareable node</strong> pool whose nodes have no room for it waits indefinitely - its container is placed by the Kubernetes scheduler, so <strong><code>cluster.occupied.node.pool.wait.sec</code></strong> does not apply to it and the run is never failed. The repeating <strong>LONG_INIT</strong> notification is the only sign of it. This is unchanged behaviour, previously undocumented.<br />
+See details in <a href="../../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools/#guaranteeing-a-runs-capacity">9.1. Hot node pools</a>.</p>
               
             </div>
           </div><footer>
