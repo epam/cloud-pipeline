@@ -60,6 +60,8 @@ Write KEY=value or KEY=\"value\", with no comment after it: a comment goes on a 
   CP_SANDBOX_TOOLS_LIST=${CP_SANDBOX_TOOLS_LIST:-$DEFAULT_TOOLS_LIST}
   # The bucket the archives of the storage async task service go to; none by default.
   CP_SANDBOX_ASYNC_TASKS_BUCKET=${CP_SANDBOX_ASYNC_TASKS_BUCKET:-}
+  # The region's tempCredentialsRole, a name or an ARN; none by default.
+  CP_SANDBOX_STORAGE_ROLE=${CP_SANDBOX_STORAGE_ROLE:-}
 
   # shellcheck disable=SC2034 # read by aws.sh and the commands
   SANDBOX_REGION=$AWS_REGION

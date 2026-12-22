@@ -1,8 +1,8 @@
 # shellcheck shell=bash
-# down: lists the sandbox's instances, its EC2 key pair, the IAM role and the archive bucket services
-# made for it, its local state and its containers, network and volumes on the developer's Docker;
-# with --yes, terminates the instances, waits for them to go, deletes the key pair, the role and the
-# bucket with what is in it, and removes the local state. Runs in the tools image, which
+# down: lists the sandbox's instances, its EC2 key pair, the archive bucket services made for it,
+# its local state and its containers, network and volumes on the developer's Docker; with --yes,
+# terminates the instances, waits for them to go, deletes the key pair and the bucket with what is
+# in it, and removes the local state. Runs in the tools image, which
 # cannot reach Docker: sandbox.sh lists the Docker objects for it, and removes them once this has
 # succeeded.
 
@@ -25,15 +25,6 @@ tagged_resource() {
     else [] end' <<<"$3"
 }
 
-# sandbox_storage_role <name>: the storage role services made for the sandbox, as [{id, owner}],
-# or [].
-sandbox_storage_role() {
-  local role tags
-  role=$(storage_role_name "$1")
-  tags=$(aws_call '' iam get-role --role-name "$role" --query Role.Tags --output json 2>/dev/null) || tags=''
-  tagged_resource "$1" "$role" "${tags:-[]}"
-}
-
 # sandbox_archive_bucket <name>: the archive bucket services made for the sandbox, as [{id, owner}],
 # or []. A bucket CP_SANDBOX_ASYNC_TASKS_BUCKET names is not tagged for it, and stays.
 sandbox_archive_bucket() {
@@ -45,8 +36,8 @@ sandbox_archive_bucket() {
 }
 
 cmd_down() {
-  local name='' yes=0 named instances dir docker_objects kind object state key_pairs id role bucket policy
-  local -a ids key_ids roles buckets
+  local name='' yes=0 named instances dir docker_objects kind object state key_pairs id bucket
+  local -a ids key_ids buckets
   while (($#)); do
     case $1 in
       --name) name=$(option_value "$1" "${2-}"); shift 2 ;;
@@ -70,10 +61,6 @@ cmd_down() {
   mapfile -t key_ids < <(mine <<<"$key_pairs" | jq -r '.[].id')
   mine <<<"$key_pairs" | jq -r '.[] | "  delete    key pair \(.name) (\(.id))"'
   print_not_mine "$key_pairs"
-  role=$(sandbox_storage_role "$name")
-  mapfile -t roles < <(mine <<<"$role" | jq -r '.[].id')
-  mine <<<"$role" | jq -r '.[] | "  delete    IAM role \(.id)"'
-  print_not_mine "$role"
   bucket=$(sandbox_archive_bucket "$name")
   mapfile -t buckets < <(mine <<<"$bucket" | jq -r '.[].id')
   mine <<<"$bucket" | jq -r '.[] | "  delete    bucket \(.id), and everything in it"'
@@ -87,9 +74,9 @@ cmd_down() {
     if [[ $state == - ]]; then state=''; else state=" ($state)"; fi
     printf "  remove    %s %s%s, on this workstation's Docker\n" "$kind" "$object" "$state"
   done <<<"$docker_objects"
-  if ((${#ids[@]} == 0 && ${#key_ids[@]} == 0 && ${#roles[@]} == 0 && ${#buckets[@]} == 0)) &&
+  if ((${#ids[@]} == 0 && ${#key_ids[@]} == 0 && ${#buckets[@]} == 0)) &&
     [[ ! -d $dir && -z $docker_objects ]]; then
-    printf '  nothing: no instance, key pair, role or bucket tagged %s=%s with this owner, %s\n' "$TAG_SANDBOX" \
+    printf '  nothing: no instance, key pair or bucket tagged %s=%s with this owner, %s\n' "$TAG_SANDBOX" \
       "$name" 'no local state, and nothing on Docker'
     return 0
   fi
@@ -106,12 +93,6 @@ cmd_down() {
   fi
   for id in ${key_ids[@]+"${key_ids[@]}"}; do
     aws_call '' ec2 delete-key-pair --key-pair-id "$id" >/dev/null
-  done
-  for id in ${roles[@]+"${roles[@]}"}; do
-    while read -r policy; do
-      [[ -z $policy ]] || aws_call '' iam delete-role-policy --role-name "$id" --policy-name "$policy"
-    done < <(aws_call "$id" iam list-role-policies --role-name "$id" --query PolicyNames --output text | tr '\t' '\n')
-    aws_call '' iam delete-role --role-name "$id"
   done
   for id in ${buckets[@]+"${buckets[@]}"}; do
     aws_call '' s3 rb "s3://$id" --force >&2

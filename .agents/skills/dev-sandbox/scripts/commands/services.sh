@@ -100,10 +100,6 @@ SERVICE_SETTINGS=src/main/resources/application.properties
 # a day. The module's own schedule, every few minutes, never bills the last day of a run: a sync
 # bills the days that have ended, of the runs active since the sync before it.
 BILLING_DEPLOY_SETTINGS=deploy/docker/cp-billing-srv/config/application.properties
-# The IAM role cp-sandbox-<name>-storage, the region's tempCredentialsRole: the API mints the GUI's
-# credentials for a storage with it, and storage-async-task-service assumes it. Only the
-# developer's own principal may assume it, and it reaches only the sandbox's buckets.
-STORAGE_ROLE_SUFFIX=storage
 # The bucket services --with async-tasks makes for the archives when CP_SANDBOX_ASYNC_TASKS_BUCKET
 # names none, cp-sandbox-<name>-archives, which down deletes with what is in it.
 ARCHIVE_BUCKET_SUFFIX=archives
@@ -275,7 +271,6 @@ $TAG_OWNER=$CP_SANDBOX_OWNER: pick another sandbox name"
   state_set "$name" key_pair "$key"
 }
 
-storage_role_name() { printf 'cp-sandbox-%s-%s\n' "$1" "$STORAGE_ROLE_SUFFIX"; }
 own_archive_bucket() { printf 'cp-sandbox-%s-%s\n' "$1" "$ARCHIVE_BUCKET_SUFFIX"; }
 
 # archive_bucket <name>: where the download tasks put their archives: CP_SANDBOX_ASYNC_TASKS_BUCKET,
@@ -304,74 +299,29 @@ tagged_for() {
     '(. // []) | from_entries | .[$tag_sandbox] == $name and .[$tag_owner] == $owner' >/dev/null
 }
 
-# caller_principal: the IAM ARN of whom the config's credentials are: the user, or the role an
-# assumed-role session comes from, with the path its ARN in STS leaves out.
-caller_principal() {
-  local arn role
-  arn=$(aws_call 'arn:aws:iam::000000000000:user/dry-run' sts get-caller-identity --query Arn --output text) &&
-    [[ -n $arn ]] || return 1
-  if [[ $arn == arn:aws:sts::*:assumed-role/* ]]; then
-    role=${arn#*:assumed-role/}
-    aws_call "arn:aws:iam::000000000000:role/${role%%/*}" iam get-role --role-name "${role%%/*}" \
-      --query Role.Arn --output text
-  else
-    printf '%s\n' "$arn"
-  fi
-}
-
-# storage_role_policy <name>: what the storage role may do: read, write and delete objects in the
-# sandbox's buckets, cp-sandbox-<name>-*, and in CP_SANDBOX_ASYNC_TASKS_BUCKET.
-storage_role_policy() {
-  jq -cn --arg prefix "cp-sandbox-$1-" --arg bucket "$CP_SANDBOX_ASYNC_TASKS_BUCKET" '
-    ([$prefix + "*"] + (if $bucket == "" then [] else [$bucket] end)) as $buckets
-    | {Version: "2012-10-17", Statement: [{Effect: "Allow",
-        Action: ["s3:ListBucket*", "s3:GetBucketLocation", "s3:GetObject*", "s3:PutObject*",
-          "s3:DeleteObject*", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"],
-        Resource: [$buckets[] | ("arn:aws:s3:::" + .), ("arn:aws:s3:::" + . + "/*")]}]}'
-}
-
-storage_role_warning() {
-  log "warning: could not $2 the IAM role $1: the GUI cannot upload to a storage or download from \
-one. README.md lists the permissions it takes."
-}
-
-# ensure_storage_role <name>: the storage role, created once, tagged for the sandbox, that only the
-# config's principal may assume. Its trust and its policy are written again on every run, since the
-# principal and CP_SANDBOX_ASYNC_TASKS_BUCKET may have changed. Records its ARN, or nothing, with a
-# warning, where the credentials may not manage it: the API runs without it, and the GUI cannot
-# upload to a storage, or download from one.
+# ensure_storage_role <name>: records CP_SANDBOX_STORAGE_ROLE, a role name taken as one of the
+# config's account, as the ARN the region's tempCredentialsRole is set to: the API mints the GUI's
+# credentials for a storage with it, and storage-async-task-service assumes it, both with the
+# config's credentials. Warns where there is none, or where those credentials cannot assume it.
 ensure_storage_role() {
-  local name=$1 role existing arn='' principal trust
-  role=$(storage_role_name "$name")
-  if ! principal=$(caller_principal); then
-    storage_role_warning "$role" "find whom to trust in"
-    state_set "$name" storage_role ''
-    return 0
-  fi
-  trust=$(jq -cn --arg principal "$principal" '{Version: "2012-10-17",
-    Statement: [{Effect: "Allow", Principal: {AWS: $principal}, Action: "sts:AssumeRole"}]}')
-  if existing=$(aws_call '' iam get-role --role-name "$role" --query '{arn: Role.Arn, tags: Role.Tags}' \
-    --output json 2>/dev/null) && [[ -n $existing ]]; then
-    jq '.tags' <<<"$existing" | tagged_for "$name" || die "the IAM role $role is there, but not \
-tagged $TAG_SANDBOX=$name and $TAG_OWNER=$CP_SANDBOX_OWNER: pick another sandbox name"
-    arn=$(jq -r '.arn' <<<"$existing")
-    aws_call '' iam update-assume-role-policy --role-name "$role" --policy-document "$trust" ||
-      { storage_role_warning "$role" update; arn=''; }
-  elif arn=$(aws_call "arn:aws:iam::000000000000:role/$role" iam create-role --role-name "$role" \
-    --assume-role-policy-document "$trust" \
-    --description "The storage role of the dev sandbox $name, for its owner alone" \
-    --tags "$(sandbox_tags "$name" "$STORAGE_ROLE_SUFFIX" "$(state_get "$name" expires)")" \
-    --query Role.Arn --output text); then
-    log "Created the IAM role $role, which the API mints the GUI's storage credentials with."
+  local name=$1 role=$CP_SANDBOX_STORAGE_ROLE caller partition account
+  if [[ -z $role ]]; then
+    log "warning: CP_SANDBOX_STORAGE_ROLE names no role: the GUI cannot upload to a storage or \
+download from one."
   else
-    storage_role_warning "$role" create
-    arn=''
+    if [[ $role != arn:* ]]; then
+      caller=$(aws_call arn:aws:iam::000000000000:user/dry-run sts get-caller-identity --query Arn \
+        --output text)
+      IFS=: read -r _ partition _ _ account _ <<<"$caller"
+      role="arn:$partition:iam::$account:role/$role"
+    fi
+    # The answer holds the session's credentials: only its ARN is asked for, and thrown away.
+    aws_call '' sts assume-role --role-arn "$role" --role-session-name "cp-sandbox-$name-check" \
+      --duration-seconds 900 --query AssumedRoleUser.Arn --output text >/dev/null ||
+      log "warning: the config's credentials cannot assume $role, CP_SANDBOX_STORAGE_ROLE: its \
+trust must name their principal, or the GUI cannot upload to a storage or download from one."
   fi
-  if [[ -n $arn ]]; then
-    aws_call '' iam put-role-policy --role-name "$role" --policy-name "$role" \
-      --policy-document "$(storage_role_policy "$name")" || { storage_role_warning "$role" update; arn=''; }
-  fi
-  state_set "$name" storage_role "$arn"
+  state_set "$name" storage_role "$role"
 }
 
 # ensure_archive_bucket <name>: the sandbox's own bucket for the archives, created once, in its
@@ -1368,8 +1318,8 @@ EOF
     printf '  %-13s archives in s3://%s, the storage ID %s\n' '' "$(archive_bucket "$name")" "$storage"
   fi
   if [[ -n $(state_get "$name" storage_role) ]]; then
-    printf '  %-13s %s, the region'\''s tempCredentialsRole, for the buckets cp-sandbox-%s-*\n' \
-      'storage role' "$(state_get "$name" storage_role)" "$name"
+    printf '  %-13s %s, the region'\''s tempCredentialsRole\n' 'storage role' \
+      "$(state_get "$name" storage_role)"
   else
     printf '  %-13s none: the GUI cannot upload to a storage or download from one\n' 'storage role'
   fi

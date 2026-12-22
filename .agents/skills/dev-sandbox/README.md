@@ -51,13 +51,9 @@ reaper", below). Without it, an expired sandbox runs, and costs, until `down` re
       `ec2:DescribeKeyPairs`, `ec2:ImportKeyPair`, `ec2:CreateTags` on key pairs, and
       `ec2:DeleteKeyPair`. The API that `services` runs makes its own calls with the same
       credentials: it starts and stops the platform's nodes;
-    - `services` and `down`, for the storage role ("Storage access", below): `iam:GetRole`,
-      `iam:CreateRole`, `iam:TagRole`, `iam:PutRolePolicy`, `iam:UpdateAssumeRolePolicy`,
-      `iam:ListRolePolicies`, `iam:DeleteRolePolicy` and `iam:DeleteRole` on `cp-sandbox-*`
-      roles, and, for an assumed-role session, `iam:GetRole` on the session's own role. Without
-      them, `services` warns, and the GUI cannot upload to a storage or download from one.
-      `iam:CreateRole` with `iam:PutRolePolicy` lets the holder give itself any permission, so it
-      is as good as admin; an account that cares adds a permissions boundary condition to both;
+    - `services`, for the storage role ("Storage access", below): `sts:AssumeRole` on the role
+      `CP_SANDBOX_STORAGE_ROLE` names, whose trust names the principal of these credentials.
+      Without it, `services` warns, and the GUI cannot upload to a storage or download from one;
     - `services --with async-tasks` and `down`, for the sandbox's own archive bucket:
       `s3:ListAllMyBuckets`, which takes `Resource: "*"`, and `s3:CreateBucket`,
       `s3:GetBucketTagging`, `s3:PutBucketTagging`, `s3:PutBucketCORS`, `s3:ListBucket`,
@@ -117,9 +113,8 @@ $S ui --stop             # remove its container
 $S status                # local sandboxes, their containers and networks, and your instances
 $S extend --hours 24     # move the expiry 24 hours later
 $S down                  # list what would be removed
-$S down --yes            # terminate the instances, delete the key pair, the storage role and the
-                         # archive bucket, remove the local state and the containers, network and
-                         # volumes
+$S down --yes            # terminate the instances, delete the key pair and the archive bucket,
+                         # remove the local state and the containers, network and volumes
 
 .agents/skills/dev-sandbox/scripts/tools.sh --sandbox <name> kubectl get nodes
 ```
@@ -544,26 +539,22 @@ sandbox's network, labelled `cp-sandbox=<name>`:
 
 The GUI uploads to a storage and downloads from it with credentials the API makes by assuming the
 region's `tempCredentialsRole`, and the API gives every bucket it creates the region's CORS rules,
-which let a browser upload. `services`:
+which let a browser upload. `services` sets the region's `tempCredentialsRole` to the IAM role
+`CP_SANDBOX_STORAGE_ROLE` names, a name in the config's account or an ARN, and its CORS rules to
+the GUI's origins, `https://localhost:9999` (`--idp`) and `http://localhost:3100` (`ui`).
 
-- makes the IAM role `cp-sandbox-<name>-storage`, tagged as the sandbox's ("Tags", below), which
-  only the principal of the config's credentials may assume: the IAM user, or the role of an
-  assumed-role session. Its trust and its policy are written again on every run. The policy lets
-  it list, read, write and delete objects in the buckets `cp-sandbox-<name>-*` and
-  `CP_SANDBOX_ASYNC_TASKS_BUCKET`, and nothing else, KMS keys included;
-- names it as the region's `tempCredentialsRole`, and sets the region's CORS rules to the GUI's
-  origins, `https://localhost:9999` (`--idp`) and `http://localhost:3100` (`ui`).
-
-- **Name a storage you create in the GUI `cp-sandbox-<name>-<anything>`**: the role reaches no
-  other bucket. A bucket the platform did not create has no CORS rules from the region.
+- **The role is one that exists**, shared by the account's sandboxes: `services` neither makes it
+  nor changes it, and `down` leaves it. The API assumes it with the config's credentials, so its
+  trust names their principal, and it needs to list, read, write and delete objects in the
+  buckets the GUI reaches. `services` assumes it once, and warns where it cannot.
+- Without `CP_SANDBOX_STORAGE_ROLE`, `services` warns and goes on, and the GUI cannot upload to a
+  storage or download from one.
+- **Name a storage you create in the GUI so that the role reaches it**, `cp-sandbox-<name>-<anything>`
+  being the usual. A bucket the platform did not create has no CORS rules from the region.
 - **Delete the storages you create in the GUI, in the GUI**, before `down`: they are real buckets,
   and `down` leaves them, and what is in them.
-- Where the credentials may not create or update the role, `services` warns and goes on, without
-  it.
-- storage-async-task-service assumes the role too, and so reaches the same buckets alone. A
-  `CP_SANDBOX_ASYNC_TASKS_BUCKET` encrypted with a customer-managed KMS key is out of its reach.
-- `down` deletes the role and `cp-sandbox-<name>-archives`. The reaper does neither: after it, run
-  `down` for what it leaves.
+- storage-async-task-service assumes the role too. A `CP_SANDBOX_ASYNC_TASKS_BUCKET` encrypted with a
+  customer-managed KMS key is out of its reach unless the role may use the key.
 
 ### Storage async tasks
 
@@ -745,21 +736,21 @@ by hand once nothing uses it.
 ## Tags
 
 Every instance, volume and network interface the scripts create carries, and so do the key pair
-`services` imports, the storage role and the archive bucket it makes; `cluster.networks.config`
+`services` imports and the archive bucket it makes; `cluster.networks.config`
 gives the same to the nodes the platform starts:
 
 | Tag | Value |
 |---|---|
 | `cp-sandbox` | the sandbox name, or `ami-<version>` for an image builder |
 | `cp-sandbox-owner` | `CP_SANDBOX_OWNER` |
-| `cp-sandbox-role` | `master`, `worker` (the platform's nodes, and the key pair they start with), `storage` (the storage role), `archives` (the archive bucket), or `ami-builder` |
+| `cp-sandbox-role` | `master`, `worker` (the platform's nodes, and the key pair they start with), `archives` (the archive bucket), or `ami-builder` |
 | `cp-sandbox-expires` | UTC, ISO-8601: creation plus `CP_SANDBOX_TTL_HOURS` (48 by default), or plus 3 hours for a builder |
 
 A host image and its snapshot carry `cp-sandbox-ami=<version>`, and `cp-sandbox-ami-built-by` with
 the owner who built it.
 
 `extend` and `down` act only on instances that carry both the sandbox's own `cp-sandbox` value and
-your `cp-sandbox-owner`, and `down` deletes only a key pair, a storage role and an archive bucket
+your `cp-sandbox-owner`, and `down` deletes only a key pair and an archive bucket
 that carry both; it lists any others with the same name as left alone. `extend` moves the expiry tag on the instances only, not on
 their volumes and network interfaces, nor on the key pair.
 

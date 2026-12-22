@@ -73,8 +73,8 @@ Commands:
                                instances tagged with this owner.
   extend --hours <n> [--name <name>]
                                Move the sandbox's expiry n hours later.
-  down [--name <name>] [--yes] List the sandbox's instances, key pair, storage role, archive
-                               bucket, local state, and its containers, network and volumes on
+  down [--name <name>] [--yes] List the sandbox's instances, key pair, archive bucket,
+                               local state, and its containers, network and volumes on
                                Docker; with --yes, terminate the instances and remove the rest.
 
 Every command takes --dry-run: print the AWS calls instead of making them, and change nothing.
