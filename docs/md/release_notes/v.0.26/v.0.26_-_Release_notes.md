@@ -1,5 +1,6 @@
 # Cloud Pipeline v.0.26 - Release notes
 
+- [#5171 Favourite storage folders](#5171-favourite-storage-folders)
 - [Fallback node types are not offered for a node pool](#fallback-node-types-are-not-offered-for-a-node-pool)
 - [A node pool sets the launch parameters it needs](#a-node-pool-sets-the-launch-parameters-it-needs)
 
@@ -112,6 +113,12 @@ The API, `monitoring-service` and `vm-monitor` talked to Kubernetes through two 
 The API now sends all its Kubernetes calls through that client, including the two it made by its own HTTP client before: the update of the NFS network policy (`networking.k8s.io/v1`) and the restart of a deployment (`apps/v1`). Both API versions are served by Kubernetes **1.15** and by current releases. As a result, the `kube.deployment.api.url.prefix` property of the API, set by the `CP_API_KUBE_DEPLOYMENT_API_URL_PREFIX` variable, is removed: a deployment is always restarted through `apps/v1`, which was the property's default.
 
 ***
+
+## #5171 Favourite storage folders
+
+[#5171](https://github.com/epam/cloud-pipeline/issues/5171)
+
+A star to the left of a storage path adds the folder, or at the root the storage itself, to the favourites. Favourites are listed first on the **All storages** page, which can also show only them, and in the Dashboard **Data** widget, where a favourite beyond the first page is no longer hidden. See [Manage Data Storage](../../manual/08_Manage_Data_Storage/8._Manage_Data_Storage.md#favourite-folders).
 
 ## Fallback node types are not offered for a node pool
 
