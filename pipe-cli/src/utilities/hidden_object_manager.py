@@ -38,6 +38,6 @@ class HiddenObjectManager:
             pref_value = PreferenceAPI.get_preference(self.UI_HIDDEN_OBJECTS_PREFERENCE)
             if pref_value:
                 return json.loads(pref_value.value or "{}")
-        except RuntimeError or ValueError:
+        except (RuntimeError, ValueError):
             pass
         return {}
