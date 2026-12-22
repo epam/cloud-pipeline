@@ -608,7 +608,8 @@ export default class DataStorage extends React.Component {
         type: 'folder',
         downloadable: false,
         editable: false,
-        selectable: false
+        selectable: false,
+        navigationBackward: true
       });
     }
     const getChildList = (item, versions) => {
