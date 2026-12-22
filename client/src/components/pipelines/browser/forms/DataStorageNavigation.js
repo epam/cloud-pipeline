@@ -17,9 +17,10 @@
 import React from 'react';
 import {observer} from 'mobx-react';
 import PropTypes from 'prop-types';
-import {Row, Breadcrumb, Input} from 'antd';
+import {Row, Breadcrumb, Input, Icon} from 'antd';
 import classNames from 'classnames';
 import styles from './DataStorageNavigation.css';
+import {isStorageFavourite, setStorageFavourite} from '../../../main/home/utils/favourites';
 
 @observer
 export default class DataStorageNavigation extends React.Component {
@@ -27,7 +28,8 @@ export default class DataStorageNavigation extends React.Component {
     path: PropTypes.string,
     storage: PropTypes.object,
     navigate: PropTypes.func,
-    navigateFull: PropTypes.func
+    navigateFull: PropTypes.func,
+    showFavourite: PropTypes.bool
   };
 
   state = {editable: false};
@@ -131,7 +133,40 @@ export default class DataStorageNavigation extends React.Component {
     }
   };
 
+  renderFavourite = () => {
+    const {path, storage} = this.props;
+    if (!storage) {
+      return null;
+    }
+    const favourite = isStorageFavourite(storage.id, path);
+    const title = favourite ? 'Remove from favourites' : 'Add to favourites';
+    const toggle = (event) => {
+      event.stopPropagation();
+      setStorageFavourite(storage.id, path, !favourite);
+      // favourites live in localStorage, which is not observable
+      this.forceUpdate();
+    };
+    return (
+      <Icon
+        className={styles.favourite}
+        type={favourite ? 'star' : 'star-o'}
+        title={title}
+        aria-label={title}
+        role="button"
+        tabIndex={0}
+        onClick={toggle}
+        onKeyDown={event => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            toggle(event);
+          }
+        }}
+      />
+    );
+  };
+
   render () {
+    const {showFavourite} = this.props;
     return (
       <Row
         className={
@@ -141,6 +176,7 @@ export default class DataStorageNavigation extends React.Component {
           )
         }
         onClick={this.setEditableMode(true)}>
+        {showFavourite && this.renderFavourite()}
         {!this.state.editable &&
           <Breadcrumb style={{padding: 5}}>
             {this.getComponents().map(part => {

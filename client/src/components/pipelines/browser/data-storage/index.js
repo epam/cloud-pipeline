@@ -58,6 +58,7 @@ import {DataStorageEditDialog, ServiceTypes} from '../forms/DataStorageEditDialo
 import {OmicsStorageImportDialog} from '../forms/OmicsStorageImportDialog';
 import {LifeCycleRestoreModal} from '../forms/life-cycle-rules/modals';
 import DataStorageNavigation from '../forms/DataStorageNavigation';
+import {isStorageFavourite} from '../../../main/home/utils/favourites';
 import RestrictedImagesInfo from '../forms/restrict-docker-images/restricted-images-info';
 import ConvertToVersionedStorage from '../forms/convert-to-vs';
 import {
@@ -1521,12 +1522,30 @@ export default class DataStorage extends React.Component {
       ) {
         restoredStatus = null;
       }
+      const icon = (
+        <Icon
+          className={styles.itemType}
+          type={item.type.toLowerCase()}
+        />
+      );
+      const favourite = /^folder$/i.test(item.type) &&
+        !item.navigationBackward &&
+        isStorageFavourite(this.props.storageId, item.path);
       return (
         <RestoreStatusIcon restoreInfo={restoredStatus}>
-          <Icon
-            className={styles.itemType}
-            type={item.type.toLowerCase()}
-          />
+          {
+            favourite ? (
+              <span className={styles.treeItemTypeIcon}>
+                {icon}
+                <Icon
+                  className={styles.favourite}
+                  type="star"
+                  title="Favourite"
+                  aria-label="Favourite"
+                />
+              </span>
+            ) : icon
+          }
         </RestoreStatusIcon>
       );
     };
@@ -2747,6 +2766,7 @@ export default class DataStorage extends React.Component {
             <Row style={{marginLeft: 5}}>
               <DataStorageNavigation
                 path={this.props.path}
+                showFavourite
                 storage={this.storage.info}
                 navigate={this.navigate}
                 navigateFull={this.navigateFull} />

@@ -17,8 +17,17 @@
 .path-components-container {
   cursor: text;
   width: 100%;
+  display: flex;
+  align-items: center;
 }
 
 .breadcrumb-item {
   padding: 5px 0;
+}
+
+.favourite {
+  color: orangered;
+  cursor: pointer;
+  font-size: large;
+  margin-left: 3px;
 }
