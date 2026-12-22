@@ -14,6 +14,58 @@ Host = collections.namedtuple('Host', 'action,name,ip,phase')
 CP_KUBE_NAMESPACE = os.getenv("CP_KUBE_NAMESPACE", "default")
 
 
+def kube_client():
+    config = KubeConfig.from_service_account()
+    # the api server certificate is not checked: pykube-ng checks it against a cluster's certificate-authority
+    cluster = config.doc['clusters'][0]['cluster']
+    del cluster['certificate-authority']
+    cluster['insecure-skip-tls-verify'] = True
+    # a watch idles between events, so the client's default read timeout would keep breaking it
+    return HTTPClient(config, timeout=None)
+
+
+def write_hosts_file(hosts_file, hosts):
+    # dnsmasq skips dotfiles in a hostsdir, and CoreDNS polls the file, so neither reads a half-written one
+    tmp_file = os.path.join(os.path.dirname(hosts_file), '.' + os.path.basename(hosts_file) + '.tmp')
+    with open(tmp_file, 'w') as f:
+        for host_name in sorted(hosts.keys()):
+            f.write(hosts[host_name] + '\t' + host_name + '\n')
+    os.replace(tmp_file, hosts_file)
+
+
+def reload_dnsmasq():
+    logging.info('Reloading dnsmasq...')
+    process = subprocess.run('dnsmasq_pid=$(pidof dnsmasq);'
+                             'if [ "$dnsmasq_pid" ]; then kill -1 "$dnsmasq_pid";'
+                             'else echo "dnsmasq process was not found."; exit 1;'
+                             'fi',
+                             shell=True,
+                             stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE)
+    if process.returncode:
+        logging.error('Dnsmasq reloading has failed with %s exit code and the following output:'
+                      '\n%s\n%s',
+                      process.returncode,
+                      process.stdout,
+                      process.stderr)
+
+
+def reload_coredns():
+    # the CoreDNS hosts plugin rereads its file on its own, every `reload` interval
+    pass
+
+
+def get_dns_reloader(dns_server, persist_method):
+    if dns_server == 'dnsmasq':
+        return reload_dnsmasq
+    if dns_server == 'coredns':
+        if persist_method == 'dir':
+            raise RuntimeError('Synchronization persist method dir is not supported for coredns, '
+                               'its hosts plugin reads a single file.')
+        return reload_coredns
+    raise RuntimeError('Synchronization dns server %s is not supported.' % dns_server)
+
+
 class MultipleFilesHostsManager:
 
     def __init__(self, hosts_dir):
@@ -97,9 +149,7 @@ class SingleFileHostsManager:
         return updated_hosts
 
     def _write_hosts(self, current_hosts):
-        with open(self._hosts_file, 'w') as f:
-            for host_name, host_ip in current_hosts.items():
-                f.write(host_ip + '\t' + host_name + '\n')
+        write_hosts_file(self._hosts_file, current_hosts)
 
     def clear(self):
         self._write_hosts({})
@@ -130,10 +180,7 @@ class MemoryToFileHostsManager:
 
     def flush(self):
         logging.info('Flushing hosts to %s...', self._hosts_file)
-        with open(self._hosts_file, 'w') as f:
-            for host_name in sorted(self._hosts.keys()):
-                host_ip = self._hosts[host_name]
-                f.write(host_ip + '\t' + host_name + '\n')
+        write_hosts_file(self._hosts_file, self._hosts)
 
     def clear(self):
         self._hosts.clear()
@@ -184,9 +231,7 @@ class Watcher(threading.Thread):
                 logging.exception('Kubernetes event %s registration has failed.', event)
 
     def _events_watcher(self):
-        kube_api = HTTPClient(KubeConfig.from_service_account())
-        kube_api.session.verify = False
-        watcher = Pod.objects(kube_api, namespace=CP_KUBE_NAMESPACE) \
+        watcher = Pod.objects(kube_client(), namespace=CP_KUBE_NAMESPACE) \
             .filter(selector={'type': 'pipeline'}) \
             .watch()
         return watcher
@@ -197,7 +242,7 @@ class EventActionHostProcessor:
     def __init__(self, hosts_manager):
         self._hosts_manager = hosts_manager
 
-    def map(self, host):
+    def process(self, host):
         if host.action in ['ADDED', 'MODIFIED']:
             if not host.ip:
                 logging.debug('Skipping %s because pod ip is missing...', host)
@@ -244,9 +289,10 @@ class PodPhaseHostProcessor:
 
 class Synchronizer(threading.Thread):
 
-    def __init__(self, queue, hosts_manager, hosts_processor, delay, init_delay, error_delay):
+    def __init__(self, queue, hosts_manager, hosts_processor, reload_dns, delay, init_delay, error_delay):
         threading.Thread.__init__(self, daemon=True)
         self._queue = queue
+        self._reload_dns = reload_dns
         self._hosts_manager = hosts_manager
         self._hosts_processor = hosts_processor
         self._delay = delay
@@ -266,11 +312,11 @@ class Synchronizer(threading.Thread):
     def _sync(self):
         collected_init_hosts = self._collect_hosts(window=self._init_delay)
         self._sync_hosts(collected_init_hosts)
-        self._reload_dnsmasq()
+        self._reload_dns()
         while True:
             collected_hosts = self._collect_hosts(window=self._delay)
             self._sync_hosts(collected_hosts)
-            self._reload_dnsmasq()
+            self._reload_dns()
 
     def _collect_hosts(self, window=0):
         hosts = [self._queue.get()]
@@ -297,32 +343,18 @@ class Synchronizer(threading.Thread):
                 logging.exception('Event %s processing has failed.', host)
         self._hosts_manager.flush()
 
-    def _reload_dnsmasq(self):
-        logging.info('Reloading dnsmasq...')
-        process = subprocess.run('dnsmasq_pid=$(pidof dnsmasq);'
-                                 'if [ "$dnsmasq_pid" ]; then kill -1 "$dnsmasq_pid";'
-                                 'else echo "dnsmasq process was not found."; exit 1;'
-                                 'fi',
-                                 shell=True,
-                                 stdout=subprocess.PIPE,
-                                 stderr=subprocess.PIPE)
-        if process.returncode:
-            logging.error('Dnsmasq reloading has failed with %s exit code and the following output:'
-                          '\n%s\n%s',
-                          process.returncode,
-                          process.stdout,
-                          process.stderr)
-
 
 if __name__ == '__main__':
     """
     The script listens for kubernetes create, modify and delete pod events,
-    automatically updates hosts file and triggers dnsmasq hosts reloading.
+    automatically updates hosts file and makes the cluster dns server reload it:
+    dnsmasq (kube-dns) is signalled, CoreDNS rereads the file itself.
     
-    The script should be executed in the same linux namespace where dnsmasq is running.
+    The script should be executed in the same linux namespace where dnsmasq is running,
+    or share the hosts file volume with the CoreDNS container.
     Usually this would be a container in a kubernetes dns system pod.
     
-    The script is written and tested with python 3.6.
+    The script is written and tested with python 3.12.
     
     Basic usage:
         
@@ -337,12 +369,16 @@ if __name__ == '__main__':
     sync_init_delay = int(os.getenv('CP_DNSMASQ_SYNC_INIT_DELAY', '1'))
     sync_error_delay = int(os.getenv('CP_DNSMASQ_SYNC_ERROR_DELAY', '10'))
     sync_log_level = os.getenv('CP_DNSMASQ_SYNC_LOG_LEVEL', 'INFO')
+    sync_dns_server = os.getenv('CP_DNSMASQ_SYNC_DNS_SERVER', 'dnsmasq')
 
     logging.basicConfig(level=sync_log_level,
                         format='%(asctime)s [%(levelname)s] %(message)s')
 
     task_queue = queue.Queue()
     watcher = Watcher(task_queue, error_delay=sync_error_delay)
+
+    logging.info('Using dns server: %s', sync_dns_server)
+    reload_dns = get_dns_reloader(sync_dns_server, sync_persist_method)
 
     logging.info('Using persist method: %s', sync_persist_method)
     if sync_persist_method == 'dir':
@@ -365,6 +401,7 @@ if __name__ == '__main__':
     synchronizer = Synchronizer(queue=task_queue,
                                 hosts_manager=hosts_manager,
                                 hosts_processor=hosts_processor,
+                                reload_dns=reload_dns,
                                 delay=sync_delay,
                                 init_delay=sync_init_delay,
                                 error_delay=sync_error_delay)

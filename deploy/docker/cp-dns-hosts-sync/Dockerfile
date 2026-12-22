@@ -12,8 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-FROM library/python:3.6-alpine3.12
+FROM library/python:3.12-alpine3.22
 
-RUN apk add g++ make
-RUN pip install pykube==0.15.0
+ADD requirements.txt /requirements.txt
+RUN pip install --no-cache-dir -r /requirements.txt
 ADD sync-hosts.py /sync-hosts.py
