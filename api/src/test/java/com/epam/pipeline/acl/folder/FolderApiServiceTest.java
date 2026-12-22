@@ -710,4 +710,35 @@ public class FolderApiServiceTest extends AbstractAclTest {
 
         assertThat(folderApiService.getProject(ID, AclClass.FOLDER)).isEqualTo(folderWithMetadata);
     }
+
+    @Test
+    @WithMockUser(roles = LIBRARY_ADMIN_ROLE, username = SIMPLE_USER)
+    public void shouldGiveTheLibraryRootAllPermissionsForLibraryAdmin() {
+        // the GUI offers "+ Create" at the root of the Library only where the root's mask allows writing
+        doReturn(new Folder()).when(mockFolderManager).loadTree();
+        mockAuthUser(SIMPLE_USER);
+
+        final Folder tree = folderApiService.loadTree();
+
+        assertThat(tree.getMask() & AclPermission.READ.getMask()).isEqualTo(AclPermission.READ.getMask());
+        assertThat(tree.getMask() & AclPermission.WRITE.getMask()).isEqualTo(AclPermission.WRITE.getMask());
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER)
+    public void shouldGiveTheLibraryRootNoPermissionsForUser() {
+        doReturn(new Folder()).when(mockFolderManager).loadTree();
+        mockAuthUser(SIMPLE_USER);
+
+        assertThat(folderApiService.loadTree().getMask()).isZero();
+    }
+
+    @Test
+    @WithMockUser(roles = STORAGE_ADMIN_ROLE, username = SIMPLE_USER)
+    public void shouldGiveTheLibraryRootNoPermissionsForStorageAdmin() {
+        doReturn(new Folder()).when(mockFolderManager).loadTree();
+        mockAuthUser(SIMPLE_USER);
+
+        assertThat(folderApiService.loadTree().getMask()).isZero();
+    }
 }

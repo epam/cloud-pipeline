@@ -1180,13 +1180,21 @@ public class GrantPermissionManager {
         return merge ? permissionsService.mergeMask(extendedMask, basicPermissions) : extendedMask;
     }
 
+    /**
+     * The root of a tree, e.g. of the Library, has no id and no ACL of its own. Nobody but an admin, who skips the
+     * filtering, gets a permission on it - except a role administering every entity of the root's type, e.g.
+     * ROLE_LIBRARY_ADMIN for the root folder, which gets all of them: the GUI offers creating at the root by them.
+     */
+    private int getRootMask(final AbstractHierarchicalEntity root, final List<Sid> sids) {
+        return permissionsHelper.isScopedAdmin(root, sids) ? AbstractSecuredEntity.ALL_PERMISSIONS_MASK_FULL : 0;
+    }
+
     private void processHierarchicalEntity(int parentMask, AbstractHierarchicalEntity entity,
             Map<AclClass, Set<Long>> entitiesToRemove, Permission permission, boolean root,
             List<Sid> sids, Optional<AppliedQuota> activeQuota) {
-        int defaultMask = 0;
         int currentMask = entity.getId() != null ?
                 permissionsService.mergeParentMask(retrieveMaskForSid(entity, false, root, sids, activeQuota),
-                        parentMask) : defaultMask;
+                        parentMask) : getRootMask(entity, sids);
         entity.getChildren().forEach(
             leaf -> processHierarchicalEntity(currentMask, leaf, entitiesToRemove, permission,
                         false, sids, activeQuota));
