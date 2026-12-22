@@ -36,6 +36,7 @@
     - [#4591 A run on a shareable node pool requested 1 byte of RAM unless its RAM request was changed](#4591-a-run-on-a-shareable-node-pool-requested-1-byte-of-ram-unless-its-ram-request-was-changed)
     - [#5127 A run that never asked to share a node could be given a shareable pool's node, whole](#5127-a-run-that-never-asked-to-share-a-node-could-be-given-a-shareable-pools-node-whole)
     - [#5153 Pools usage counted no runs on a shareable node pool](#5153-pools-usage-counted-no-runs-on-a-shareable-node-pool)
+    - [#5132 A cluster run could be committed, and a committed image kept the Grid Engine of its run](#5132-a-cluster-run-could-be-committed-and-a-committed-image-kept-the-grid-engine-of-its-run)
 
 ***
 
@@ -385,3 +386,12 @@ Now the price list reader skips the multi-AZ offers: the platform never creates 
 The node pool usage monitor finds a pool's runs by the pool's labels marked **monitored**, which are set on the pool's nodes. Those used to match the runs only because the pod assign policy of a capacity block run named the same label, and a run's pod carries the label of its pod assign policy. A run on a shareable node pool now takes that policy from the pool's launch configuration, `pool_id=<pool ID>` by default, so its pod never carried a monitored label. The **Pools usage** tab therefore showed no active and no pending runs for a shareable pool, and no CPU, RAM or GPU in use, however many runs shared its nodes; a shareable pool with no monitored label had no such statistics recorded at all.  
 Now the runs of a shareable pool are found by the selector of the pool's own launch configuration, and the pool needs no monitored label for it. Any other pool is monitored by its monitored labels, as before.  
 See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#runs-and-resources-of-a-pool).
+
+### #5132 A cluster run could be committed, and a committed image kept the Grid Engine of its run
+
+[#5132](https://github.com/epam/cloud-pipeline/issues/5132)
+
+The **COMMIT** button was hidden for the master run of a cluster with worker nodes and for its workers, but it was shown for the master run of an auto-scaled cluster, and the `POST /run/{runId}/commit` method accepted a commit of any cluster run. Such an image kept the cluster setup of its run.  
+Now only a single node run can be committed: the **COMMIT** button is not shown for any cluster run, and the commit request for one is rejected. The request is also rejected for a run launched from another run, e.g. by `parent-id`, for which the **COMMIT** button was not shown already.  
+Also, a commit of a run with `CP_CAP_SGE` set to `true` or `yes` removes the Grid Engine, which the run installed at its startup, from the committed image - its packages, its configuration with the name of the master host, its spools and the links to its binaries in `/bin`. Where `CP_CAP_SGE_PREINSTALLED` is `true` as well, the packages came with the image and are kept.  
+See details in [10.4. Edit a Tool](../../manual/10_Manage_Tools/10.4._Edit_a_Tool.md#commit-a-tool).
