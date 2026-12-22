@@ -967,7 +967,7 @@ test_services_configure_with() {
   : >"$API_CALLS"
   CP_SANDBOX_ASYNC_TASKS_BUCKET=cp-sandbox-archives
   API_ANSWERS+=(["GET datastorage/loadAll"]='[{"id": 3, "type": "NFS", "path": "cp-sandbox-archives"}]'
-    ["POST datastorage/save?cloud=false&skipPolicy=true"]='{"entity": {"id": 9, "path": "cp-sandbox-archives"}}'
+    ["POST datastorage/save?cloud=false&skipPolicy=true"]='{"id": 9, "path": "cp-sandbox-archives", "mask": 15}'
     ["GET preferences/system.async.tasks.config"]='{"name": "system.async.tasks.config", "visible": true, "value": "{\"maxUserTasks\": 3, \"tasks\": {\"storageDownloadAsArchive\": {\"destinationPrefix\": \"archives/\"}, \"storageUnpackArchive\": {\"maxFilesCount\": 100000}}}"}')
   run_command cmd_services_configure --name "$name" --with async-tasks
   check "with a bucket, it registers the bucket's S3 storage in the sandbox's region, creating nothing in the cloud" \
@@ -977,6 +977,12 @@ test_services_configure_with() {
     "$(api_called 'POST preferences' | sed -n 3p | cut -d' ' -f3- | jq -c '.[0] | [.name, .visible, (.value | fromjson | [.tasks.storageDownloadAsArchive.destinationStorageId, .tasks.storageDownloadAsArchive.destinationPrefix, .maxUserTasks, .tasks.storageUnpackArchive.maxFilesCount])]')" \
     '["system.async.tasks.config",true,[9,"archives/",3,100000]]'
   check "and says so" "$(logged '                archives in s3://cp-sandbox-archives, the storage ID 9')" 1
+
+  : >"$API_CALLS"
+  API_ANSWERS+=(["POST datastorage/save?cloud=false&skipPolicy=true"]='{"entity": {"id": 9}}')
+  run_command cmd_services_configure --name "$name" --with async-tasks
+  check "an answer with no storage ID stops it before the preferences" \
+    "$RUN_STATUS $(api_called 'POST preferences' | wc -l | tr -d ' ') $(logged 'its answer holds no storage ID')" '1 0 1'
 
   : >"$API_CALLS"
   API_ANSWERS+=(["GET datastorage/loadAll"]='[{"id": 3, "type": "NFS", "path": "cp-sandbox-archives"}, {"id": 12, "type": "S3", "path": "cp-sandbox-archives"}]')

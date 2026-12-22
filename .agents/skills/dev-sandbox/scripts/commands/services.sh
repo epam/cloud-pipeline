@@ -1036,9 +1036,10 @@ ensure_archive_storage() {
   storages=$(api_call '[]' GET datastorage/loadAll)
   id=$(jq -r --arg bucket "$bucket" '[.[]? | select(.type == "S3" and .path == $bucket)][0].id // empty' <<<"$storages")
   if [[ -z $id ]]; then
-    id=$(api_call '{"entity": {"id": 1}}' POST 'datastorage/save?cloud=false&skipPolicy=true' "$(jq -cn --arg bucket "$bucket" \
+    id=$(api_call '{"id": 1}' POST 'datastorage/save?cloud=false&skipPolicy=true' "$(jq -cn --arg bucket "$bucket" \
       --argjson region "$1" '{name: $bucket, path: $bucket, type: "S3", regionId: $region,
-        description: "Where the dev sandbox'"'"'s download tasks put their archives"}')" | jq -r '.entity.id')
+        description: "Where the dev sandbox'"'"'s download tasks put their archives"}')" | jq -r '.id // empty')
+    [[ -n $id ]] || die "the API registered the bucket $bucket, but its answer holds no storage ID"
     log "Registered the bucket $bucket as the storage $bucket, ID $id, for the archives of the download tasks."
   fi
   printf '%s\n' "$id"
