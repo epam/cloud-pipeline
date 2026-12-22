@@ -19,7 +19,7 @@ FROM rockylinux/rockylinux:9.8
 RUN dnf install -y --enablerepo=crb \
                 wget \
                 git \
-                nginx gcc make \
+                gcc make \
                 bzip2 xz which \
                 libffi-devel gobject-introspection-devel && \
     dnf clean all

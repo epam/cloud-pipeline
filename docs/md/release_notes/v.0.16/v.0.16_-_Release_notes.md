@@ -65,6 +65,7 @@
 - [Failed notifications are kept in a dead-letter queue](#failed-notifications-are-kept-in-a-dead-letter-queue)
 - [Run prices are billed per status period](#run-prices-are-billed-per-status-period)
 - [EDGE moved to nginx 1.31](#edge-moved-to-nginx-131)
+- [nginx 1.31.11 in the proxy, registry and mirror images](#nginx-13111-in-the-proxy-registry-and-mirror-images)
 - [Tool version deletion: the tag only or the whole image](#tool-version-deletion-the-tag-only-or-the-whole-image)
 - [Service endpoints accept the `Authorization: Bearer` header](#service-endpoints-accept-the-authorization-bearer-header)
 - [Kubelet metrics collector in place of heapster](#kubelet-metrics-collector-in-place-of-heapster)
@@ -1193,6 +1194,26 @@ In the current version, the API records the price per hour of a run (its compute
 The **EDGE** service (`cp-edge`) moved from OpenResty **1.15.8.1** (nginx **1.15.8**) to OpenResty **1.31.9.1** (nginx **1.31.9**). This brings the nginx security fixes released since 2018, CVE-2026-1642 among them.
 
 The HTTP `CONNECT` forward proxy, used e.g. by `pipe ssh` and the NoMachine sessions, keeps working as before: it still accepts HTTP/1.0 `CONNECT` and replies `200 Connection Established`.
+
+## nginx 1.31.11 in the proxy, registry and mirror images
+
+These images now install nginx **1.31.11** from the nginx.org mainline packages. It brings the security fixes of nginx 1.31.10 and 1.31.11, CVE-2026-132779 and CVE-2026-141128 among them:
+
+| Image | nginx before | Other changes |
+|---|---|---|
+| The TCP/UDP and SMTP proxy (`cp-tinyproxy`) | 1.20.1 | The `stream` and `mail` modules are built into nginx, so the `nginx-mod-stream` and `nginx-mod-mail` packages are no longer installed |
+| The docker registry (`cp-docker-registry`) | 1.16.1 | The image moved from Alpine 3.11, which has reached its end of life, to Alpine 3.25. The registry itself is the same: docker/distribution **2.7.1**, with its binary, default config and entrypoint taken from the `registry:2.7.1` image |
+| The repositories mirror (`cp-repo-mirror`) | 1.14.1 | The image moved from Rocky Linux 8.7 to Rocky Linux 9.8 |
+| The test tool `tests/e2e-endpoints` (`cp-tests/e2e-endpoints`) | 1.14.1 | The image moved from Rocky Linux 8.7 to Rocky Linux 9.8. Its `python3` is Python 3.9 (it was 3.6), and `pip3` is no longer installed with it |
+
+The Git reader (`cp-gitlab-reader`) no longer installs nginx, as nothing in it used nginx.
+
+Other changes:
+
+- The nginx.org package has a sample server in `conf.d/default.conf`, which listens on port 80. The mirror and the test tool remove it, so they listen on their own ports only (8080 and 8081).
+- The docker registry no longer accepts TLS 1.1, only TLS 1.2. Its config still lists `TLSv1.1 TLSv1.2`, but the OpenSSL 3.5 of the new image refuses TLS 1.1. So a client that connects to the registry with TLS 1.1 only shall move to TLS 1.2.
+
+**EDGE** (`cp-edge`) stays on OpenResty **1.31.9.1** (nginx **1.31.9**): no OpenResty release with nginx 1.31.10 or later is available yet.
 
 ## Tool version deletion: the tag only or the whole image
 

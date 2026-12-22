@@ -19,6 +19,8 @@ ln -s /usr/local/share/ca-certificates/cp-api/ssl-public-cert.pem  /usr/local/sh
 update-ca-certificates
 
 # Setup storage driver configuration (S3 / Azure BLOB / Local FS)
+# Each section is read with an empty IFS: "read" strips the leading whitespace otherwise (bash and busybox 1.38 do,
+# busybox 1.31 did not), so the section loses its indentation under "storage:" and the registry does not start
 storage_driver_config=""
 
 
@@ -51,7 +53,7 @@ if [ "$CP_DOCKER_STORAGE_TYPE" == "obj" ]; then
       storage_endpoint_config="    regionendpoint: ${CP_DOCKER_STORAGE_ENDPOINT}"
     fi
 
-read -r -d '' storage_driver_config <<-EOF
+IFS= read -r -d '' storage_driver_config <<-EOF
   s3:
     region: ${CP_DOCKER_STORAGE_REGION:-$CP_CLOUD_REGION_ID}
 ${storage_endpoint_config}
@@ -69,7 +71,7 @@ EOF
     CP_DOCKER_STORAGE_KEY_NAME=${CP_DOCKER_STORAGE_KEY_NAME:-$CP_AZURE_STORAGE_ACCOUNT}
     CP_DOCKER_STORAGE_KEY_SECRET=${CP_DOCKER_STORAGE_KEY_SECRET:-$CP_AZURE_STORAGE_KEY}
 
-read -r -d '' storage_driver_config <<-EOF
+IFS= read -r -d '' storage_driver_config <<-EOF
   azure: 
     accountname: ${CP_DOCKER_STORAGE_KEY_NAME}
     accountkey: ${CP_DOCKER_STORAGE_KEY_SECRET}
@@ -84,7 +86,7 @@ EOF
            CP_DOCKER_STORAGE_ROOT_DIR="cloud-pipeline-${CP_DEPLOYMENT_ID:-dockers}"
      fi
 
-read -r -d '' storage_driver_config <<-EOF
+IFS= read -r -d '' storage_driver_config <<-EOF
   gcs:
     bucket: ${CP_DOCKER_STORAGE_CONTAINER}
     keyfile: ${CP_CLOUD_CREDENTIALS_LOCATION}
@@ -99,7 +101,7 @@ fi
 if [ -z "$storage_driver_config" ]; then
   echo "Setting default local filesystem driver configuration"
 
-read -r -d '' storage_driver_config <<-EOF
+IFS= read -r -d '' storage_driver_config <<-EOF
   filesystem:
     rootdirectory: /var/lib/registry
     maxthreads: 100

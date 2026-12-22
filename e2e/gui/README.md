@@ -267,7 +267,8 @@ and the command of `tests/e2e-endpoints`):
 Pushing new versions of the images before a run is therefore enough: the tools don't have to be configured or
 unregistered by hand. The images are not built or pushed by the run.
 
-Both images are built on `rockylinux/rockylinux:8.7`. The registry holds them as `tests/e2e-endpoints:latest`,
+`tests/e2e-endpoints` is built on `rockylinux/rockylinux:9.8`, and `tests/e2e-empty` on `rockylinux/rockylinux:8.7`.
+The registry holds them as `tests/e2e-endpoints:latest`,
 `tests/e2e-endpoints:test` (the same image) and `tests/e2e-empty:latest`. `deploy/docker/build-dockers.sh -t` builds
 them as `<CP_DIST_REPO_NAME>:tools-tests-e2e-*-<version>` and pushes them to the distribution repository, with the
 manifest entries that put them into the platform registry under those names at installation. Otherwise build them from
