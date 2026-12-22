@@ -180,7 +180,7 @@ aws_call() {
   case $operation in
     "ec2 describe-security-groups") subject=$(arg_after --group-ids "$@") ;;
     "iam get-instance-profile") subject=$(arg_after --instance-profile-name "$@") ;;
-    "iam list-attached-role-policies") subject=$(arg_after --role-name "$@") ;;
+    "iam list-attached-role-policies" | "iam get-role") subject=$(arg_after --role-name "$@") ;;
   esac
   for key in "$operation${subject:+ $subject}" "$operation"; do
     if [[ -n ${STUB_ERROR[$key]+set} ]]; then

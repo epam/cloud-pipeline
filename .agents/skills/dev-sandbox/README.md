@@ -50,7 +50,18 @@ reaper", below). Without it, an expired sandbox runs, and costs, until `down` re
     - `services` and `down`, for the key pair the platform's nodes start with:
       `ec2:DescribeKeyPairs`, `ec2:ImportKeyPair`, `ec2:CreateTags` on key pairs, and
       `ec2:DeleteKeyPair`. The API that `services` runs makes its own calls with the same
-      credentials: it starts and stops the platform's nodes.
+      credentials: it starts and stops the platform's nodes;
+    - `services` and `down`, for the storage role ("Storage access", below): `iam:GetRole`,
+      `iam:CreateRole`, `iam:TagRole`, `iam:PutRolePolicy`, `iam:UpdateAssumeRolePolicy`,
+      `iam:ListRolePolicies`, `iam:DeleteRolePolicy` and `iam:DeleteRole` on `cp-sandbox-*`
+      roles, and, for an assumed-role session, `iam:GetRole` on the session's own role. Without
+      them, `services` warns, and the GUI cannot upload to a storage or download from one.
+      `iam:CreateRole` with `iam:PutRolePolicy` lets the holder give itself any permission, so it
+      is as good as admin; an account that cares adds a permissions boundary condition to both;
+    - `services --with async-tasks` and `down`, for the sandbox's own archive bucket:
+      `s3:ListAllMyBuckets`, which takes `Resource: "*"`, and `s3:CreateBucket`,
+      `s3:GetBucketTagging`, `s3:PutBucketTagging`, `s3:PutBucketCORS`, `s3:ListBucket`,
+      `s3:DeleteObject` and `s3:DeleteBucket` on `cp-sandbox-*` buckets.
 
     Prefer a profile with short-lived credentials, such as SSO or a role it assumes, or the keys
     of an IAM user of their own with only these permissions. The API that `services` runs hands
@@ -106,8 +117,9 @@ $S ui --stop             # remove its container
 $S status                # local sandboxes, their containers and networks, and your instances
 $S extend --hours 24     # move the expiry 24 hours later
 $S down                  # list what would be removed
-$S down --yes            # terminate the instances, delete the key pair, remove the local state and
-                         # the containers, network and volumes
+$S down --yes            # terminate the instances, delete the key pair, the storage role and the
+                         # archive bucket, remove the local state and the containers, network and
+                         # volumes
 
 .agents/skills/dev-sandbox/scripts/tools.sh --sandbox <name> kubectl get nodes
 ```
@@ -528,6 +540,31 @@ sandbox's network, labelled `cp-sandbox=<name>`:
 - Nothing of them is published on the workstation. Reach them from a container on the network:
   `tools.sh --sandbox <name> curl -s http://elasticsearch:9200/_cat/indices`.
 
+### Storage access
+
+The GUI uploads to a storage and downloads from it with credentials the API makes by assuming the
+region's `tempCredentialsRole`, and the API gives every bucket it creates the region's CORS rules,
+which let a browser upload. `services`:
+
+- makes the IAM role `cp-sandbox-<name>-storage`, tagged as the sandbox's ("Tags", below), which
+  only the principal of the config's credentials may assume: the IAM user, or the role of an
+  assumed-role session. Its trust and its policy are written again on every run. The policy lets
+  it list, read, write and delete objects in the buckets `cp-sandbox-<name>-*` and
+  `CP_SANDBOX_ASYNC_TASKS_BUCKET`, and nothing else, KMS keys included;
+- names it as the region's `tempCredentialsRole`, and sets the region's CORS rules to the GUI's
+  origins, `https://localhost:9999` (`--idp`) and `http://localhost:3100` (`ui`).
+
+- **Name a storage you create in the GUI `cp-sandbox-<name>-<anything>`**: the role reaches no
+  other bucket. A bucket the platform did not create has no CORS rules from the region.
+- **Delete the storages you create in the GUI, in the GUI**, before `down`: they are real buckets,
+  and `down` leaves them, and what is in them.
+- Where the credentials may not create or update the role, `services` warns and goes on, without
+  it.
+- storage-async-task-service assumes the role too, and so reaches the same buckets alone. A
+  `CP_SANDBOX_ASYNC_TASKS_BUCKET` encrypted with a customer-managed KMS key is out of its reach.
+- `down` deletes the role and `cp-sandbox-<name>-archives`. The reaper does neither: after it, run
+  `down` for what it leaves.
+
 ### Storage async tasks
 
 `services --with async-tasks`, or `--with all`, runs storage-async-task-service too, which runs the
@@ -539,16 +576,18 @@ storages' download and extract tasks: `cp-sandbox-<name>-async-tasks`, on the ne
   packages of `storage-async-task-service/requirements.txt`, against
   `https://api:9999/pipeline/restapi/`.
 - It takes the admin's token as the other services do, and, unlike them, **gets the developer's AWS
-  credentials**, the config and `~/.aws`, as the API does: the sandbox's region names no role for
-  it to assume. Its container holds the config in its environment.
-- `CP_SANDBOX_ASYNC_TASKS_BUCKET` names the bucket the archives of "download as archive" go to: one
-  that exists, in the sandbox's region, since a link to an archive is signed for the region of its
-  storage. `services` refuses a bucket of another region, registers the bucket as an S3 storage
-  once, creating nothing in the cloud and applying no storage policy, which would change the
-  bucket's versioning and lifecycle rules, and names it as
+  credentials**, the config and `~/.aws`, as the API does, to assume the storage role with
+  ("Storage access", above), or to reach the buckets with when there is none. Its container holds
+  the config in its environment.
+- The archives of "download as archive" go to the bucket `CP_SANDBOX_ASYNC_TASKS_BUCKET` names,
+  one that exists, in the sandbox's region, since a link to an archive is signed for the region of
+  its storage: `services` refuses a bucket of another region, and `down` leaves it and what is in
+  it. Without it, `services` makes the sandbox's own, `cp-sandbox-<name>-archives`, tagged as the
+  sandbox's, with the GUI's CORS rules, and `down` deletes it with what is in it. `services`
+  registers the bucket as an S3 storage once, creating nothing in the cloud and applying no
+  storage policy, which would change the bucket's versioning and lifecycle rules, and names it as
   `tasks.storageDownloadAsArchive.destinationStorageId` in `system.async.tasks.config`, keeping the
-  rest of the preference. Without it, extraction works, and download as archive has nowhere to
-  write. `down` leaves the bucket and what is in it.
+  rest of the preference.
 - `services` waits up to 5 minutes for its log to say `Starting with <n> slot(s)`, which it logs
   once it has its API client and starts its loop, and stops when it exits first. A run leaves
   one that runs on the same image, config and code, and starts it again otherwise; started again,
@@ -705,22 +744,23 @@ by hand once nothing uses it.
 
 ## Tags
 
-Every instance, volume and network interface the scripts create carries, and so does the key pair
-`services` imports; `cluster.networks.config` gives the same to the nodes the platform starts:
+Every instance, volume and network interface the scripts create carries, and so do the key pair
+`services` imports, the storage role and the archive bucket it makes; `cluster.networks.config`
+gives the same to the nodes the platform starts:
 
 | Tag | Value |
 |---|---|
 | `cp-sandbox` | the sandbox name, or `ami-<version>` for an image builder |
 | `cp-sandbox-owner` | `CP_SANDBOX_OWNER` |
-| `cp-sandbox-role` | `master`, `worker` (the platform's nodes, and the key pair they start with), or `ami-builder` |
+| `cp-sandbox-role` | `master`, `worker` (the platform's nodes, and the key pair they start with), `storage` (the storage role), `archives` (the archive bucket), or `ami-builder` |
 | `cp-sandbox-expires` | UTC, ISO-8601: creation plus `CP_SANDBOX_TTL_HOURS` (48 by default), or plus 3 hours for a builder |
 
 A host image and its snapshot carry `cp-sandbox-ami=<version>`, and `cp-sandbox-ami-built-by` with
 the owner who built it.
 
 `extend` and `down` act only on instances that carry both the sandbox's own `cp-sandbox` value and
-your `cp-sandbox-owner`, and `down` deletes only a key pair that carries both; it lists any others
-with the same name as left alone. `extend` moves the expiry tag on the instances only, not on
+your `cp-sandbox-owner`, and `down` deletes only a key pair, a storage role and an archive bucket
+that carry both; it lists any others with the same name as left alone. `extend` moves the expiry tag on the instances only, not on
 their volumes and network interfaces, nor on the key pair.
 
 ## The reaper

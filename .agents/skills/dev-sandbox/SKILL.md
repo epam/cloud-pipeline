@@ -31,8 +31,11 @@ them.
   Elasticsearch; billing bills a run only after the midnight, UTC, that follows it (`README.md` →
   "Billing, search and monitoring"). `--with async-tasks` runs storage-async-task-service from the
   checkout, **with the config's AWS credentials**, as the API has them; its archives go to the
-  bucket `CP_SANDBOX_ASYNC_TASKS_BUCKET` names, in the sandbox's region (`README.md` → "Storage
-  async tasks"). `--pipe-common-from-checkout` serves the runs this checkout's
+  bucket `CP_SANDBOX_ASYNC_TASKS_BUCKET` names, in the sandbox's region, or to the sandbox's own,
+  `cp-sandbox-<name>-archives`, which `down` deletes with what is in it (`README.md` → "Storage
+  async tasks"). `services` makes the IAM role `cp-sandbox-<name>-storage` the GUI uploads and
+  downloads through, which reaches only the buckets `cp-sandbox-<name>-*` and that one: name a
+  storage made in the GUI that way (`README.md` → "Storage access"). `--pipe-common-from-checkout` serves the runs this checkout's
   `workflows/pipe-common` in place of the published build's; run `services` without it to serve
   the build's again. `services` runs for 5 to 15 minutes, longer when it builds jars; run it in the
   background. `--build` builds the jars again first; `services --stop` removes its containers.

@@ -100,6 +100,16 @@ SERVICE_SETTINGS=src/main/resources/application.properties
 # a day. The module's own schedule, every few minutes, never bills the last day of a run: a sync
 # bills the days that have ended, of the runs active since the sync before it.
 BILLING_DEPLOY_SETTINGS=deploy/docker/cp-billing-srv/config/application.properties
+# The IAM role cp-sandbox-<name>-storage, the region's tempCredentialsRole: the API mints the GUI's
+# credentials for a storage with it, and storage-async-task-service assumes it. Only the
+# developer's own principal may assume it, and it reaches only the sandbox's buckets.
+STORAGE_ROLE_SUFFIX=storage
+# The bucket services --with async-tasks makes for the archives when CP_SANDBOX_ASYNC_TASKS_BUCKET
+# names none, cp-sandbox-<name>-archives, which down deletes with what is in it.
+ARCHIVE_BUCKET_SUFFIX=archives
+# The origins the GUI is served from, which a browser uploads to a bucket from: the API's own, as
+# services --idp publishes it, and sandbox.sh ui's, UI_PORT in lib/ui.sh.
+GUI_ORIGINS='["https://localhost:9999", "http://localhost:3100"]'
 
 # services_options --name <name> [--docker-subnets <subnets>] [--with <services>] [--idp]
 # [--pipe-common-from-checkout]: sets SERVICES_NAME, SERVICES_DOCKER_SUBNETS, SERVICES_WITH, the
@@ -263,6 +273,136 @@ $TAG_OWNER=$CP_SANDBOX_OWNER: pick another sandbox name"
       ;;
   esac
   state_set "$name" key_pair "$key"
+}
+
+storage_role_name() { printf 'cp-sandbox-%s-%s\n' "$1" "$STORAGE_ROLE_SUFFIX"; }
+own_archive_bucket() { printf 'cp-sandbox-%s-%s\n' "$1" "$ARCHIVE_BUCKET_SUFFIX"; }
+
+# archive_bucket <name>: where the download tasks put their archives: CP_SANDBOX_ASYNC_TASKS_BUCKET,
+# or the sandbox's own bucket.
+archive_bucket() {
+  if [[ -n $CP_SANDBOX_ASYNC_TASKS_BUCKET ]]; then
+    printf '%s\n' "$CP_SANDBOX_ASYNC_TASKS_BUCKET"
+  else
+    own_archive_bucket "$1"
+  fi
+}
+
+# gui_cors_rules: the CORS rules a bucket needs for the GUI to upload to it, as the platform's
+# installer sets them (deploy/contents/install/cloud-configs/aws/other/storage.cors.policy.json),
+# for the GUI's origins alone.
+gui_cors_rules() {
+  jq -cn --argjson origins "$GUI_ORIGINS" '[{AllowedOrigins: $origins,
+    AllowedMethods: ["HEAD", "GET", "DELETE", "PUT", "POST"], AllowedHeaders: ["*"],
+    ExposeHeaders: ["ETag", "x-amz-meta-custom-header"]}]'
+}
+
+# tagged_for <name>: whether the tags it reads, [{Key, Value}], are the sandbox's and its owner's.
+tagged_for() {
+  jq -e --arg tag_sandbox "$TAG_SANDBOX" --arg tag_owner "$TAG_OWNER" --arg name "$1" \
+    --arg owner "$CP_SANDBOX_OWNER" \
+    '(. // []) | from_entries | .[$tag_sandbox] == $name and .[$tag_owner] == $owner' >/dev/null
+}
+
+# caller_principal: the IAM ARN of whom the config's credentials are: the user, or the role an
+# assumed-role session comes from, with the path its ARN in STS leaves out.
+caller_principal() {
+  local arn role
+  arn=$(aws_call 'arn:aws:iam::000000000000:user/dry-run' sts get-caller-identity --query Arn --output text) &&
+    [[ -n $arn ]] || return 1
+  if [[ $arn == arn:aws:sts::*:assumed-role/* ]]; then
+    role=${arn#*:assumed-role/}
+    aws_call "arn:aws:iam::000000000000:role/${role%%/*}" iam get-role --role-name "${role%%/*}" \
+      --query Role.Arn --output text
+  else
+    printf '%s\n' "$arn"
+  fi
+}
+
+# storage_role_policy <name>: what the storage role may do: read, write and delete objects in the
+# sandbox's buckets, cp-sandbox-<name>-*, and in CP_SANDBOX_ASYNC_TASKS_BUCKET.
+storage_role_policy() {
+  jq -cn --arg prefix "cp-sandbox-$1-" --arg bucket "$CP_SANDBOX_ASYNC_TASKS_BUCKET" '
+    ([$prefix + "*"] + (if $bucket == "" then [] else [$bucket] end)) as $buckets
+    | {Version: "2012-10-17", Statement: [{Effect: "Allow",
+        Action: ["s3:ListBucket*", "s3:GetBucketLocation", "s3:GetObject*", "s3:PutObject*",
+          "s3:DeleteObject*", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"],
+        Resource: [$buckets[] | ("arn:aws:s3:::" + .), ("arn:aws:s3:::" + . + "/*")]}]}'
+}
+
+storage_role_warning() {
+  log "warning: could not $2 the IAM role $1: the GUI cannot upload to a storage or download from \
+one. README.md lists the permissions it takes."
+}
+
+# ensure_storage_role <name>: the storage role, created once, tagged for the sandbox, that only the
+# config's principal may assume. Its trust and its policy are written again on every run, since the
+# principal and CP_SANDBOX_ASYNC_TASKS_BUCKET may have changed. Records its ARN, or nothing, with a
+# warning, where the credentials may not manage it: the API runs without it, and the GUI cannot
+# upload to a storage, or download from one.
+ensure_storage_role() {
+  local name=$1 role existing arn='' principal trust
+  role=$(storage_role_name "$name")
+  if ! principal=$(caller_principal); then
+    storage_role_warning "$role" "find whom to trust in"
+    state_set "$name" storage_role ''
+    return 0
+  fi
+  trust=$(jq -cn --arg principal "$principal" '{Version: "2012-10-17",
+    Statement: [{Effect: "Allow", Principal: {AWS: $principal}, Action: "sts:AssumeRole"}]}')
+  if existing=$(aws_call '' iam get-role --role-name "$role" --query '{arn: Role.Arn, tags: Role.Tags}' \
+    --output json 2>/dev/null) && [[ -n $existing ]]; then
+    jq '.tags' <<<"$existing" | tagged_for "$name" || die "the IAM role $role is there, but not \
+tagged $TAG_SANDBOX=$name and $TAG_OWNER=$CP_SANDBOX_OWNER: pick another sandbox name"
+    arn=$(jq -r '.arn' <<<"$existing")
+    aws_call '' iam update-assume-role-policy --role-name "$role" --policy-document "$trust" ||
+      { storage_role_warning "$role" update; arn=''; }
+  elif arn=$(aws_call "arn:aws:iam::000000000000:role/$role" iam create-role --role-name "$role" \
+    --assume-role-policy-document "$trust" \
+    --description "The storage role of the dev sandbox $name, for its owner alone" \
+    --tags "$(sandbox_tags "$name" "$STORAGE_ROLE_SUFFIX" "$(state_get "$name" expires)")" \
+    --query Role.Arn --output text); then
+    log "Created the IAM role $role, which the API mints the GUI's storage credentials with."
+  else
+    storage_role_warning "$role" create
+    arn=''
+  fi
+  if [[ -n $arn ]]; then
+    aws_call '' iam put-role-policy --role-name "$role" --policy-name "$role" \
+      --policy-document "$(storage_role_policy "$name")" || { storage_role_warning "$role" update; arn=''; }
+  fi
+  state_set "$name" storage_role "$arn"
+}
+
+# ensure_archive_bucket <name>: the sandbox's own bucket for the archives, created once, in its
+# region, tagged for it, with the CORS rules the GUI uploads by. Refuses a bucket of that name
+# that is not tagged for the sandbox.
+ensure_archive_bucket() {
+  local name=$1 bucket owned tags
+  local -a location=()
+  bucket=$(archive_bucket "$name")
+  owned=$(aws_call 0 s3api list-buckets --query "length(Buckets[?Name=='$bucket'])" --output text)
+  if [[ ${owned:-0} != 0 ]]; then
+    tags=$(aws_call '[]' s3api get-bucket-tagging --bucket "$bucket" --query TagSet --output json 2>/dev/null) ||
+      tags='[]'
+    tagged_for "$name" <<<"$tags" || die "the bucket $bucket is there, but not tagged \
+$TAG_SANDBOX=$name and $TAG_OWNER=$CP_SANDBOX_OWNER: name one in CP_SANDBOX_ASYNC_TASKS_BUCKET"
+    return 0
+  fi
+  [[ $SANDBOX_REGION == us-east-1 ]] ||
+    location=(--create-bucket-configuration "LocationConstraint=$SANDBOX_REGION")
+  aws_call '' s3api create-bucket --bucket "$bucket" ${location[@]+"${location[@]}"} >/dev/null
+  if ! aws_call '' s3api put-bucket-tagging --bucket "$bucket" --tagging "$(jq -cn \
+    --argjson tags "$(sandbox_tags "$name" "$ARCHIVE_BUCKET_SUFFIX" "$(state_get "$name" expires)")" \
+    '{TagSet: $tags}')"; then
+    # Untagged, the bucket would stop every later run, and down would leave it.
+    aws_call '' s3api delete-bucket --bucket "$bucket" ||
+      log "warning: could not delete the untagged bucket $bucket again: delete it by hand"
+    die "could not tag the bucket $bucket for the sandbox"
+  fi
+  aws_call '' s3api put-bucket-cors --bucket "$bucket" \
+    --cors-configuration "$(jq -cn --argjson rules "$(gui_cors_rules)" '{CORSRules: $rules}')"
+  log "Created the bucket $bucket, for the archives of the download tasks."
 }
 
 # distribution_source: the published build of the platform whose pipe-common, pipe and the rest
@@ -773,8 +913,13 @@ cmd_services_prepare() {
     api_url "$(services_api_url "$MASTER_IP")" run_id_base "$base"
   write_api_settings "$name" "$MASTER_IP"
   log "Sandbox $name: wrote the API's settings, $(api_properties_file "$name")."
-  if with_service async-tasks && [[ -n $CP_SANDBOX_ASYNC_TASKS_BUCKET ]]; then
-    check_async_tasks_bucket
+  ensure_storage_role "$name"
+  if with_service async-tasks; then
+    if [[ -n $CP_SANDBOX_ASYNC_TASKS_BUCKET ]]; then
+      check_async_tasks_bucket
+    else
+      ensure_archive_bucket "$name"
+    fi
   fi
   for service in $(jar_services "$SERVICES_WITH"); do
     write_service_settings "$name" "$service"
@@ -1028,11 +1173,29 @@ ensure_region() {
   printf '%s\n' "$id"
 }
 
-# ensure_archive_storage <region-id>: the storage of the bucket CP_SANDBOX_ASYNC_TASKS_BUCKET, in
-# the sandbox's region, registered once, with nothing created in the cloud and no storage policy
-# applied, which would set the bucket's versioning and replace its lifecycle rules. Writes its ID.
+# ensure_region_storage_access <name> <region-id>: the region with the storage role as its
+# tempCredentialsRole, and the GUI's CORS rules, which the API puts on every bucket it creates. The
+# API replaces the whole region on an update, so the update is the region as the API has it, with
+# those two changed, and is made only when they differ.
+ensure_region_storage_access() {
+  local role region updated
+  role=$(state_get "$1" storage_role)
+  region=$(api_call "{\"id\": $2, \"provider\": \"AWS\"}" GET "cloud/region/$2")
+  updated=$(jq -c --arg role "$role" --arg cors "$(gui_cors_rules)" \
+    '.tempCredentialsRole = (if $role == "" then null else $role end) | .corsRules = $cors' <<<"$region")
+  if [[ $updated != "$(jq -c . <<<"$region")" ]]; then
+    api_call '{}' PUT "cloud/region/$2" "$updated" >/dev/null
+    log "Set the region's tempCredentialsRole to ${role:-none} and its CORS rules to the GUI's origins."
+  fi
+}
+
+# ensure_archive_storage <name> <region-id>: the storage of the archive bucket, in the sandbox's
+# region, registered once, with nothing created in the cloud and no storage policy applied, which
+# would set the bucket's versioning and replace its lifecycle rules. Writes its ID.
 ensure_archive_storage() {
-  local bucket=$CP_SANDBOX_ASYNC_TASKS_BUCKET storages id
+  local bucket storages id
+  bucket=$(archive_bucket "$1")
+  shift
   storages=$(api_call '[]' GET datastorage/loadAll)
   id=$(jq -r --arg bucket "$bucket" '[.[]? | select(.type == "S3" and .path == $bucket)][0].id // empty' <<<"$storages")
   if [[ -z $id ]]; then
@@ -1149,13 +1312,14 @@ cmd_services_configure() {
   name=$SERVICES_NAME
   use_sandbox_region "$name"
   region=$(ensure_region "$name")
+  ensure_region_storage_access "$name" "$region"
   # Made first, so that a failure stops the command rather than the loop.
   lists=$(preferences "$name" "$region")
   if with_service search billing; then
     lists+=$'\n'$(search_preferences)
   fi
-  if with_service async-tasks && [[ -n $CP_SANDBOX_ASYNC_TASKS_BUCKET ]]; then
-    storage=$(ensure_archive_storage "$region")
+  if with_service async-tasks; then
+    storage=$(ensure_archive_storage "$name" "$region")
     lists+=$'\n'$(archive_destination_preference "$storage")
   fi
   names=$(jq -r '.[].name' <<<"$lists")
@@ -1201,11 +1365,13 @@ EOF
   if with_service async-tasks; then
     printf '  %-13s the container %s, from the checkout; log: sandbox.sh services --log async-tasks\n' \
       async-tasks "$(service_container "$name" async-tasks)"
-    if [[ -n $storage ]]; then
-      printf '  %-13s archives in s3://%s, the storage ID %s\n' '' "$CP_SANDBOX_ASYNC_TASKS_BUCKET" "$storage"
-    else
-      printf '  %-13s no archive bucket: download as archive needs CP_SANDBOX_ASYNC_TASKS_BUCKET\n' ''
-    fi
+    printf '  %-13s archives in s3://%s, the storage ID %s\n' '' "$(archive_bucket "$name")" "$storage"
+  fi
+  if [[ -n $(state_get "$name" storage_role) ]]; then
+    printf '  %-13s %s, the region'\''s tempCredentialsRole, for the buckets cp-sandbox-%s-*\n' \
+      'storage role' "$(state_get "$name" storage_role)" "$name"
+  else
+    printf '  %-13s none: the GUI cannot upload to a storage or download from one\n' 'storage role'
   fi
   printf 'Preferences, as the API reads them back:\n'
   while IFS= read -r preference; do

@@ -190,6 +190,119 @@ test_key_pair() {
   reset_stubs
 }
 
+test_storage_role() {
+  local role=cp-sandbox-dev-svc-storage arn=arn:aws:iam::123456789012:role/cp-sandbox-dev-svc-storage
+  reset_stubs
+  up_state dev-svc
+  STUB_ERROR["iam get-role $role"]=NoSuchEntity
+  STUB_OUTPUT["iam create-role"]=$arn
+  run_command ensure_storage_role dev-svc
+  check "a sandbox without a storage role gets one, and the state names it" \
+    "$RUN_STATUS $(called "iam create-role --role-name $role " | wc -l | tr -d ' ') $(state_get dev-svc storage_role)" "0 1 $arn"
+  check "only the developer's own principal may assume it" \
+    "$(called 'iam create-role' | sed -E 's/.*--assume-role-policy-document (\{.*\}) --description.*/\1/' | jq -c '.Statement')" \
+    '[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::123456789012:user/dev"},"Action":"sts:AssumeRole"}]'
+  check "it carries the sandbox's tags, role storage" \
+    "$(called 'iam create-role' | sed -E 's/.*--tags (\[.*\]) --query.*/\1/' | jq -c 'from_entries | [.["cp-sandbox"], .["cp-sandbox-owner"], .["cp-sandbox-role"]]')" \
+    "[\"dev-svc\",\"$ME\",\"storage\"]"
+  check "and reads, writes and deletes the objects of the sandbox's buckets alone" \
+    "$(called "iam put-role-policy --role-name $role --policy-name $role" | sed -E 's/.*--policy-document //' | jq -c '.Statement[] | [.Action, .Resource]')" \
+    '[["s3:ListBucket*","s3:GetBucketLocation","s3:GetObject*","s3:PutObject*","s3:DeleteObject*","s3:AbortMultipartUpload","s3:ListMultipartUploadParts"],["arn:aws:s3:::cp-sandbox-dev-svc-*","arn:aws:s3:::cp-sandbox-dev-svc-*/*"]]'
+
+  : >"$CALLS"
+  unset "STUB_ERROR[iam get-role $role]"
+  CP_SANDBOX_ASYNC_TASKS_BUCKET=shared-archives
+  STUB_OUTPUT["iam get-role $role"]=$(jq -cn --arg arn "$arn" --arg me "$ME" '{arn: $arn, tags: [{Key: "cp-sandbox", Value: "dev-svc"}, {Key: "cp-sandbox-owner", Value: $me}]}')
+  run_command ensure_storage_role dev-svc
+  check "the sandbox's own role is kept, its policy written again, with the configured bucket too" \
+    "$RUN_STATUS $(called 'iam create-role' | wc -l | tr -d ' ') $(called 'iam put-role-policy' | sed -E 's/.*--policy-document //' | jq -c '.Statement[0].Resource[2:]')" \
+    '0 0 ["arn:aws:s3:::shared-archives","arn:aws:s3:::shared-archives/*"]'
+  check "and its trust written again, for the principal of today's config" \
+    "$(called "iam update-assume-role-policy --role-name $role" | sed -E 's/.*--policy-document //' | jq -r '.Statement[0].Principal.AWS')" \
+    'arn:aws:iam::123456789012:user/dev'
+  CP_SANDBOX_ASYNC_TASKS_BUCKET=
+
+  : >"$CALLS"
+  STUB_ERROR["iam put-role-policy"]=AccessDenied
+  run_command ensure_storage_role dev-svc
+  check "credentials that may not write its policy leave the sandbox without one, with a warning, and go on" \
+    "$RUN_STATUS $(logged "warning: could not update the IAM role $role") $(state_get dev-svc storage_role)" '0 1 '
+  unset "STUB_ERROR[iam put-role-policy]"
+
+  : >"$CALLS"
+  STUB_ERROR["sts get-caller-identity"]=AccessDenied
+  run_command ensure_storage_role dev-svc
+  check "credentials whose principal cannot be found leave it alone, with a warning, and go on" \
+    "$RUN_STATUS $(logged "warning: could not find whom to trust in the IAM role $role") $(grep -c '^iam ' "$CALLS" || true) $(state_get dev-svc storage_role)" '0 1 0 '
+  unset "STUB_ERROR[sts get-caller-identity]"
+
+  STUB_OUTPUT["iam get-role $role"]=$(jq -cn --arg arn "$arn" '{arn: $arn, tags: [{Key: "cp-sandbox", Value: "dev-svc"}, {Key: "cp-sandbox-owner", Value: "someone@example.com"}]}')
+  run_command ensure_storage_role dev-svc
+  check "a role of the name that is not the sandbox's own is refused" \
+    "$RUN_STATUS $(logged "the IAM role $role is there, but not tagged")" '1 1'
+
+  : >"$CALLS"
+  unset "STUB_OUTPUT[iam get-role $role]" "STUB_OUTPUT[iam create-role]"
+  STUB_ERROR["iam create-role"]=AccessDenied
+  run_command ensure_storage_role dev-svc
+  check "credentials that may not create it leave the sandbox without one, with a warning, and go on" \
+    "$RUN_STATUS $(logged "warning: could not create the IAM role $role") $(called 'iam put-role-policy' | wc -l | tr -d ' ') $(state_get dev-svc storage_role)" '0 1 0 '
+
+  : >"$CALLS"
+  unset "STUB_ERROR[iam create-role]"
+  STUB_OUTPUT["iam create-role"]=$arn
+  STUB_OUTPUT["sts get-caller-identity"]=arn:aws:sts::123456789012:assumed-role/DevRole/dev-session
+  STUB_OUTPUT["iam get-role DevRole"]=arn:aws:iam::123456789012:role/team/DevRole
+  run_command ensure_storage_role dev-svc
+  check "an assumed-role session's role, with its path, is the one trusted" \
+    "$RUN_STATUS $(called 'iam create-role' | sed -E 's/.*--assume-role-policy-document (\{.*\}) --description.*/\1/' | jq -r '.Statement[0].Principal.AWS')" \
+    '0 arn:aws:iam::123456789012:role/team/DevRole'
+  state_remove dev-svc
+  reset_stubs
+}
+
+test_archive_bucket() {
+  local bucket=cp-sandbox-dev-svc-archives
+  reset_stubs
+  up_state dev-svc
+  run_command ensure_archive_bucket dev-svc
+  check "a sandbox without its archive bucket gets one, in its region" \
+    "$RUN_STATUS $(called "s3api create-bucket --bucket $bucket --create-bucket-configuration LocationConstraint=eu-west-1" | wc -l | tr -d ' ')" '0 1'
+  check "tagged as the sandbox's, role archives" \
+    "$(called "s3api put-bucket-tagging --bucket $bucket" | sed -E 's/.*--tagging //' | jq -c '.TagSet | from_entries | [.["cp-sandbox"], .["cp-sandbox-owner"], .["cp-sandbox-role"]]')" \
+    "[\"dev-svc\",\"$ME\",\"archives\"]"
+  check "with the CORS rules the GUI uploads by, from its origins alone" \
+    "$(called "s3api put-bucket-cors --bucket $bucket" | sed -E 's/.*--cors-configuration //' | jq -c '.CORSRules[0] | [.AllowedOrigins, .AllowedMethods]')" \
+    '[["https://localhost:9999","http://localhost:3100"],["HEAD","GET","DELETE","PUT","POST"]]'
+
+  : >"$CALLS"
+  SANDBOX_REGION=us-east-1
+  run_command ensure_archive_bucket dev-svc
+  check "in us-east-1, with no location constraint, which that region refuses" \
+    "$RUN_STATUS $(called 's3api create-bucket')" "0 s3api create-bucket --bucket $bucket"
+  SANDBOX_REGION=eu-west-1
+
+  : >"$CALLS"
+  STUB_ERROR["s3api put-bucket-tagging"]=AccessDenied
+  run_command ensure_archive_bucket dev-svc
+  check "a bucket it cannot tag is deleted again, and it stops" \
+    "$RUN_STATUS $(called "s3api delete-bucket --bucket $bucket" | wc -l | tr -d ' ') $(called 's3api put-bucket-cors' | wc -l | tr -d ' ') $(logged "could not tag the bucket $bucket")" '1 1 0 1'
+  unset "STUB_ERROR[s3api put-bucket-tagging]"
+
+  : >"$CALLS"
+  STUB_OUTPUT["s3api list-buckets"]=1
+  STUB_OUTPUT["s3api get-bucket-tagging"]=$(jq -cn --arg me "$ME" '[{Key: "cp-sandbox", Value: "dev-svc"}, {Key: "cp-sandbox-owner", Value: $me}]')
+  run_command ensure_archive_bucket dev-svc
+  check "the sandbox's own bucket is kept as it is" \
+    "$RUN_STATUS $(grep -c -e create-bucket -e put-bucket "$CALLS" || true)" '0 0'
+  STUB_OUTPUT["s3api get-bucket-tagging"]='[]'
+  run_command ensure_archive_bucket dev-svc
+  check "a bucket of the name that is not the sandbox's own is refused" \
+    "$RUN_STATUS $(logged "the bucket $bucket is there, but not tagged")" '1 1'
+  state_remove dev-svc
+  reset_stubs
+}
+
 test_services_prepare() {
   local name=dev-svc dir cert_before base_before
   reset_stubs
@@ -900,6 +1013,7 @@ test_services_configure() {
 
   : >"$API_CALLS"
   API_ANSWERS=(["GET cloud/region"]='[{"id": 4, "regionId": "eu-west-1"}]'
+    ["GET cloud/region/4"]=$(jq -cn --arg cors "$(gui_cors_rules)" '{id: 4, regionId: "eu-west-1", tempCredentialsRole: null, corsRules: $cors}')
     ["GET dockerRegistry/loadTree"]='{"registries": [{"id": 5, "path": "10.0.0.7:5000", "groups": [{"id": 6, "name": "library", "tools": [{"id": 7, "image": "library/centos"}, {"id": 8, "image": "library/rockylinux"}]}]}]}')
   run_command cmd_services_configure --name "$name"
   check "a second services-configure sets the preferences and the registry's login again, and creates nothing" \
@@ -959,10 +1073,11 @@ test_services_configure_with() {
     "$RUN_STATUS $(api_called 'POST preferences' | wc -l | tr -d ' ') $(logged '  monitoring    the container')" '0 2 1'
 
   : >"$API_CALLS"
+  API_ANSWERS+=(["POST datastorage/save?cloud=false&skipPolicy=true"]='{"id": 9}')
   run_command cmd_services_configure --name "$name" --with async-tasks
-  check "async-tasks without a bucket registers no storage, sets only the sandbox's preferences, and says what is missing" \
-    "$RUN_STATUS $(api_called 'datastorage/' | wc -l | tr -d ' ') $(api_called 'POST preferences' | wc -l | tr -d ' ') $(logged "  async-tasks   the container cp-sandbox-$name-async-tasks, from the checkout; log: sandbox.sh services --log async-tasks") $(logged 'download as archive needs CP_SANDBOX_ASYNC_TASKS_BUCKET') $(logged '  elasticsearch')" \
-    '0 0 2 1 1 0'
+  check "async-tasks without a bucket registers the sandbox's own, names it where the archives go, and runs no Elasticsearch" \
+    "$RUN_STATUS $(api_called 'POST datastorage/save' | cut -d' ' -f3- | jq -r .path) $(api_called 'POST preferences' | wc -l | tr -d ' ') $(logged "  async-tasks   the container cp-sandbox-$name-async-tasks, from the checkout; log: sandbox.sh services --log async-tasks") $(logged "                archives in s3://cp-sandbox-$name-archives, the storage ID 9") $(logged '  elasticsearch')" \
+    "0 cp-sandbox-$name-archives 3 1 1 0"
 
   : >"$API_CALLS"
   CP_SANDBOX_ASYNC_TASKS_BUCKET=cp-sandbox-archives
@@ -1074,10 +1189,59 @@ test_down_deletes_the_key_pair() {
   reset_stubs
 }
 
+test_region_storage_access() {
+  local role=arn:aws:iam::123456789012:role/cp-sandbox-dev-reg-storage
+  reset_stubs
+  : >"$API_CALLS"
+  state_set dev-reg name dev-reg storage_role "$role"
+  API_ANSWERS=(["GET cloud/region/4"]='{"id": 4, "regionId": "eu-west-1", "provider": "AWS", "sshKeyName": "cp-sandbox-dev-reg", "tempCredentialsRole": null, "corsRules": null}')
+  run_command ensure_region_storage_access dev-reg 4
+  check "the region gets the storage role and the GUI's CORS rules, and keeps the rest as the API has it" \
+    "$RUN_STATUS $(api_called 'PUT cloud/region/4' | cut -d' ' -f3- | jq -c '[.tempCredentialsRole, .sshKeyName, .provider, (.corsRules | fromjson | .[0].AllowedOrigins)]')" \
+    "0 [\"$role\",\"cp-sandbox-dev-reg\",\"AWS\",[\"https://localhost:9999\",\"http://localhost:3100\"]]"
+  API_ANSWERS["GET cloud/region/4"]=$(api_called 'PUT cloud/region/4' | cut -d' ' -f3-)
+  : >"$API_CALLS"
+  run_command ensure_region_storage_access dev-reg 4
+  check "a region that has them already is left as it is" "$RUN_STATUS $(api_called PUT | wc -l | tr -d ' ')" '0 0'
+  API_ANSWERS=()
+  state_remove dev-reg
+  reset_stubs
+}
+
+test_down_deletes_the_role_and_bucket() {
+  local mine
+  reset_stubs
+  state_set dev-rb name dev-rb region eu-west-1
+  mine=$(jq -cn --arg me "$ME" '[{Key: "cp-sandbox", Value: "dev-rb"}, {Key: "cp-sandbox-owner", Value: $me}]')
+  STUB_OUTPUT["iam get-role cp-sandbox-dev-rb-storage"]=$mine
+  STUB_OUTPUT["s3api get-bucket-tagging"]=$mine
+  STUB_OUTPUT["iam list-role-policies"]=cp-sandbox-dev-rb-storage
+  run_command cmd_down --name dev-rb
+  check "down lists the sandbox's storage role and archive bucket to delete, and deletes nothing" \
+    "$(logged '  delete    IAM role cp-sandbox-dev-rb-storage') $(logged '  delete    bucket cp-sandbox-dev-rb-archives, and everything in it') $(grep -c -e 'iam delete' -e 's3 rb' "$CALLS" || true)" \
+    '1 1 0'
+  run_command cmd_down --name dev-rb --yes
+  check "down --yes deletes the role's policy, then the role, then the bucket with what is in it" \
+    "$RUN_STATUS $(grep -e 'iam delete' -e 's3 rb' "$CALLS" | paste -sd '|')" \
+    '0 iam delete-role-policy --role-name cp-sandbox-dev-rb-storage --policy-name cp-sandbox-dev-rb-storage|iam delete-role --role-name cp-sandbox-dev-rb-storage|s3 rb s3://cp-sandbox-dev-rb-archives --force'
+
+  : >"$CALLS"
+  state_set dev-rb name dev-rb region eu-west-1
+  STUB_OUTPUT["iam get-role cp-sandbox-dev-rb-storage"]='[{"Key": "cp-sandbox", "Value": "dev-rb"}, {"Key": "cp-sandbox-owner", "Value": "someone@example.com"}]'
+  STUB_OUTPUT["s3api get-bucket-tagging"]='[]'
+  run_command cmd_down --name dev-rb --yes
+  check "another owner's role, and a bucket not tagged for the sandbox, stay" \
+    "$RUN_STATUS $(logged '  leave     cp-sandbox-dev-rb-storage, tagged cp-sandbox-owner=someone@example.com') $(grep -c -e 'iam delete' -e 's3 rb' "$CALLS" || true)" \
+    '0 1 0'
+  reset_stubs
+}
+
 test_render_properties
 test_cidrs_overlap
 test_newest_distribution
 test_key_pair
+test_storage_role
+test_archive_bucket
 test_services_prepare
 test_sp_endpoint
 test_sandbox_idp
@@ -1094,7 +1258,9 @@ test_api_call
 test_services_wait
 test_services_configure
 test_services_configure_with
+test_region_storage_access
 test_services_api
 test_commit_envs_are_the_apis
 test_down_deletes_the_key_pair
+test_down_deletes_the_role_and_bucket
 finish
