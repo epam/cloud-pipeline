@@ -31,6 +31,7 @@ import java.util.Optional;
  * <pre>
  * {
  *   "maxUserTasks": 3,
+ *   "maxTaskRetries": 3,
  *   "stuckTasksThresholdMinutes": 120,
  *   "tasks": {
  *     "storageDownloadAsArchive": { ... },
@@ -47,11 +48,19 @@ import java.util.Optional;
 public class AsyncTasksConfig {
 
     public static final int DEFAULT_MAX_USER_TASKS = 3;
+    public static final int DEFAULT_MAX_TASK_RETRIES = 3;
 
     /**
      * Maximum available active tasks for a single user at a time across all task types.
      */
     private Integer maxUserTasks;
+
+    /**
+     * How many times a task interrupted through no fault of its own may be queued again. Counted on
+     * the task itself, so it bounds the whole chain of retries rather than one step of it, and one
+     * budget is shared by every task type. Zero forbids queueing such a task again at all.
+     */
+    private Integer maxTaskRetries;
 
     /**
      * How long one status may stay unchanged before the task is taken for stuck and failed. Measured by
@@ -85,6 +94,15 @@ public class AsyncTasksConfig {
         return Optional.ofNullable(config)
                 .map(AsyncTasksConfig::getMaxUserTasks)
                 .orElse(DEFAULT_MAX_USER_TASKS);
+    }
+
+    /**
+     * The one place the {@code maxTaskRetries} fallback lives, for the same reason.
+     */
+    public static int maxTaskRetriesOrDefault(final AsyncTasksConfig config) {
+        return Optional.ofNullable(config)
+                .map(AsyncTasksConfig::getMaxTaskRetries)
+                .orElse(DEFAULT_MAX_TASK_RETRIES);
     }
 
     /**

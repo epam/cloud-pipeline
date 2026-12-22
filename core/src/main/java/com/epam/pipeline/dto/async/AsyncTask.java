@@ -38,6 +38,8 @@ public class AsyncTask {
     private String errorMessage;
     private AsyncTaskParams params;
     private AsyncTaskResult result;
+    private String originId;
+    private int retryCount;
     private LocalDateTime created;
     private LocalDateTime started;
     private LocalDateTime finished;

@@ -112,3 +112,17 @@ def test_sends_an_error_message_for_a_failure():
 
     assert api._request.call_args[1]['data'] == {'status': 'FAILED',
                                                  'errorMessage': 'no space left'}
+
+
+def test_reschedules_a_task_with_its_error_message():
+    api = _api({'id': 'task-2', 'status': 'PENDING'})
+
+    copy = api.reschedule_async_task('task-1', 'interrupted by a redeploy')
+
+    api._request.assert_called_once_with(endpoint='/async-task/task-1/reschedule', http_method='post',
+                                         data={'errorMessage': 'interrupted by a redeploy'})
+    assert copy['id'] == 'task-2'
+
+
+def test_a_task_out_of_retries_answers_nothing():
+    assert _api(None).reschedule_async_task('task-1', 'interrupted') is None
