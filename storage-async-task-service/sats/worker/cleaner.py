@@ -20,6 +20,11 @@ A worker ends its own task on every path it can reach, but not when the worker i
 a task stays `RUNNING` for ever, counts against its owner's quota, and may leave an archive nothing
 points at.
 
+Once per process there is also `retry_lost_tasks`, which queues such a task again instead of failing
+it, for the one case where the worker died through no fault of the task: this service was restarted
+under it. It runs before the loop starts, and it reads every `RUNNING` task as lost - which holds
+only while this process has claimed nothing and no other process of this service is up.
+
 Four cleanups, once per round of the main loop, in this order:
 
     1. a cancellation nobody confirmed    CANCEL_REQUESTED stuck -> STOPPING -> CANCELLED
@@ -74,6 +79,9 @@ CLEANED_TASK_TYPES: tuple[AsyncTaskType, ...] = (AsyncTaskType.DOWNLOAD_ARCHIVE,
 # back to the configured download destination and delete a key that was never written there.
 TYPES_WITH_ARTIFACT: tuple[AsyncTaskType, ...] = (AsyncTaskType.DOWNLOAD_ARCHIVE,)
 
+LOST_TASK_MESSAGE = ('The storage task service was restarted while this task was running, and the '
+                     'task could not be finished.')
+
 
 class Cleaner:
     """
@@ -114,6 +122,69 @@ class Cleaner:
             except Exception as error:
                 # Broad on purpose: a cleanup is best-effort, and the loop must keep running.
                 LOG.exception('A cleaner cleanup failed (%s), continuing with the rest', error)
+
+    # ------------------------------------------------------------------ the startup retry
+
+    def retry_lost_tasks(self, configs: AsyncTasksConfig) -> None:
+        """
+        Queues a task again when the process that held it is gone, and cleans up after it.
+        Every `RUNNING` task counts as lost, so this runs before its process claims anything.
+        """
+        for task_type in CLEANED_TASK_TYPES:
+            try:
+                self._retry_lost_of_type(configs, task_type)
+            except Exception as error:
+                LOG.exception('Cannot retry the lost %s tasks (%s), continuing with the rest',
+                              task_type, error)
+
+    def _retry_lost_of_type(self, configs: AsyncTasksConfig, task_type: AsyncTaskType) -> None:
+        """One type of the pass. The filter takes one type, and the type decides the cleanup."""
+        lost = self._api.filter_tasks(
+            task_type=task_type,
+            statuses=[TaskStatus.RUNNING],
+            page_size=CLEANUP_PAGE_SIZE)
+        for task in lost:
+            self._retry_lost(configs, task)
+
+    def _retry_lost(self, configs: AsyncTasksConfig, task: ArchiveTask) -> None:
+        """
+        Retries one lost task, and cleans up after it once the API has finished it.
+        A refusal leaves everything alone: the task is still the platform's to finish, and removing
+        its directory or its archive would take away what the stuck cleanup needs.
+        """
+        try:
+            copy = self._api.reschedule_task(task.id, LOST_TASK_MESSAGE)
+        except ApiRejected as rejected:
+            LOG.info('Task %s would not be queued again (%s); it has probably just finished on its '
+                     'own', task.id, rejected)
+            return
+        except (ApiError, ValueError) as error:
+            LOG.warning('Cannot tell whether task %s was queued again (%s)', task.id, error)
+            if not self._is_task_unfinished(task.id):
+                LOG.warning('Task %s is finished after all, cleaning up after it', task.id)
+                self._clean_up_after(configs, task)
+            return
+        if copy is None:
+            LOG.warning('Task %s has been retried %s time(s) already, which is as many as the '
+                        'platform allows, so it was failed instead', task.id, task.retry_count)
+        else:
+            LOG.warning('Task %s was lost with the process that held it and queued again as %s, '
+                        'retry %s of the chain started by %s', task.id, copy.id, copy.retry_count,
+                        copy.origin_id)
+        self._clean_up_after(configs, task)
+
+    def _clean_up_after(self, configs: AsyncTasksConfig, task: ArchiveTask) -> None:
+
+        if task.type in TYPES_WITH_ARTIFACT:
+            self._delete_archive(configs.download, task)
+        self._remove_task_dir(task.id)
+
+    def _remove_task_dir(self, task_id: str) -> None:
+        task_dir = self._config.work_dir / task_id
+        if not task_dir.exists():
+            return
+        LOG.info('Removing scratch directory %s of task %s', task_dir, task_id)
+        shutil.rmtree(task_dir, ignore_errors=True)
 
     # ------------------------------------------------------------------ cleanup 1
 

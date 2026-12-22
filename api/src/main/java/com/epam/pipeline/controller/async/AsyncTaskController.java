@@ -20,6 +20,7 @@ import com.epam.pipeline.acl.async.AsyncTaskApiService;
 import com.epam.pipeline.controller.AbstractRestController;
 import com.epam.pipeline.controller.PagedResult;
 import com.epam.pipeline.controller.Result;
+import com.epam.pipeline.controller.vo.async.AsyncTaskRescheduleVO;
 import com.epam.pipeline.controller.vo.async.AsyncTaskFilterVO;
 import com.epam.pipeline.controller.vo.async.AsyncTaskStatusVO;
 import com.epam.pipeline.dto.async.AsyncTask;
@@ -94,7 +95,9 @@ public class AsyncTaskController extends AbstractRestController {
     @Operation(
             summary = "Cancels an asynchronous task.",
             description = "Cancels an asynchronous task. A task nobody has taken is cancelled at once, "
-                    + "a running one is asked to stop and confirms the cancellation itself. Own tasks "
+                    + "a running one is asked to stop and confirms the cancellation itself. A running "
+                    + "task that finishes before it notices the request keeps its own result, so it "
+                    + "may still end as SUCCESS or FAILED rather than CANCELLED. Own tasks "
                     + "may be cancelled by their owner; an administrator or a storage administrator "
                     + "may cancel the task of any user.")
     @ApiResponses(value = {@ApiResponse(description = API_STATUS_DESCRIPTION)})
@@ -144,5 +147,20 @@ public class AsyncTaskController extends AbstractRestController {
     @ApiResponses(value = {@ApiResponse(description = API_STATUS_DESCRIPTION)})
     public Result<AsyncTask> createAsyncTask(@RequestBody final AsyncTaskParams params) {
         return Result.success(asyncTaskApiService.createAsyncTask(params));
+    }
+
+    @PostMapping("/{id}/reschedule")
+    @ResponseBody
+    @Operation(
+            summary = "Recreates a running task and fails it with the given id.",
+            description = "Fails the running task with an error and queues a copy of it with the same "
+                    + "owner and parameters in a single operation. Only a running task can be retried, "
+                    + "and only as many times as 'maxTaskRetries' of 'system.async.tasks.config' allows. "
+                    + "Once it reaches that many retries, the task fails without creating a copy, "
+                    + "returning a null instead of an error. A refusal changes nothing.")
+    @ApiResponses(value = {@ApiResponse(description = API_STATUS_DESCRIPTION)})
+    public Result<AsyncTask> rescheduleAsyncTask(@PathVariable(value = ID) final String id,
+                                                 @RequestBody final AsyncTaskRescheduleVO reschedule) {
+        return Result.success(asyncTaskApiService.rescheduleAsyncTask(id, reschedule));
     }
 }

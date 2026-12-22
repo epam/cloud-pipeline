@@ -1,0 +1,3 @@
+ALTER TABLE pipeline.async_task
+  ADD COLUMN IF NOT EXISTS origin_id TEXT,
+  ADD COLUMN IF NOT EXISTS retry_count INTEGER NOT NULL DEFAULT 0;
