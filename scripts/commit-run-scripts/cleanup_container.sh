@@ -44,6 +44,33 @@ rm -rf /common
 rm -rf /cloud-data
 rm -rf /root/.pipe/
 
+# SGE installed at the run startup (see sge_setup_master) keeps the config of the committed run's cluster,
+# e.g. its master host name. The stdout of this script is the list of envs to unset, so the output is dropped.
+# The same value checks as launch.sh does for CP_CAP_SGE, and the SGE setup for CP_CAP_SGE_PREINSTALLED
+if [[ "${CP_CAP_SGE,,}" == "true" || "${CP_CAP_SGE,,}" == "yes" ]]; then
+    # The same distribution check as the SGE setup does, where both yum and apt-get are found it is redhat
+    if check_installed "yum"; then
+        if [[ "$CP_CAP_SGE_PREINSTALLED" != "true" ]]; then
+            yum remove -y -q gridengine-* > /dev/null 2>&1
+            rm -rf /opt/sge/*
+        fi
+        rm -rf /opt/sge/default
+    elif check_installed "apt-get"; then
+        # The packages make the cell and the spools at install, and the setup takes them as they are:
+        # without them init_cluster fails, so they go only with the packages
+        if [[ "$CP_CAP_SGE_PREINSTALLED" != "true" ]]; then
+            apt-get remove gridengine-client gridengine-common gridengine-master gridengine-exec --purge -y > /dev/null 2>&1
+            rm -rf /var/lib/gridengine /var/spool/gridengine
+        fi
+    fi
+    # The links the SGE setup adds into /bin for its binaries. Not by find, as a minimal image may have none
+    for _sge_link in /bin/*; do
+        if [[ -L "$_sge_link" && "$(readlink "$_sge_link")" == /opt/sge/* ]]; then
+            rm -f "$_sge_link"
+        fi
+    done
+fi
+
 PARAM_TYPE_SUFFIX="_PARAM_TYPE"
 ENV_TO_CLEAN_COUNT=$(env | grep ${PARAM_TYPE_SUFFIX} | wc -l)
 

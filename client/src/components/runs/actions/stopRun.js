@@ -37,11 +37,19 @@ export function canStopRun (run) {
   return status.toLowerCase() === 'running' && (commitStatus || '').toLowerCase() !== 'committing';
 }
 
+// A static cluster master, an auto-scaled cluster master, or a run launched from another run
+function isClusterRun (run) {
+  const {pipelineRunParameters} = run;
+  return run.nodeCount > 0 ||
+    (run.parentRunId && run.parentRunId > 0) ||
+    (pipelineRunParameters || [])
+      .some(r => r.name === 'CP_CAP_AUTOSCALE' && /^true$/i.test(r.value));
+}
+
 export function runIsCommittable (run) {
   // Checks only run state, not user permissions
   const {podIP, platform} = run;
-  return podIP && !(run.nodeCount > 0) &&
-    !(run.parentRunId && run.parentRunId > 0) && !/^windows$/i.test(platform);
+  return podIP && !isClusterRun(run) && !/^windows$/i.test(platform);
 }
 
 export function canCommitRun (run) {
@@ -94,18 +102,13 @@ export function canPauseRun (run, preferences) {
   // Checks only run state, not user permissions
   const {
     instance,
-    pipelineRunParameters,
     pauseDisabled = false,
     podIP,
     initialized
   } = run;
   return !pauseDisabled && canStopRun(run) && initialized &&
     instance && instance.spot !== undefined && !instance.spot &&
-    podIP && !(run.nodeCount > 0) &&
-    !(run.parentRunId && run.parentRunId > 0) &&
-    (pipelineRunParameters || []).filter(r => {
-      return (r.name === 'CP_CAP_AUTOSCALE' && r.value === 'true');
-    }).length === 0 &&
+    podIP && !isClusterRun(run) &&
     diskSizeAllowsPause(
       preferences,
       instance ? instance.nodeDisk : 0

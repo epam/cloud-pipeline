@@ -171,6 +171,7 @@ public final class MessageConstants {
     public static final String ERROR_RUN_CANNOT_BE_PAUSED = "error.run.cannot.be.paused";
     public static final String ERROR_RUN_CANNOT_BE_PAUSED_RESERVED_NODE =
             "error.run.cannot.be.paused.reserved.node";
+    public static final String ERROR_CLUSTER_RUN_CANNOT_BE_COMMITTED = "error.cluster.run.cannot.be.committed";
     public static final String ERROR_INSTANCE_IP_NOT_FOUND = "error.instance.ip.not.found";
     public static final String ERROR_ACTUAL_CMD_NOT_FOUND = "error.actual.cmd.not.found";
     public static final String ERROR_PIPELINE_RUN_NOT_INITIALIZED = "error.pipeline.run.not.initialized";
