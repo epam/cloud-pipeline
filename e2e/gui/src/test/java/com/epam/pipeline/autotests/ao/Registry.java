@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import static com.codeborne.selenide.Condition.exist;
 import static com.codeborne.selenide.Condition.text;
 import static com.codeborne.selenide.Condition.visible;
 import static com.epam.pipeline.autotests.ao.Primitive.CREATE_GROUP;
@@ -97,6 +98,20 @@ public class Registry implements AccessObject<Registry> {
         groupNames.forEach(groupName -> {
             setValue(GROUPS_SEARCH, groupName);
             get(GROUPS_LIST).find(button(groupName)).shouldBe(visible);
+        });
+        clear(GROUPS_SEARCH);
+        return this;
+    }
+
+    public Registry ensureGroupAreNotAvailable(List<String> groupNames) {
+        click(GROUP);
+        sleep(1, SECONDS);
+        // a search narrows the list (and opens the collapsed "All groups" panel), so a group it does not show is not
+        // available to the user
+        groupNames.forEach(groupName -> {
+            setValue(GROUPS_SEARCH, groupName);
+            sleep(1, SECONDS);
+            get(GROUPS_LIST).find(button(groupName)).shouldNot(exist);
         });
         clear(GROUPS_SEARCH);
         return this;
