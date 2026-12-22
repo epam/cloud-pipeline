@@ -284,6 +284,47 @@ public class AsyncTaskApiServiceTest extends AbstractAclTest {
             () -> asyncTaskApiService.updateStatus(TASK_ID, statusReport()));
     }
 
+    // ------------------------------------------------------------------ the library administrator
+    //
+    // Data storages are part of the Library, so the library administrator reaches the same tasks as
+    // the storage administrator - and, like them, never the executor endpoints.
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER, roles = {GENERAL_USER_ROLE, LIBRARY_ADMIN_ROLE})
+    public void shouldLetLibraryAdminListEveryOwner() {
+        mockSecurityContext();
+        mockUser(SIMPLE_USER);
+        doReturn(new PagedResult<>(Collections.emptyList(), TOTAL_COUNT))
+                .when(mockAsyncTaskManager).loadByFilter(any());
+
+        asyncTaskApiService.loadByFilter(AsyncTaskFilterVO.builder().build());
+
+        assertNull(capturedFilter().getOwner());
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER, roles = {GENERAL_USER_ROLE, LIBRARY_ADMIN_ROLE})
+    public void shouldLetLibraryAdminCancelAnotherUsersTask() {
+        mockSecurityContext();
+        mockUser(SIMPLE_USER);
+        mockTaskOwnedBy(ANOTHER_SIMPLE_USER);
+
+        asyncTaskApiService.cancel(TASK_ID);
+
+        verify(mockAsyncTaskManager).cancel(TASK_ID);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER, roles = {GENERAL_USER_ROLE, LIBRARY_ADMIN_ROLE})
+    public void shouldStillRefuseExecutorEndpointsToLibraryAdmin() {
+        mockSecurityContext();
+
+        assertThrows(AccessDeniedException.class,
+            () -> asyncTaskApiService.claimNext(List.of(AsyncTaskType.DOWNLOAD_ARCHIVE)));
+        assertThrows(AccessDeniedException.class,
+            () -> asyncTaskApiService.updateStatus(TASK_ID, statusReport()));
+    }
+
     /**
      * {@code @WithMockUser} fills the security context, which is what {@code @PreAuthorize} reads, but
      * {@code AuthManager} is a mock in this context and the service asks it who the caller is.

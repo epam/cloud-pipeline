@@ -75,4 +75,15 @@ public class FileShareMountApiServiceTest extends AbstractAclTest {
 
         assertThrows(AccessDeniedException.class, () -> fileShareMountApiService.delete(ID));
     }
+
+    @Test
+    @WithMockUser(roles = LIBRARY_ADMIN_ROLE)
+    public void shouldDenyFileShareMountManagementForLibraryAdmin() {
+        // file share mounts are platform configuration, not Library objects
+        doReturn(fileShareMount).when(mockFileShareMountManager).save(fileShareMount);
+        doNothing().when(mockFileShareMountManager).delete(ID);
+
+        assertThrows(AccessDeniedException.class, () -> fileShareMountApiService.save(fileShareMount));
+        assertThrows(AccessDeniedException.class, () -> fileShareMountApiService.delete(ID));
+    }
 }

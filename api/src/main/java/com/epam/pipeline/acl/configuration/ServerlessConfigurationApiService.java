@@ -29,13 +29,13 @@ public class ServerlessConfigurationApiService {
 
     private final ServerlessConfigurationManager serverlessConfigurationManager;
 
-    @PreAuthorize("hasRole('ADMIN') OR hasPermission(#id, "
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR hasPermission(#id, "
             + "'com.epam.pipeline.entity.configuration.RunConfiguration', 'READ')")
     public String generateUrl(final Long id, final String name) {
         return serverlessConfigurationManager.generateUrl(id, name);
     }
 
-    @PreAuthorize("hasRole('ADMIN') OR "
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR "
             + "@grantPermissionManager.hasConfigurationUpdatePermission(#id, 'EXECUTE')")
     public String run(final Long id, final String configName, final HttpServletRequest request) {
         return serverlessConfigurationManager.run(id, configName, request);

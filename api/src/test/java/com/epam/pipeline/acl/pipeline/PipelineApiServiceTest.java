@@ -1026,4 +1026,51 @@ public class PipelineApiServiceTest extends AbstractAclTest {
 
         assertThrows(AccessDeniedException.class, () -> pipelineApiService.copyPipeline(ID, ID, TEST_STRING));
     }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER, roles = LIBRARY_ADMIN_ROLE)
+    public void shouldCreatePipelineAndVersionedStorageAtRootForLibraryAdmin() throws GitClientException {
+        final PipelineVO rootPipelineVO = PipelineCreatorUtils.getPipelineVO(null);
+        final PipelineVO rootVersionedStorageVO = PipelineCreatorUtils.getVersionedStorageVO(null);
+        doReturn(pipeline).when(mockPipelineManager).create(rootPipelineVO);
+        doReturn(versionedStorage).when(mockPipelineManager).create(rootVersionedStorageVO);
+        mockSecurityContext();
+
+        assertThat(pipelineApiService.create(rootPipelineVO)).isEqualTo(pipeline);
+        assertThat(pipelineApiService.create(rootVersionedStorageVO)).isEqualTo(versionedStorage);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER, roles = LIBRARY_ADMIN_ROLE)
+    public void shouldManageAPipelineWithoutPermissionsForLibraryAdmin() {
+        initAclEntity(pipeline);
+        initAclEntity(folder);
+        mockSecurityContext();
+        doReturn(pipeline).when(mockPipelineManager).update(pipelineVO);
+        doReturn(pipeline).when(mockPipelineManager).updateToken(pipelineVO);
+        doReturn(pipeline).when(mockPipelineManager).load(ID, true);
+        doReturn(pipeline).when(mockPipelineManager).loadByRepoUrl(TEST_STRING);
+        doReturn(mutableListOf(pipeline)).when(mockPipelineManager).loadAllPipelines(true);
+        doReturn(pipeline).when(mockPipelineManager).delete(ID, true);
+        doReturn(pipeline).when(mockPipelineManager).copyPipeline(ID, ID, TEST_STRING);
+
+        assertThat(pipelineApiService.update(pipelineVO)).isEqualTo(pipeline);
+        assertThat(pipelineApiService.updateToken(pipelineVO)).isEqualTo(pipeline);
+        assertThat(pipelineApiService.load(ID)).isEqualTo(pipeline);
+        assertThat(pipelineApiService.loadPipelineByRepoUrl(TEST_STRING)).isEqualTo(pipeline);
+        assertThat(pipelineApiService.loadAllPipelines(true)).hasSize(1).contains(pipeline);
+        assertThat(pipelineApiService.delete(ID, true)).isEqualTo(pipeline);
+        assertThat(pipelineApiService.copyPipeline(ID, ID, TEST_STRING)).isEqualTo(pipeline);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER, roles = LIBRARY_ADMIN_ROLE)
+    public void shouldLoadAllPipelinesWithPermissionsForLibraryAdmin() {
+        doReturn(pipelinesWithPermissions).when(spyGrantPermissionManager)
+                .loadAllPipelinesWithPermissions(TEST_INT, TEST_INT);
+
+        assertThat(pipelineApiService.loadAllPipelinesWithPermissions(TEST_INT, TEST_INT))
+                .isEqualTo(pipelinesWithPermissions);
+        reset(spyGrantPermissionManager);
+    }
 }

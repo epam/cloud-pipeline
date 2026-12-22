@@ -20,6 +20,7 @@
 - [Tool version deletion: the tag only or the whole image](#tool-version-deletion-the-tag-only-or-the-whole-image)
 - [#5001 A node bootstrap template that joins a 1.37 cluster](#5001-a-node-bootstrap-template-that-joins-a-137-cluster)
 - [#5143 Apptainer run capability](#5143-apptainer-run-capability)
+- [#5158 ROLE_LIBRARY_ADMIN: an administrator of the whole Library](#5158-role_library_admin-an-administrator-of-the-whole-library)
 - [Notable Bug fixes](#notable-bug-fixes)
     - [#5025 A node pool's permission mask was always "all permissions"](#5025-a-node-pools-permission-mask-was-always-all-permissions)
     - [SSH to a run accepts a key from a group-writable home folder](#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder)
@@ -200,6 +201,26 @@ Now the "_Apptainer_" run capability (the `CP_CAP_APPTAINER` system parameter) i
 The distribution is built and checked by the `Build-Dependencies` workflow (`deploy/dependencies/apptainer`), and published to `tools/apptainer/1.6.1/apptainer.tgz` of the public distribution. Its starter carries a small patch: it requests no capability that the job container does not have, so that the containers of root also start where the container runtime is older than the kernel, e.g. Docker 20.10 on Linux 5.9 and later. A deployment with its own distribution URL needs that file there.
 
 A new deployment gets `CP_CAP_APPTAINER` in the **`launch.system.parameters`** system preference, with `"passToWorkers": true`. An existing one needs that entry added, as the entry of `CP_CAP_SINGULARITY` is: the workers of a cluster run get only the system parameters that this preference passes to them, so without it only the master node of a cluster run has Apptainer. A single-node run gets Apptainer either way.
+
+***
+
+## #5158 ROLE_LIBRARY_ADMIN: an administrator of the whole Library
+
+[#5158](https://github.com/epam/cloud-pipeline/issues/5158)
+
+Previously, the scoped admin roles covered one kind of object each: **ROLE_STORAGE_ADMIN** the data storages, **ROLE_PIPELINE_ADMIN** the pipelines and the detached configurations. No role covered the folders, the projects or the metadata entities, so managing the whole Library needed **ROLE_ADMIN**.
+
+Now the predefined **ROLE_LIBRARY_ADMIN** role acts as **ROLE_ADMIN** on every object of the Library, whatever permissions the object itself grants: the folders and projects, the pipelines and versioned storages, the detached configurations, the data storages of every type (AWS HealthOmics stores included) and the metadata entities. It reads, changes and deletes them, creates them at the root of the Library as well, manages their permissions and owners, and does not need the manager roles (**ROLE_FOLDER_MANAGER**, **ROLE_PIPELINE_MANAGER**, **ROLE_STORAGE_MANAGER**, **ROLE_ENTITIES_MANAGER** and the rest) to do so. The GUI shows it the Library as it shows it to an admin. A **ROLE_USER_ADMIN** cannot grant the role, as with the other admin roles. As for **ROLE_PIPELINE_ADMIN**, where a run takes its permissions from its pipeline (the default run visibility), the role also reads, changes and stops the runs of every pipeline - SSH to them stays with the run's owner and the admins.
+
+What is not a Library object stays with **ROLE_ADMIN**: the entity classes of the metadata, the system dictionaries, the file share mounts, the storage request logs, creating an AWS HealthOmics reference store and the sensitive metadata keys, which the role does not see. The global search still shows the role only the objects it is granted, as for the other scoped roles.
+
+Outside the API:
+
+- `pipe` storage commands and `pipe storage mount` skip the storage path permissions for **ROLE_STORAGE_ADMIN** and **ROLE_LIBRARY_ADMIN**, as for an admin, and both roles may mount storages in a run where the mount is restricted (the `mount_restrictor`)
+- `pipe storage du` counts the old file versions (`--generation`), and the archived objects, of any storage for **ROLE_STORAGE_ADMIN** and **ROLE_LIBRARY_ADMIN**, as for an admin. `pipe storage ls` and `pipe storage mount` with `--show-archive` show them the archived objects as well
+- the Git synchronization (`syncgit.py`) gives the **ROLE_PIPELINE_ADMIN** and **ROLE_LIBRARY_ADMIN** groups maintainer access, and the **ROLE_PIPELINE_READER** group reporter access, to every pipeline repository. The group names are set with `--pipeline-admins-group`, `--library-admins-group` and `--pipeline-readers-group` of `syncgit.py configure`
+
+See details in [13. Permissions](../../manual/13_Permissions/13._Permissions.md#library-admin-role).
 
 ***
 
