@@ -140,6 +140,17 @@ public class MetadataSamplesAO implements AccessObject<MetadataSamplesAO> {
         return this;
     }
 
+    public MetadataSamplesAO deleteSelectedItems() {
+        // the selection actions: a "Show N selected item(s)" button and, next to it, the dropdown with "Delete"
+        $(byXpath(".//*[contains(@class, 'ant-btn-group')]"
+                + "[.//button[contains(., 'selected item')]]//button[last()]"))
+                .shouldBe(visible).click();
+        $(byClassName("delete-selected-items")).shouldBe(visible).click();
+        $(withText("Are you sure you want to remove all selected items?")).shouldBe(visible);
+        $(byXpath(".//*[contains(@class, 'ant-confirm')]//button[.='Yes']")).shouldBe(visible).click();
+        return this;
+    }
+
     public PipelinesLibraryAO returnToMetadata() {
         click(byXpath(".//div//a[.='Metadata']"));
         return new PipelinesLibraryAO();

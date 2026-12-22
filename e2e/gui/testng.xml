@@ -499,6 +499,12 @@
         </classes>
     </test>
 
+    <test name="LibraryAdminRoleTest">
+        <classes>
+            <class name="com.epam.pipeline.autotests.LibraryAdminRoleTest"/>
+        </classes>
+    </test>
+
     <!-- Last: after a node threshold email, the VM monitor sends no other one for 2 h by default, so one sent before
          the suite started has usually stopped delaying this test's email by then -->
     <test name="NodeThresholdNotificationTest">

@@ -77,6 +77,7 @@ public class SettingsPageAO extends PopupAO<SettingsPageAO, PipelinesLibraryAO> 
             entry(SYSTEM_LOGS_TAB, context().find(byXpath(".//*[contains(@class, 'ant-menu-item') and contains(., 'System Management')]"))),
             entry(EMAIL_NOTIFICATIONS_TAB, context().find(byXpath(".//*[contains(@class, 'ant-menu-item') and contains(., 'Email notifications')]"))),
             entry(CLOUD_REGIONS_TAB, context().find(byXpath(".//*[contains(@class, 'ant-menu-item') and contains(., 'Cloud regions')]"))),
+            entry(SYSTEM_DICTIONARIES_TAB, context().find(byXpath(".//*[contains(@class, 'ant-menu-item') and contains(., 'System Dictionaries')]"))),
             entry(MY_PROFILE, context().find(byXpath(".//*[contains(@class, 'ant-menu-item') and contains(., 'My Profile')]"))),
             entry(OK, context().find(byId("settings-form-ok-button")))
     );
