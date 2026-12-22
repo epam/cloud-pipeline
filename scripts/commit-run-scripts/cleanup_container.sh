@@ -55,7 +55,6 @@ if [[ "${CP_CAP_SGE,,}" == "true" || "${CP_CAP_SGE,,}" == "yes" ]]; then
             rm -rf /opt/sge/*
         fi
         rm -rf /opt/sge/default
-        rm -rf /etc/rc.d/init.d/*.CLOUD_PIPELINE
     elif check_installed "apt-get"; then
         # The packages make the cell and the spools at install, and the setup takes them as they are:
         # without them init_cluster fails, so they go only with the packages
