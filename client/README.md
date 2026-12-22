@@ -45,7 +45,7 @@ Typical development settings:
 
 **`npm run serve`** builds the client with `PUBLIC_URL` set to the path of **`SERVER`** (`/pipeline` if it has none), then serves `build/` on one local port. A request for a built file gets the file; every other request — the API included — goes to `SERVER`. The bundle calls the API on its own origin, so there is no CORS to handle.
 
-- It reads the `.env.development.local`, `.env.development`, `.env.local` and `.env` files.
+- It reads the `.env.development.local`, `.env.development`, `.env.local` and `.env` files; the build reads the production ones, as `npm run build` does.
 - `PORT` — the local port, **3000** by default.
 - `PROXY_BEARER_TOKEN` — sent as `Authorization: Bearer <token>` to `SERVER`.
 - `PROXY_COOKIE_<NAME>` — adds `NAME=value` to the cookies sent to `SERVER`.
