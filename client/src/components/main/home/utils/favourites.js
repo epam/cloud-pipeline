@@ -15,6 +15,7 @@
  */
 
 import {inject} from 'mobx-react';
+import Panels from '../layout/panels';
 const FAVOURITES_KEY = 'favourites';
 const DISPLAY_ONLY_FAVOURITES_KEY = 'display_only_favourites';
 
@@ -84,4 +85,66 @@ export function getFavouritesForPanel (panel) {
     favourites[panel] = [];
   }
   return favourites[panel];
+}
+
+// The Dashboard "My data" panel keeps favourite storages under this key
+const STORAGES_KEY = Panels.data;
+const STORAGE_FOLDERS_KEY = 'storageFolders';
+
+const trimSlashes = (path) => (path || '').replace(/^\/+|\/+$/g, '');
+
+// A storage is identified by its numeric id, a folder by a "<storage id>:<path>" string
+export function storageFavouriteId (storageId, path) {
+  const folder = trimSlashes(path);
+  return folder ? `${storageId}:${folder}` : Number(storageId);
+}
+
+export function getStorageFavouriteIds () {
+  return [
+    ...getFavouritesForPanel(STORAGES_KEY),
+    ...getFavouritesForPanel(STORAGE_FOLDERS_KEY)
+  ];
+}
+
+export function setStorageFavouriteById (id, isFavourite) {
+  const panel = typeof id === 'string' ? STORAGE_FOLDERS_KEY : STORAGES_KEY;
+  setFavouritesForPanel(panel, id, isFavourite);
+}
+
+export function isStorageFavourite (storageId, path) {
+  return getStorageFavouriteIds().indexOf(storageFavouriteId(storageId, path)) >= 0;
+}
+
+export function setStorageFavourite (storageId, path, isFavourite) {
+  setStorageFavouriteById(storageFavouriteId(storageId, path), isFavourite);
+}
+
+export function storageFolderUrl (storageId, path) {
+  return `/storage/${storageId}?path=${encodeURIComponent(path)}`;
+}
+
+export function getFavouriteStorageFolders () {
+  return getFavouritesForPanel(STORAGE_FOLDERS_KEY).map(id => {
+    const index = id.indexOf(':');
+    return {
+      storageId: Number(id.substring(0, index)),
+      path: id.substring(index + 1)
+    };
+  });
+}
+
+/**
+ * Puts favourite folders (as {storage, path} rows), then favourite storages,
+ * then the other storages. Folders of storages missing from the list are dropped.
+ */
+export function sortStoragesByFavourites (storages = []) {
+  const byId = new Map(storages.map(storage => [Number(storage.id), storage]));
+  const folders = getFavouriteStorageFolders()
+    .filter(folder => byId.has(folder.storageId))
+    .map(folder => ({storage: byId.get(folder.storageId), path: folder.path}));
+  const ids = getStorageFavouriteIds();
+  const isFavourite = storage => ids.indexOf(storageFavouriteId(storage.id)) >= 0;
+  const favourite = storages.filter(isFavourite);
+  const other = storages.filter(storage => !isFavourite(storage));
+  return {folders, storages: [...favourite, ...other]};
 }
