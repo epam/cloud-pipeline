@@ -36,15 +36,24 @@ RUN mkdir -p /opt/tinyproxy && \
 # See http://tinyproxy.github.io/: "StatHost" option
 ADD stats.json /opt/tinyproxy/stats.json
 
-# 2. NGINX (TCP/UDP forward proxy)
-# Since 1.20 we shall install "stream" explicitly
-RUN dnf install -y nginx nginx-mod-stream
+# 2. NGINX (TCP/UDP forward proxy and SMTP proxy)
+# nginx comes from the nginx.org mainline repository, as Rocky Linux 9 has nginx 1.26 at most.
+# Its "stream" and "mail" modules are built in, so there are no "nginx-mod-*" packages to install
+ARG CP_NGINX_VERSION="1.31.11"
+RUN printf '%s\n' '[nginx-mainline]' \
+                  'name=nginx mainline repo' \
+                  'baseurl=https://nginx.org/packages/mainline/centos/$releasever/$basearch/' \
+                  'gpgcheck=1' \
+                  'enabled=1' \
+                  'gpgkey=https://nginx.org/keys/nginx_signing.key' \
+                  'module_hotfixes=true' > /etc/yum.repos.d/nginx.repo && \
+    dnf install -y nginx-${CP_NGINX_VERSION}
 
 # 3. SMTP proxy setup
 ENV PATH=$PATH:/opt/local/mamba/bin \
     MAMBA_ROOT_PREFIX=/opt/local/mamba
 
-RUN dnf install -y nginx-mod-mail gettext && \
+RUN dnf install -y gettext && \
     mkdir -p /opt/local/mamba && \
     cd /opt/local/mamba && \
     curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xvj bin/micromamba && \

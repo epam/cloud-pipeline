@@ -234,8 +234,6 @@ worker_processes auto;
 error_log $CP_TP_NGINX_LOG_DIR/error.log;
 pid /run/nginx.pid;
 
-include /usr/share/nginx/modules/*.conf;
-
 events {
     worker_connections $CP_TP_NGINX_WORKER_CONNECTIONS;
 }
