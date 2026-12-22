@@ -69,6 +69,7 @@ reset_config() {
   # no config.sh, whose own locals shellcheck -x would read into every test that sources this.
   # sandbox-test.sh checks the declared default itself, against the commands under --dry-run.
   CP_SANDBOX_TOOLS_LIST=cloud-pipeline:tools-base-rockylinux-8-0.25
+  CP_SANDBOX_ASYNC_TASKS_BUCKET=
   SG_VPC=
 }
 # Nothing waits between polls.

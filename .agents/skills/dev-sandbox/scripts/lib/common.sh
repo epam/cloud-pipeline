@@ -82,9 +82,12 @@ service_volume() {
   printf 'cp-sandbox-%s-%s\n' "$1" "$2"
 }
 
-# The platform's services that sandbox.sh services --with runs besides the API, and the
-# Elasticsearch they share, on the sandbox's network as ELASTICSEARCH_HOST.
-OPTIONAL_SERVICES='billing search monitoring'
+# The platform's services that sandbox.sh services --with runs besides the API. Those in
+# JAR_SERVICES are Spring Boot jars, each with settings of its own, and share an Elasticsearch, on
+# the sandbox's network as ELASTICSEARCH_HOST; async-tasks is storage-async-task-service, which runs
+# from the checkout's Python code.
+OPTIONAL_SERVICES='billing search monitoring async-tasks'
+JAR_SERVICES='billing search monitoring'
 
 # The identity provider sandbox.sh services --idp runs: the platform's own cp-idp image, on the
 # sandbox's network as IDP_HOST, serving HTTPS on IDP_PORT there and published on
@@ -126,6 +129,16 @@ service_module() {
     monitoring) printf 'monitoring-service\n' ;;
     *) die "no service $1; the services are $OPTIONAL_SERVICES" ;;
   esac
+}
+
+# jar_services <services>: those of the services, words separated by spaces, that are jars.
+jar_services() {
+  local service
+  for service in $1; do
+    case " $JAR_SERVICES " in
+      *" $service "*) printf '%s\n' "$service" ;;
+    esac
+  done | paste -sd ' ' -
 }
 
 # optional_services <list>: the services a comma-separated list names, every one for all, as words

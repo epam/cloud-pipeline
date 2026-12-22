@@ -58,6 +58,8 @@ Write KEY=value or KEY=\"value\", with no comment after it: a comment goes on a 
   # sandbox is asked for the tools of host/dockers/ alone. Only services reads the list, and it
   # checks every entry of it before it touches the master.
   CP_SANDBOX_TOOLS_LIST=${CP_SANDBOX_TOOLS_LIST:-$DEFAULT_TOOLS_LIST}
+  # The bucket the archives of the storage async task service go to; none by default.
+  CP_SANDBOX_ASYNC_TASKS_BUCKET=${CP_SANDBOX_ASYNC_TASKS_BUCKET:-}
 
   # shellcheck disable=SC2034 # read by aws.sh and the commands
   SANDBOX_REGION=$AWS_REGION

@@ -1,11 +1,13 @@
 # The image the dev sandbox runs the platform's API in, on the developer's workstation, and its
 # optional services: Java 21 for them, Python 3.12 with the packages of the node scripts the API
-# runs (scripts/autoscaling's requirements and pipe-common's), the SSH client the API runs a run's
+# runs (scripts/autoscaling's requirements and pipe-common's) and those of
+# storage-async-task-service, the SSH client the API runs a run's
 # commit, pause and the other operations on its node with, and tun2socks, which routes the VPC
 # through the tunnel's SOCKS proxy.
 #
 # Built by scripts/sandbox.sh services, from a context holding this file, the entrypoints,
-# scripts/autoscaling/requirements.txt and workflows/pipe-common, and tagged with a hash of them.
+# scripts/autoscaling/requirements.txt, storage-async-task-service/requirements.txt, as
+# sats-requirements.txt, and workflows/pipe-common, and tagged with a hash of them.
 # The jars, the node scripts and pipe-common's code come from the checkout at run time.
 
 FROM eclipse-temurin:21-jre-noble
@@ -40,11 +42,14 @@ RUN set -eu; \
     tun2socks --version
 
 # pipe-common is installed for its dependencies: at run time, PYTHONPATH puts the checkout's copy
-# of its code first.
-COPY requirements.txt /opt/build/requirements.txt
+# of its code first. storage-async-task-service gets a virtual environment of its own, as its
+# boto3 is not the node scripts': its code, too, comes from the checkout at run time.
+COPY requirements.txt sats-requirements.txt /opt/build/
 COPY pipe-common /opt/build/pipe-common
 RUN python3 -m venv /opt/venv \
  && /opt/venv/bin/pip install --no-cache-dir -r /opt/build/requirements.txt /opt/build/pipe-common \
+ && python3 -m venv /opt/sats-venv \
+ && /opt/sats-venv/bin/pip install --no-cache-dir -r /opt/build/sats-requirements.txt /opt/build/pipe-common \
  && rm -rf /opt/build
 
 # service-entrypoint.sh starts the platform's optional services, which run in this image too.

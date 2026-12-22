@@ -55,7 +55,7 @@ kube.node.token=
 kube.cluster.name=
 server.ssl.endpoint.id=https://localhost:9999/pipeline/
 EOF
-  for service in $OPTIONAL_SERVICES; do
+  for service in $JAR_SERVICES; do
     module=$(service_module "$service")
     mkdir -p "$SANDBOX_REPO_ROOT/$module/$(dirname "$SERVICE_SETTINGS")"
     cat >"$SANDBOX_REPO_ROOT/$module/$SERVICE_SETTINGS" <<EOF
@@ -506,10 +506,13 @@ test_pipe_common_from_checkout() {
 test_optional_services() {
   check "--with takes the services in any order, and lists them in their own" \
     "$(optional_services monitoring,billing) | $(optional_services search,search) | $(optional_services all) | $(optional_services all,search)" \
-    'billing monitoring | search | billing search monitoring | billing search monitoring'
+    'billing monitoring | search | billing search monitoring async-tasks | billing search monitoring async-tasks'
   run_command optional_services billing,mail
   check "and refuses a word that is not a service" \
-    "$RUN_STATUS $(logged '--with: no service mail; the services are billing search monitoring, or all')" '1 1'
+    "$RUN_STATUS $(logged '--with: no service mail; the services are billing search monitoring async-tasks, or all')" '1 1'
+  check "jar_services keeps the jars among them, in their order" \
+    "$(jar_services 'billing async-tasks search') | [$(jar_services async-tasks)] | [$(jar_services '')]" \
+    'billing search | [] | []'
   run_command services_options --name dev-svc --with search,billing
   check "services_options sets them" "$RUN_STATUS" 0
   services_options --name dev-svc --with search,billing
@@ -530,6 +533,8 @@ test_service_settings() {
   CP_SANDBOX_DISTRIBUTION_URL=https://example.com/builds/cloud-pipeline.0.17.0.1.abc.tgz \
     run_command cmd_services_prepare --name "$name" --docker-subnets "" --with all
   check "services-prepare --with all succeeds" "$RUN_STATUS" 0
+  check "and writes no settings for async-tasks, which has none, and reads no bucket without one" \
+    "$([[ -e $dir/async-tasks.properties ]] && echo written) $(called 's3api get-bucket-location')" ' '
   # shellcheck disable=SC2016 # the placeholder is the services' settings', not this shell's
   for service in billing search monitoring; do
     check "the $service service reaches the API on the network, with the token its container exports" \
@@ -591,6 +596,44 @@ test_service_settings() {
 }
 
 # The billing image's schedule, read from the checkout's own settings, and from made-up ones.
+test_async_tasks_bucket() {
+  local name=dev-svc
+  reset_stubs
+  CP_SANDBOX_ASYNC_TASKS_BUCKET=cp-sandbox-archives
+  STUB_OUTPUT["s3api get-bucket-location"]=eu-west-1
+  run_command check_async_tasks_bucket
+  check "a bucket in the sandbox's region passes" \
+    "$RUN_STATUS $(called 's3api get-bucket-location' | grep -c -- '--bucket cp-sandbox-archives --query LocationConstraint' || true)" '0 1'
+  STUB_OUTPUT["s3api get-bucket-location"]=EU
+  run_command check_async_tasks_bucket
+  check "a bucket of the old EU constraint is in eu-west-1" "$RUN_STATUS" 0
+  STUB_OUTPUT["s3api get-bucket-location"]=None
+  run_command check_async_tasks_bucket
+  check "a bucket with no location constraint is in us-east-1, and refused in another region" \
+    "$RUN_STATUS $(logged 'is in us-east-1, and the sandbox in eu-west-1: name a bucket in eu-west-1')" '1 1'
+  SANDBOX_REGION=us-east-1
+  run_command check_async_tasks_bucket
+  check "and passes in us-east-1" "$RUN_STATUS" 0
+  SANDBOX_REGION=eu-west-1
+  STUB_ERROR["s3api get-bucket-location"]=NoSuchBucket
+  run_command check_async_tasks_bucket
+  check "a bucket that cannot be read fails" \
+    "$RUN_STATUS $(logged 'could not read the region of the bucket cp-sandbox-archives')" '1 1'
+
+  reset_stubs
+  CP_SANDBOX_ASYNC_TASKS_BUCKET=cp-sandbox-archives
+  STUB_OUTPUT["s3api get-bucket-location"]=us-west-2
+  fake_repo
+  up_state "$name"
+  CP_SANDBOX_DISTRIBUTION_URL=https://example.com/builds/cloud-pipeline.0.17.0.1.abc.tgz \
+    run_command cmd_services_prepare --name "$name" --docker-subnets "" --with async-tasks
+  check "services-prepare --with async-tasks checks the bucket's region" \
+    "$RUN_STATUS $(logged 'is in us-west-2, and the sandbox in eu-west-1')" '1 1'
+  CP_SANDBOX_ASYNC_TASKS_BUCKET=
+  state_remove "$name"
+  reset_stubs
+}
+
 test_billing_schedule() {
   local file=$STUB_DIR/repo/$BILLING_DEPLOY_SETTINGS
   SANDBOX_REPO_ROOT=$REAL_REPO_ROOT
@@ -914,6 +957,34 @@ test_services_configure_with() {
   run_command cmd_services_configure --name "$name" --with monitoring
   check "the monitoring service alone needs no search preference" \
     "$RUN_STATUS $(api_called 'POST preferences' | wc -l | tr -d ' ') $(logged '  monitoring    the container')" '0 2 1'
+
+  : >"$API_CALLS"
+  run_command cmd_services_configure --name "$name" --with async-tasks
+  check "async-tasks without a bucket registers no storage, sets only the sandbox's preferences, and says what is missing" \
+    "$RUN_STATUS $(api_called 'datastorage/' | wc -l | tr -d ' ') $(api_called 'POST preferences' | wc -l | tr -d ' ') $(logged "  async-tasks   the container cp-sandbox-$name-async-tasks, from the checkout; log: sandbox.sh services --log async-tasks") $(logged 'download as archive needs CP_SANDBOX_ASYNC_TASKS_BUCKET') $(logged '  elasticsearch')" \
+    '0 0 2 1 1 0'
+
+  : >"$API_CALLS"
+  CP_SANDBOX_ASYNC_TASKS_BUCKET=cp-sandbox-archives
+  API_ANSWERS+=(["GET datastorage/loadAll"]='[{"id": 3, "type": "NFS", "path": "cp-sandbox-archives"}]'
+    ["POST datastorage/save?cloud=false&skipPolicy=true"]='{"entity": {"id": 9, "path": "cp-sandbox-archives"}}'
+    ["GET preferences/system.async.tasks.config"]='{"name": "system.async.tasks.config", "visible": true, "value": "{\"maxUserTasks\": 3, \"tasks\": {\"storageDownloadAsArchive\": {\"destinationPrefix\": \"archives/\"}, \"storageUnpackArchive\": {\"maxFilesCount\": 100000}}}"}')
+  run_command cmd_services_configure --name "$name" --with async-tasks
+  check "with a bucket, it registers the bucket's S3 storage in the sandbox's region, creating nothing in the cloud" \
+    "$RUN_STATUS $(api_called 'POST datastorage/save?cloud=false&skipPolicy=true' | cut -d' ' -f3- | jq -c '[.name, .path, .type, .regionId]')" \
+    '0 ["cp-sandbox-archives","cp-sandbox-archives","S3",4]'
+  check "and names it where the archives go, keeping the rest of the preference as the API has it" \
+    "$(api_called 'POST preferences' | sed -n 3p | cut -d' ' -f3- | jq -c '.[0] | [.name, .visible, (.value | fromjson | [.tasks.storageDownloadAsArchive.destinationStorageId, .tasks.storageDownloadAsArchive.destinationPrefix, .maxUserTasks, .tasks.storageUnpackArchive.maxFilesCount])]')" \
+    '["system.async.tasks.config",true,[9,"archives/",3,100000]]'
+  check "and says so" "$(logged '                archives in s3://cp-sandbox-archives, the storage ID 9')" 1
+
+  : >"$API_CALLS"
+  API_ANSWERS+=(["GET datastorage/loadAll"]='[{"id": 3, "type": "NFS", "path": "cp-sandbox-archives"}, {"id": 12, "type": "S3", "path": "cp-sandbox-archives"}]')
+  run_command cmd_services_configure --name "$name" --with async-tasks
+  check "a storage of the bucket registered already is the one used" \
+    "$RUN_STATUS $(api_called 'POST datastorage/save' | wc -l | tr -d ' ') $(api_called 'POST preferences' | sed -n 3p | cut -d' ' -f3- | jq '.[0].value | fromjson | .tasks.storageDownloadAsArchive.destinationStorageId')" \
+    '0 0 12'
+  CP_SANDBOX_ASYNC_TASKS_BUCKET=
   SANDBOX_REPO_ROOT=$STUB_DIR/repo
   API_ANSWERS=()
   state_remove "$name"
@@ -1009,6 +1080,7 @@ test_services_tools_list
 test_pipe_common_from_checkout
 test_optional_services
 test_service_settings
+test_async_tasks_bucket
 test_billing_schedule
 test_search_preferences
 test_services_sequences

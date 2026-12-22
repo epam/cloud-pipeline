@@ -734,6 +734,21 @@ write_service_settings() {
   } >"$file"
 }
 
+# check_async_tasks_bucket: the bucket CP_SANDBOX_ASYNC_TASKS_BUCKET names is in the sandbox's
+# region, where services registers its storage: a link to an archive is signed for the region of
+# its storage, and S3 refuses one signed for another.
+check_async_tasks_bucket() {
+  local bucket=$CP_SANDBOX_ASYNC_TASKS_BUCKET region
+  region=$(aws_call "$SANDBOX_REGION" s3api get-bucket-location --bucket "$bucket" \
+    --query LocationConstraint --output text) ||
+    die "could not read the region of the bucket $bucket, CP_SANDBOX_ASYNC_TASKS_BUCKET"
+  # A bucket in us-east-1 has no location constraint, and an old one in eu-west-1 has EU.
+  [[ -n $region && $region != None ]] || region=us-east-1
+  [[ $region != EU ]] || region=eu-west-1
+  [[ $region == "$SANDBOX_REGION" ]] || die "the bucket $bucket, CP_SANDBOX_ASYNC_TASKS_BUCKET, is \
+in $region, and the sandbox in $SANDBOX_REGION: name a bucket in $SANDBOX_REGION"
+}
+
 cmd_services_prepare() {
   local name cidrs zone source base service
   services_options "$@"
@@ -758,7 +773,10 @@ cmd_services_prepare() {
     api_url "$(services_api_url "$MASTER_IP")" run_id_base "$base"
   write_api_settings "$name" "$MASTER_IP"
   log "Sandbox $name: wrote the API's settings, $(api_properties_file "$name")."
-  for service in $SERVICES_WITH; do
+  if with_service async-tasks && [[ -n $CP_SANDBOX_ASYNC_TASKS_BUCKET ]]; then
+    check_async_tasks_bucket
+  fi
+  for service in $(jar_services "$SERVICES_WITH"); do
     write_service_settings "$name" "$service"
     log "Sandbox $name: wrote the settings of the $service service, $(service_properties_file "$name" "$service")."
   done
@@ -1010,6 +1028,30 @@ ensure_region() {
   printf '%s\n' "$id"
 }
 
+# ensure_archive_storage <region-id>: the storage of the bucket CP_SANDBOX_ASYNC_TASKS_BUCKET, in
+# the sandbox's region, registered once, with nothing created in the cloud and no storage policy
+# applied, which would set the bucket's versioning and replace its lifecycle rules. Writes its ID.
+ensure_archive_storage() {
+  local bucket=$CP_SANDBOX_ASYNC_TASKS_BUCKET storages id
+  storages=$(api_call '[]' GET datastorage/loadAll)
+  id=$(jq -r --arg bucket "$bucket" '[.[]? | select(.type == "S3" and .path == $bucket)][0].id // empty' <<<"$storages")
+  if [[ -z $id ]]; then
+    id=$(api_call '{"entity": {"id": 1}}' POST 'datastorage/save?cloud=false&skipPolicy=true' "$(jq -cn --arg bucket "$bucket" \
+      --argjson region "$1" '{name: $bucket, path: $bucket, type: "S3", regionId: $region,
+        description: "Where the dev sandbox'"'"'s download tasks put their archives"}')" | jq -r '.entity.id')
+    log "Registered the bucket $bucket as the storage $bucket, ID $id, for the archives of the download tasks."
+  fi
+  printf '%s\n' "$id"
+}
+
+# archive_destination_preference <storage-id>: system.async.tasks.config as the API has it, with the
+# storage as the one the download tasks put their archives in, as the API's POST /preferences takes it.
+archive_destination_preference() {
+  api_call '{"name": "system.async.tasks.config", "value": "{}", "visible": true}' GET \
+    preferences/system.async.tasks.config | jq -c --argjson id "$1" '[{name, visible,
+      value: ((.value // "{}") | fromjson | .tasks.storageDownloadAsArchive.destinationStorageId = $id | tojson)}]'
+}
+
 # registry_tree: the registries, their tool groups and tools, as the API lists them. Under
 # --dry-run, as a fresh API lists them: none.
 registry_tree() {
@@ -1097,9 +1139,11 @@ ensure_registry() {
 
 # services-configure: the region, the preferences, the registry and its tools, once the API answers;
 # then what the API reads back of them. With the search or the billing service, the API's search
-# preferences too, which its searches and its billing reports read the Elasticsearch by.
+# preferences too, which its searches and its billing reports read the Elasticsearch by. With the
+# storage async task service and CP_SANDBOX_ASYNC_TASKS_BUCKET, that bucket's storage, and
+# system.async.tasks.config naming it as where the archives go.
 cmd_services_configure() {
-  local name region lists list names preference value tree service
+  local name region lists list names preference value tree service storage=''
   services_options "$@"
   name=$SERVICES_NAME
   use_sandbox_region "$name"
@@ -1108,6 +1152,10 @@ cmd_services_configure() {
   lists=$(preferences "$name" "$region")
   if with_service search billing; then
     lists+=$'\n'$(search_preferences)
+  fi
+  if with_service async-tasks && [[ -n $CP_SANDBOX_ASYNC_TASKS_BUCKET ]]; then
+    storage=$(ensure_archive_storage "$region")
+    lists+=$'\n'$(archive_destination_preference "$storage")
   fi
   names=$(jq -r '.[].name' <<<"$lists")
   while IFS= read -r list; do
@@ -1141,14 +1189,23 @@ EOF
     printf '  %-13s sign in at %s, published on 127.0.0.1 only; everyone who reaches it signs in\n' \
       '' "$(sp_endpoint_id)"
   fi
-  if [[ -n $SERVICES_WITH ]]; then
+  if [[ -n $(jar_services "$SERVICES_WITH") ]]; then
     printf '  %-13s http://%s:%s on the network, in the container %s\n' elasticsearch \
       "$ELASTICSEARCH_HOST" "$ELASTICSEARCH_PORT" "$(service_container "$name" elasticsearch)"
   fi
-  for service in $SERVICES_WITH; do
+  for service in $(jar_services "$SERVICES_WITH"); do
     printf '  %-13s the container %s, with %s; log: sandbox.sh services --log %s\n' "$service" \
       "$(service_container "$name" "$service")" "$(service_properties_file "$name" "$service")" "$service"
   done
+  if with_service async-tasks; then
+    printf '  %-13s the container %s, from the checkout; log: sandbox.sh services --log async-tasks\n' \
+      async-tasks "$(service_container "$name" async-tasks)"
+    if [[ -n $storage ]]; then
+      printf '  %-13s archives in s3://%s, the storage ID %s\n' '' "$CP_SANDBOX_ASYNC_TASKS_BUCKET" "$storage"
+    else
+      printf '  %-13s no archive bucket: download as archive needs CP_SANDBOX_ASYNC_TASKS_BUCKET\n' ''
+    fi
+  fi
   printf 'Preferences, as the API reads them back:\n'
   while IFS= read -r preference; do
     value=$(api_call "{\"name\": \"$preference\", \"value\": \"<dry-run>\"}" GET "preferences/$preference" | jq -r '.value // ""')

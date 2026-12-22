@@ -1,6 +1,6 @@
 ---
 name: dev-sandbox
-description: Create, check, connect to, extend or remove a throw-away AWS sandbox for live testing (a Kubernetes 1.15 master on EC2, tagged to one developer, driven by scripts/sandbox.sh, and reached from local containers through a tunnel), run the platform's API, its GUI, or its billing, search or monitoring service, locally against it, or check an AWS account and build the shared host image it starts from. Use when asked to test a change against a live cluster or live AWS, to run the API, the GUI or another of the platform's services on this workstation against real Kubernetes and AWS, or to create, inspect or remove a sandbox.
+description: Create, check, connect to, extend or remove a throw-away AWS sandbox for live testing (a Kubernetes 1.15 master on EC2, tagged to one developer, driven by scripts/sandbox.sh, and reached from local containers through a tunnel), run the platform's API, its GUI, or its billing, search, monitoring or storage async task service, locally against it, or check an AWS account and build the shared host image it starts from. Use when asked to test a change against a live cluster or live AWS, to run the API, the GUI or another of the platform's services on this workstation against real Kubernetes and AWS, or to create, inspect or remove a sandbox.
 ---
 
 # Dev sandbox
@@ -29,7 +29,10 @@ them.
   hand.
   `--with billing,search,monitoring`, or `--with all`, runs those services too, with an
   Elasticsearch; billing bills a run only after the midnight, UTC, that follows it (`README.md` →
-  "Billing, search and monitoring"). `--pipe-common-from-checkout` serves the runs this checkout's
+  "Billing, search and monitoring"). `--with async-tasks` runs storage-async-task-service from the
+  checkout, **with the config's AWS credentials**, as the API has them; its archives go to the
+  bucket `CP_SANDBOX_ASYNC_TASKS_BUCKET` names, in the sandbox's region (`README.md` → "Storage
+  async tasks"). `--pipe-common-from-checkout` serves the runs this checkout's
   `workflows/pipe-common` in place of the published build's; run `services` without it to serve
   the build's again. `services` runs for 5 to 15 minutes, longer when it builds jars; run it in the
   background. `--build` builds the jars again first; `services --stop` removes its containers.
@@ -44,7 +47,7 @@ them.
   <method> <path> [<json body>] [--jq <filter>]`**, which blanks out the secrets in the answer,
   never with curl and the token. `README.md` → "A run" launches the tool, follows it, and commits,
   pauses and resumes it. **Read a log with `services --log [<container>]`** — the API's, or `db`,
-  `elasticsearch`, `billing`, `search`, `monitoring` — which blanks out the tokens and credentials
+  `elasticsearch`, `billing`, `search`, `monitoring`, `async-tasks` — which blanks out the tokens and credentials
   it holds, never with `docker logs`.
 - **`ui` runs this checkout's GUI against the API `services` runs**, at `http://localhost:3100/`,
   and waits for its first compile, several minutes; run it in the background. Every request it
@@ -63,9 +66,9 @@ them.
   instances of every owner: a person does that, as `README.md` → "The reaper" says.
 - **Never open `.env.sandbox.local`, `~/.aws`, or the `*.pem` and `*.secret` files in the local
   state**; the scripts hand them to Docker, SSH and kubectl. The config becomes the environment of
-  every tools container, credentials included, the tunnel and API containers among them: never
-  run a command through `scripts/tools.sh` that prints its environment, and never `docker
-  inspect` one of those containers. `docker logs` of the tunnel is safe.
+  every tools container, credentials included, the tunnel, API and async-tasks containers among
+  them: never run a command through `scripts/tools.sh` that prints its environment, and never
+  `docker inspect` one of those containers. `docker logs` of the tunnel is safe.
 
 A change to these scripts or to `lambda/` owes `scripts/test/sandbox-test.sh`, which runs the
 reaper's tests and `cfn-lint` too, and `shellcheck` over every `*.sh` here, both in Docker —

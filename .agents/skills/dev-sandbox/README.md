@@ -92,14 +92,14 @@ $S up                    # launch the master and install Kubernetes on it
 $S connect               # open the tunnel to the master, for the containers on your workstation
 $S connect --stop        # close it
 $S services              # run the API from this checkout, here, against the sandbox, and configure it
-$S services --with all   # and the billing, search and monitoring services, with an Elasticsearch
+$S services --with all   # and the billing, search, monitoring and storage async task services
 $S services --idp        # and an identity provider of the sandbox's own, to sign in through
 $S services --pipe-common-from-checkout
                          # and serve the runs this checkout's pipe-common, not the published build's
 $S services --build      # build the jars again first
 $S services --stop       # remove the containers services runs
 $S services --log        # the API's log, its tokens and credentials blanked out
-$S services --log search # the log of another of them: db, elasticsearch, billing, search, monitoring
+$S services --log search # the log of another: db, elasticsearch, billing, search, monitoring, async-tasks
 $S api GET whoami        # one call to the API's REST API, as its admin ("A run", below)
 $S ui                    # run this checkout's GUI against the API, at http://localhost:3100/
 $S ui --stop             # remove its container
@@ -194,8 +194,8 @@ forwards:
 
 `services` runs the platform's API on your workstation, built from the checkout you run it from,
 against the sandbox, with the tunnel open (`connect`). It runs two containers on the sandbox's
-network, both labelled `cp-sandbox=<name>`, and four more with `--with all` ("Billing, search and
-monitoring", below):
+network, both labelled `cp-sandbox=<name>`, and five more with `--with all` ("Billing, search and
+monitoring" and "Storage async tasks", below):
 
 | Container | On the network as | What |
 |---|---|---|
@@ -527,6 +527,34 @@ sandbox's network, labelled `cp-sandbox=<name>`:
   never bill the last day of a run, nor any run that starts and ends on one day.
 - Nothing of them is published on the workstation. Reach them from a container on the network:
   `tools.sh --sandbox <name> curl -s http://elasticsearch:9200/_cat/indices`.
+
+### Storage async tasks
+
+`services --with async-tasks`, or `--with all`, runs storage-async-task-service too, which runs the
+storages' download and extract tasks: `cp-sandbox-<name>-async-tasks`, on the network as
+`async-tasks`, labelled `cp-sandbox=<name>`.
+
+- It runs in the API's image: `python -m sats.app` from the checkout's `storage-async-task-service`
+  and `workflows/pipe-common`, mounted read-only, in a virtual environment of its own with the
+  packages of `storage-async-task-service/requirements.txt`, against
+  `https://api:9999/pipeline/restapi/`.
+- It takes the admin's token as the other services do, and, unlike them, **gets the developer's AWS
+  credentials**, the config and `~/.aws`, as the API does: the sandbox's region names no role for
+  it to assume. Its container holds the config in its environment.
+- `CP_SANDBOX_ASYNC_TASKS_BUCKET` names the bucket the archives of "download as archive" go to: one
+  that exists, in the sandbox's region, since a link to an archive is signed for the region of its
+  storage. `services` refuses a bucket of another region, registers the bucket as an S3 storage
+  once, creating nothing in the cloud and applying no storage policy, which would change the
+  bucket's versioning and lifecycle rules, and names it as
+  `tasks.storageDownloadAsArchive.destinationStorageId` in `system.async.tasks.config`, keeping the
+  rest of the preference. Without it, extraction works, and download as archive has nowhere to
+  write. `down` leaves the bucket and what is in it.
+- `services` waits up to 5 minutes for its log to say `Starting with <n> slot(s)`, which it logs
+  once it has its API client and starts its loop, and stops when it exits first. A run leaves
+  one that runs on the same image, config and code, and starts it again otherwise; started again,
+  it queues again the tasks it was running.
+- NFS storages are not supported: the service mounts a share itself, which takes a privileged
+  container.
 
 ## The GUI
 

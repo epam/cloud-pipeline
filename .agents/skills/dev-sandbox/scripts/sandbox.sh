@@ -48,16 +48,19 @@ Commands:
                                Run the platform's API here, built from this checkout, with its
                                database, on the sandbox's network, and configure it for the
                                sandbox: region, preferences, the master's registry and a tool.
-                               Needs the tunnel. --with billing,search,monitoring, or all, runs
-                               those services too, with an Elasticsearch. --idp runs an identity
-                               provider of the sandbox's own, registers the API with it and
-                               publishes the API's port, to sign in through it in a browser.
+                               Needs the tunnel. --with billing,search,monitoring,async-tasks, or
+                               all, runs those services too, the first three with an
+                               Elasticsearch; async-tasks is storage-async-task-service, with the
+                               config's AWS credentials. --idp runs an identity provider of the
+                               sandbox's own, registers the API with it and publishes the API's
+                               port, to sign in through it in a browser.
                                --pipe-common-from-checkout serves the runs this checkout's
                                workflows/pipe-common in place of the published build's; without
                                it, the build's is served again. --build builds the jars again;
                                --stop removes the containers and keeps the volumes; --log shows
                                the log of the API, or of db, elasticsearch, billing, search,
-                               monitoring or idp, its tokens and credentials blanked out.
+                               monitoring, async-tasks or idp, its tokens and credentials blanked
+                               out.
   api [--name <name>] [--jq <filter>] <GET|POST|PUT|DELETE> <path> [<json body>]
                                One call to the REST API of the API services runs, as its admin, at
                                <path> under https://api:9999/pipeline/restapi/. Writes the payload,

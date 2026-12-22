@@ -105,8 +105,9 @@ fake_services_state() {
 }
 
 # fake_repo: a checkout holding what the API's image is built from, the Elasticsearch's
-# Dockerfile, and the jars of the API, jwt-generator and the optional services built, as REPO_ROOT
-# for services; real_repo puts the real one back.
+# Dockerfile, the jars of the API, jwt-generator and the optional services built, and the code of
+# storage-async-task-service and pipe-common, as REPO_ROOT for services; real_repo puts the real
+# one back.
 fake_repo() {
   local file service
   FAKE_REPO=$CASE_DIR/repo
@@ -114,7 +115,8 @@ fake_repo() {
     mkdir -p "$FAKE_REPO/$(dirname "$file")"
     cp "$REAL_REPO_ROOT/$file" "$FAKE_REPO/$file"
   done
-  for file in "$API_JAR" "$JWT_GENERATOR_JAR" $(for service in $OPTIONAL_SERVICES; do service_jar "$service"; done); do
+  for file in "$API_JAR" "$JWT_GENERATOR_JAR" $(for service in $JAR_SERVICES; do service_jar "$service"; done) \
+    storage-async-task-service/sats/app.py workflows/pipe-common/pipeline/__init__.py; do
     mkdir -p "$FAKE_REPO/$(dirname "$file")"
     printf 'fake %s\n' "$file" >"$FAKE_REPO/$file"
   done
@@ -125,7 +127,7 @@ fake_repo() {
 # writes them, in the sandbox's local state.
 fake_service_settings() {
   local service
-  for service in $OPTIONAL_SERVICES; do
+  for service in $JAR_SERVICES; do
     printf 'fake %s settings\n' "$service" >"$STATE/$1/$service.properties"
   done
 }
@@ -1234,7 +1236,7 @@ expect "Gradle builds both jars from the checkout, as the calling user, with its
   "$(counted "docker run --rm --user $(id -u):$(id -g) --volume $FAKE_REPO:$FAKE_REPO --volume $STATE/.gradle-home:$STATE/.gradle-home --env HOME=$STATE/.gradle-home --env GRADLE_USER_HOME=$STATE/.gradle-home --env GRADLE_OPTS=-Duser.home=$STATE/.gradle-home --workdir $FAKE_REPO ${GRADLE_IMAGE:?} ./gradlew --no-daemon --quiet ${GRADLE_TASKS:?}") $([ -d "$STATE/.gradle-home" ] && echo made)" \
   '1 made'
 expect "the image's context holds its Dockerfile, the entrypoints, the node scripts' requirements and pipe-common" \
-  "$(calls 'context: ')" 'context: api-entrypoint.sh api.Dockerfile pipe-common requirements.txt service-entrypoint.sh tools-entrypoint.sh'
+  "$(calls 'context: ')" 'context: api-entrypoint.sh api.Dockerfile pipe-common requirements.txt sats-requirements.txt service-entrypoint.sh tools-entrypoint.sh'
 expect "and its tag is the hash of what it is built from" \
   "$(calls 'docker build -f' | grep -cE -- '-t cp-sandbox-api:[0-9a-f]{12} ' || true)" 1
 expect "the image installs OpenSSH's client, which the API logs in to a run's node with" \
@@ -1275,11 +1277,11 @@ end_case
 
 start_case "services --stop removes the optional services too, each before what it uses"
 FAKE_API_STATE=running FAKE_DB_STATE=running
-FAKE_STATES='billing=running search=exited monitoring=running elasticsearch=running'
+FAKE_STATES='billing=running search=exited monitoring=running async-tasks=running elasticsearch=running'
 host_stubbed cmd_services --name dev-abcd --stop
 expect_status 0
 expect "the services, then the API, then the Elasticsearch and the database" "$(calls 'docker rm' | paste -sd '|' -)" \
-  'docker rm --force cp-sandbox-dev-abcd-billing|docker rm --force cp-sandbox-dev-abcd-search|docker rm --force cp-sandbox-dev-abcd-monitoring|docker rm --force cp-sandbox-dev-abcd-api|docker rm --force cp-sandbox-dev-abcd-elasticsearch|docker rm --force cp-sandbox-dev-abcd-db'
+  'docker rm --force cp-sandbox-dev-abcd-billing|docker rm --force cp-sandbox-dev-abcd-search|docker rm --force cp-sandbox-dev-abcd-monitoring|docker rm --force cp-sandbox-dev-abcd-async-tasks|docker rm --force cp-sandbox-dev-abcd-api|docker rm --force cp-sandbox-dev-abcd-elasticsearch|docker rm --force cp-sandbox-dev-abcd-db'
 expect "and no volume" "$(counted 'docker volume rm')" 0
 end_case
 
@@ -1298,6 +1300,8 @@ for service in billing search monitoring; do
   expect_output "--entrypoint /usr/local/bin/service-entrypoint.sh cp-sandbox-api:"
   expect_output "java -Xmx512m -jar $STATE/dev-abcd/$service.jar --spring.config.location=file:$STATE/dev-abcd/$service.properties"
 done
+expect_output "[dry-run] docker run --detach --init --name cp-sandbox-dev-abcd-async-tasks --label cp-sandbox=dev-abcd --label cp-sandbox-role=async-tasks --label cp-sandbox-config=dry-run --network cp-sandbox-dev-abcd --network-alias async-tasks --volume $REPO_ROOT:$REPO_ROOT:ro --volume $STATE/dev-abcd:$STATE/dev-abcd:ro"
+expect_output "/usr/local/bin/tools-entrypoint.sh /opt/sats-venv/bin/python3 -m sats.app"
 expect_no_output "$SECRET"
 [ -z "$(docker ps --all --quiet --filter label=cp-sandbox=dev-abcd)" ] || fail "a container was started"
 if docker volume inspect cp-sandbox-dev-abcd-elasticsearch >/dev/null 2>&1; then fail "the Elasticsearch volume was created"; fi
@@ -1350,7 +1354,7 @@ host_stubbed cmd_services --name dev-abcd --with search
 expect_status 0
 expect "the Elasticsearch and the search service stay" \
   "$(counted 'docker run --detach --platform')$(counted 'docker run --detach --init --name cp-sandbox-dev-abcd-search')$(counted 'docker rm')" '000'
-expect_output "The search container cp-sandbox-dev-abcd-search is running already, on the same jar and settings."
+expect_output "The search container cp-sandbox-dev-abcd-search is running already, on the same code and settings."
 expect_output "The Elasticsearch container cp-sandbox-dev-abcd-elasticsearch is running already."
 printf 'changed\n' >>"$STATE/dev-abcd/search.properties"
 FAKE_TUNNEL_STATE=running FAKE_NETWORK=1 FAKE_VOLUME=1 FAKE_STATES='search=running elasticsearch=running'
@@ -1434,12 +1438,75 @@ expect "its log is shown, and no service is started" \
 expect_output "Elasticsearch did not start in cp-sandbox-dev-abcd-elasticsearch"
 end_case
 
+start_case "services --with async-tasks runs storage-async-task-service from the checkout, with the config's credentials, and no Elasticsearch"
+fake_services_state dev-abcd
+fake_repo
+FAKE_TUNNEL_STATE=running FAKE_NETWORK=1
+FAKE_SERVICE_LOG='2026-12-22 10:00:00 [MainThread] INFO sats.orchestrator - Starting with 2 slot(s), polling every 20 s, work directory /tmp/sats'
+host_stubbed cmd_services --name dev-abcd --with async-tasks
+real_repo
+expect_status 0
+expect "it starts once the API is configured, and is waited for" \
+  "$(in_order "in-tools.sh services-configure --name dev-abcd --with async-tasks|sandbox=dev-abcd|" \
+    "docker run --detach --init --name cp-sandbox-dev-abcd-async-tasks" "docker logs cp-sandbox-dev-abcd-async-tasks")" yes
+expect "no Elasticsearch, and no jar built for it" \
+  "$(counted cp-sandbox-dev-abcd-elasticsearch) $(counted ./gradlew)" '0 0'
+RUN_LINE=$(calls 'docker run --detach --init --name cp-sandbox-dev-abcd-async-tasks')
+expect "labelled with what it started from" \
+  "$(grep -cE -- '--label cp-sandbox-role=async-tasks --label cp-sandbox-config=[0-9a-f]{12} ' <<<"$RUN_LINE")" 1
+expect "it gets the checkout and the local state read-only, and the config, as the API does" \
+  "$(grep -cF -- "--volume $FAKE_REPO:$FAKE_REPO:ro --volume $STATE/dev-abcd:$STATE/dev-abcd:ro" <<<"$RUN_LINE") $(grep -cF -- "--env-file $CONFIG" <<<"$RUN_LINE")" '1 1'
+expect "it reaches the API on the network, and runs the checkout's code" \
+  "$(grep -oE -- '--env (API|PYTHONPATH|SANDBOX_DIR)=[^ ]+' <<<"$RUN_LINE" | paste -sd '|' -)" \
+  "--env SANDBOX_DIR=$STATE/dev-abcd|--env API=https://api:9999/pipeline/restapi/|--env PYTHONPATH=$FAKE_REPO/storage-async-task-service:$FAKE_REPO/workflows/pipe-common"
+expect "the token's entrypoint hands it to the credentials', which runs the service" \
+  "$(sed -E 's/.*--entrypoint ([^ ]+) cp-sandbox-api:[0-9a-f]+ (.*)/\1 \2/' <<<"$RUN_LINE")" \
+  '/usr/local/bin/service-entrypoint.sh /usr/local/bin/tools-entrypoint.sh /opt/sats-venv/bin/python3 -m sats.app'
+expect_output "The async-tasks service runs, in cp-sandbox-dev-abcd-async-tasks."
+end_case
+
+start_case "services --with async-tasks leaves the service that runs on the same code, and starts it again when the code changes"
+fake_services_state dev-abcd
+fake_repo
+FAKE_TUNNEL_STATE=running FAKE_NETWORK=1
+SATS_LOG='[MainThread] INFO sats.orchestrator - Starting with 2 slot(s), polling every 20 s, work directory /tmp/sats'
+FAKE_SERVICE_LOG=$SATS_LOG
+host_stubbed cmd_services --name dev-abcd --with async-tasks
+CONFIG_LABEL=$(calls 'docker run --detach --init --name cp-sandbox-dev-abcd-async-tasks' | sed -E 's/.*--label cp-sandbox-config=([0-9a-f]{12}) .*/\1/')
+FAKE_TUNNEL_STATE=running FAKE_NETWORK=1 FAKE_STATES='async-tasks=running' FAKE_CONFIGS="async-tasks=$CONFIG_LABEL"
+FAKE_SERVICE_LOG=$SATS_LOG
+host_stubbed cmd_services --name dev-abcd --with async-tasks
+expect "it stays" "$(counted 'docker run --detach --init --name cp-sandbox-dev-abcd-async-tasks')$(counted 'docker rm')" '00'
+expect_output "The async-tasks container cp-sandbox-dev-abcd-async-tasks is running already, on the same code and settings."
+printf 'changed\n' >>"$FAKE_REPO/workflows/pipe-common/pipeline/__init__.py"
+FAKE_TUNNEL_STATE=running FAKE_NETWORK=1 FAKE_STATES='async-tasks=running' FAKE_CONFIGS="async-tasks=$CONFIG_LABEL"
+FAKE_SERVICE_LOG=$SATS_LOG
+host_stubbed cmd_services --name dev-abcd --with async-tasks
+real_repo
+expect "pipe-common's code that changed starts it again" \
+  "$(in_order 'docker rm --force cp-sandbox-dev-abcd-async-tasks' 'docker run --detach --init --name cp-sandbox-dev-abcd-async-tasks')" yes
+expect_output "Starting the async-tasks container cp-sandbox-dev-abcd-async-tasks again: what it starts from changed."
+end_case
+
+start_case "services --with async-tasks stops, with the log, when the service exits before its loop starts"
+fake_services_state dev-abcd
+fake_repo
+FAKE_TUNNEL_STATE=running FAKE_NETWORK=1 FAKE_STATES='async-tasks=exited'
+FAKE_SERVICE_LOG='INFO __main__ - Storage archive service 0.1.0 against https://api:9999/pipeline/restapi/'
+FAKE_LOG='the end of the async-tasks log'
+host_stubbed cmd_services --name dev-abcd --with async-tasks
+real_repo
+expect_status 1
+expect_output "  | the end of the async-tasks log"
+expect_output "the async-tasks service did not start; its container stays, for its log: sandbox.sh services --log async-tasks"
+end_case
+
 start_case "services --with refuses what is not a service, and does nothing"
 fake_services_state dev-abcd
 FAKE_TUNNEL_STATE=running FAKE_NETWORK=1
 host_stubbed cmd_services --name dev-abcd --with search,mail
 expect_status 1
-expect_output "--with: no service mail; the services are billing search monitoring, or all"
+expect_output "--with: no service mail; the services are billing search monitoring async-tasks, or all"
 expect "no tools call, no change on Docker" "$(calls tools)$(calls 'docker run')" ''
 host_stubbed cmd_services --name dev-abcd --with ,
 expect_status 1
