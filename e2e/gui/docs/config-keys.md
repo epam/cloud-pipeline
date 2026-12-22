@@ -322,7 +322,7 @@ e2e.ui.backup.storage.offset=<hours>
 * `tests/e2e-endpoints` with tags `latest` and **`test`** (DetachedConfigurationsTest selects `:test`); endpoint on
   valid.endpoint serving a page whose `#owner` shows the `sub` of the `bearer` cookie (`cp-tests/e2e-endpoints/index.html`);
   runs with `/start.sh` and `nginx -g "daemon off;"`; SSH; **yum with EPEL** (`yum install -y stress`, `bind-utils`) -
-  the image built from `deploy/docker/cp-tests/e2e-endpoints` is `rockylinux/rockylinux:8.7` with `epel-release`;
+  the image built from `deploy/docker/cp-tests/e2e-endpoints` is `rockylinux/rockylinux:9.8` with `epel-release`;
   `/ebs` btrfs autoscaling, GridEngine/autoscaler, `conda` capability, pipe CLI install. **No
   metadata** on the tool (ObjectMetadataToolTest counts exactly 3 keys after its own edits). Runnable by
   another.login and clean.history.login. It gets a new tag `test_tag_913_<n>` per run (see 5).
