@@ -550,4 +550,34 @@ public class MetadataEntityApiServiceTest extends AbstractAclTest {
         doReturn(metadataEntity).when(mockMetadataEntityManager).load(ID);
         doReturn(folder).when(mockEntityManager).load(AclClass.FOLDER, ID);
     }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER, roles = LIBRARY_ADMIN_ROLE)
+    public void shouldManageMetadataEntitiesWithoutPermissionsForLibraryAdmin() {
+        // the folder is owned by another user and its ACL grants nothing
+        initAclEntity(folder);
+        doReturn(metadataEntity).when(mockMetadataEntityManager).updateMetadataEntity(metadataEntityVO);
+        doReturn(metadataEntity).when(mockMetadataEntityManager).load(ID);
+        doReturn(metadataEntity).when(mockMetadataEntityManager).deleteMetadataEntity(ID);
+        doReturn(pagedResult).when(mockMetadataEntityManager).filterMetadata(metadataFilter);
+        doReturn(metadataEntities).when(mockMetadataUploadManager).uploadFromFile(ID, file);
+
+        assertThat(entityApiService.updateMetadataEntity(metadataEntityVO)).isEqualTo(metadataEntity);
+        assertThat(entityApiService.createMetadataEntity(metadataEntityVO)).isEqualTo(metadataEntity);
+        assertThat(entityApiService.loadMetadataEntity(ID)).isEqualTo(metadataEntity);
+        assertThat(entityApiService.deleteMetadataEntity(ID)).isEqualTo(metadataEntity);
+        assertThat(entityApiService.filterMetadata(metadataFilter)).isEqualTo(pagedResult);
+        assertThat(entityApiService.uploadMetadataFromFile(ID, file)).isEqualTo(metadataEntities);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER, roles = LIBRARY_ADMIN_ROLE)
+    public void shouldDenyMetadataClassManagementForLibraryAdmin() {
+        // entity classes are shared by every project of the platform, so they stay with the platform admin
+        doReturn(metadataClass).when(mockMetadataEntityManager).createMetadataClass(TEST_STRING);
+        doReturn(metadataClass).when(mockMetadataEntityManager).deleteMetadataClass(ID);
+
+        assertThrows(AccessDeniedException.class, () -> entityApiService.createMetadataClass(TEST_STRING));
+        assertThrows(AccessDeniedException.class, () -> entityApiService.deleteMetadataClass(ID));
+    }
 }

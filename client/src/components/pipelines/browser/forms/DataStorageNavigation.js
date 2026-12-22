@@ -22,6 +22,7 @@ import classNames from 'classnames';
 import styles from './DataStorageNavigation.css';
 import {getDataStorageItemFullPath} from '../../launch/dialogs/BucketBrowser';
 import copyTextToClipboard from '../../../special/copy-text-to-clipboard';
+import {isStorageFavourite, setStorageFavourite} from '../../../main/home/utils/favourites';
 
 @observer
 export default class DataStorageNavigation extends React.Component {
@@ -30,7 +31,8 @@ export default class DataStorageNavigation extends React.Component {
     storage: PropTypes.object,
     navigate: PropTypes.func,
     navigateFull: PropTypes.func,
-    showCopyPath: PropTypes.bool
+    showCopyPath: PropTypes.bool,
+    showFavourite: PropTypes.bool
   };
 
   state = {editable: false};
@@ -144,8 +146,40 @@ export default class DataStorageNavigation extends React.Component {
     });
   };
 
+  renderFavourite = () => {
+    const {path, storage} = this.props;
+    if (!storage) {
+      return null;
+    }
+    const favourite = isStorageFavourite(storage.id, path);
+    const title = favourite ? 'Remove from favourites' : 'Add to favourites';
+    const toggle = (event) => {
+      event.stopPropagation();
+      setStorageFavourite(storage.id, path, !favourite);
+      // favourites live in localStorage, which is not observable
+      this.forceUpdate();
+    };
+    return (
+      <Icon
+        className={styles.favourite}
+        type={favourite ? 'star' : 'star-o'}
+        title={title}
+        aria-label={title}
+        role="button"
+        tabIndex={0}
+        onClick={toggle}
+        onKeyDown={event => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            toggle(event);
+          }
+        }}
+      />
+    );
+  };
+
   render () {
-    const {showCopyPath} = this.props;
+    const {showCopyPath, showFavourite} = this.props;
     return (
       <Row
         className={
@@ -155,6 +189,7 @@ export default class DataStorageNavigation extends React.Component {
           )
         }
         onClick={this.setEditableMode(true)}>
+        {showFavourite && this.renderFavourite()}
         {!this.state.editable ? (
           <div className={styles.breadcrumbsContainer}>
             <Breadcrumb style={{padding: 5, marginLeft: 3}}>

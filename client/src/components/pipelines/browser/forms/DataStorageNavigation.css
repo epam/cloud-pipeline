@@ -46,3 +46,13 @@
 .copy-path:hover {
   transform: scale(1.1);
 }
+
+.favourite {
+  color: orangered;
+  cursor: pointer;
+  font-size: large;
+  margin-left: 3px;
+
+  /* cancels most of the row gap and the breadcrumb's own left padding */
+  margin-right: -8px;
+}

@@ -32,9 +32,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.DayOfWeek;
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static com.epam.pipeline.util.CustomAssertions.assertThrows;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -108,14 +111,14 @@ public class NodePoolDaoTest extends AbstractJdbcTest {
         final NodePool created = poolDao.create(pool);
         poolDao.delete(created.getId());
         assertThat(poolDao.find(created.getId()).isPresent()).isFalse();
-        assertThat(poolDao.loadAll()).isEmpty();
+        assertThat(poolDao.loadAll()).extracting(NodePool::getId).doesNotContain(created.getId());
     }
 
     @Test
     public void shouldLoadAllPools() {
         final NodePool first = createPoolWithSchedule("first-pool");
         final NodePool second = createPoolWithSchedule("second-pool");
-        final List<NodePool> pools = poolDao.loadAll();
+        final List<NodePool> pools = onlyOf(poolDao.loadAll(), first, second);
         assertThat(pools).containsExactlyInAnyOrder(first, second);
     }
 
@@ -366,5 +369,15 @@ public class NodePoolDaoTest extends AbstractJdbcTest {
         pool.setName(name);
         pool.setSchedule(dbSchedule);
         return poolDao.create(pool);
+    }
+
+    /**
+     * The pools of {@code loaded} that the test itself created. Other test classes, e.g. NodePoolLockingTest,
+     * commit pools that live until their own cleanup, and the tests run in parallel forks over one database, so
+     * {@code loadAll} may return their pools as well.
+     */
+    private static List<NodePool> onlyOf(final List<NodePool> loaded, final NodePool... created) {
+        final Set<Long> ids = Arrays.stream(created).map(NodePool::getId).collect(Collectors.toSet());
+        return loaded.stream().filter(pool -> ids.contains(pool.getId())).collect(Collectors.toList());
     }
 }

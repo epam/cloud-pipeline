@@ -64,85 +64,94 @@ public class MetadataEntityApiService {
         return metadataEntityManager.deleteMetadataClass(id);
     }
 
-    @PreAuthorize("hasRole('ADMIN') OR hasPermission(#metadataEntityVO.parentId, "
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR hasPermission(#metadataEntityVO.parentId, "
             + "'com.epam.pipeline.entity.pipeline.Folder', 'WRITE')")
     public MetadataEntity updateMetadataEntity(MetadataEntityVO metadataEntityVO) {
         return metadataEntityManager.updateMetadataEntity(metadataEntityVO);
     }
 
-    @PreAuthorize("hasRole('ADMIN') OR (hasRole('ENTITIES_MANAGER') AND hasPermission(#metadataEntityVO.parentId, "
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR "
+            + "(hasRole('ENTITIES_MANAGER') AND hasPermission(#metadataEntityVO.parentId, "
             + "'com.epam.pipeline.entity.pipeline.Folder', 'WRITE'))")
     public MetadataEntity createMetadataEntity(MetadataEntityVO metadataEntityVO) {
         return metadataEntityManager.updateMetadataEntity(metadataEntityVO);
     }
 
-    @PreAuthorize("hasRole('ADMIN') OR @grantPermissionManager.metadataEntityPermission(#id, 'READ')")
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR "
+            + "@grantPermissionManager.metadataEntityPermission(#id, 'READ')")
     public MetadataEntity loadMetadataEntity(Long id) {
         return metadataEntityManager.load(id);
     }
 
-    @PreAuthorize("hasRole('ADMIN') OR (hasRole('ENTITIES_MANAGER') AND "
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR (hasRole('ENTITIES_MANAGER') AND "
             + "@grantPermissionManager.metadataEntityPermission(#id, 'WRITE'))")
     public MetadataEntity deleteMetadataEntity(Long id) {
         return metadataEntityManager.deleteMetadataEntity(id);
     }
 
-    @PreAuthorize("hasRole('ADMIN') OR hasPermission(#id, "
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR hasPermission(#id, "
             + "'com.epam.pipeline.entity.pipeline.Folder', 'READ')")
     public List<MetadataEntity> loadMetadataEntityByClass(Long id, String className) {
         return metadataEntityManager.loadMetadataEntityByClassNameAndFolderId(id, className);
     }
 
-    @PreAuthorize("hasRole('ADMIN') OR hasPermission(#metadataEntityVO.parentId, "
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR hasPermission(#metadataEntityVO.parentId, "
             + "'com.epam.pipeline.entity.pipeline.Folder', 'WRITE')")
     public MetadataEntity updateMetadataItemKey(MetadataEntityVO metadataEntityVO) {
         return metadataEntityManager.updateMetadataItemKey(metadataEntityVO);
     }
 
-    @PreAuthorize("hasRole('ADMIN') OR @grantPermissionManager.metadataEntityPermission(#id, 'WRITE')")
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR "
+            + "@grantPermissionManager.metadataEntityPermission(#id, 'WRITE')")
     public MetadataEntity deleteMetadataItemKey(Long id, String key) {
         return metadataEntityManager.deleteMetadataItemKey(id, key);
     }
 
-    @PreAuthorize("hasRole('ADMIN') OR (hasRole('ENTITIES_MANAGER') AND "
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR (hasRole('ENTITIES_MANAGER') AND "
             + "@grantPermissionManager.metadataEntitiesPermission(#entitiesIds, 'WRITE'))")
     public Set<Long> deleteMetadataEntities(Set<Long> entitiesIds) {
         return metadataEntityManager.deleteMetadataEntities(entitiesIds);
     }
 
-    @PreAuthorize("hasRole('ADMIN') OR hasPermission(#filter.folderId, "
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR hasPermission(#filter.folderId, "
             + "'com.epam.pipeline.entity.pipeline.Folder', 'READ')")
     public PagedResult<List<MetadataEntity>> filterMetadata(MetadataFilter filter) {
         return metadataEntityManager.filterMetadata(filter);
     }
 
-    @PreAuthorize("hasRole('ADMIN') OR hasPermission(#folderId, 'com.epam.pipeline.entity.pipeline.Folder', 'READ')")
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR "
+            + "hasPermission(#folderId, 'com.epam.pipeline.entity.pipeline.Folder', 'READ')")
     public List<MetadataField> getMetadataKeys(Long folderId, String metadataClass) {
         return metadataEntityManager.getMetadataKeys(folderId, metadataClass);
     }
 
-    @PreAuthorize("hasRole('ADMIN') OR hasPermission(#folderId, 'com.epam.pipeline.entity.pipeline.Folder', 'READ')")
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR "
+            + "hasPermission(#folderId, 'com.epam.pipeline.entity.pipeline.Folder', 'READ')")
     public Collection<MetadataClassDescription> getMetadataFields(Long folderId) {
         return metadataEntityManager.getMetadataFields(folderId);
     }
 
-    @PreAuthorize("hasRole('ADMIN') OR (hasRole('ENTITIES_MANAGER') AND hasPermission(#parentId, "
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR "
+            + "(hasRole('ENTITIES_MANAGER') AND hasPermission(#parentId, "
             + "'com.epam.pipeline.entity.pipeline.Folder', 'WRITE'))")
     public List<MetadataEntity> uploadMetadataFromFile(Long parentId, MultipartFile file) {
         return metadataUploadManager.uploadFromFile(parentId, file);
     }
 
-    @PreAuthorize("hasRole('ADMIN') OR hasPermission(#folderId, 'com.epam.pipeline.entity.pipeline.Folder', 'READ')")
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR "
+            + "hasPermission(#folderId, 'com.epam.pipeline.entity.pipeline.Folder', 'READ')")
     public MetadataEntity loadByExternalId(String id, String className, Long folderId) {
         return metadataEntityManager.loadByExternalId(id, className, folderId);
     }
 
-    @PreAuthorize("hasRole('ADMIN') OR hasPermission(#projectId, 'com.epam.pipeline.entity.pipeline.Folder', 'WRITE')")
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR "
+            + "hasPermission(#projectId, 'com.epam.pipeline.entity.pipeline.Folder', 'WRITE')")
     public void deleteMetadataFromProject(Long projectId, String entityClassName) {
         metadataEntityManager.deleteMetadataEntitiesInProject(projectId, entityClassName);
     }
 
-    @PreAuthorize("hasRole('ADMIN') OR (hasRole('ENTITIES_MANAGER') AND hasPermission(#folderId, "
+    @PreAuthorize("hasRole('ADMIN') OR hasRole('LIBRARY_ADMIN') OR "
+            + "(hasRole('ENTITIES_MANAGER') AND hasPermission(#folderId, "
             + "'com.epam.pipeline.entity.pipeline.Folder', 'READ'))")
     public InputStream getMetadataEntityFile(Long folderId, String entityClass, List<Long> entityIds,
                                              String fileFormat) {

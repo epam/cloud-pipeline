@@ -125,6 +125,28 @@ public class StoragePermissionManagerTest extends AbstractAclTest {
         assertThat(storagePermissionManager.isStorageReader()).isFalse();
     }
 
+    @Test
+    @WithMockUser(username = SIMPLE_USER, roles = LIBRARY_ADMIN_ROLE)
+    public void filterStorageShouldKeepEveryStorageForLibraryAdmin() {
+        initStorages();
+        final List<AbstractDataStorage> storages = mutableListOf(grantedStorage, notGrantedStorage);
+
+        storagePermissionManager.filterStorage(storages, READ_OR_WRITE, false);
+
+        assertThat(storages).containsExactly(grantedStorage, notGrantedStorage);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER, roles = LIBRARY_ADMIN_ROLE)
+    public void storagePermissionShouldGrantEverythingForLibraryAdmin() {
+        initStorages();
+
+        assertThat(storagePermissionManager.storagePermissionById(ID_2, AclPermission.READ_NAME)).isTrue();
+        assertThat(storagePermissionManager.storagePermissionById(ID_2, AclPermission.WRITE_PERMISSION)).isTrue();
+        assertThat(storagePermissionManager.storagePermissionById(ID_2, "OWNER")).isTrue();
+        assertThat(storagePermissionManager.isStorageAdmin()).isTrue();
+    }
+
     private void initStorages() {
         initAclEntity(grantedStorage, Arrays.asList(
                 new UserPermission(SIMPLE_USER, AclPermission.READ.getMask()),

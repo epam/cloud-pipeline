@@ -25,7 +25,14 @@ import highlightText from '../../../special/highlightText';
 import AWSRegionTag from '../../../special/AWSRegionTag';
 import roleModel from '../../../../utils/roleModel';
 import CardsPanel from './components/CardsPanel';
-import {getDisplayOnlyFavourites} from '../utils/favourites';
+import {
+  getDisplayOnlyFavourites,
+  getStorageFavouriteIds,
+  setStorageFavouriteById,
+  sortStoragesByFavourites,
+  storageFavouriteId,
+  storageFolderUrl
+} from '../utils/favourites';
 import styles from './Panel.css';
 
 @roleModel.authenticationInfo
@@ -111,15 +118,30 @@ export default class MyDataPanel extends React.Component {
   };
 
   renderContent = () => {
-    const navigate = ({id}) => {
-      this.props.router && this.props.router.push(`/storage/${id}`);
+    const navigate = ({id, favouriteFolderPath}) => {
+      const url = favouriteFolderPath
+        ? storageFolderUrl(id, favouriteFolderPath)
+        : `/storage/${id}`;
+      this.props.router && this.props.router.push(url);
     };
+    // folders are read here, not in the computed list: localStorage is not observable
+    const {folders} = sortStoragesByFavourites(this.storages);
+    const folderCards = folders.map(({storage, path}) => ({
+      ...storage,
+      key: storageFavouriteId(storage.id, path),
+      name: path.split('/').pop(),
+      pathMask: `${storage.pathMask}/${path}`,
+      favouriteFolderPath: path
+    }));
     return (
       <div key="cards" style={{flex: 1, overflow: 'auto'}}>
         <CardsPanel
           panelKey={this.props.panelKey}
           onClick={navigate}
           favouriteEnabled
+          itemId={item => storageFavouriteId(item.id, item.favouriteFolderPath)}
+          getFavourites={getStorageFavouriteIds}
+          setFavourites={setStorageFavouriteById}
           displayOnlyFavourites={getDisplayOnlyFavourites()}
           search={{
             placeholder: 'Search storages',
@@ -133,7 +155,7 @@ export default class MyDataPanel extends React.Component {
           childRenderer={this.renderStorage}
           pageSize={10}
         >
-          {this.storages}
+          {[...folderCards, ...this.storages]}
         </CardsPanel>
       </div>
     );

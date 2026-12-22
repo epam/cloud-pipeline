@@ -263,6 +263,19 @@ public class RoleApiServiceTest extends AbstractAclTest {
     }
 
     @Test
+    @WithMockUser(roles = USER_ADMIN_ROLE)
+    public void shouldNotAssignLibraryAdminRoleForUserAdmin() {
+        final ExtendedRole libraryAdminRole = getScopedAdminRole(11L);
+        libraryAdminRole.setName("ROLE_LIBRARY_ADMIN");
+        doReturn(libraryAdminRole).when(mockRoleManager).load(eq(libraryAdminRole.getId()));
+        doReturn(libraryAdminRole).when(mockRoleManager).assignRole(libraryAdminRole.getId(), TEST_LONG_LIST);
+        initAclEntity(
+            UserCreatorUtils.getRole(libraryAdminRole.getName(), libraryAdminRole.getId(), ANOTHER_SIMPLE_USER));
+        assertThrows(AccessDeniedException.class,
+            () -> roleApiService.assignRole(libraryAdminRole.getId(), TEST_LONG_LIST));
+    }
+
+    @Test
     @WithMockUser
     public void shouldDenyAssignRoleForNotAdmin() {
         initAclEntity(UserCreatorUtils.getRole(extendedRole.getName(), extendedRole.getId(), ANOTHER_SIMPLE_USER));

@@ -121,4 +121,13 @@ public class DataStorageApiServiceRuleTest extends AbstractDataStorageAclTest {
 
         assertThrows(AccessDeniedException.class, () -> dataStorageApiService.deleteRule(ID, TEST_STRING));
     }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER, roles = LIBRARY_ADMIN_ROLE)
+    public void shouldCreateRuleWithoutPermissionsForLibraryAdmin() {
+        initAclEntity(pipeline);
+        doReturn(dataStorageRule).when(mockDataStorageRuleManager).createRule(dataStorageRule);
+
+        assertThat(dataStorageApiService.createRule(dataStorageRule)).isEqualTo(dataStorageRule);
+    }
 }
