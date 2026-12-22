@@ -257,7 +257,7 @@ echo
 print_ok "[Creating roles to the Kube nodes]"
 
 if is_deployment_type_requested classic; then
-    KUBE_MASTER_NODE_NAME=$(kubectl get nodes --show-labels | grep node-role.kubernetes.io/master | cut -f1 -d' ')
+    KUBE_MASTER_NODE_NAME=$(kubectl get nodes --show-labels | grep -E 'node-role.kubernetes.io/(master|control-plane)' | cut -f1 -d' ')
 elif is_deployment_type_requested aws-native; then
     KUBE_MASTER_NODE_NAME=$(kubectl get nodes --show-labels | grep "cloud-pipeline/node-group-type=system" | cut -f1 -d' ')
 fi
@@ -1682,6 +1682,14 @@ if is_service_requested cp-run-cleanup-job; then
         # Run every day by default
         export CP_CLEANUP_RUNS_CRON_SCHEDULE="${CP_CLEANUP_RUNS_CRON_SCHEDULE:-0 0 * * *}"
         create_kube_resource $K8S_SPECS_HOME/cp-run-cleanup-job/cp-run-cleanup-job-config.yaml
+        # batch/v1beta1 CronJob is the only one on Kubernetes 1.15 and is gone since 1.25
+        if [ -z "$CP_KUBE_CRONJOB_API_VERSION" ]; then
+            if kubectl api-versions | grep -qx batch/v1beta1; then
+                export CP_KUBE_CRONJOB_API_VERSION=batch/v1beta1
+            else
+                export CP_KUBE_CRONJOB_API_VERSION=batch/v1
+            fi
+        fi
         create_kube_resource $K8S_SPECS_HOME/cp-run-cleanup-job/cp-run-cleanup-job-cron.yaml
 
         CP_INSTALL_SUMMARY="$CP_INSTALL_SUMMARY\ncp-run-cleanup-job: deployed"

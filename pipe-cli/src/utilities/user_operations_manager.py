@@ -20,6 +20,7 @@ import click
 from src.api.entity import Entity
 from src.api.pipeline_run import PipelineRun
 from src.api.user import User
+from src.utilities.storage_path_permissions_manager import STORAGE_ADMIN_ROLES
 from src.utilities.printing.user import create_user_instances_print_service
 
 
@@ -59,6 +60,9 @@ class UserOperationsManager:
     def is_admin(self):
         return 'ROLE_ADMIN' in self.get_all_user_roles()
 
+    def is_storage_admin(self):
+        return any((role or '').upper() in STORAGE_ADMIN_ROLES for role in self.get_all_user_roles())
+
     def is_owner(self, owner):
         return owner and owner == self.whoami().get('userName')
 
@@ -71,7 +75,7 @@ class UserOperationsManager:
         return self.user
 
     def has_storage_archive_permissions(self, storage_identifier, owner=None):
-        if self.is_admin():
+        if self.is_storage_admin():
             return True
         if not owner:
             if storage_identifier:

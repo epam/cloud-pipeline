@@ -29,26 +29,26 @@ if [ -z "$image_to_squash" ]; then
     exit 1
 fi
 
-image_to_squash_id=$(docker inspect "$image_to_squash" --format="{{.Config.Image}}")
-if [ -z "$image_to_squash_id" ]; then
-    echo "[ERROR] Cannot get an id of the $image_to_squash image to squash, exiting"
+# The name and not the image ID: BuildKit cannot resolve "FROM sha256:<id>"
+if ! docker image inspect "$image_to_squash" &> /dev/null; then
+    echo "[ERROR] Cannot find the $image_to_squash image to squash, exiting"
     exit 1
 fi
 
 echo "[INFO] Getting $image_to_squash configuration"
-image_to_squash_layers=$(docker history "$image_to_squash_id" -q | wc -l)
+image_to_squash_layers=$(docker history "$image_to_squash" -q | wc -l)
 if [ -z "$image_to_squash_layers" ]; then
     echo "[ERROR] Cannot get a number of the layers for the $image_to_squash image, exiting"
     exit 1
 fi
-echo "[INFO] Image to squash id is $image_to_squash_id with $image_to_squash_layers layers"
+echo "[INFO] Image to squash $image_to_squash has $image_to_squash_layers layers"
 
 if (( "$image_to_squash_layers" < "$layers_count_to_squash" )); then
     echo "[INFO] Will not squash an image this time, as it did not reach a layer count threshold yet. Will squash once it has $layers_count_to_squash layers"
     exit 0
 fi
 
-docker_details_json=$(docker inspect "$image_to_squash_id" --type image)
+docker_details_json=$(docker inspect "$image_to_squash" --type image)
 if is_null "$docker_details_json"; then
     echo "[ERROR] Cannot get details of the $image_to_squash image, exiting"
     exit 1
@@ -98,7 +98,7 @@ cd $squash_dir
 
 echo "[INFO] Using $squash_dir as a build directory"
 cat > Dockerfile<<EOF
-FROM $image_to_squash_id as initial
+FROM $image_to_squash as initial
 FROM scratch
 COPY --from=initial / /
 $ENV

@@ -21,7 +21,9 @@ import PermissionsForm from './PermissionsForm';
 
 const loaded = (value) => observable({loaded: true, pending: false, value});
 
-async function renderForm () {
+const admin = {admin: true, userName: 'USER1'};
+
+async function renderForm ({objectType = 'NODE_POOL', user = admin} = {}) {
   const api = stubApi();
   api.reply(/^\/grant\?/, {
     entity: {id: 42, owner: 'USER1'},
@@ -30,9 +32,9 @@ async function renderForm () {
   // Never settles, so the form stays `pending` for the rest of the test.
   api.handle(/^\/grant$/, () => new Promise(() => {}));
   renderWithStores(
-    <PermissionsForm objectIdentifier={42} objectType="NODE_POOL" />,
+    <PermissionsForm objectIdentifier={42} objectType={objectType} />,
     {
-      authenticatedUserInfo: loaded({admin: true, userName: 'USER1'}),
+      authenticatedUserInfo: loaded(user),
       usersInfo: loaded([])
     }
   );
@@ -53,4 +55,22 @@ test('keeps the owner row, with its picker disabled, while APPLY is in flight', 
 
   expect(screen.getByText('Owner:')).toBeInTheDocument();
   expect(screen.getByDisplayValue('USER1')).toBeDisabled();
+});
+
+const libraryAdmin = {admin: false, userName: 'USER3', roles: [{name: 'ROLE_LIBRARY_ADMIN'}]};
+
+test('lets a ROLE_LIBRARY_ADMIN change the owner of a Library object it does not own', async () => {
+  await renderForm({objectType: 'FOLDER', user: libraryAdmin});
+  expect(screen.getByDisplayValue('USER1')).toBeEnabled();
+});
+
+test('takes the objectType in lower case, as the configuration form passes it', async () => {
+  await renderForm({objectType: 'configuration', user: libraryAdmin});
+  expect(screen.getByDisplayValue('USER1')).toBeEnabled();
+});
+
+test('shows a ROLE_LIBRARY_ADMIN the owner of a non-Library object read-only', async () => {
+  await renderForm({objectType: 'TOOL', user: libraryAdmin});
+  expect(screen.queryByDisplayValue('USER1')).toBeNull();
+  expect(screen.getByText('USER1')).toBeInTheDocument();
 });

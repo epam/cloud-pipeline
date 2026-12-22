@@ -15,6 +15,7 @@
 
 package com.epam.pipeline.manager.cluster.autoscale;
 
+import com.epam.pipeline.common.MessageConstants;
 import com.epam.pipeline.common.MessageHelper;
 import com.epam.pipeline.entity.cluster.pool.InstanceRequest;
 import com.epam.pipeline.entity.cluster.pool.NodePool;
@@ -31,6 +32,7 @@ import com.epam.pipeline.entity.utils.DateUtils;
 import com.epam.pipeline.entity.pipeline.run.parameter.PipelineRunParameter;
 import com.epam.pipeline.manager.cloud.CloudFacade;
 import com.epam.pipeline.manager.cluster.autoscale.filter.PoolFilterHandler;
+import com.epam.pipeline.manager.cluster.pool.PoolFilterMatcher;
 import com.epam.pipeline.manager.metadata.MetadataManager;
 import com.epam.pipeline.manager.pipeline.PipelineRunManager;
 import com.epam.pipeline.manager.pipeline.RunStatusManager;
@@ -471,6 +473,21 @@ public class ReassignHandlerTest {
     }
 
     @Test
+    public void shouldFailFastNamingThePoolAndTheFilterThatActuallyRejectedTheRun() {
+        final NodePool pool = filteredPool(PoolInstanceFilterType.DOCKER_IMAGE, PoolInstanceFilterType.PIPELINE_ID);
+        pool.setName(TEST_STRING);
+        final ReassignHandler handler = newReassignHandler(Arrays.asList(
+                filterHandler(PoolInstanceFilterType.DOCKER_IMAGE, true),
+                filterHandler(PoolInstanceFilterType.PIPELINE_ID, false)));
+
+        assertThatThrownBy(() -> tryReassignOnto(handler, pool, poolIdParameter(ID), true))
+                .isInstanceOf(PoolReservationIncompatibleException.class);
+        verify(messageHelper).getMessage(MessageConstants.ERROR_NODE_POOL_FILTER_MISMATCH, TEST_STRING,
+                PoolInstanceFilterType.PIPELINE_ID.name());
+        verify(cloudFacade, never()).reassignPoolNode(anyString(), anyLong(), any());
+    }
+
+    @Test
     public void shouldNotFailFastOnAnOrFilterWhenASiblingFilterStillPasses() {
         final NodePool pool = orFilteredPool(PoolInstanceFilterType.DOCKER_IMAGE, PoolInstanceFilterType.RUN_OWNER);
         pool.setOwner(TEST_STRING);
@@ -531,8 +548,9 @@ public class ReassignHandlerTest {
     }
 
     private ReassignHandler newReassignHandler(final List<PoolFilterHandler> filterHandlers) {
-        return new ReassignHandler(autoscalerService, cloudFacade, pipelineRunManager, filterHandlers,
-                metadataManager, iamProfileVerifier, runStatusManager, messageHelper, preferenceManager);
+        return new ReassignHandler(autoscalerService, cloudFacade, pipelineRunManager,
+                new PoolFilterMatcher(filterHandlers), metadataManager, iamProfileVerifier, runStatusManager,
+                messageHelper, preferenceManager);
     }
 
     private void mockRun(final PipelineRun run) {
@@ -571,6 +589,12 @@ public class ReassignHandlerTest {
 
     private boolean tryReassignOnto(final NodePool pool, final List<PipelineRunParameter> parameters,
                                     final boolean requirementsMatch) {
+        return tryReassignOnto(reassignHandler, pool, parameters, requirementsMatch);
+    }
+
+    private boolean tryReassignOnto(final ReassignHandler handler, final NodePool pool,
+                                    final List<PipelineRunParameter> parameters,
+                                    final boolean requirementsMatch) {
         final PipelineRun pipelineRun = getPipelineRun(ID);
         pipelineRun.setPipelineRunParameters(parameters);
         doReturn(Optional.of(pipelineRun)).when(pipelineRunManager).findRun(ID);
@@ -580,7 +604,7 @@ public class ReassignHandlerTest {
         doReturn(requirementsMatch).when(autoscalerService).requirementsMatch(any(), any());
         final InstanceRequest request = new InstanceRequest();
         request.setInstance(new RunInstance());
-        return reassignHandler.tryReassignNode(null, new HashSet<>(), new HashSet<>(),
+        return handler.tryReassignNode(null, new HashSet<>(), new HashSet<>(),
                 String.valueOf(ID), ID, request, Collections.singletonList(POOL_NODE_ID));
     }
 
@@ -609,17 +633,18 @@ public class ReassignHandlerTest {
         return pool;
     }
 
-    /** A pool with one filter of the given type that matches no run: no filter handler is registered here. */
-    private static NodePool filteredPool(final PoolInstanceFilterType type) {
-        final PoolInstanceFilter filter = mock(PoolInstanceFilter.class);
-        doReturn(type).when(filter).getType();
-        final NodePool pool = inactivePool();
-        pool.setFilter(new PoolFilter(PoolFilterOperator.AND, Collections.singletonList(filter)));
-        return pool;
+    /** A pool with one filter per given type, in that order, combined with AND. */
+    private static NodePool filteredPool(final PoolInstanceFilterType... types) {
+        return filteredPool(PoolFilterOperator.AND, types);
     }
 
-    /** A pool with one filter per given type, combined with OR. No filter handler is registered here either. */
+    /** A pool with one filter per given type, combined with OR. */
     private static NodePool orFilteredPool(final PoolInstanceFilterType... types) {
+        return filteredPool(PoolFilterOperator.OR, types);
+    }
+
+    /** No filter handler is registered in the default handler, so every filter of such a pool rejects every run. */
+    private static NodePool filteredPool(final PoolFilterOperator operator, final PoolInstanceFilterType... types) {
         final List<PoolInstanceFilter> filters = Arrays.stream(types)
                 .map(type -> {
                     final PoolInstanceFilter filter = mock(PoolInstanceFilter.class);
@@ -628,8 +653,16 @@ public class ReassignHandlerTest {
                 })
                 .collect(Collectors.toList());
         final NodePool pool = inactivePool();
-        pool.setFilter(new PoolFilter(PoolFilterOperator.OR, filters));
+        pool.setFilter(new PoolFilter(operator, filters));
         return pool;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static PoolFilterHandler filterHandler(final PoolInstanceFilterType type, final boolean matches) {
+        final PoolFilterHandler handler = mock(PoolFilterHandler.class);
+        doReturn(type).when(handler).type();
+        doReturn(matches).when(handler).matches(any(), any());
+        return handler;
     }
 
     private RunningInstance getRunningWindowsInstance() {

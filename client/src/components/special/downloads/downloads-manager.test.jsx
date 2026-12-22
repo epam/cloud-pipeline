@@ -1202,6 +1202,28 @@ test(
 );
 
 test(
+  'the Owner column renders for a ROLE_LIBRARY_ADMIN, whose Library takes in the storages',
+  async () => {
+    const api = stubApi();
+    stubFilter(api, []);
+
+    renderWithLocale(<DownloadsManager />, {
+      stores: {
+        asyncTasks: asyncTasksDouble(),
+        authenticatedUserInfo: authenticatedUserInfoDouble(
+          false,
+          [{name: 'ROLE_LIBRARY_ADMIN'}]
+        ),
+        dataStorages: dataStoragesDouble()
+      }
+    });
+
+    await waitFor(() => expect(filterCalls(api).length).toBe(1));
+    expect(screen.getByText('Owner')).toBeInTheDocument();
+  }
+);
+
+test(
   'the Owner column is absent for a role that is not ROLE_STORAGE_ADMIN',
   async () => {
     const api = stubApi();

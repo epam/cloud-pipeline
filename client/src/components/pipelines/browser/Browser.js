@@ -27,6 +27,7 @@ import AWSRegionTag from '../../special/AWSRegionTag';
 import {
   Alert,
   Button,
+  Checkbox,
   Col,
   Icon,
   Input,
@@ -42,6 +43,7 @@ import highlightText from '../../special/highlightText';
 import styles from './Browser.css';
 import UserName from '../../special/UserName';
 import HiddenObjects from '../../../utils/hidden-objects';
+import {isFavouriteRow, matchesFilter, storageRows} from './storage-rows';
 
 const MAX_INLINE_METADATA_KEYS = 10;
 
@@ -71,13 +73,14 @@ const MAX_INLINE_METADATA_KEYS = 10;
 @observer
 export default class Folder extends localization.LocalizedReactComponent {
   state = {
-    filter: undefined
+    filter: undefined,
+    onlyFavourites: false
   };
 
   componentDidUpdate (prevProps) {
     if (prevProps.browserLocation !== this.props.browserLocation) {
       // eslint-disable-next-line
-      this.setState({filter: undefined});
+      this.setState({filter: undefined, onlyFavourites: false});
     }
   }
 
@@ -109,6 +112,9 @@ export default class Folder extends localization.LocalizedReactComponent {
   }
 
   renderTreeItemType = (item) => {
+    if (item.favouriteFolder) {
+      return <Icon type="folder" />;
+    }
     switch (item.type) {
       case ItemTypes.pipeline: return <Icon type="fork" />;
       case ItemTypes.versionedStorage:
@@ -169,6 +175,20 @@ export default class Folder extends localization.LocalizedReactComponent {
     } else {
       message.error('Error fetching last version info', 5);
     }
+  };
+
+  renderFavourite = (item) => {
+    if (!isFavouriteRow(item)) {
+      return null;
+    }
+    return (
+      <Icon
+        className={styles.favourite}
+        type="star"
+        title="Favourite"
+        aria-label="Favourite"
+      />
+    );
   };
 
   navigate = (item) => {
@@ -245,29 +265,21 @@ export default class Folder extends localization.LocalizedReactComponent {
     const {browserLocation} = this.props;
     const isStorages = /^storages$/i.test(browserLocation);
     const {filter} = this.state;
-    const filterItem = (item) => {
-      if (!filter) {
-        return true;
-      }
-      if (item.name.toLowerCase().includes(filter.toLowerCase())) {
-        return true;
-      }
-      if (
-        item.type === ItemTypes.storage &&
-        item.path &&
-        item.path.toLowerCase().includes(filter.toLowerCase())
-      ) {
-        return true;
-      }
-      return false;
-    };
-    const items = this.items
-      .filter(filterItem);
+    let items = this.items;
+    if (isStorages) {
+      items = storageRows(items, this.state.onlyFavourites);
+    }
+    items = items.filter(item => matchesFilter(item, filter));
     const columns = [
       {
         key: 'type',
         className: styles.treeItemType,
-        render: (item) => this.renderTreeItemType(item)
+        render: (item) => (
+          <span className={styles.treeItemTypeIcon}>
+            {this.renderTreeItemType(item)}
+            {isStorages && this.renderFavourite(item)}
+          </span>
+        )
       },
       {
         dataIndex: 'name',
@@ -282,7 +294,7 @@ export default class Folder extends localization.LocalizedReactComponent {
               <span>
                 <Icon type="lock" />
                 {
-                  item.type === ItemTypes.storage && (
+                  (item.type === ItemTypes.storage || item.favouriteFolder) && (
                     <AWSRegionTag
                       regionId={item.regionId}
                     />
@@ -297,7 +309,7 @@ export default class Folder extends localization.LocalizedReactComponent {
             nameComponent = (
               <span>
                 {
-                  item.type === ItemTypes.storage && (
+                  (item.type === ItemTypes.storage || item.favouriteFolder) && (
                     <AWSRegionTag
                       regionId={item.regionId}
                     />
@@ -369,7 +381,11 @@ export default class Folder extends localization.LocalizedReactComponent {
         expandedRowRender={null}
         loading={this.props.folder.pending}
         pagination={{pageSize: 40}}
-        locale={{emptyText: 'Folder is empty'}}
+        locale={{
+          emptyText: isStorages && this.state.onlyFavourites && !filter
+            ? 'There are no favourites'
+            : 'Folder is empty'
+        }}
         onRowClick={(item) => {
           this.navigate(item);
         }}
@@ -406,6 +422,7 @@ export default class Folder extends localization.LocalizedReactComponent {
           style={{margin: '5px 0px'}}
         >
           <Input
+            style={{flex: 1}}
             value={this.state.filter}
             onChange={this.onFilterChanged}
             placeholder={
@@ -414,6 +431,17 @@ export default class Folder extends localization.LocalizedReactComponent {
                 : `Search ${this.localizedString('pipeline')}s`
             }
           />
+          {
+            isStorages && (
+              <Checkbox
+                style={{marginLeft: 10}}
+                checked={this.state.onlyFavourites}
+                onChange={e => this.setState({onlyFavourites: e.target.checked})}
+              >
+                Show only favourites
+              </Checkbox>
+            )
+          }
         </Row>
         {this.renderContent()}
       </div>

@@ -1,5 +1,6 @@
 # Cloud Pipeline v.0.26 - Release notes
 
+- [#5171 Favourite storage folders](#5171-favourite-storage-folders)
 - [Fallback node types are not offered for a node pool](#fallback-node-types-are-not-offered-for-a-node-pool)
 - [A node pool sets the launch parameters it needs](#a-node-pool-sets-the-launch-parameters-it-needs)
 
@@ -13,9 +14,14 @@
 - [Packer node images: the instance type of the build](#packer-node-images-the-instance-type-of-the-build)
 - [Service endpoints accept the `Authorization: Bearer` header](#service-endpoints-accept-the-authorization-bearer-header)
 - [#4906 Kubelet metrics collector in place of heapster](#4906-kubelet-metrics-collector-in-place-of-heapster)
+- [#4997 One Kubernetes client version across the platform](#4997-one-kubernetes-client-version-across-the-platform)
 - [Binding a run to a node pool from the CLI, and unique node pool names](#binding-a-run-to-a-node-pool-from-the-cli-and-unique-node-pool-names)
 - [Node pools are shared by permission, and configured by JSON](#node-pools-are-shared-by-permission-and-configured-by-json)
 - [Tool version deletion: the tag only or the whole image](#tool-version-deletion-the-tag-only-or-the-whole-image)
+- [#5001 A node bootstrap template that joins a 1.37 cluster](#5001-a-node-bootstrap-template-that-joins-a-137-cluster)
+- [#4999 Kubelet log collection on Kubernetes 1.37+](#4999-kubelet-log-collection-on-kubernetes-137)
+- [#5143 Apptainer run capability](#5143-apptainer-run-capability)
+- [#5158 ROLE_LIBRARY_ADMIN: an administrator of the whole Library](#5158-role_library_admin-an-administrator-of-the-whole-library)
 - [Notable Bug fixes](#notable-bug-fixes)
     - [#5025 A node pool's permission mask was always "all permissions"](#5025-a-node-pools-permission-mask-was-always-all-permissions)
     - [SSH to a run accepts a key from a group-writable home folder](#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder)
@@ -32,6 +38,8 @@
     - [#5117 A run on a node pool backed by a capacity reservation could be paused, and then never resumed](#5117-a-run-on-a-node-pool-backed-by-a-capacity-reservation-could-be-paused-and-then-never-resumed)
     - [#4591 A run on a shareable node pool requested 1 byte of RAM unless its RAM request was changed](#4591-a-run-on-a-shareable-node-pool-requested-1-byte-of-ram-unless-its-ram-request-was-changed)
     - [#5127 A run that never asked to share a node could be given a shareable pool's node, whole](#5127-a-run-that-never-asked-to-share-a-node-could-be-given-a-shareable-pools-node-whole)
+    - [#5153 Pools usage counted no runs on a shareable node pool](#5153-pools-usage-counted-no-runs-on-a-shareable-node-pool)
+    - [#5132 A cluster run could be committed, and a committed image kept the Grid Engine of its run](#5132-a-cluster-run-could-be-committed-and-a-committed-image-kept-the-grid-engine-of-its-run)
 
 ***
 
@@ -99,6 +107,22 @@ Before heapster is removed, the collector can run beside it under another index 
 
 ***
 
+## #4997 One Kubernetes client version across the platform
+
+[#4997](https://github.com/epam/cloud-pipeline/issues/4997)
+
+The API, `monitoring-service` and `vm-monitor` talked to Kubernetes through two old versions of the fabric8 client, 3.0.3 and 4.6.1. In the current version all of them use **7.9.0**. The shared model no longer depends on fabric8 at all, so the billing, search, data transfer and data sharing services no longer carry it either.
+
+The API now sends all its Kubernetes calls through that client, including the two it made by its own HTTP client before: the update of the NFS network policy (`networking.k8s.io/v1`) and the restart of a deployment (`apps/v1`). Both API versions are served by Kubernetes **1.15** and by current releases. As a result, the `kube.deployment.api.url.prefix` property of the API, set by the `CP_API_KUBE_DEPLOYMENT_API_URL_PREFIX` variable, is removed: a deployment is always restarted through `apps/v1`, which was the property's default.
+
+***
+
+## #5171 Favourite storage folders
+
+[#5171](https://github.com/epam/cloud-pipeline/issues/5171)
+
+A star to the left of a storage path adds the folder, or at the root the storage itself, to the favourites. Favourites are listed first on the **All storages** page, which can also show only them, and in the Dashboard **Data** widget, where a favourite beyond the first page is no longer hidden. See [Manage Data Storage](../../manual/08_Manage_Data_Storage/8._Manage_Data_Storage.md#favourite-folders).
+
 ## Fallback node types are not offered for a node pool
 
 [#5024](https://github.com/epam/cloud-pipeline/issues/5024)
@@ -153,6 +177,60 @@ When a version shares its image with other versions, the GUI confirmation dialog
 The new `pipe delete-tool` command deletes a tool version from the CLI. It deletes only the tag by default, and the image with `--mode digest`. Also, `pipe view-tools` now shows the digest of a tool version. For more details see [here](../../manual/14_CLI/14.8._View_tools_definitions_via_CLI.md#delete-a-tool-version).
 
 The `DELETE /tool/delete` API method has a new `mode` parameter: `TAG` or `DIGEST`. Without it, a version is deleted by `DIGEST`, as before.
+
+***
+
+## #5001 A node bootstrap template that joins a 1.37 cluster
+
+[#5001](https://github.com/epam/cloud-pipeline/issues/5001)
+
+A new node bootstrap template, `init_multicloud_v1.37.4.sh`, joins a Kubernetes **1.37.4** cluster on AWS, Azure or GCP: besides kubeadm, kubelet and kubectl 1.37.4, it installs cri-dockerd **0.4.11** and Docker **28.5.2** itself, and joins with `--cri-socket unix:///var/run/cri-dockerd.sock`, since 1.37 no longer talks to Docker through dockershim. The join verifies the cluster CA by its cert hash when the platform has one, and skips the verification otherwise, as the 1.15 templates always do. Name it as the `init_script` of an `amis[]` entry of the `cluster.networks.config` preference to use it. On a cgroup v1 host it starts the kubelet with `--fail-cgroupv1=false`, since the 1.37 kubelet refuses cgroup v1 by default.
+The 1.15 templates are unchanged.
+On such a node the kubelet logs to the systemd journal rather than to a file, and the CNI images are pulled from their registry rather than preloaded. See [#4999](#4999-kubelet-log-collection-on-kubernetes-137) for `cp-node-logger` picking up those journal logs.
+
+The node Ready condition is now read by its `type` field on every cloud, rather than assumed to sit at a fixed position among a node's conditions: GCP (through `pipeline/autoscaling/kubeprovider.py`) and Azure read it this way now, matching how AWS already did.
+
+***
+
+## #4999 Kubelet log collection on Kubernetes 1.37+
+
+[#4999](https://github.com/epam/cloud-pipeline/issues/4999)
+
+On a Kubernetes 1.37+ node (see [#5001](#5001-a-node-bootstrap-template-that-joins-a-137-cluster)) kubelet logs to the systemd journal instead of a file, so `cp-node-logger` could not collect them. It now reads the journal with `journalctl` when `CP_LOGGER_LOG_PATH` is set to `journalctl`, instead of the default `kubelet.log` filename-based collection pre-1.26 nodes still use. The DaemonSet mounts `/var/log/journal` and `/run/log/journal` read-only and passes the node name through `NODE_NAME`.
+
+***
+
+## #5143 Apptainer run capability
+
+[#5143](https://github.com/epam/cloud-pipeline/issues/5143)
+
+Previously, a run could run containers inside it only with Singularity 3.7.3, from 2021, or with Docker in Docker.
+
+Now the "_Apptainer_" run capability (the `CP_CAP_APPTAINER` system parameter) installs Apptainer 1.6.1, the Linux Foundation continuation of Singularity, on every node of the run. It pulls from the Docker registries of the platform as the run owner, and it runs the containers of the run's owner too, through its setuid starter. Root can also build images, `%post` sections included; `apptainer build --fakeroot` is not supported. It cannot be selected together with "_Singularity_": both provide the `singularity` command. In the Nextflow tool image, Nextflow runs the processes with Apptainer. See details in [10.9. Run capabilities](../../manual/10_Manage_Tools/10.9._Run_capabilities.md#apptainer).
+
+The distribution is built and checked by the `Build-Dependencies` workflow (`deploy/dependencies/apptainer`), and published to `tools/apptainer/1.6.1/apptainer.tgz` of the public distribution. Its starter carries a small patch: it requests no capability that the job container does not have, so that the containers of root also start where the container runtime is older than the kernel, e.g. Docker 20.10 on Linux 5.9 and later. A deployment with its own distribution URL needs that file there.
+
+A new deployment gets `CP_CAP_APPTAINER` in the **`launch.system.parameters`** system preference, with `"passToWorkers": true`. An existing one needs that entry added, as the entry of `CP_CAP_SINGULARITY` is: the workers of a cluster run get only the system parameters that this preference passes to them, so without it only the master node of a cluster run has Apptainer. A single-node run gets Apptainer either way.
+
+***
+
+## #5158 ROLE_LIBRARY_ADMIN: an administrator of the whole Library
+
+[#5158](https://github.com/epam/cloud-pipeline/issues/5158)
+
+Previously, the scoped admin roles covered one kind of object each: **ROLE_STORAGE_ADMIN** the data storages, **ROLE_PIPELINE_ADMIN** the pipelines and the detached configurations. No role covered the folders, the projects or the metadata entities, so managing the whole Library needed **ROLE_ADMIN**.
+
+Now the predefined **ROLE_LIBRARY_ADMIN** role acts as **ROLE_ADMIN** on every object of the Library, whatever permissions the object itself grants: the folders and projects, the pipelines and versioned storages, the detached configurations, the data storages of every type (AWS HealthOmics stores included) and the metadata entities. It reads, changes and deletes them, creates them at the root of the Library as well, manages their permissions and owners, and does not need the manager roles (**ROLE_FOLDER_MANAGER**, **ROLE_PIPELINE_MANAGER**, **ROLE_STORAGE_MANAGER**, **ROLE_ENTITIES_MANAGER** and the rest) to do so. The GUI shows it the Library as it shows it to an admin. A **ROLE_USER_ADMIN** cannot grant the role, as with the other admin roles. As for **ROLE_PIPELINE_ADMIN**, where a run takes its permissions from its pipeline (the default run visibility), the role also reads, changes and stops the runs of every pipeline - SSH to them stays with the run's owner and the admins.
+
+What is not a Library object stays with **ROLE_ADMIN**: the entity classes of the metadata, the system dictionaries, the file share mounts, the storage request logs, creating an AWS HealthOmics reference store and the sensitive metadata keys, which the role does not see. The global search still shows the role only the objects it is granted, as for the other scoped roles.
+
+Outside the API:
+
+- `pipe` storage commands and `pipe storage mount` skip the storage path permissions for **ROLE_STORAGE_ADMIN** and **ROLE_LIBRARY_ADMIN**, as for an admin, and both roles may mount storages in a run where the mount is restricted (the `mount_restrictor`)
+- `pipe storage du` counts the old file versions (`--generation`), and the archived objects, of any storage for **ROLE_STORAGE_ADMIN** and **ROLE_LIBRARY_ADMIN**, as for an admin. `pipe storage ls` and `pipe storage mount` with `--show-archive` show them the archived objects as well
+- the Git synchronization (`syncgit.py`) gives the **ROLE_PIPELINE_ADMIN** and **ROLE_LIBRARY_ADMIN** groups maintainer access, and the **ROLE_PIPELINE_READER** group reporter access, to every pipeline repository. The group names are set with `--pipeline-admins-group`, `--library-admins-group` and `--pipeline-readers-group` of `syncgit.py configure`
+
+See details in [13. Permissions](../../manual/13_Permissions/13._Permissions.md#library-admin-role).
 
 ***
 
@@ -330,3 +408,38 @@ Now the smallest RAM request is one unit of the pool's `ramRequestsUnit`, `1 GiB
 A free node of a node pool is offered to any run the pool's filters admit, matched by instance type, and a pool whose **Pool type** is **Shareable node** was offered the same way. A run that never named such a pool - it only happened to ask for the pool's own instance type - could therefore be given one of its nodes. Such a run gets no part of the pool's launch configuration, which is what divides a shareable node between runs, so it took the whole node; and the node was relabelled with that run's id, which took it out of the pool as a place for further runs while it still counted towards the pool's size, so no replacement node was launched for the pool either. Once that run ended, the node went back to being scaled down as an ordinary run node - kept while the pool is active and within its node count, and terminated otherwise, with any other runs still sharing it.  
 Now a shareable pool's node is given only to the runs that name the pool, by `CP_CAP_POOL_ID` or by picking it in the launch form. A run that did not name it gets a node of its own, as it would have had the pool not existed. A free node of a shareable pool is no longer held for a pending run either, since no pending run will be given one - holding it could only keep that run from an ordinary free node it could have used.  
 See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#shareable-pool-runs-configuration).
+
+### #5148 AWS: the disk price was 0 once the price list listed multi-AZ EBS volumes
+
+[#5148](https://github.com/epam/cloud-pipeline/issues/5148)
+
+The AWS price list now carries an `EBS AZ Configuration` column, and for `gp3` it lists two storage offers: the usual single-AZ one, and one for multi-AZ volumes at twice the price. The platform estimates a disk price only from a single matching storage offer, so after a price list refresh `POST /pipeline/price` returned `diskPricePerHour` as `0`, and the **Launch** form showed no estimated price.  
+Now the price list reader skips the multi-AZ offers: the platform never creates multi-AZ volumes. The disk price is estimated again after the next price list refresh of a region.
+
+### #5153 Pools usage counted no runs on a shareable node pool
+
+[#5153](https://github.com/epam/cloud-pipeline/issues/5153)
+
+The node pool usage monitor finds a pool's runs by the pool's labels marked **monitored**, which are set on the pool's nodes. Those used to match the runs only because the pod assign policy of a capacity block run named the same label, and a run's pod carries the label of its pod assign policy. A run on a shareable node pool now takes that policy from the pool's launch configuration, `pool_id=<pool ID>` by default, so its pod never carried a monitored label. The **Pools usage** tab therefore showed no active and no pending runs for a shareable pool, and no CPU, RAM or GPU in use, however many runs shared its nodes; a shareable pool with no monitored label had no such statistics recorded at all.  
+Now the runs of a shareable pool are found by the selector of the pool's own launch configuration, and the pool needs no monitored label for it. Any other pool is monitored by its monitored labels, as before.  
+See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#runs-and-resources-of-a-pool).
+
+### #5132 A cluster run could be committed, and a committed image kept the Grid Engine of its run
+
+[#5132](https://github.com/epam/cloud-pipeline/issues/5132)
+
+The **COMMIT** button was hidden for the master run of a cluster with worker nodes and for its workers, but it was shown for the master run of an auto-scaled cluster, and the `POST /run/{runId}/commit` method accepted a commit of any cluster run. Such an image kept the cluster setup of its run.  
+Now only a single node run can be committed: the **COMMIT** button is not shown for any cluster run, and the commit request for one is rejected. The request is also rejected for a run launched from another run, e.g. by `parent-id`, for which the **COMMIT** button was not shown already.  
+Also, a commit of a run with `CP_CAP_SGE` set to `true` or `yes` removes the Grid Engine, which the run installed at its startup, from the committed image - its packages, its configuration with the name of the master host, its spools and the links to its binaries in `/bin`. Where `CP_CAP_SGE_PREINSTALLED` is `true` as well, the Grid Engine came with the image and is kept, except its configuration that the run made on a RedHat family image, `/opt/sge/default`, and the links in `/bin`.  
+See details in [10.4. Edit a Tool](../../manual/10_Manage_Tools/10.4._Edit_a_Tool.md#commit-a-tool).
+
+### #5137 A shareable node pool's Filters restricted no run
+
+[#5137](https://github.com/epam/cloud-pipeline/issues/5137)
+
+A node pool's **Filters** - **Run owner**, **Run owner group**, **Pipeline**, **Docker image**, **Run configuration** and **Parameter** - decide whose jobs the pool serves. On a pool whose **Pool type** is **Shareable node** they decided nothing: any run that named the pool reached its nodes whatever the filters said. The filters were matched in one place only, the autoscaler's own cycle over the pending jobs, and a run bound to a pool is placed by the pool's own `pool_id` node selector instead of by its run id, which keeps it out of that cycle altogether - so no filter was ever matched against it.
+
+Now the pool's filters are checked when a run bound to a pool is launched - by the `CP_CAP_POOL_ID` parameter, or by picking the pool on the **Launch** form, which sets that parameter - for every pool type, and the launch is refused naming the filter that rejected it. Every run bound to a pool is checked, the workers a cluster launch starts with its master included - though a worker is bound only where `CP_CAP_POOL_ID` is named inheritable, which it is not by default, so the filters are normally asked about the master alone. Where it is made inheritable, every parameter a **Parameter** filter asks for a value of has to be named inheritable with it: otherwise the master starts, the first worker is refused, and the launch request ends with that error having created no workers at all. A node an autoscaled cluster adds later is launched as a run in its own right, so the filters apply to it. The autoscaler keeps its own check, which still covers a free pool node offered to a run that named no pool, and a filter edited after a run was launched.  
+Please note: this supersedes what [Node pools backed by an AWS capacity reservation or capacity block](../v.0.25/v.0.25_-_Release_notes.md#node-pools-backed-by-an-aws-capacity-reservation-or-capacity-block) says in the **v.0.25** notes, where a run bound to a pool whose "own filter rejects the run" fails on the autoscaler's cycle, among the reasons a free pool node still cannot take it. That was so in 0.25. From this version the filters are met at launch, so a run the filters reject never starts, and the two reasons that remain on the autoscaler's side are the pool's reservation window having ended and the pool's end date having passed.  
+Please also note: a run bound to a **Shareable node** pool whose nodes have no room for it waits indefinitely - its container is placed by the Kubernetes scheduler, so **`cluster.occupied.node.pool.wait.sec`** does not apply to it and the run is never failed. The repeating **LONG\_INIT** notification is the only sign of it. This is unchanged behaviour, previously undocumented.  
+See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#guaranteeing-a-runs-capacity).

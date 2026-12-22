@@ -22,7 +22,11 @@ spec:
         cloud-pipeline/cp-edge: "true"
         cloud-pipeline/region: $CP_CLOUD_REGION_ID
       tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
       - key: node-role.kubernetes.io/master
+        operator: Exists
         effect: NoSchedule
       serviceAccountName: cp-main-service
       containers:

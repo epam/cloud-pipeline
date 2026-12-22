@@ -41,9 +41,17 @@
   white-space: pre;
 }
 
-.instance-type-tag {
-  flex-shrink: 0;
+/* two classes, to win over antd's `.ant-tag` display and white-space whatever the load order */
+.instance-type-info .instance-type-tag {
   margin-left: 4px;
+
+  /* a one-line clamp, not nowrap: a nowrap name would set the select's minimum width */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  white-space: normal;
+  word-break: break-all;
+  overflow: hidden;
 }
 
 .instance-type-region::before {

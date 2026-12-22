@@ -130,5 +130,15 @@ public class ServerlessConfigurationApiServiceTest extends AbstractAclTest {
     private void mockUser() {
         doReturn(SIMPLE_USER).when(mockAuthManager).getAuthorizedUser();
     }
-}
 
+    @Test
+    @WithMockUser(username = ANOTHER_SIMPLE_USER, roles = LIBRARY_ADMIN_ROLE)
+    public void shouldReturnUrlAndRunForLibraryAdmin() {
+        initAclEntity(runConfiguration);
+        doReturn(TEST_STRING).when(mockServerlessConfigurationManager).generateUrl(1L, TEST_STRING);
+        doReturn(TEST_STRING).when(mockServerlessConfigurationManager).run(1L, TEST_STRING, request);
+
+        assertThat(serverlessConfigurationApiService.generateUrl(1L, TEST_STRING)).isEqualTo(TEST_STRING);
+        assertThat(serverlessConfigurationApiService.run(1L, TEST_STRING, request)).isEqualTo(TEST_STRING);
+    }
+}

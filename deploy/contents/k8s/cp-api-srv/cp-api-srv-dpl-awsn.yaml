@@ -24,7 +24,11 @@ spec:
       nodeSelector:
         cloud-pipeline/cp-api-srv: "true"
       tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
       - key: node-role.kubernetes.io/master
+        operator: Exists
         effect: NoSchedule
       terminationGracePeriodSeconds: 50
       serviceAccountName: cp-main-service
