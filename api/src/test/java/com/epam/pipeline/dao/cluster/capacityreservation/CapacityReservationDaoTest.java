@@ -33,7 +33,9 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -160,9 +162,9 @@ public class CapacityReservationDaoTest extends AbstractJdbcTest {
         assertFound(reservationDao.find(created.getId()), created);
         assertThat(reservationDao.loadByNodePoolIds(Collections.singletonList(created.getNodePoolId())))
                 .containsExactly(created);
-        assertThat(reservationDao.loadAll()).containsExactly(created);
-        assertThat(reservationDao.loadByStatus(created.getStatus())).containsExactly(created);
-        assertThat(reservationDao.loadByOwner(created.getOwner())).containsExactly(created);
+        assertThat(onlyOf(reservationDao.loadAll(), created)).containsExactly(created);
+        assertThat(onlyOf(reservationDao.loadByStatus(created.getStatus()), created)).containsExactly(created);
+        assertThat(onlyOf(reservationDao.loadByOwner(created.getOwner()), created)).containsExactly(created);
 
         created.setName("renamed");
         reservationDao.update(created);
@@ -235,11 +237,12 @@ public class CapacityReservationDaoTest extends AbstractJdbcTest {
         final CapacityReservation scheduled = reservationDao.create(
                 CapacityReservationCreatorUtils.getScheduledReservation(createPool().getId()));
 
-        assertThat(reservationDao.loadByStatus(CapacityReservationStatus.REQUIRED_APPROVE))
+        assertThat(onlyOf(reservationDao.loadByStatus(CapacityReservationStatus.REQUIRED_APPROVE), pending, scheduled))
                 .containsExactly(pending);
-        assertThat(reservationDao.loadByStatus(CapacityReservationStatus.SCHEDULED))
+        assertThat(onlyOf(reservationDao.loadByStatus(CapacityReservationStatus.SCHEDULED), pending, scheduled))
                 .containsExactly(scheduled);
-        assertThat(reservationDao.loadByStatus(CapacityReservationStatus.ACTIVE)).isEmpty();
+        assertThat(onlyOf(reservationDao.loadByStatus(CapacityReservationStatus.ACTIVE), pending, scheduled))
+                .isEmpty();
     }
 
     @Test
@@ -248,9 +251,9 @@ public class CapacityReservationDaoTest extends AbstractJdbcTest {
                 CapacityReservationCreatorUtils.getReservation(createPool().getId()));
         final CapacityReservation other = CapacityReservationCreatorUtils.getReservation(createPool().getId());
         other.setOwner(ANOTHER_OWNER);
-        reservationDao.create(other);
+        final CapacityReservation createdOther = reservationDao.create(other);
 
-        assertThat(reservationDao.loadByOwner(CapacityReservationCreatorUtils.OWNER))
+        assertThat(onlyOf(reservationDao.loadByOwner(CapacityReservationCreatorUtils.OWNER), owned, createdOther))
                 .containsExactly(owned);
     }
 
@@ -261,7 +264,7 @@ public class CapacityReservationDaoTest extends AbstractJdbcTest {
         final CapacityReservation second = reservationDao.create(
                 CapacityReservationCreatorUtils.getReservation(createPool().getId()));
 
-        assertThat(reservationDao.loadAll()).containsExactlyInAnyOrder(first, second);
+        assertThat(onlyOf(reservationDao.loadAll(), first, second)).containsExactlyInAnyOrder(first, second);
     }
 
     @Test
@@ -288,6 +291,17 @@ public class CapacityReservationDaoTest extends AbstractJdbcTest {
         final Optional<CapacityReservation> reloaded = reservationDao.find(createdRetry.getId());
         assertThat(reloaded.isPresent()).isTrue();
         assertThat(reloaded.get().getOriginId()).isNull();
+    }
+
+    /**
+     * The rows of {@code loaded} that the test itself created. Other test classes, e.g.
+     * CapacityReservationLockingTest, commit reservations that live until their own cleanup, and the tests run in
+     * parallel forks over one database, so a query over the whole table may return their rows as well.
+     */
+    private static List<CapacityReservation> onlyOf(final List<CapacityReservation> loaded,
+                                                    final CapacityReservation... created) {
+        final Set<Long> ids = Arrays.stream(created).map(CapacityReservation::getId).collect(Collectors.toSet());
+        return loaded.stream().filter(reservation -> ids.contains(reservation.getId())).collect(Collectors.toList());
     }
 
     private static void assertFound(final Optional<CapacityReservation> actual,
