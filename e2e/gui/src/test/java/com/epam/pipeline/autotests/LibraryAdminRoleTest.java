@@ -15,6 +15,7 @@
  */
 package com.epam.pipeline.autotests;
 
+import com.codeborne.selenide.Selenide;
 import com.epam.pipeline.autotests.ao.MetadataSamplesAO;
 import com.epam.pipeline.autotests.ao.SettingsPageAO;
 import com.epam.pipeline.autotests.ao.ToolGroupDeletionPopup;
@@ -28,7 +29,9 @@ import com.epam.pipeline.autotests.utils.Utils;
 import org.testng.annotations.AfterClass;
 import org.testng.annotations.Test;
 
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import java.util.function.Consumer;
 
 import static com.codeborne.selenide.Condition.exist;
@@ -66,6 +69,9 @@ public class LibraryAdminRoleTest extends AbstractSeveralPipelineRunningTest imp
     private static final String SAMPLES_FILE = "wes-3-rep-samples.csv";
     private static final String SAMPLE_CLASS = "Sample [3]";
     private static final String SAMPLE_NAME_KEY = "SampleName";
+    private static final List<String> MANAGER_ROLES = Arrays.asList("ROLE_FOLDER_MANAGER", "ROLE_PIPELINE_MANAGER",
+            "ROLE_VERSIONED_STORAGE_MANAGER", "ROLE_STORAGE_MANAGER", "ROLE_CONFIGURATION_MANAGER",
+            "ROLE_ENTITIES_MANAGER", "ROLE_PIPELINE_ADMIN", "ROLE_STORAGE_ADMIN");
 
     private final Account libraryAdmin = userWithoutCompletedRuns;
     private final Account otherUser = user;
@@ -89,36 +95,30 @@ public class LibraryAdminRoleTest extends AbstractSeveralPipelineRunningTest imp
 
     @AfterClass(alwaysRun = true)
     public void cleanUp() {
-        logoutIfNeeded();
+        // each step on its own: a test that failed midway leaves any of these, and one failing step
+        // must not keep the others from running
+        // a failed step may leave a dropdown or a dialog open over the page
+        safely(Selenide::refresh);
+        safely(this::logoutIfNeeded);
         if (otherUserRunId != null) {
-            loginAs(otherUser);
-            runsMenu().stopRunIfPresent(otherUserRunId);
-            logout();
+            safely(() -> {
+                loginAs(otherUser);
+                runsMenu().stopRunIfPresent(otherUserRunId);
+                logout();
+            });
         }
-        loginAs(admin);
+        safely(() -> loginAs(admin));
         if (toolGroupCreated) {
-            tools().performWithin(C.DEFAULT_REGISTRY, toolGroup,
-                    group -> group.deleteGroup(confirmGroupDeletion(toolGroup)));
+            safely(() -> tools().performWithin(C.DEFAULT_REGISTRY, toolGroup,
+                    group -> group.deleteGroup(confirmGroupDeletion(toolGroup))));
         }
-        navigationMenu()
-                .settings()
-                .switchToUserManagement()
-                .switchToUsers()
-                .searchUserEntry(libraryAdmin.login)
-                .edit()
-                .deleteRoleOrGroupIfExist(LIBRARY_ADMIN)
-                .ok()
-                .searchUserEntry(otherUser.login)
-                .edit()
-                .deleteRoleOrGroupIfExist(USER_ADMIN)
-                .ok();
-        library().removeFolderIfExists(folder);
-        library().removeFolderIfExists(renamedFolder);
-        library().removeFolderIfExists(rootFolder);
-        library().removeFolderIfExists(sharedFolder);
-        library().removeFolderIfExists(project);
-        library().removePipelineIfExists(rootPipeline);
-        library().removeStorageIfExists(rootStorage);
+        safely(() -> removeRole(libraryAdmin, LIBRARY_ADMIN));
+        safely(() -> removeRole(otherUser, USER_ADMIN));
+        for (final String name : Arrays.asList(folder, renamedFolder, rootFolder, sharedFolder, project)) {
+            safely(() -> removeFolderWithSubItems(name));
+        }
+        safely(() -> library().removePipelineIfExists(rootPipeline));
+        safely(() -> library().removeStorageIfExists(rootStorage));
     }
 
     @Test(priority = 1)
@@ -151,6 +151,7 @@ public class LibraryAdminRoleTest extends AbstractSeveralPipelineRunningTest imp
 
         loginAs(libraryAdmin)
                 .library()
+                .sleep(3, SECONDS)
                 .validatePipelineIsNotPresent(folder);
         logout();
 
@@ -203,6 +204,12 @@ public class LibraryAdminRoleTest extends AbstractSeveralPipelineRunningTest imp
         loginAs(admin)
                 .library()
                 .createFolder(sharedFolder);
+        logout();
+
+        loginAs(otherUser)
+                .library()
+                .sleep(3, SECONDS)
+                .validatePipelineIsNotPresent(sharedFolder);
         logout();
 
         loginAs(libraryAdmin)
@@ -311,10 +318,13 @@ public class LibraryAdminRoleTest extends AbstractSeveralPipelineRunningTest imp
 
         loginAs(libraryAdmin);
         tools().registryWithin(C.DEFAULT_REGISTRY,
-                registry -> registry.ensureGroupAreNotAvailable(Collections.singletonList(toolGroup)));
+                registry -> registry
+                        .ensureGroupAreAvailable(Collections.singletonList(C.DEFAULT_GROUP))
+                        .ensureGroupAreNotAvailable(Collections.singletonList(toolGroup)));
         runsMenu()
                 .activeRuns()
-                .viewAvailableActiveRuns();
+                .viewAvailableActiveRuns()
+                .sleep(3, SECONDS);
         $(byClassName("run-" + otherUserRunId)).shouldNot(exist);
         navigationMenu()
                 .settings()
@@ -372,6 +382,41 @@ public class LibraryAdminRoleTest extends AbstractSeveralPipelineRunningTest imp
         logout();
     }
 
+    private void removeRole(final Account account, final String role) {
+        navigationMenu()
+                .settings()
+                .switchToUserManagement()
+                .switchToUsers()
+                .searchUserEntry(account.login)
+                .edit()
+                .deleteRoleOrGroupIfExist(role)
+                .ok();
+    }
+
+    private void removeFolderWithSubItems(final String name) {
+        // a dropdown left open over the page (e.g. the "+ Create" one at the root) takes the clicks otherwise
+        Selenide.refresh();
+        library().sleep(2, SECONDS);
+        if ($(byText(name)).exists()) {
+            try {
+                library().removeNotEmptyFolder(name);
+            } catch (RuntimeException | AssertionError e) {
+                // an empty folder, or one holding metadata only, has no "Delete sub-items" option:
+                // its dialog stays open, so it is closed before the plain deletion
+                Selenide.refresh();
+                library().sleep(2, SECONDS).removeFolderIfExists(name);
+            }
+        }
+    }
+
+    private void safely(final Runnable step) {
+        try {
+            step.run();
+        } catch (RuntimeException | AssertionError e) {
+            System.out.println("LibraryAdminRoleTest cleanup step failed: " + e.getMessage());
+        }
+    }
+
     private void setLibraryAdminRole(final boolean granted) {
         final SettingsPageAO.UserManagementAO.UsersTabAO.UserEntry.EditUserPopup roles = navigationMenu()
                 .settings()
@@ -380,6 +425,8 @@ public class LibraryAdminRoleTest extends AbstractSeveralPipelineRunningTest imp
                 .searchUserEntry(libraryAdmin.login)
                 .edit();
         if (granted) {
+            MANAGER_ROLES.forEach(role -> assertFalse(roles.isUserHasRoleOrGroup(role),
+                    libraryAdmin.login + " shall not hold " + role + ": the test shows the library admin needs none"));
             roles.addRoleOrGroup(LIBRARY_ADMIN).roleOrGroupShouldBeListed(LIBRARY_ADMIN).ok();
         } else {
             roles.deleteRoleOrGroupIfExist(LIBRARY_ADMIN).ok();

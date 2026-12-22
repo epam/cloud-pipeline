@@ -104,7 +104,10 @@ public class Registry implements AccessObject<Registry> {
     }
 
     public Registry ensureGroupAreNotAvailable(List<String> groupNames) {
-        click(GROUP);
+        // the dropdown may be open already, e.g. after ensureGroupAreAvailable: a click would close it
+        if (!get(GROUPS_LIST).isDisplayed()) {
+            click(GROUP);
+        }
         sleep(1, SECONDS);
         // a search narrows the list (and opens the collapsed "All groups" panel), so a group it does not show is not
         // available to the user
