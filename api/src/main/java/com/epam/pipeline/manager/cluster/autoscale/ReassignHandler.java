@@ -21,22 +21,19 @@ import com.epam.pipeline.entity.cluster.InstanceDisk;
 import com.epam.pipeline.entity.cluster.pool.InstanceRequest;
 import com.epam.pipeline.entity.cluster.pool.NodePool;
 import com.epam.pipeline.entity.cluster.pool.RunningInstance;
-import com.epam.pipeline.entity.cluster.pool.filter.PoolFilter;
 import com.epam.pipeline.entity.cluster.pool.filter.instancefilter.PoolInstanceFilter;
-import com.epam.pipeline.entity.cluster.pool.filter.instancefilter.PoolInstanceFilterType;
 import com.epam.pipeline.entity.pipeline.PipelineRun;
 import com.epam.pipeline.entity.pipeline.RunInstance;
 import com.epam.pipeline.entity.utils.DateUtils;
 import com.epam.pipeline.manager.cloud.CloudFacade;
 import com.epam.pipeline.manager.cluster.KubernetesConstants;
-import com.epam.pipeline.manager.cluster.autoscale.filter.PoolFilterHandler;
 import com.epam.pipeline.manager.cluster.pool.NodePoolUtils;
+import com.epam.pipeline.manager.cluster.pool.PoolFilterMatcher;
 import com.epam.pipeline.manager.metadata.MetadataManager;
 import com.epam.pipeline.manager.pipeline.PipelineRunManager;
 import com.epam.pipeline.manager.pipeline.RunStatusManager;
 import com.epam.pipeline.manager.preference.PreferenceManager;
 import com.epam.pipeline.manager.preference.SystemPreferences;
-import com.epam.pipeline.utils.CommonUtils;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
@@ -65,7 +62,7 @@ public class ReassignHandler {
     private final CloudFacade cloudFacade;
     private final PipelineRunManager pipelineRunManager;
     private final RunStatusManager runStatusManager;
-    private final Map<PoolInstanceFilterType, PoolFilterHandler> filterHandlers;
+    private final PoolFilterMatcher poolFilterMatcher;
     private final MetadataManager metadataManager;
     private final IAMProfileVerifier iamProfileVerifier;
     private final MessageHelper messageHelper;
@@ -74,7 +71,7 @@ public class ReassignHandler {
     public ReassignHandler(final AutoscalerService autoscalerService,
                            final CloudFacade cloudFacade,
                            final PipelineRunManager pipelineRunManager,
-                           final List<PoolFilterHandler> filterHandlers,
+                           final PoolFilterMatcher poolFilterMatcher,
                            final MetadataManager metadataManager,
                            final IAMProfileVerifier iamProfileVerifier,
                            final RunStatusManager runStatusManager,
@@ -83,7 +80,7 @@ public class ReassignHandler {
         this.autoscalerService = autoscalerService;
         this.cloudFacade = cloudFacade;
         this.pipelineRunManager = pipelineRunManager;
-        this.filterHandlers = CommonUtils.groupByKey(filterHandlers, PoolFilterHandler::type);
+        this.poolFilterMatcher = poolFilterMatcher;
         this.metadataManager = metadataManager;
         this.iamProfileVerifier = iamProfileVerifier;
         this.runStatusManager = runStatusManager;
@@ -215,79 +212,33 @@ public class ReassignHandler {
     }
 
     /**
-     * Whether a pool's free node may take this run. A filter about whose runs the pool serves does not hold against
-     * the pool's own owner, who reuses its nodes whatever it says; a filter about the run itself - its image, its
-     * pipeline, its parameters - holds for the owner as for anyone else.
+     * Whether a pool's free node may take this run, by the pool's own filters - see
+     * {@link PoolFilterMatcher#findRejectingFilter}, which holds what each filter asks and whom it does not hold
+     * against. A run that could not be loaded is admitted only by a pool that filters nobody: there is nothing to
+     * match a filter against.
      *
      * <p>{@code failFast} is true only for a node of the required pool. For such a node a rejection is reported
-     * as a final answer, not just returned as {@code false}. The run's owner, image, pipeline and parameters
-     * stay the same on every later tick, so the answer cannot change.
+     * as a final answer, not just returned as {@code false}: the run's own owner, image, pipeline and parameters
+     * stay the same on every later tick.
      */
     private boolean matchesPoolFilter(final NodePool pool, final Optional<PipelineRun> pipelineRun,
                                       final boolean failFast) {
-        final PoolFilter filter = pool.getFilter();
-        if (filter == null || filter.isEmpty()) {
+        if (poolFilterMatcher.hasNoPoolFilter(pool)) {
             return true;
         }
         return pipelineRun
-                .map(run -> matchRun(pool, filter, run, failFast))
+                .map(run -> matchRun(pool, run, failFast))
                 .orElse(false);
     }
 
-    private boolean ownsPool(final NodePool pool, final PipelineRun run) {
-        return StringUtils.isNotBlank(pool.getOwner())
-                && StringUtils.equalsIgnoreCase(pool.getOwner(), run.getOwner());
-    }
-
-    /**
-     * Combines the filters with AND or OR. Only this method knows the overall result, so only this method may
-     * report a rejection as a final answer. Under OR one failing filter means nothing, because another filter
-     * may still pass. {@link #matchRunToFilter} never decides this on its own.
-     */
-    private boolean matchRun(final NodePool pool, final PoolFilter filter, final PipelineRun run,
-                             final boolean failFast) {
-        final List<PoolInstanceFilter> filters = filter.filters();
-        switch (filter.operator()) {
-            case AND: {
-                final Optional<PoolInstanceFilter> firstFailing = filters.stream()
-                        .filter(f -> !matchRunToFilter(pool, f, run))
-                        .findFirst();
-                if (firstFailing.isPresent() && failFast) {
-                    failIncompatible(MessageConstants.ERROR_NODE_POOL_FILTER_MISMATCH, pool.getName(),
-                            firstFailing.get().getType().name());
-                }
-                return !firstFailing.isPresent();
-            }
-            case OR: {
-                final boolean anyMatches = filters.stream()
-                        .anyMatch(f -> matchRunToFilter(pool, f, run));
-                if (!anyMatches && failFast) {
-                    failIncompatible(MessageConstants.ERROR_NODE_POOL_FILTER_MISMATCH, pool.getName(),
-                            filters.get(0).getType().name());
-                }
-                return anyMatches;
-            }
-            default:
-                throw new IllegalArgumentException("Unsupported filter operator: " + filter.operator());
+    private boolean matchRun(final NodePool pool, final PipelineRun run, final boolean failFast) {
+        final Optional<PoolInstanceFilter> rejectingFilter = poolFilterMatcher.findRejectingFilter(pool, run);
+        final boolean hasRejectingFilter = rejectingFilter.isPresent();
+        if (hasRejectingFilter && failFast) {
+            failIncompatible(MessageConstants.ERROR_NODE_POOL_FILTER_MISMATCH, pool.getName(),
+                    rejectingFilter.get().getType().name());
         }
-    }
-
-    private boolean matchRunToFilter(final NodePool pool, final PoolInstanceFilter filter,
-                                     final PipelineRun run) {
-        final PoolInstanceFilterType type = filter.getType();
-        if ((PoolInstanceFilterType.RUN_OWNER == type || PoolInstanceFilterType.RUN_OWNER_GROUP == type)
-                && ownsPool(pool, run)) {
-            log.debug("Run {} belongs to the owner of the pool, so pool filter {} does not apply to it.",
-                    run.getId(), filter);
-            return true;
-        }
-        log.debug("Matching run {} to filter pool filter {}.", run.getId(), filter);
-        return Optional.ofNullable(filterHandlers.get(filter.getType()))
-                .map(handler -> handler.matches(filter, run))
-                .orElseGet(() -> {
-                    log.debug("Failed to find a handler for pool filter {}.", filter);
-                    return false;
-                });
+        return !hasRejectingFilter;
     }
 
     private boolean reassignInstance(final String newNodeId,

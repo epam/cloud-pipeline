@@ -1242,4 +1242,36 @@ public class DataStorageApiServiceFileTest extends AbstractDataStorageAclTest {
         doReturn(excludeTags).when(preferenceManager)
                 .getPreference(SystemPreferences.DATA_STORAGE_TAG_RESTRICTED_ACCESS_EXCLUDE_KEYS);
     }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER, roles = LIBRARY_ADMIN_ROLE)
+    public void shouldReadWriteAndTagStorageItemsWithoutPermissionsForLibraryAdmin() {
+        initAclEntity(s3bucket);
+        initUserAndEntityMocks(SIMPLE_USER, s3bucket, context);
+        doReturn(dataStorageListing).when(mockDataStorageManager)
+                .getDataStorageItems(ID, TEST_STRING, true, TEST_INT, TEST_STRING, false);
+        doReturn(dataStorageFileList).when(mockDataStorageManager).updateDataStorageItems(ID, dataStorageItemVOList);
+        doReturn(TEST_STRING_MAP).when(mockDataStorageManager)
+                .updateDataStorageObjectTags(ID, TEST_STRING, TEST_STRING_MAP, TEST_STRING, true);
+
+        assertThat(dataStorageApiService.getDataStorageItems(
+                ID, TEST_STRING, true, TEST_INT, TEST_STRING, false)).isEqualTo(dataStorageListing);
+        assertThat(dataStorageApiService.updateDataStorageItems(ID, dataStorageItemVOList))
+                .isEqualTo(dataStorageFileList);
+        assertThat(dataStorageApiService.updateDataStorageObjectTags(
+                ID, TEST_STRING, TEST_STRING_MAP, TEST_STRING, true)).isEqualTo(TEST_STRING_MAP);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER, roles = LIBRARY_ADMIN_ROLE)
+    public void shouldDenyStorageItemsOfANotSharedStorageForExternalLibraryAdmin() {
+        // like ROLE_ADMIN, the role does not lift the sharing restriction for an external user
+        initAclEntity(notSharedS3bucket);
+        initUserAndEntityMocks(SIMPLE_USER, notSharedS3bucket, externalContext);
+        doReturn(dataStorageListing).when(mockDataStorageManager)
+                .getDataStorageItems(ID, TEST_STRING, true, TEST_INT, TEST_STRING, false);
+
+        assertThrows(AccessDeniedException.class, () ->
+                dataStorageApiService.getDataStorageItems(ID, TEST_STRING, true, TEST_INT, TEST_STRING, false));
+    }
 }

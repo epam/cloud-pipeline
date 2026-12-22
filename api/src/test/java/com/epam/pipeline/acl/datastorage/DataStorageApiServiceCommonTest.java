@@ -18,6 +18,7 @@ package com.epam.pipeline.acl.datastorage;
 
 import com.epam.pipeline.controller.vo.DataStorageVO;
 import com.epam.pipeline.controller.vo.security.EntityWithPermissionVO;
+import com.epam.pipeline.entity.SecuredEntityWithAction;
 import com.epam.pipeline.entity.contextual.ContextualPreference;
 import com.epam.pipeline.entity.contextual.ContextualPreferenceExternalResource;
 import com.epam.pipeline.entity.contextual.ContextualPreferenceLevel;
@@ -1046,5 +1047,73 @@ public class DataStorageApiServiceCommonTest extends AbstractDataStorageAclTest 
         final DataStorageVO storageVO = DatastorageCreatorUtils.getDataStorageVO();
         storageVO.setAccessPointArn(accessPointArn);
         return storageVO;
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER, roles = LIBRARY_ADMIN_ROLE)
+    public void shouldCreateDataStorageAtRootForLibraryAdmin() {
+        final DataStorageVO rootStorageVO = DatastorageCreatorUtils.getDataStorageVO();
+        final SecuredEntityWithAction<AbstractDataStorage> created = new SecuredEntityWithAction<>();
+        created.setEntity(s3bucket);
+        final DataStorageManager target = AopTestUtils.getUltimateTargetObject(mockDataStorageManager);
+        doReturn(created).when(target).create(rootStorageVO, true, true, true, false);
+
+        assertThat(dataStorageApiService.create(rootStorageVO, true, false)).isEqualTo(created);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER, roles = LIBRARY_ADMIN_ROLE)
+    public void shouldManageADataStorageWithoutPermissionsForLibraryAdmin() {
+        // s3bucket is owned by another user and its ACL grants nothing
+        initAclEntity(s3bucket);
+        initUserAndEntityMocks(SIMPLE_USER, s3bucket, context);
+        doReturn(s3bucket).when(mockDataStorageManager).load(ID);
+        doReturn(s3bucket).when(mockDataStorageManager).loadByNameOrId(TEST_STRING);
+        doReturn(storageUsage).when(mockDataStorageManager).getStorageUsage(TEST_STRING, TEST_STRING);
+        doReturn(s3bucket).when(mockEntityManager).loadByNameOrId(eq(AclClass.DATA_STORAGE), anyString());
+        final DataStorageManager target = AopTestUtils.getUltimateTargetObject(mockDataStorageManager);
+        doReturn(s3bucket).when(target).update(dataStorageVO);
+        doReturn(s3bucket).when(target).delete(ID, true);
+
+        assertThat(dataStorageApiService.load(ID)).isEqualTo(s3bucket);
+        assertThat(dataStorageApiService.loadByNameOrId(TEST_STRING)).isEqualTo(s3bucket);
+        assertThat(dataStorageApiService.update(dataStorageVO)).isEqualTo(s3bucket);
+        assertThat(dataStorageApiService.getStorageUsage(TEST_STRING, TEST_STRING)).isEqualTo(storageUsage);
+        assertThat(dataStorageApiService.delete(ID, true)).isEqualTo(s3bucket);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER, roles = LIBRARY_ADMIN_ROLE)
+    public void shouldGetStoragePermissionForLibraryAdmin() {
+        final EntityWithPermissionVO entityWithPermissionVO = grantPermissionManager.loadAllEntitiesPermissions(
+                AclClass.DATA_STORAGE, TEST_INT, TEST_INT, true, TEST_INT);
+
+        assertThat(dataStorageApiService.getStoragePermission(TEST_INT, TEST_INT, TEST_INT))
+                .isEqualTo(entityWithPermissionVO);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER, roles = LIBRARY_ADMIN_ROLE)
+    public void shouldCreateDataStorageWithAccessPointArnForLibraryAdmin() {
+        // as for ROLE_STORAGE_ADMIN, the role may set the access point ARN of a storage it creates
+        final SecuredEntityWithAction<AbstractDataStorage> created = new SecuredEntityWithAction<>();
+        created.setEntity(s3bucket);
+        final DataStorageVO storageVO = getDataStorageVOWithAccessPointArn(ACCESS_POINT_ARN);
+        final DataStorageManager target = AopTestUtils.getUltimateTargetObject(mockDataStorageManager);
+        doReturn(created).when(target).create(storageVO, true, true, true, false);
+
+        assertThat(dataStorageApiService.create(storageVO, true, false)).isEqualTo(created);
+    }
+
+    @Test
+    @WithMockUser(username = SIMPLE_USER, roles = LIBRARY_ADMIN_ROLE)
+    public void shouldUpdateAccessPointArnForLibraryAdmin() {
+        final DataStorageVO storageVO = getDataStorageVOWithAccessPointArn(ACCESS_POINT_ARN);
+        initAclEntity(s3bucket);
+        initUserAndEntityMocks(SIMPLE_USER, s3bucket, context);
+        final DataStorageManager target = AopTestUtils.getUltimateTargetObject(mockDataStorageManager);
+        doReturn(s3bucket).when(target).update(storageVO);
+
+        assertThat(dataStorageApiService.update(storageVO)).isEqualTo(s3bucket);
     }
 }

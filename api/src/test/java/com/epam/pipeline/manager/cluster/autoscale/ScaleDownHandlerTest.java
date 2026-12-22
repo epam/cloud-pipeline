@@ -27,6 +27,7 @@ import com.epam.pipeline.entity.pipeline.run.parameter.PipelineRunParameter;
 import com.epam.pipeline.manager.cloud.CloudFacade;
 import com.epam.pipeline.manager.cluster.KubernetesConstants;
 import com.epam.pipeline.manager.cluster.KubernetesManager;
+import com.epam.pipeline.manager.cluster.pool.PoolFilterMatcher;
 import com.epam.pipeline.manager.metadata.MetadataManager;
 import com.epam.pipeline.manager.pipeline.PipelineRunCRUDService;
 import com.epam.pipeline.manager.pipeline.PipelineRunManager;
@@ -75,8 +76,8 @@ public class ScaleDownHandlerTest {
     private final KubernetesClient client = mock(KubernetesClient.class);
     private final IAMProfileVerifier iamProfileVerifier = mock(IAMProfileVerifier.class);
     private final ReassignHandler reassignHandler = new ReassignHandler(autoscalerService, cloudFacade,
-            pipelineRunManager, Collections.emptyList(), mock(MetadataManager.class), iamProfileVerifier,
-            mock(RunStatusManager.class), mock(MessageHelper.class), preferenceManager);
+            pipelineRunManager, new PoolFilterMatcher(Collections.emptyList()), mock(MetadataManager.class),
+            iamProfileVerifier, mock(RunStatusManager.class), mock(MessageHelper.class), preferenceManager);
 
     private final ScaleDownHandler scaleDownHandler = new ScaleDownHandler(autoscalerService, cloudFacade,
             pipelineRunManager, mock(RunLogManager.class), kubernetesManager, runCRUDService, preferenceManager,

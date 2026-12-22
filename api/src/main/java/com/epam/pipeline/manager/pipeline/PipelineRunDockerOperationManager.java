@@ -104,6 +104,8 @@ public class PipelineRunDockerOperationManager {
                 messageHelper.getMessage(MessageConstants.ERROR_RUN_PIPELINES_NOT_FOUND, id));
         Assert.state(pipelineRun.getStatus() == TaskStatus.RUNNING,
                 messageHelper.getMessage(MessageConstants.ERROR_PIPELINE_RUN_FINISHED, id));
+        Assert.state(!pipelineRun.isClusterRun(),
+                messageHelper.getMessage(MessageConstants.ERROR_CLUSTER_RUN_CANNOT_BE_COMMITTED, id));
         Assert.notNull(dockerRegistry,
                 messageHelper.getMessage(MessageConstants.ERROR_REGISTRY_NOT_FOUND, registryId));
         String dockerImageFromRun = retrieveImageName(pipelineRun);

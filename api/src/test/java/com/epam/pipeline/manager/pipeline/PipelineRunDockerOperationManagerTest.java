@@ -21,11 +21,13 @@ import com.epam.pipeline.common.MessageHelper;
 import com.epam.pipeline.dao.pipeline.PipelineRunDao;
 import com.epam.pipeline.entity.cluster.AMIConfiguration;
 import com.epam.pipeline.entity.cluster.pool.NodePool;
+import com.epam.pipeline.entity.pipeline.DockerRegistry;
 import com.epam.pipeline.entity.pipeline.PipelineRun;
 import com.epam.pipeline.entity.pipeline.RunLog;
 import com.epam.pipeline.entity.pipeline.TaskStatus;
 import com.epam.pipeline.entity.pipeline.Tool;
 import com.epam.pipeline.entity.pipeline.run.RunStatus;
+import com.epam.pipeline.entity.pipeline.run.parameter.PipelineRunParameter;
 import com.epam.pipeline.entity.utils.ConditionCheck;
 import com.epam.pipeline.entity.utils.TwoBoundaryLimit;
 import com.epam.pipeline.manager.ObjectCreatorUtils;
@@ -68,6 +70,10 @@ public class PipelineRunDockerOperationManagerTest {
     private static final Long POOL_ID = 5L;
     private static final String POOL_NAME = "reserved-pool";
     private static final String RESERVED_NODE_MESSAGE = "run holds a reserved node";
+    private static final String CLUSTER_RUN_MESSAGE = "run is a cluster run";
+    private static final Long REGISTRY_ID = 7L;
+    private static final String REGISTRY_PATH = "registry";
+    private static final String IMAGE = "library/tool:latest";
     private static final Date DATE_1 = new Date();
     private static final Date DATE_2 = DateUtils.addMinutes(DATE_1, 1);
     private static final Date DATE_3 = DateUtils.addMinutes(DATE_2, 1);
@@ -255,6 +261,70 @@ public class PipelineRunDockerOperationManagerTest {
         verify(dockerContainerOperationManager).pauseRun(runToPause, false);
     }
 
+    @Test
+    public void shouldCommitSingleNodeRun() {
+        final PipelineRun run = committableRun();
+        mockCommit(run);
+
+        pipelineRunDockerOperationManager.commitRun(TEST_ID, REGISTRY_ID, IMAGE, false, false, false);
+
+        verify(dockerContainerOperationManager).commitContainer(eq(run), any(), eq(IMAGE), eq(false), eq(false));
+    }
+
+    @Test
+    public void shouldNotCommitMasterRunOfStaticCluster() {
+        final PipelineRun run = committableRun();
+        run.setNodeCount(1);
+
+        assertCommitRejected(run);
+    }
+
+    @Test
+    public void shouldNotCommitMasterRunOfAutoScaledCluster() {
+        final PipelineRun run = committableRun();
+        run.setPipelineRunParameters(Collections.singletonList(
+                new PipelineRunParameter(PipelineRun.GE_AUTOSCALING, "true", "boolean")));
+
+        assertCommitRejected(run);
+    }
+
+    @Test
+    public void shouldNotCommitWorkerRun() {
+        final PipelineRun run = committableRun();
+        run.setParentRunId(RUN_ID);
+
+        assertCommitRejected(run);
+    }
+
+    private void assertCommitRejected(final PipelineRun run) {
+        mockCommit(run);
+        when(messageHelper.getMessage(MessageConstants.ERROR_CLUSTER_RUN_CANNOT_BE_COMMITTED, TEST_ID))
+                .thenReturn(CLUSTER_RUN_MESSAGE);
+
+        final IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> pipelineRunDockerOperationManager.commitRun(TEST_ID, REGISTRY_ID, IMAGE, false, false, false));
+
+        assertEquals(CLUSTER_RUN_MESSAGE, error.getMessage());
+        verify(dockerContainerOperationManager, never()).commitContainer(any(), any(), any(), anyBoolean(),
+                anyBoolean());
+    }
+
+    private PipelineRun committableRun() {
+        final PipelineRun run = pipelineRun();
+        run.setId(TEST_ID);
+        run.setActualDockerImage(IMAGE);
+        return run;
+    }
+
+    private void mockCommit(final PipelineRun run) {
+        final DockerRegistry registry = new DockerRegistry();
+        registry.setId(REGISTRY_ID);
+        registry.setPath(REGISTRY_PATH);
+        when(preferenceManager.findPreference(SystemPreferences.SYSTEM_MAINTENANCE_MODE))
+                .thenReturn(Optional.of(false));
+        when(pipelineRunDao.loadPipelineRun(TEST_ID)).thenReturn(run);
+        when(dockerRegistryManager.load(REGISTRY_ID)).thenReturn(registry);
+    }
 
     @Test
     public void shouldCorrectlyCalculateContainerSizeAgainstLimits() {

@@ -24,10 +24,29 @@ spec:
         - name: kubelet-log
           mountPath: /var/log/kubelet
           readOnly: true
+        - name: journal-log
+          mountPath: /var/log/journal
+          readOnly: true
+        - name: journal-log-run
+          mountPath: /run/log/journal
+          readOnly: true
         envFrom:
         - configMapRef:
             name: cp-config-global
+        env:
+        - name: NODE_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
       volumes:
       - name: kubelet-log
         hostPath:
           path: /var/log/kubelet
+      - name: journal-log
+        hostPath:
+          path: /var/log/journal
+          type: DirectoryOrCreate
+      - name: journal-log-run
+        hostPath:
+          path: /run/log/journal
+          type: DirectoryOrCreate

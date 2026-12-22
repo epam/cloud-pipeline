@@ -344,7 +344,7 @@ export default class CardsPanel extends React.Component {
     const childIsFavourite = this.childIsFavourite(child);
     return (
       <Card
-        key={child.id || index}
+        key={child.key || child.id || index}
         className={
           classNames(
             'cp-panel-card',
@@ -406,10 +406,15 @@ export default class CardsPanel extends React.Component {
     const {
       showMax = pageSize
     } = this.state;
-    const items = this.props.search && this.props.search.searchFn
+    const searched = this.props.search && this.props.search.searchFn
       ? (this.props.children || [])
         .filter(item => this.props.search.searchFn(item, this.state.search))
       : (this.props.children || []);
+    // favourites go first before the page cut, so a favourite is never paged out
+    const items = [
+      ...searched.filter(this.childIsFavourite),
+      ...searched.filter(item => !this.childIsFavourite(item))
+    ];
     const filtered = showMax && showMax > 0 ? items.slice(0, showMax) : items;
     const hasMore = showMax && showMax < items.length;
     const personalItemsFiltered = filtered.filter(item => !item.isGlobal);

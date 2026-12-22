@@ -22,6 +22,7 @@ import com.epam.pipeline.entity.configuration.PipeConfValueVO;
 import com.epam.pipeline.entity.configuration.PipelineConfiguration;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorage;
 import com.epam.pipeline.entity.docker.ToolVersion;
+import com.epam.pipeline.entity.pipeline.PipelineRun;
 import com.epam.pipeline.entity.pipeline.Tool;
 import com.epam.pipeline.entity.pipeline.run.PipelineStart;
 import com.epam.pipeline.entity.pipeline.run.container.RunContainerSpec;
@@ -89,6 +90,7 @@ public class PipelineConfigurationManagerTest {
     public static final String INHERITED_PARAM2_MATCHING_PREFIX = INHERITED_PARAM_PREFIX + "2";
     public static final String INHERITED_PARAM_VALUE1 = "test1";
     public static final String INHERITED_PARAM_VALUE2 = "test2";
+    public static final String POOL_ID = "5";
     public static final String PARENT_ID = "1";
 
     @Mock
@@ -328,6 +330,34 @@ public class PipelineConfigurationManagerTest {
                 PARENT_ID, new PipelineStart(), configuration, false, true);
 
         assertEquals(INHERITED_PARAM_VALUE1, workerConfig.getParameters().get(INHERITED_PARAM_NAME).getValue());
+    }
+
+    @Test
+    public void shouldNotPropagateThePoolParameterToWorkers() {
+        // what binds a run to a node pool, and so has it checked against the pool's filters: a worker is bound only
+        // where this parameter is explicitly made inheritable
+        final HashMap<String, PipeConfValueVO> parameters = new HashMap<>();
+        parameters.put(PipelineRun.CP_CAP_POOL_ID, new PipeConfValueVO(POOL_ID));
+        final PipelineConfiguration configuration = buildConfigWithParams(parameters);
+
+        final PipelineConfiguration workerConfig = pipelineConfigurationManager.generateWorkerConfiguration(
+                PARENT_ID, new PipelineStart(), configuration, false, true);
+
+        assertFalse(workerConfig.getParameters().containsKey(PipelineRun.CP_CAP_POOL_ID));
+    }
+
+    @Test
+    public void shouldPropagateThePoolParameterToWorkersWhenTheRunNamesItInheritable() {
+        final HashMap<String, PipeConfValueVO> parameters = new HashMap<>();
+        parameters.put(PipelineRun.CP_CAP_POOL_ID, new PipeConfValueVO(POOL_ID));
+        parameters.put(PipelineConfigurationManager.INHERITABLE_PARAMETER_NAMES,
+                new PipeConfValueVO(PipelineRun.CP_CAP_POOL_ID));
+        final PipelineConfiguration configuration = buildConfigWithParams(parameters);
+
+        final PipelineConfiguration workerConfig = pipelineConfigurationManager.generateWorkerConfiguration(
+                PARENT_ID, new PipelineStart(), configuration, false, true);
+
+        assertEquals(POOL_ID, workerConfig.getParameters().get(PipelineRun.CP_CAP_POOL_ID).getValue());
     }
 
     @Test
