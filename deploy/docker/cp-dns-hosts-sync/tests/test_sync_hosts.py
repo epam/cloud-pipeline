@@ -147,11 +147,170 @@ def test_synchronizer_reloads_the_dns_server_after_writing_the_hosts(tmp_path):
 
     synchronizer = sync_hosts.Synchronizer(queue=task_queue, hosts_manager=manager,
                                            hosts_processor=sync_hosts.PodPhaseHostProcessor(manager),
-                                           reload_dns=reload_dns, delay=0, init_delay=0, error_delay=0)
+                                           reload_dns=reload_dns, delay=0, init_delay=0, error_delay=0,
+                                           refresh_delay=1)
     with pytest.raises(Reloaded):
         synchronizer._sync()
 
     assert seen == ['10.0.0.1\tpipeline-1\n']
+
+
+def test_memory_manager_puts_the_static_hosts_first_on_their_own_line(tmp_path):
+    static_file = tmp_path / 'static'
+    static_file.write_text('10.0.0.1 cp-edge.example\n10.0.0.2 cp-git.example')
+    hosts_file = tmp_path / 'pods' / 'hosts'
+    hosts_file.parent.mkdir()
+    manager = sync_hosts.MemoryToFileHostsManager(str(hosts_file), str(static_file))
+    manager.add(host('ADDED', 'pipeline-1', '10.244.0.5'))
+
+    manager.flush()
+
+    assert read(hosts_file) == '10.0.0.1 cp-edge.example\n10.0.0.2 cp-git.example\n10.244.0.5\tpipeline-1\n'
+
+
+def test_memory_manager_rewrites_the_file_only_when_the_static_hosts_change(tmp_path):
+    static_file = tmp_path / 'static'
+    hosts_file = tmp_path / 'pods' / 'hosts'
+    hosts_file.parent.mkdir()
+    manager = sync_hosts.MemoryToFileHostsManager(str(hosts_file), str(static_file))
+    manager.add(host('ADDED', 'pipeline-1', '10.244.0.5'))
+    manager.flush()
+
+    assert manager.refresh() is False
+
+    static_file.write_text('10.0.0.1 cp-edge.example\n')
+    assert manager.refresh() is True
+    assert read(hosts_file) == '10.0.0.1 cp-edge.example\n10.244.0.5\tpipeline-1\n'
+    assert manager.refresh() is False
+
+    static_file.unlink()
+    assert manager.refresh() is True
+    assert read(hosts_file) == '10.244.0.5\tpipeline-1\n'
+
+
+def test_memory_manager_without_static_hosts_never_refreshes(tmp_path):
+    manager = sync_hosts.MemoryToFileHostsManager(str(tmp_path / 'hosts'))
+    manager.flush()
+
+    assert manager.refresh() is False
+
+
+def test_memory_manager_retries_a_static_change_whose_write_failed(tmp_path, monkeypatch):
+    static_file = tmp_path / 'static'
+    hosts_file = tmp_path / 'pods' / 'hosts'
+    hosts_file.parent.mkdir()
+    manager = sync_hosts.MemoryToFileHostsManager(str(hosts_file), str(static_file))
+    manager.flush()
+    static_file.write_text('10.0.0.1 cp-edge.example\n')
+    write_hosts_file = sync_hosts.write_hosts_file
+
+    def failing_write(*args):
+        raise OSError('no space left on device')
+
+    monkeypatch.setattr(sync_hosts, 'write_hosts_file', failing_write)
+    with pytest.raises(OSError):
+        manager.refresh()
+    monkeypatch.setattr(sync_hosts, 'write_hosts_file', write_hosts_file)
+
+    assert manager.refresh() is True
+    assert read(hosts_file) == '10.0.0.1 cp-edge.example\n'
+
+
+def test_memory_manager_keeps_the_last_static_hosts_when_the_file_cannot_be_read(tmp_path, monkeypatch):
+    static_file = tmp_path / 'static'
+    static_file.write_text('10.0.0.1 cp-edge.example\n')
+    hosts_file = tmp_path / 'pods' / 'hosts'
+    hosts_file.parent.mkdir()
+    manager = sync_hosts.MemoryToFileHostsManager(str(hosts_file), str(static_file))
+    manager.flush()
+    monkeypatch.setattr(sync_hosts, 'read_static_hosts', lambda path: None)
+
+    assert manager.refresh() is False
+    manager.add(host('ADDED', 'pipeline-1', '10.244.0.5'))
+    manager.flush()
+
+    assert read(hosts_file) == '10.0.0.1 cp-edge.example\n10.244.0.5\tpipeline-1\n'
+
+
+def test_read_static_hosts_reports_an_unreadable_file(tmp_path):
+    assert sync_hosts.read_static_hosts(str(tmp_path)) is None
+    assert sync_hosts.read_static_hosts(str(tmp_path / 'missing')) == ''
+    assert sync_hosts.read_static_hosts('') == ''
+
+
+def test_memory_manager_flush_picks_up_new_static_hosts(tmp_path):
+    static_file = tmp_path / 'static'
+    hosts_file = tmp_path / 'pods' / 'hosts'
+    hosts_file.parent.mkdir()
+    manager = sync_hosts.MemoryToFileHostsManager(str(hosts_file), str(static_file))
+    manager.flush()
+    static_file.write_text('10.0.0.1 cp-edge.example\n')
+    manager.add(host('ADDED', 'pipeline-1', '10.244.0.5'))
+
+    manager.flush()
+
+    assert read(hosts_file) == '10.0.0.1 cp-edge.example\n10.244.0.5\tpipeline-1\n'
+    assert manager.refresh() is False
+
+
+class Stopped(Exception):
+    pass
+
+
+class IdleQueue:
+    """A queue with no pod events that stops the synchronizer after a few waits."""
+
+    def __init__(self, waits):
+        self.waits = waits
+        self.timeouts = []
+
+    def get(self, timeout=None):
+        if len(self.timeouts) == self.waits:
+            raise Stopped()
+        self.timeouts.append(timeout)
+        raise queue.Empty()
+
+
+class Refreshes:
+
+    def __init__(self, results):
+        self.results = list(results)
+
+    def refresh(self):
+        return self.results.pop(0)
+
+
+def idle_synchronizer(task_queue, manager, reloads):
+    return sync_hosts.Synchronizer(queue=task_queue, hosts_manager=manager, hosts_processor=None,
+                                   reload_dns=lambda: reloads.append(True), delay=0, init_delay=0,
+                                   error_delay=0, refresh_delay=5)
+
+
+def test_synchronizer_reloads_only_when_the_static_hosts_change_while_no_pod_changes():
+    task_queue = IdleQueue(waits=3)
+    reloads = []
+
+    with pytest.raises(Stopped):
+        idle_synchronizer(task_queue, Refreshes([False, True, False]), reloads)._sync()
+
+    assert task_queue.timeouts == [5, 5, 5]
+    assert reloads == [True]
+
+
+def test_synchronizer_writes_the_changed_static_hosts_while_no_pod_changes(tmp_path):
+    static_file = tmp_path / 'static'
+    hosts_file = tmp_path / 'pods' / 'hosts'
+    hosts_file.parent.mkdir()
+    manager = sync_hosts.MemoryToFileHostsManager(str(hosts_file), str(static_file))
+    manager.flush()
+    static_file.write_text('10.0.0.1 cp-edge.example\n')
+    reloads = []
+
+    with pytest.raises(Stopped):
+        idle_synchronizer(IdleQueue(waits=2), manager, reloads)._sync()
+
+    assert reloads == [True]
+    assert read(hosts_file) == '10.0.0.1 cp-edge.example\n'
 
 
 @pytest.mark.parametrize('persist_method', ['file', 'mem-file', 'dir'])

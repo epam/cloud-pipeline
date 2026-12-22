@@ -27,6 +27,8 @@ each pod's file in place.
 | `CP_DNSMASQ_SYNC_DELAY` | `1` | seconds to collect pod events before each write |
 | `CP_DNSMASQ_SYNC_INIT_DELAY` | `1` | the same, for the first write |
 | `CP_DNSMASQ_SYNC_ERROR_DELAY` | `10` | seconds to wait after a failure |
+| `CP_DNSMASQ_SYNC_STATIC_HOSTS_FILE` | none | a hosts file, such as the mounted `cp-dnsmasq-hosts` ConfigMap, whose lines go first into the file, for `mem-file` only |
+| `CP_DNSMASQ_SYNC_STATIC_HOSTS_CHECK_DELAY` | `5` | seconds between checks of the static file while no pod changes, at least 1 |
 | `CP_DNSMASQ_SYNC_LOG_LEVEL` | `INFO` | the Python logging level |
 | `CP_KUBE_NAMESPACE` | `default` | the namespace whose pods are watched |
 
@@ -35,8 +37,14 @@ The sidecar does not check the API server certificate.
 
 ## Wiring it into CoreDNS
 
-Mount one `emptyDir` volume at `/etc/hosts.d/pods` in both the `coredns` container and the sidecar.
-Set `CP_DNSMASQ_SYNC_DNS_SERVER=coredns` on the sidecar, and point the `hosts` plugin at the file:
+A server block can hold only one `hosts` plugin, and it reads one file, so the sidecar writes the
+static entries and the pods into that one file:
+
+- Mount one `emptyDir` volume at `/etc/hosts.d/pods` in both the `coredns` container and the sidecar.
+- Mount the `cp-dnsmasq-hosts` ConfigMap, `optional: true`, at `/etc/hosts.d/static` in the sidecar.
+- Set `CP_DNSMASQ_SYNC_DNS_SERVER=coredns` and
+  `CP_DNSMASQ_SYNC_STATIC_HOSTS_FILE=/etc/hosts.d/static/hosts` on the sidecar.
+- Point the `hosts` plugin at the file:
 
 ```
 hosts /etc/hosts.d/pods/hosts {
@@ -45,9 +53,13 @@ hosts /etc/hosts.d/pods/hosts {
 }
 ```
 
-A server block can hold only one `hosts` plugin. Static entries therefore go inline in this same
-block, before `fallthrough`. Lower the `ttl`: its default is 3600 seconds, which is too long for pod
-IPs that get reused.
+Lower the `ttl`: its default is 3600 seconds, which is too long for pod IPs that get reused.
+
+The sidecar rereads the static file before each write and, while no pod changes, every
+`CP_DNSMASQ_SYNC_STATIC_HOSTS_CHECK_DELAY` seconds. If the file cannot be read, the sidecar logs a warning and
+keeps the static entries it wrote last; a missing file counts as empty. So an edit of the ConfigMap shows up without a
+restart: kubelet updates the mounted copy within about a minute, and CoreDNS rereads the file within
+5 seconds after the sidecar writes it.
 
 `deploy/contents/install/app/install-utils.sh` → `prepare_kube_dns` does this wiring for `kube-dns`
 only today. Its `register_custom_name_in_dns` rebuilds the whole CoreDNS Corefile with a bare
