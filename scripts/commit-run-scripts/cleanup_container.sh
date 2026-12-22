@@ -57,8 +57,8 @@ if [[ "${CP_CAP_SGE,,}" == "true" || "${CP_CAP_SGE,,}" == "yes" ]]; then
         rm -rf /opt/sge/default
         rm -rf /etc/rc.d/init.d/*.CLOUD_PIPELINE
     elif check_installed "apt-get"; then
-        # The cell and the spools are made by the setup, the spool roots belong to the packages
-        rm -rf /var/lib/gridengine/default /var/spool/gridengine/spooldb /var/spool/gridengine/execd/*
+        # The packages make the cell and the spools at install, and the setup takes them as they are:
+        # without them init_cluster fails, so they go only with the packages
         if [[ "$CP_CAP_SGE_PREINSTALLED" != "true" ]]; then
             apt-get remove gridengine-client gridengine-common gridengine-master gridengine-exec --purge -y > /dev/null 2>&1
             rm -rf /var/lib/gridengine /var/spool/gridengine
