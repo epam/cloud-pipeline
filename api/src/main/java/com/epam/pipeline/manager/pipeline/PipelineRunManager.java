@@ -35,6 +35,7 @@ import com.epam.pipeline.entity.cluster.InstanceOffer;
 import com.epam.pipeline.entity.cluster.InstancePrice;
 import com.epam.pipeline.entity.cluster.PriceType;
 import com.epam.pipeline.entity.cluster.pool.NodePool;
+import com.epam.pipeline.entity.cluster.pool.NodePoolLaunchConfig;
 import com.epam.pipeline.entity.configuration.ConfigurationEntry;
 import com.epam.pipeline.entity.configuration.ExecutionEnvironment;
 import com.epam.pipeline.entity.configuration.PipeConfValueVO;
@@ -479,6 +480,7 @@ public class PipelineRunManager {
         }
 
         final Optional<NodePool> targetNodePool = poolCompatibilityService.resolvePoolForRun(configuration);
+        targetNodePool.ifPresent(pool -> applyLaunchConfig(configuration, pool));
         calculateDynamicParameterValues(configuration);
         adjustInstanceDisk(configuration);
         final Optional<InstanceOffer> instance = instanceOfferManager.findOffer(instanceType, region.getId());
@@ -534,6 +536,33 @@ public class PipelineRunManager {
         run.parseParameters();
         updateMetadataEntities(run);
         return run;
+    }
+
+    /**
+     * Writes the pool's own launch configuration into the run's configuration - a no-op unless the pool is
+     * shareable, the only type with one. Its {@code kubeAssignPolicy} (the pool's node selector) always overrides
+     * the caller's {@code podAssignPolicy}, while its {@code additionalParameters} only fill in a parameter the
+     * caller did not already set, an empty-valued entry being skipped either way. Must run right after
+     * {@code poolCompatibilityService.resolvePoolForRun} returns the pool this takes, ahead of
+     * {@link #calculateDynamicParameterValues} and {@link #checkCapacityRequirements}.
+     */
+    private void applyLaunchConfig(final PipelineConfiguration configuration, final NodePool pool) {
+        final NodePoolLaunchConfig launchConfig = pool.getLaunchConfig();
+        if (launchConfig == null) {
+            return;
+        }
+        Optional.ofNullable(launchConfig.getKubeAssignPolicy()).ifPresent(configuration::setPodAssignPolicy);
+        final Map<String, String> additionalParameters = MapUtils.emptyIfNull(
+                launchConfig.getAdditionalParameters());
+        if (additionalParameters.isEmpty()) {
+            return;
+        }
+        final Map<String, PipeConfValueVO> merged =
+                new LinkedHashMap<>(MapUtils.emptyIfNull(configuration.getParameters()));
+        additionalParameters.entrySet().stream()
+                .filter(entry -> StringUtils.isNotEmpty(entry.getValue()))
+                .forEach(entry -> merged.putIfAbsent(entry.getKey(), new PipeConfValueVO(entry.getValue())));
+        configuration.setParameters(merged);
     }
 
     private void checkCapacityRequirements(final PipelineConfiguration configuration,

@@ -167,7 +167,9 @@ public class PipelineRunManagerLaunchTest {
     private static final long PIPELINE_ID = 1L;
     private static final long FOLDER_ID = 1L;
     private static final String POOL_PARAMETER = "CP_CAP_POOL_PARAMETER";
+    private static final String EMPTY_POOL_PARAMETER = "CP_CAP_POOL_PARAMETER_EMPTY";
     private static final String POOL_PARAMETER_VALUE = "pool-value";
+    private static final String CALLER_PARAMETER_VALUE = "caller-value";
 
     @InjectMocks
     private final PipelineRunManager pipelineRunManager = new PipelineRunManager();
@@ -717,6 +719,111 @@ public class PipelineRunManagerLaunchTest {
         assertThat(configuration.getParameters().get(PipelineRun.CP_CAP_POOL_ID).getValue(),
                 is(String.valueOf(ID_2)));
         assertThat(runParameterValue(run, POOL_PARAMETER), is(POOL_PARAMETER_VALUE));
+    }
+
+    @Test
+    public void launchPipelineAppliesThePoolsOwnPodAssignPolicy() {
+        setPoolIdParameter(configuration, String.valueOf(ID_2));
+        doReturn(Optional.of(shareablePool())).when(nodePoolManager).find(ID_2);
+
+        assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
+
+        assertTrue(configuration.getPodAssignPolicy()
+                .isMatch(KubernetesConstants.NODE_POOL_ID_LABEL, String.valueOf(ID_2)));
+    }
+
+    @Test
+    public void launchPipelineAppliesBothThePoolsSelectorAndItsAdditionalParameters() {
+        setPoolIdParameter(configuration, String.valueOf(ID_2));
+        doReturn(Optional.of(poolWithLaunchConfig(poolIdSelectorPolicy(ID_2),
+                Collections.singletonMap(POOL_PARAMETER, POOL_PARAMETER_VALUE))))
+                .when(nodePoolManager).find(ID_2);
+
+        assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
+
+        assertTrue(configuration.getPodAssignPolicy()
+                .isMatch(KubernetesConstants.NODE_POOL_ID_LABEL, String.valueOf(ID_2)));
+        assertThat(configuration.getParameters().get(POOL_PARAMETER).getValue(), is(POOL_PARAMETER_VALUE));
+    }
+
+    @Test
+    public void launchPipelineOverridesACallerSuppliedPodAssignPolicyWithThePoolsOwn() {
+        configuration.setPodAssignPolicy(RunContainerSpec.builder()
+                .selector(RunContainerSpec.PodAssignSelector.builder()
+                        .label("custom-label")
+                        .value("custom-value")
+                        .build())
+                .build());
+        setPoolIdParameter(configuration, String.valueOf(ID_2));
+        doReturn(Optional.of(shareablePool())).when(nodePoolManager).find(ID_2);
+
+        assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
+
+        assertTrue(configuration.getPodAssignPolicy()
+                .isMatch(KubernetesConstants.NODE_POOL_ID_LABEL, String.valueOf(ID_2)));
+    }
+
+    @Test
+    public void launchPipelineKeepsACallerParameterThePoolAlsoDeclares() {
+        setPoolIdParameter(configuration, String.valueOf(ID_2));
+        configuration.getParameters().put(POOL_PARAMETER, new PipeConfValueVO(CALLER_PARAMETER_VALUE));
+        doReturn(Optional.of(poolWithAdditionalParameters(
+                Collections.singletonMap(POOL_PARAMETER, POOL_PARAMETER_VALUE))))
+                .when(nodePoolManager).find(ID_2);
+
+        assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
+
+        assertThat(configuration.getParameters().get(POOL_PARAMETER).getValue(), is(CALLER_PARAMETER_VALUE));
+    }
+
+    @Test
+    public void launchPipelineSkipsAPoolParameterThatCarriesNoValue() {
+        setPoolIdParameter(configuration, String.valueOf(ID_2));
+        final Map<String, String> additionalParameters = new HashMap<>();
+        additionalParameters.put(POOL_PARAMETER, null);
+        additionalParameters.put(EMPTY_POOL_PARAMETER, "");
+        doReturn(Optional.of(poolWithAdditionalParameters(additionalParameters)))
+                .when(nodePoolManager).find(ID_2);
+
+        assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
+
+        assertFalse(configuration.getParameters().containsKey(POOL_PARAMETER));
+        assertFalse(configuration.getParameters().containsKey(EMPTY_POOL_PARAMETER));
+    }
+
+    @Test
+    public void launchPipelineAppliesNoAdditionalParametersWhenThePoolHasNoLaunchConfig() {
+        setPoolIdParameter(configuration, String.valueOf(ID_2));
+        configuration.getParameters().put(POOL_PARAMETER, new PipeConfValueVO(CALLER_PARAMETER_VALUE));
+        doReturn(Optional.of(poolWithInstanceType(null))).when(nodePoolManager).find(ID_2);
+
+        assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
+
+        assertThat(configuration.getParameters().get(POOL_PARAMETER).getValue(), is(CALLER_PARAMETER_VALUE));
+    }
+
+    @Test
+    public void launchPipelineLeavesTheParametersAloneWhenThePoolDeclaresNoneOfItsOwn() {
+        setPoolIdParameter(configuration, String.valueOf(ID_2));
+        doReturn(Optional.of(poolWithAdditionalParameters(Collections.emptyMap())))
+                .when(nodePoolManager).find(ID_2);
+
+        assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
+
+        assertThat(configuration.getParameters().keySet(), is(Collections.singleton(PipelineRun.CP_CAP_POOL_ID)));
+    }
+
+    @Test
+    public void launchPipelineDoesNotMutateTheParameterMapTheRequestGave() {
+        configuration.setParameters(Collections.singletonMap(
+                PipelineRun.CP_CAP_POOL_ID, new PipeConfValueVO(String.valueOf(ID_2))));
+        doReturn(Optional.of(poolWithAdditionalParameters(
+                Collections.singletonMap(POOL_PARAMETER, POOL_PARAMETER_VALUE))))
+                .when(nodePoolManager).find(ID_2);
+
+        assertNotNull(launchPipeline(configuration, INSTANCE_TYPE));
+
+        assertThat(configuration.getParameters().get(POOL_PARAMETER).getValue(), is(POOL_PARAMETER_VALUE));
     }
 
     @Test

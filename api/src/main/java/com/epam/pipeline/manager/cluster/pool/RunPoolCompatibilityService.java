@@ -18,7 +18,6 @@ package com.epam.pipeline.manager.cluster.pool;
 import com.epam.pipeline.common.MessageConstants;
 import com.epam.pipeline.common.MessageHelper;
 import com.epam.pipeline.entity.cluster.pool.NodePool;
-import com.epam.pipeline.entity.cluster.pool.NodePoolLaunchConfig;
 import com.epam.pipeline.entity.configuration.PipeConfValueVO;
 import com.epam.pipeline.entity.configuration.PipelineConfiguration;
 import com.epam.pipeline.entity.pipeline.PipelineRun;
@@ -29,8 +28,6 @@ import org.apache.commons.lang3.math.NumberUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.util.Assert;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -47,23 +44,20 @@ public class RunPoolCompatibilityService {
     /**
      * The pool the run is bound to, having refused the launch where the two cannot go together.
      *
-     * <p>Despite the name this also validates and applies: everything knowable without a live free node is checked
-     * here, because every node of a pool is created alike from the pool's own static configuration.
+     * <p>Despite the name this also validates: everything knowable without a live free node is checked here,
+     * because every node of a pool is created alike from the pool's own static configuration.
      *
      * <p>What is not: a pool with no free node right now, which stays the autoscaler's job
      * ({@code ReassignHandler}) since it is often temporary - a reservation pool is legitimately empty before its
-     * window starts - and the pool's filters, which are {@link #checkFilters}'s.
+     * window starts - the pool's filters, which are {@link #checkFilters}'s, and the pool's launch config, which
+     * the caller ({@code PipelineRunManager#applyLaunchConfig}) applies itself on the pool this returns.
      *
      * <p>The four validations are plain field comparisons and each passes a run that asked for nothing. The
      * default-filling of {@code AutoscalerService} ({@code configurationToInstance}) is deliberately not reused: a
      * run that asked for no type or region has nothing to compare, and must not be refused over a platform default
      * it never requested.
      *
-     * <p>Callers must run this ahead of {@code calculateDynamicParameterValues} and
-     * {@code checkCapacityRequirements}, so that a parameter the pool supplies is resolved and validated like one
-     * the request sent.
-     *
-     * @param configuration of the run being launched, which this may add parameters and a node selector to
+     * @param configuration of the run being launched
      * @return the pool the run is bound to, or empty where it is bound to none
      */
     public Optional<NodePool> resolvePoolForRun(final PipelineConfiguration configuration) {
@@ -76,7 +70,6 @@ public class RunPoolCompatibilityService {
         validateRegion(configuration, pool);
         validateInstanceDisk(configuration, pool);
         validateInstanceImage(configuration, pool);
-        applyLaunchConfig(configuration, pool);
         return targetPool;
     }
 
@@ -109,44 +102,6 @@ public class RunPoolCompatibilityService {
                         || StringUtils.equals(instanceImage, pool.resolveInstanceImage()),
                 messageHelper.getMessage(MessageConstants.ERROR_NODE_POOL_IMAGE_MISMATCH, pool.getName(),
                         instanceImage));
-    }
-
-    /**
-     * Writes the pool's own launch configuration into the run's configuration.
-     *
-     * <p>Only a shareable pool has one at all, see {@link NodePoolLaunchConfigBuilder}. Every other pool type has
-     * none, so this does nothing for them and the caller's own policy and parameters stay as they are.
-     *
-     * <p>Its two parts are applied with opposite precedence. {@code kubeAssignPolicy} names the node selector
-     * of the pool ({@code pool_id}) and is the authoritative source for it, so it overrides any
-     * {@code podAssignPolicy} the caller sent - the launch form works the same way for a pool it offers.
-     * {@code additionalParameters} are defaults instead: a parameter the request already carries keeps the
-     * value the request gave it, so a caller can still override what the pool suggests. An entry with no value
-     * is skipped, on the same rule {@code PipelineConfigurationManager} applies to an empty-valued parameter
-     * the request sent, so the two paths agree on what an empty entry means.
-     *
-     * <p>One limit of applying parameters this late: custom-capability expansion is already over
-     * ({@code PipelineConfigurationLaunchCapabilitiesProcessor}, in {@code PipelineConfigurationManager}), so a
-     * {@code CP_CAP_CUSTOM_*} flag from a pool does not pull in that capability's declared {@code params}. Its
-     * {@code commands} still run, the job container reading {@code launch.capabilities} itself.
-     */
-    private void applyLaunchConfig(final PipelineConfiguration configuration, final NodePool pool) {
-        final NodePoolLaunchConfig launchConfig = pool.getLaunchConfig();
-        if (launchConfig == null) {
-            return;
-        }
-        Optional.ofNullable(launchConfig.getKubeAssignPolicy()).ifPresent(configuration::setPodAssignPolicy);
-        final Map<String, String> additionalParameters = MapUtils.emptyIfNull(
-                launchConfig.getAdditionalParameters());
-        if (additionalParameters.isEmpty()) {
-            return;
-        }
-        final Map<String, PipeConfValueVO> merged =
-                new LinkedHashMap<>(MapUtils.emptyIfNull(configuration.getParameters()));
-        additionalParameters.entrySet().stream()
-                .filter(entry -> StringUtils.isNotEmpty(entry.getValue()))
-                .forEach(entry -> merged.putIfAbsent(entry.getKey(), new PipeConfValueVO(entry.getValue())));
-        configuration.setParameters(merged);
     }
 
     /**

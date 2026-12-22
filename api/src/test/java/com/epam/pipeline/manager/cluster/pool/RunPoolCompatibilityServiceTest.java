@@ -30,19 +30,15 @@ import com.epam.pipeline.entity.pipeline.run.container.RunContainerSpec;
 import com.epam.pipeline.manager.cluster.KubernetesConstants;
 import org.junit.jupiter.api.Test;
 
-import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
 import java.util.Optional;
 
 import static com.epam.pipeline.test.creator.CommonCreatorConstants.ID;
 import static com.epam.pipeline.test.creator.CommonCreatorConstants.ID_2;
 import static com.epam.pipeline.test.creator.pipeline.PipelineCreatorUtils.getPipelineRun;
-import static java.util.Arrays.asList;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.core.Is.is;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -61,10 +57,6 @@ public class RunPoolCompatibilityServiceTest {
     private static final String POOL_NAME = "pool";
     private static final String POOL_AMI = "ami-pool";
     private static final String OTHER_AMI = "ami-other";
-    private static final String POOL_PARAMETER = "CP_CAP_POOL_PARAMETER";
-    private static final String EMPTY_POOL_PARAMETER = "CP_CAP_POOL_PARAMETER_EMPTY";
-    private static final String POOL_PARAMETER_VALUE = "pool-value";
-    private static final String CALLER_PARAMETER_VALUE = "caller-value";
 
     private final NodePoolManager nodePoolManager = mock(NodePoolManager.class);
     private final PoolFilterMatcher poolFilterMatcher = mock(PoolFilterMatcher.class);
@@ -198,116 +190,6 @@ public class RunPoolCompatibilityServiceTest {
     }
 
     @Test
-    public void shouldApplyThePoolsOwnPodAssignPolicy() {
-        mockPool(poolWithAssignPolicy(poolIdSelectorPolicy(ID_2)));
-
-        service.resolvePoolForRun(configuration);
-
-        assertTrue(configuration.getPodAssignPolicy()
-                .isMatch(KubernetesConstants.NODE_POOL_ID_LABEL, String.valueOf(ID_2)));
-    }
-
-    @Test
-    public void shouldOverrideACallerSuppliedPodAssignPolicyWithThePoolsOwn() {
-        configuration.setPodAssignPolicy(selectorPolicy("custom-label", "custom-value"));
-        mockPool(poolWithAssignPolicy(poolIdSelectorPolicy(ID_2)));
-
-        service.resolvePoolForRun(configuration);
-
-        assertTrue(configuration.getPodAssignPolicy()
-                .isMatch(KubernetesConstants.NODE_POOL_ID_LABEL, String.valueOf(ID_2)));
-    }
-
-    @Test
-    public void shouldLeaveThePodAssignPolicyAloneWhenThePoolHasNoLaunchConfig() {
-        mockPool(poolWithInstanceType(null));
-
-        service.resolvePoolForRun(configuration);
-
-        assertThat(configuration.getPodAssignPolicy(), is((RunContainerSpec) null));
-    }
-
-    @Test
-    public void shouldApplyThePoolsAdditionalParameters() {
-        mockPool(poolWithAdditionalParameters(Collections.singletonMap(POOL_PARAMETER, POOL_PARAMETER_VALUE)));
-
-        service.resolvePoolForRun(configuration);
-
-        assertThat(configuration.getParameters().get(POOL_PARAMETER).getValue(), is(POOL_PARAMETER_VALUE));
-    }
-
-    @Test
-    public void shouldApplyBothThePoolsSelectorAndItsAdditionalParameters() {
-        mockPool(poolWithLaunchConfig(poolIdSelectorPolicy(ID_2),
-                Collections.singletonMap(POOL_PARAMETER, POOL_PARAMETER_VALUE)));
-
-        service.resolvePoolForRun(configuration);
-
-        assertTrue(configuration.getPodAssignPolicy()
-                .isMatch(KubernetesConstants.NODE_POOL_ID_LABEL, String.valueOf(ID_2)));
-        assertThat(configuration.getParameters().get(POOL_PARAMETER).getValue(), is(POOL_PARAMETER_VALUE));
-    }
-
-    @Test
-    public void shouldKeepACallerParameterThePoolAlsoDeclares() {
-        setPoolIdParameter(String.valueOf(ID_2));
-        configuration.getParameters().put(POOL_PARAMETER, new PipeConfValueVO(CALLER_PARAMETER_VALUE));
-        doReturn(Optional.of(poolWithAdditionalParameters(
-                Collections.singletonMap(POOL_PARAMETER, POOL_PARAMETER_VALUE)))).when(nodePoolManager).find(ID_2);
-
-        service.resolvePoolForRun(configuration);
-
-        assertThat(configuration.getParameters().get(POOL_PARAMETER).getValue(), is(CALLER_PARAMETER_VALUE));
-    }
-
-    @Test
-    public void shouldNotMutateTheParameterMapItWasGiven() {
-        configuration.setParameters(Collections.singletonMap(
-                PipelineRun.CP_CAP_POOL_ID, new PipeConfValueVO(String.valueOf(ID_2))));
-        doReturn(Optional.of(poolWithAdditionalParameters(
-                Collections.singletonMap(POOL_PARAMETER, POOL_PARAMETER_VALUE)))).when(nodePoolManager).find(ID_2);
-
-        service.resolvePoolForRun(configuration);
-
-        assertThat(configuration.getParameters().get(POOL_PARAMETER).getValue(), is(POOL_PARAMETER_VALUE));
-    }
-
-    @Test
-    public void shouldSkipAPoolParameterThatCarriesNoValue() {
-        final Map<String, String> additionalParameters = new HashMap<>();
-        additionalParameters.put(POOL_PARAMETER, null);
-        additionalParameters.put(EMPTY_POOL_PARAMETER, "");
-        mockPool(poolWithAdditionalParameters(additionalParameters));
-
-        service.resolvePoolForRun(configuration);
-
-        assertFalse(configuration.getParameters().containsKey(POOL_PARAMETER));
-        assertFalse(configuration.getParameters().containsKey(EMPTY_POOL_PARAMETER));
-    }
-
-    @Test
-    public void shouldLeaveTheParametersAloneWhenThePoolDeclaresNoneOfItsOwn() {
-        mockPool(poolWithAdditionalParameters(Collections.emptyMap()));
-
-        service.resolvePoolForRun(configuration);
-
-        assertThat(configuration.getParameters().keySet(), is(Collections.singleton(PipelineRun.CP_CAP_POOL_ID)));
-    }
-
-    @Test
-    public void shouldApplyNoAdditionalParametersWhenThePoolHasNoLaunchConfig() {
-        setPoolIdParameter(String.valueOf(ID_2));
-        configuration.getParameters().put(POOL_PARAMETER, new PipeConfValueVO(CALLER_PARAMETER_VALUE));
-        doReturn(Optional.of(poolWithInstanceType(null))).when(nodePoolManager).find(ID_2);
-
-        service.resolvePoolForRun(configuration);
-
-        assertThat(configuration.getParameters().keySet(),
-                is(new HashSet<>(asList(PipelineRun.CP_CAP_POOL_ID, POOL_PARAMETER))));
-        assertThat(configuration.getParameters().get(POOL_PARAMETER).getValue(), is(CALLER_PARAMETER_VALUE));
-    }
-
-    @Test
     public void shouldRejectARunTheShareablePoolsFiltersDoNotAdmit() {
         // issue 5137's own reproduction: a run bound to a shareable pool whose filters admit someone else
         final NodePool pool = shareablePool();
@@ -393,14 +275,6 @@ public class RunPoolCompatibilityServiceTest {
         amiConfiguration.setAmi(ami);
         pool.setAmiConfiguration(amiConfiguration);
         return pool;
-    }
-
-    private NodePool poolWithAssignPolicy(final RunContainerSpec policy) {
-        return poolWithLaunchConfig(policy, null);
-    }
-
-    private NodePool poolWithAdditionalParameters(final Map<String, String> additionalParameters) {
-        return poolWithLaunchConfig(null, additionalParameters);
     }
 
     private NodePool poolWithLaunchConfig(final RunContainerSpec policy,
