@@ -77,6 +77,7 @@
 - [Read-only access to all the Settings](#read-only-access-to-all-the-settings)
 - [Apptainer run capability](#apptainer-run-capability)
 - [An administrator of the whole Library](#an-administrator-of-the-whole-library)
+- [Favourite storage folders](#favourite-storage-folders)
 
 ***
 
@@ -1372,6 +1373,13 @@ In the current version, a new role **ROLE\_LIBRARY\_ADMIN** is introduced. A use
 What is not a **Library** object stays with **ROLE\_ADMIN**: the entity classes of the metadata, the system dictionaries, the file share mounts, the storage request logs, creating an AWS HealthOmics reference store and the sensitive metadata keys.
 
 For more details see [here](../../manual/13_Permissions/13._Permissions.md#library-admin-role).
+
+## Favourite storage folders
+
+[#5171](https://github.com/epam/cloud-pipeline/issues/5171)
+
+A star to the left of a storage path adds the folder, or at the root the storage itself, to the favourites. Favourites are listed first on the **All storages** page, which can also show only them, and in the Dashboard **Data** widget, where a favourite beyond the first page is no longer hidden. See [Manage Data Storage](../../manual/08_Manage_Data_Storage/8._Manage_Data_Storage.md#favourite-folders).
+
 ***
 
 ## Notable Bug fixes
