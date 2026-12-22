@@ -94,6 +94,8 @@
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#5143-apptainer-run-capability">#5143 Apptainer run capability</a>
     </li>
+    <li class="toctree-l2"><a class="reference internal" href="#5158-role_library_admin-an-administrator-of-the-whole-library">#5158 ROLE_LIBRARY_ADMIN: an administrator of the whole Library</a>
+    </li>
     <li class="toctree-l2"><a class="reference internal" href="#notable-bug-fixes">Notable Bug fixes</a>
         <ul>
     <li class="toctree-l3"><a class="reference internal" href="#5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</a>
@@ -514,6 +516,7 @@
 <li><a href="#tool-version-deletion-the-tag-only-or-the-whole-image">Tool version deletion: the tag only or the whole image</a></li>
 <li><a href="#5001-a-node-bootstrap-template-that-joins-a-137-cluster">#5001 A node bootstrap template that joins a 1.37 cluster</a></li>
 <li><a href="#5143-apptainer-run-capability">#5143 Apptainer run capability</a></li>
+<li><a href="#5158-role_library_admin-an-administrator-of-the-whole-library">#5158 ROLE_LIBRARY_ADMIN: an administrator of the whole Library</a></li>
 <li><a href="#notable-bug-fixes">Notable Bug fixes</a><ul>
 <li><a href="#5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</a></li>
 <li><a href="#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder">SSH to a run accepts a key from a group-writable home folder</a></li>
@@ -625,6 +628,19 @@ On such a node the kubelet logs to the systemd journal, so <code>cp-node-logger<
 <p>Now the "<em>Apptainer</em>" run capability (the <code>CP_CAP_APPTAINER</code> system parameter) installs Apptainer 1.6.1, the Linux Foundation continuation of Singularity, on every node of the run. It pulls from the Docker registries of the platform as the run owner, and it runs the containers of the run's owner too, through its setuid starter. Root can also build images, <code>%post</code> sections included; <code>apptainer build --fakeroot</code> is not supported. It cannot be selected together with "<em>Singularity</em>": both provide the <code>singularity</code> command. In the Nextflow tool image, Nextflow runs the processes with Apptainer. See details in <a href="../../../manual/10_Manage_Tools/10.9._Run_capabilities/#apptainer">10.9. Run capabilities</a>.</p>
 <p>The distribution is built and checked by the <code>Build-Dependencies</code> workflow (<code>deploy/dependencies/apptainer</code>), and published to <code>tools/apptainer/1.6.1/apptainer.tgz</code> of the public distribution. Its starter carries a small patch: it requests no capability that the job container does not have, so that the containers of root also start where the container runtime is older than the kernel, e.g. Docker 20.10 on Linux 5.9 and later. A deployment with its own distribution URL needs that file there.</p>
 <p>A new deployment gets <code>CP_CAP_APPTAINER</code> in the <strong><code>launch.system.parameters</code></strong> system preference, with <code>"passToWorkers": true</code>. An existing one needs that entry added, as the entry of <code>CP_CAP_SINGULARITY</code> is: the workers of a cluster run get only the system parameters that this preference passes to them, so without it only the master node of a cluster run has Apptainer. A single-node run gets Apptainer either way.</p>
+<hr />
+<h2 id="5158-role_library_admin-an-administrator-of-the-whole-library">#5158 ROLE_LIBRARY_ADMIN: an administrator of the whole Library</h2>
+<p><a href="https://github.com/epam/cloud-pipeline/issues/5158">#5158</a></p>
+<p>Previously, the scoped admin roles covered one kind of object each: <strong>ROLE_STORAGE_ADMIN</strong> the data storages, <strong>ROLE_PIPELINE_ADMIN</strong> the pipelines and the detached configurations. No role covered the folders, the projects or the metadata entities, so managing the whole Library needed <strong>ROLE_ADMIN</strong>.</p>
+<p>Now the predefined <strong>ROLE_LIBRARY_ADMIN</strong> role acts as <strong>ROLE_ADMIN</strong> on every object of the Library, whatever permissions the object itself grants: the folders and projects, the pipelines and versioned storages, the detached configurations, the data storages of every type (AWS HealthOmics stores included) and the metadata entities. It reads, changes and deletes them, creates them at the root of the Library as well, manages their permissions and owners, and does not need the manager roles (<strong>ROLE_FOLDER_MANAGER</strong>, <strong>ROLE_PIPELINE_MANAGER</strong>, <strong>ROLE_STORAGE_MANAGER</strong>, <strong>ROLE_ENTITIES_MANAGER</strong> and the rest) to do so. The GUI shows it the Library as it shows it to an admin. A <strong>ROLE_USER_ADMIN</strong> cannot grant the role, as with the other admin roles. As for <strong>ROLE_PIPELINE_ADMIN</strong>, where a run takes its permissions from its pipeline (the default run visibility), the role also reads, changes and stops the runs of every pipeline - SSH to them stays with the run's owner and the admins.</p>
+<p>What is not a Library object stays with <strong>ROLE_ADMIN</strong>: the entity classes of the metadata, the system dictionaries, the file share mounts, the storage request logs, creating an AWS HealthOmics reference store and the sensitive metadata keys, which the role does not see. The global search still shows the role only the objects it is granted, as for the other scoped roles.</p>
+<p>Outside the API:</p>
+<ul>
+<li><code>pipe</code> storage commands and <code>pipe storage mount</code> skip the storage path permissions for <strong>ROLE_STORAGE_ADMIN</strong> and <strong>ROLE_LIBRARY_ADMIN</strong>, as for an admin, and both roles may mount storages in a run where the mount is restricted (the <code>mount_restrictor</code>)</li>
+<li><code>pipe storage du</code> counts the old file versions (<code>--generation</code>), and the archived objects, of any storage for <strong>ROLE_STORAGE_ADMIN</strong> and <strong>ROLE_LIBRARY_ADMIN</strong>, as for an admin. <code>pipe storage ls</code> and <code>pipe storage mount</code> with <code>--show-archive</code> show them the archived objects as well</li>
+<li>the Git synchronization (<code>syncgit.py</code>) gives the <strong>ROLE_PIPELINE_ADMIN</strong> and <strong>ROLE_LIBRARY_ADMIN</strong> groups maintainer access, and the <strong>ROLE_PIPELINE_READER</strong> group reporter access, to every pipeline repository. The group names are set with <code>--pipeline-admins-group</code>, <code>--library-admins-group</code> and <code>--pipeline-readers-group</code> of <code>syncgit.py configure</code></li>
+</ul>
+<p>See details in <a href="../../../manual/13_Permissions/13._Permissions/#library-admin-role">13. Permissions</a>.</p>
 <hr />
 <h2 id="notable-bug-fixes">Notable Bug fixes</h2>
 <h3 id="5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</h3>

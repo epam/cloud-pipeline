@@ -518,7 +518,7 @@ If on <strong>Data storage</strong> tab in <strong>Preferences</strong> section
 </code></pre>
 <h3 id="set-the-arn-for-an-existing-storage">Set the ARN for an existing storage</h3>
 <blockquote>
-<p>Only users with the <strong>ROLE_ADMIN</strong> or <strong>ROLE_STORAGE_ADMIN</strong> role can set or clear the ARN of an existing storage. The ARN widens the access of the issued credentials, so the storage <strong>OWNER</strong> cannot change it.</p>
+<p>Only users with the <strong>ROLE_ADMIN</strong>, <strong>ROLE_STORAGE_ADMIN</strong> or <strong>ROLE_LIBRARY_ADMIN</strong> role can set or clear the ARN of an existing storage. The ARN widens the access of the issued credentials, so the storage <strong>OWNER</strong> cannot change it.</p>
 </blockquote>
 <p>Send <code>POST /datastorage/update</code>:</p>
 <pre><code class="language-json">{

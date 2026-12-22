@@ -275,10 +275,14 @@
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#pipeline-reader-and-executor-roles">Pipeline reader and executor roles</a>
     </li>
+    <li class="toctree-l3"><a class="reference internal" href="#library-admin-role">Library admin role</a>
+    </li>
         </ul>
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#permission-settings">Permission settings</a>
         <ul>
+    <li class="toctree-l3"><a class="reference internal" href="#access-to-the-pipeline-repositories-in-gitlab">Access to the pipeline repositories in GitLab</a>
+    </li>
     <li class="toctree-l3"><a class="reference internal" href="#permissions-granted-to-a-user">Permissions granted to a user</a>
     </li>
         </ul>
@@ -720,7 +724,7 @@ Initially, a user with <strong>ROLE_ADMIN</strong> shall be an authenticated 
 <li>listing of object versions is not covered by the role - it still requires the <strong>OWNER</strong> permission to the storage</li>
 <li>archived objects are not covered by the role either - they still require the <strong>OWNER</strong> permission to the storage or one of the <strong>ROLE_STORAGE_ARCHIVE_MANAGER</strong>/<strong>ROLE_STORAGE_ARCHIVE_READER</strong> roles (see <a href="../../08_Manage_Data_Storage/8.10._Storage_lifecycle/">Storage lifecycle</a>). As these roles take effect wherever the user has <strong>READ</strong>, a user having both <strong>ROLE_STORAGE_READER</strong> and <strong>ROLE_STORAGE_ARCHIVE_READER</strong> is able to view archived objects of every storage</li>
 <li>the global search results are not extended by the role - they still include only the storages the user has <strong>READ</strong> permission to by the storage permission settings</li>
-<li>the <code>mount</code> command inside a run is not allowed by the role - it is still available only for the users with the <strong>ROLE_ADMIN</strong> or <strong>ROLE_STORAGE_ADMIN</strong> role</li>
+<li>the <code>mount</code> command inside a run is not allowed by the role - it is still available only for the users with the <strong>ROLE_ADMIN</strong>, <strong>ROLE_STORAGE_ADMIN</strong> or <a href="#library-admin-role"><strong>ROLE_LIBRARY_ADMIN</strong></a> role</li>
 <li>the runs, launched by the user, mount all the storages of the Platform - as for the users with the <strong>ROLE_STORAGE_ADMIN</strong> role - but in a read-only mode. A storage is mounted with the write access only if the user was granted <strong>WRITE</strong> to it and nothing else makes it read-only (e.g. a read-only mode of the storage quota or a sensitive run)</li>
 </ul>
 <h3 id="pipeline-reader-and-executor-roles">Pipeline reader and executor roles</h3>
@@ -740,6 +744,25 @@ Initially, a user with <strong>ROLE_ADMIN</strong> shall be an authenticated 
 <li>copying of a pipeline is not allowed by <strong>ROLE_PIPELINE_READER</strong> - it still requires <strong>READ</strong> permission to the pipeline by the pipeline permission settings. A copy of a pipeline, which repository is not hosted in the Platform GitLab, keeps working with the original repository, while the user who copies it becomes the owner of the copy</li>
 <li>detached configurations are not covered by the roles. A detached configuration, that includes a pipeline, still requires <strong>EXECUTE</strong> permission to the configuration itself</li>
 <li>the global search results are not extended by the roles - they still include only the pipelines the user has <strong>READ</strong> permission to by the pipeline permission settings</li>
+</ul>
+<h3 id="library-admin-role">Library admin role</h3>
+<p>Admin access to the whole <strong>Library</strong> can be given by assigning <strong>ROLE_LIBRARY_ADMIN</strong> to a user. The user gets Read/Write/Execute/Owner permissions to every object of the <strong>Library</strong> - even if its permission settings deny them to that user or to their groups:</p>
+<ul>
+<li>folders and projects, the root of the <strong>Library</strong> included - so the user creates folders, pipelines and data storages at the root as well</li>
+<li>pipelines and versioned storages, and their repositories in GitLab (see <a href="#access-to-the-pipeline-repositories-in-gitlab">Access to the pipeline repositories in GitLab</a>)</li>
+<li>detached configurations</li>
+<li>data storages of every type, AWS HealthOmics stores included, with their data, tags and permission settings, and the S3 access point ARN of a storage, as for <strong>ROLE_STORAGE_ADMIN</strong>. <code>pipe</code> storage commands and <code>pipe storage mount</code> do not apply the storage path permissions to the user, and the <code>mount</code> command inside a run is allowed</li>
+<li>metadata entities of the projects</li>
+</ul>
+<p>The user manages the permission settings and the owner of these objects, and does not need the <strong>ROLE_FOLDER_MANAGER</strong>, <strong>ROLE_PIPELINE_MANAGER</strong>, <strong>ROLE_VERSIONED_STORAGE_MANAGER</strong>, <strong>ROLE_CONFIGURATION_MANAGER</strong>, <strong>ROLE_STORAGE_MANAGER</strong> and <strong>ROLE_ENTITIES_MANAGER</strong> roles to create and delete them. The role covers everything <strong>ROLE_STORAGE_ADMIN</strong> and <strong>ROLE_PIPELINE_ADMIN</strong> do on the <strong>Library</strong> objects - so, where a run takes its permissions from its pipeline (the default run visibility), the user also views, changes and stops the runs of every pipeline. SSH to these runs stays with the run owner and the admins.</p>
+<p>The role grants nothing outside the <strong>Library</strong>:</p>
+<ul>
+<li>the entity classes of the metadata, the system dictionaries, the file share mounts, the storage request logs and the system preferences stay with <strong>ROLE_ADMIN</strong></li>
+<li>a Lustre file system is managed only through a run the user may execute - e.g. a run of a pipeline, as above, the same as for <strong>ROLE_PIPELINE_ADMIN</strong> - and looking one up by its mount name stays with <strong>ROLE_ADMIN</strong></li>
+<li>creating an AWS HealthOmics reference store stays with <strong>ROLE_ADMIN</strong></li>
+<li>the sensitive metadata keys stay hidden from the user</li>
+<li>tools, runs of tools and cluster nodes are not covered, nor are the users, groups and roles. A user with <strong>ROLE_USER_ADMIN</strong> cannot assign the role, as with the other admin roles</li>
+<li>the global search results are not extended by the role - they still include only the objects the user has <strong>READ</strong> permission to by their permission settings</li>
 </ul>
 <h2 id="permission-settings">Permission settings</h2>
 <p>The permissions could be granted to a user in one of the following ways:</p>
@@ -765,6 +788,23 @@ To assign object's permissions to a user or user group you shall move to the obj
 <p><strong>Example 1:</strong> according to the picture above, a user will get <strong>WRITE</strong> and <strong>EXECUTE</strong> permissions for an object, and the <strong>READ</strong> permission will be inherited from the parent object.</p>
 <p><strong>Example 2:</strong> on the picture below we see <strong>Permission</strong> form of a run configuration. We grant a user <strong>READ</strong> and <strong>EXECUTE</strong> permissions, but deny <strong>WRITE</strong> permission. So the user is able to see the run configuration and run it, but he can not edit its parameters:<br />
 <img alt="CP_Permissions" src="../attachments/Permissions_6.png" /></p>
+<h3 id="access-to-the-pipeline-repositories-in-gitlab">Access to the pipeline repositories in GitLab</h3>
+<p>The code of a pipeline is kept in a repository of the Platform GitLab. The Platform gives the users access to these repositories according to the permission settings of the pipelines, including the permissions inherited from the parent folders. The permissions are synchronized to GitLab periodically, so a change of the permission settings comes into effect in GitLab with a delay.</p>
+<p>Each entry of the permission settings - for a user, a group or a role - gives the access in GitLab as follows:</p>
+<ul>
+<li>the owner of the pipeline and an entry with both <strong>READ</strong> and <strong>WRITE</strong> permissions give the <strong>Maintainer</strong> access - to view the code and to push changes</li>
+<li>an entry with <strong>READ</strong> permission only gives the <strong>Reporter</strong> access - to view and clone the code, but not to push changes</li>
+<li>an entry without <strong>READ</strong> permission gives no access</li>
+</ul>
+<p>Some roles give access to all repositories, regardless of the permission settings:</p>
+<ul>
+<li><a href="#admin-role"><strong>ROLE_ADMIN</strong></a>, <strong>ROLE_PIPELINE_ADMIN</strong> and <a href="#library-admin-role"><strong>ROLE_LIBRARY_ADMIN</strong></a> give the <strong>Maintainer</strong> access</li>
+<li><a href="#pipeline-reader-and-executor-roles"><strong>ROLE_PIPELINE_READER</strong></a> gives the <strong>Reporter</strong> access. If the permission settings of a pipeline give the role more access, e.g. <strong>WRITE</strong> too, the higher access is used</li>
+<li><strong>ROLE_PIPELINE_EXECUTOR</strong> gives no access to the repositories</li>
+</ul>
+<p>A user group or a role of the Platform is represented in GitLab by a group named <code>PIPELINE-&lt;name&gt;</code>, e.g. <code>PIPELINE-ROLE_PIPELINE_READER</code>. Its members are the users of the group or the role. A GitLab account is created for a user once the user gets access to some repository. The users without an email, or with the email used by another user, are not synchronized.</p>
+<p>GitLab gives a user the highest of the accesses the user gets - directly and through the groups. So the permissions denied to a user do not take away the access the user gets through a group or a role. E.g. if a user is denied <strong>READ</strong> to a pipeline, but a group of the user is granted <strong>READ</strong>, the user is still able to view the code of the pipeline in GitLab.</p>
+<p><strong><em>Note</em></strong>: the access to the repositories is managed by the Platform only. If a Platform user or a group is given access to a repository directly in GitLab, this access is removed at the next synchronization.</p>
 <h3 id="permissions-granted-to-a-user">Permissions granted to a user</h3>
 <p>The <strong>"Permissions"</strong> form shows all users and groups granted permissions to a single object. The opposite view - permissions granted to a single user on all objects of a type - is available via the API method <code>GET /permissions/user?userId=&lt;user ID&gt;&amp;aclClass=&lt;object type&gt;</code>. Supported object types are <code>DATA_STORAGE</code> and <code>PIPELINE</code>.</p>
 <p>For each object, the method returns the object and the permission entries that concern the user - the ones set for the user itself, for one of the user's groups or for one of the user's roles. Each entry combines the permissions set on the object with the ones set on its parent folders: the permissions not set on the object are taken from the closest parent folder they are set on. So an entry may differ from the one shown in the <strong>"Permissions"</strong> form of the object, and an object may be returned only because of the permissions set on its parent folder. Each entry keeps both the allowed and the denied permissions. Objects without such entries are not included.</p>

@@ -689,6 +689,10 @@ As you can see - <strong>Description</strong>, <strong>Type of the Cloud</strong
 <td><code>-d</code> / <code>--depth</code></td>
 <td>The maximum depth level of the nesting folders. <strong><em>Note</em></strong><em>: this option isn't supported for the FS storages yet</em></td>
 </tr>
+<tr>
+<td><code>-g</code> / <code>--generation</code></td>
+<td>The file versions to count (default: <code>all</code>). Possible values: <code>all</code> (<code>a</code>) - the current and the old versions; <code>current</code> (<code>c</code>) - the current versions only; <code>old</code> (<code>o</code>) - the old versions only. The old versions are counted only for the storage owner, an admin, <strong>ROLE_STORAGE_ADMIN</strong> and <strong>ROLE_LIBRARY_ADMIN</strong>: anyone else gets an error for <code>old</code> and the current versions only for <code>all</code></td>
+</tr>
 </tbody>
 </table>
 <p><strong>STORAGE</strong> - defines the datastorage name/path.</p>
