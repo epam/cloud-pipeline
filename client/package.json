@@ -199,6 +199,7 @@
   },
   "scripts": {
     "build": "node --max-old-space-size=6144 scripts/build.js",
+    "serve": "node scripts/serve.js",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
