@@ -15,6 +15,7 @@
  */
 package com.epam.pipeline.autotests.ao;
 
+import com.codeborne.selenide.ElementsCollection;
 import com.codeborne.selenide.SelenideElement;
 import com.epam.pipeline.autotests.utils.Utils;
 import org.openqa.selenium.By;
@@ -25,9 +26,14 @@ import org.openqa.selenium.WebElement;
 import java.util.List;
 import java.util.Map;
 
+import static com.codeborne.selenide.CollectionCondition.sizeGreaterThan;
 import static com.codeborne.selenide.Condition.cssClass;
+import static com.codeborne.selenide.Condition.exactTextCaseSensitive;
+import static com.codeborne.selenide.Condition.exist;
 import static com.codeborne.selenide.Condition.text;
+import static com.codeborne.selenide.Condition.value;
 import static com.codeborne.selenide.Condition.visible;
+import static com.codeborne.selenide.Selectors.byId;
 import static com.codeborne.selenide.Selectors.byText;
 import static com.codeborne.selenide.Selectors.byXpath;
 import static com.codeborne.selenide.Selenide.$;
@@ -37,6 +43,7 @@ import static com.epam.pipeline.autotests.ao.Primitive.CONFIGURATION;
 import static com.epam.pipeline.autotests.ao.Primitive.SERVICES;
 import static com.epam.pipeline.autotests.utils.PipelineSelectors.button;
 import static java.lang.String.format;
+import static java.util.concurrent.TimeUnit.SECONDS;
 import static java.util.stream.Collectors.toList;
 import static org.openqa.selenium.By.className;
 import static org.testng.Assert.fail;
@@ -119,6 +126,129 @@ public class NavigationHomeAO implements AccessObject<NavigationHomeAO> {
     @Override
     public Map<Primitive, SelenideElement> elements() {
         return elements;
+    }
+
+    public DataPanelAO dataPanel() {
+        return new DataPanelAO();
+    }
+
+    /**
+     * The "Data" widget of the Dashboard (client/src/components/main/home/panels/MyDataPanel.js): a card per storage,
+     * and one per favourite folder before them, named after the folder, with the full path of the folder below.
+     * Favourite cards go first (CardsPanel.js) and have the class {@code cards-panel__favourite-item}; the star of a
+     * card is shown on hover only, unless the card is a favourite. The widget shows 10 cards and a "Show more" link.
+     */
+    public static class DataPanelAO implements AccessObject<DataPanelAO> {
+
+        private static final String FAVOURITE_ITEM = "cards-panel__favourite-item";
+
+        public DataPanelAO() {
+            context().shouldBe(visible);
+            // the storages load after the panel
+            context().find(".cp-panel-card").shouldBe(visible);
+        }
+
+        @Override
+        public SelenideElement context() {
+            // the title is "Data", shown in upper case by the stylesheet: the DOM text is compared
+            return $(byXpath(".//div[contains(@class, 'home-page__panel')]"
+                    + "[.//span[contains(@class, 'home-page__panel-header-title')][normalize-space(.) = 'Data']]"));
+        }
+
+        public ElementsCollection cards() {
+            return context().findAll(".cp-panel-card");
+        }
+
+        public SelenideElement card(final String title) {
+            return context().find(byXpath(format(".//div[contains(@class, 'cp-panel-card')]"
+                    + "[.//span[contains(@class, 'storage-name')][normalize-space(.) = '%s']]", title)));
+        }
+
+        public String cardTitle(final SelenideElement card) {
+            return card.find(".storage-name").text();
+        }
+
+        public List<String> cardTitles() {
+            return cards().stream().map(this::cardTitle).collect(toList());
+        }
+
+        /**
+         * Opens more pages of cards with "Show more" until at least {@code count} cards are shown.
+         */
+        public DataPanelAO showAtLeast(final int count) {
+            for (int page = 0; cards().size() < count && page < 20; page++) {
+                final SelenideElement showMore = context().find(byXpath(".//a[normalize-space(.) = 'Show more']"));
+                if (!showMore.exists()) {
+                    break;
+                }
+                showMore.scrollIntoView(false).click();
+                sleep(1, SECONDS);
+            }
+            return this;
+        }
+
+        public DataPanelAO validateCardAt(final int index, final String title) {
+            cards().shouldHave(sizeGreaterThan(index));
+            cards().get(index).find(".storage-name").shouldHave(exactTextCaseSensitive(title));
+            return this;
+        }
+
+        /**
+         * The second line of a card: the path of the storage, or the full path of a favourite folder.
+         */
+        public DataPanelAO validateCardPath(final String title, final String path) {
+            card(title).shouldBe(visible).find(byXpath("./div/div[contains(@class, 'card-content')]/div[2]"))
+                    .shouldHave(exactTextCaseSensitive(path));
+            return this;
+        }
+
+        public DataPanelAO validateFavourite(final String title, final boolean favourite) {
+            final SelenideElement card = card(title).shouldBe(visible);
+            // not over a card: a hovered card shows the star of the other state
+            context().find(".home-page__panel-header-title").hover();
+            if (favourite) {
+                card.shouldHave(cssClass(FAVOURITE_ITEM));
+                card.find(".cards-panel__favourite-selector").shouldBe(visible);
+            } else {
+                card.shouldNotHave(cssClass(FAVOURITE_ITEM));
+            }
+            return this;
+        }
+
+        public DataPanelAO validateNoCard(final String title) {
+            card(title).shouldNot(exist);
+            return this;
+        }
+
+        public DataPanelAO clickStar(final String title) {
+            final SelenideElement card = card(title).shouldBe(visible);
+            card.scrollIntoView(false).hover();
+            card.find(".cards-panel__card-favourite-container").shouldBe(visible).click();
+            // a hovered star shows what a click would do (CardsPanel.css): the empty star on a favourite card, so
+            // the mouse leaves the card before the card is checked
+            context().find(".home-page__panel-header-title").hover();
+            return this;
+        }
+
+        public DataPanelAO search(final String text) {
+            context().find("input").shouldBe(visible).setValue(text);
+            sleep(1, SECONDS);
+            return this;
+        }
+
+        public DataPanelAO clearSearch() {
+            final SelenideElement input = context().find("input").shouldBe(visible);
+            Utils.clearTextField(input);
+            input.shouldHave(value(""));
+            sleep(1, SECONDS);
+            return this;
+        }
+
+        public StorageContentAO open(final String title) {
+            card(title).shouldBe(visible).find(".storage-name").click();
+            $(byId("refresh-storage-button")).shouldBe(visible);
+            return new StorageContentAO();
+        }
     }
 
     public static class ConfigureDashboardPopUp extends PopupAO<ConfigureDashboardPopUp, NavigationHomeAO> {

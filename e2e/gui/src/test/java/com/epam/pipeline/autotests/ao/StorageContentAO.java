@@ -681,6 +681,88 @@ public class StorageContentAO implements AccessObject<StorageContentAO> {
                 .orElseThrow(() -> new NoSuchElementException(format("%s file was not found.", filename)));
     }
 
+    /**
+     * The star to the left of the storage path (DataStorageNavigation.js, renderFavourite): an icon titled
+     * "Add to favourites" (anticon-star-o) for the current folder that is not a favourite, "Remove from favourites"
+     * (anticon-star) for a favourite one. At the storage root it stands for the storage itself.
+     */
+    public SelenideElement pathFavouriteStar() {
+        return get(NAVIGATION).find(byCssSelector(
+                "i[title='Add to favourites'], i[title='Remove from favourites']"));
+    }
+
+    public StorageContentAO clickPathFavouriteStar() {
+        pathFavouriteStar().shouldBe(visible).click();
+        return this;
+    }
+
+    public StorageContentAO validatePathFavouriteStar(final boolean filled) {
+        final SelenideElement star = pathFavouriteStar().shouldBe(visible);
+        if (filled) {
+            star.shouldHave(cssClass("anticon-star"), attribute("title", "Remove from favourites"));
+        } else {
+            star.shouldHave(cssClass("anticon-star-o"), attribute("title", "Add to favourites"));
+        }
+        return this;
+    }
+
+    /**
+     * The path is shown as a breadcrumb, not as the input field of its edit mode, which a click on the path
+     * row opens (DataStorageNavigation.js).
+     */
+    public StorageContentAO validatePathIsNotInEditMode() {
+        get(NAVIGATION).find(byClassName("ant-breadcrumb")).shouldBe(visible);
+        get(NAVIGATION).find(byXpath(".//input[contains(@class, 'ant-input')]")).shouldNot(exist);
+        return this;
+    }
+
+    // the items of the path: Breadcrumb.Item of antd 2 puts its className in place of "ant-breadcrumb-link"
+    private static final String PATH_ITEM = "data-storage-navigation__breadcrumb-item";
+
+    public StorageContentAO validatePathEndsWith(final String name) {
+        get(NAVIGATION).findAll(byClassName(PATH_ITEM)).last()
+                .shouldHave(exactTextCaseSensitive(name));
+        return this;
+    }
+
+    /**
+     * Opens the storage root with the first item of the path, a link when a folder is opened.
+     */
+    public StorageContentAO navigateToStorageRoot() {
+        get(NAVIGATION).findAll(byClassName(PATH_ITEM)).first()
+                .find(tagName("a")).shouldBe(visible).click();
+        get(NAVIGATION).findAll(byClassName(PATH_ITEM)).shouldHave(size(1));
+        return this;
+    }
+
+    /**
+     * The row of a file or folder by its exact name (the name cell of data-storage/index.js), the ".." one too.
+     */
+    public SelenideElement itemRow(final String name) {
+        return $(byXpath(format(".//tr[contains(@class, 'ant-table-row')]"
+                + "[./td[contains(@class, 'browser__name-cell') and normalize-space(.) = '%s']]", name)));
+    }
+
+    /**
+     * The small star on the icon of a favourite folder in the storage content (data-storage/index.js, the type
+     * column): an icon titled "Favourite".
+     */
+    public StorageContentAO validateItemIconFavourite(final String name, final boolean favourite) {
+        final SelenideElement icon = itemRow(name).shouldBe(visible)
+                .find(byCssSelector("td.browser__item-type-cell i[title='Favourite']"));
+        if (favourite) {
+            icon.shouldBe(visible);
+        } else {
+            icon.shouldNot(exist);
+        }
+        return this;
+    }
+
+    public StorageContentAO validateFavouriteIconsCount(final int count) {
+        $$(byCssSelector("tr.ant-table-row td.browser__item-type-cell i[title='Favourite']")).shouldHave(size(count));
+        return this;
+    }
+
     public class FileAO extends ElementAO<FileAO> {
 
         private final String fileName;
