@@ -54,14 +54,14 @@ the install config, except the passwords; a deployment can have other values.
 | Parameter | `cp-api-db` | RDS |
 |---|---|---|
 | `PSG_HOST` | `cp-api-db.default.svc.cluster.local` | the endpoint of the instance |
-| `PSG_PORT` | `5432` | the port of the instance |
+| `PSG_PORT` | `5432` | `5432` |
 | `PSG_DB` | `pipeline` | `pipeline` |
 | `PSG_USER` | `pipeline` | `pipeline` |
 | `PSG_PASS` | the current value | the password of the `pipeline` role on RDS |
 | `PSG_CONNECT_PARAMS` | not set | `?sslmode=require` |
 | `CP_CLAIR_VERSION` | `v4` | `v4` |
 | `CP_CLAIR_DATABASE_HOST` | `cp-api-db.default.svc.cluster.local` | the endpoint of the instance |
-| `CP_CLAIR_DATABASE_PORT` | `5432` | the port of the instance |
+| `CP_CLAIR_DATABASE_PORT` | `5432` | `5432` |
 | `CP_CLAIR_DATABASE_DATABASE` | `clair` | `clair` |
 | `CP_CLAIR_DATABASE_USERNAME` | `clair` | `clair` |
 | `CP_CLAIR_DATABASE_PASSWORD` | the current value | the password of the `clair` role on RDS |
@@ -72,16 +72,16 @@ Where to find the values:
 
 * The current values of a deployment are in its `cp-config-global` config map, for example
   `kubectl get configmap cp-config-global -o jsonpath='{.data.PSG_HOST}'`. A missing key is "not set".
-* The endpoint and the port of the instance are on the "Connectivity & security" tab of the instance in the RDS
-  console, or:
-  `aws rds describe-db-instances --db-instance-identifier <instance> --query 'DBInstances[0].[Endpoint.Address,Endpoint.Port]' --output text`
+* The endpoint of the instance is on the "Connectivity & security" tab of the instance in the RDS console, or:
+  `aws rds describe-db-instances --db-instance-identifier <instance> --query 'DBInstances[0].Endpoint.Address' --output text`
 * The passwords of the `pipeline` and `clair` roles on RDS are the ones you set in
   [Create the roles and the databases](#create-the-roles-and-the-databases).
 
 ## Create the RDS instance
 
-1. Create an RDS for PostgreSQL instance of the version above, in the VPC of the cluster. Its security group must
-   allow port `5432` from the cluster nodes, and from the host you run `psql` and `pg_restore` on.
+1. Create an RDS for PostgreSQL instance of the version above, in the VPC of the cluster. Keep the default port
+   `5432`: the commands on this page use it. Its security group must allow port `5432` from the cluster nodes, and
+   from the host you run `psql` and `pg_restore` on.
 2. The default parameter group works. `cp-api-db` runs with `max_connections=100`: check that the instance class
    gives at least that many (`SHOW max_connections;` in `psql`).
 3. Turn on automated backups.
@@ -146,8 +146,17 @@ Run the `kubectl` commands on a host with access to the cluster. Keep the files 
 
 ### Before
 
-1. Create the RDS instance, and the roles and the databases on it (see above).
-2. Check the size of the databases. The dump and the restore take time in proportion to it:
+1. Check that the services use `cp-api-db`. These commands must print `cp-api-db.default.svc.cluster.local` twice:
+
+    ```bash
+    kubectl get configmap cp-config-global -o jsonpath='{.data.PSG_HOST}{"\n"}'
+    kubectl get configmap cp-config-global -o jsonpath='{.data.CP_CLAIR_DATABASE_HOST}{"\n"}'
+    ```
+
+    If one prints another name, that database runs in another deployment, and the commands below do not apply as
+    written: they would copy the `cp-api-db` database, not the one in use.
+2. Create the RDS instance, and the roles and the databases on it (see above).
+3. Check the size of the databases. The dump and the restore take time in proportion to it:
 
     ```bash
     CP_API_DB_POD=$(kubectl get po -l cloud-pipeline/cp-api-db=true -o jsonpath='{.items[0].metadata.name}')
@@ -155,7 +164,7 @@ Run the `kubectl` commands on a host with access to the cluster. Keep the files 
         "SELECT datname, pg_size_pretty(pg_database_size(datname)) FROM pg_database WHERE datname IN ('pipeline', 'clair')"
     ```
 
-3. Save this query as `rowcounts.sql`. It prints the exact row count of every table:
+4. Save this query as `rowcounts.sql`. It prints the exact row count of every table:
 
     ```sql
     SELECT table_schema || '.' || table_name AS table_name,
@@ -168,8 +177,15 @@ Run the `kubectl` commands on a host with access to the cluster. Keep the files 
 
 ### Back up
 
-1. If a deployment autoscaler is installed (`kubectl get deploy | grep autoscaler`), scale it to `0`. Otherwise it
-   starts the API again.
+1. Find the pods of the deployment autoscalers. The first column is the namespace. The name of the deployment is
+   the name of the pod without its last two `-` parts:
+
+    ```bash
+    kubectl get po -A -l cloud-pipeline/cp-deployment-autoscaler
+    ```
+
+    Note them, and scale each one to `0` (`kubectl scale deploy <name> -n <namespace> --replicas=0`). Otherwise
+    they start the API again.
 2. Save the config map, for the rollback. The file holds the passwords: keep it where only you can read it.
 
     ```bash
@@ -247,8 +263,8 @@ The last `schema_version` must be the same as on `cp-api-db`.
 1. Edit the `cp-config-global` config map (`kubectl edit configmap cp-config-global`). Use the RDS column of
    [Settings](#settings):
     * change `PSG_HOST`, `PSG_PASS`, `CP_CLAIR_DATABASE_HOST` and `CP_CLAIR_DATABASE_PASSWORD`
-    * add `PSG_CONNECT_PARAMS`, `CP_CLAIR_DATABASE_SSL_MODE` and `CP_VM_MONITOR_DEPLOY_NAMES`: the default install
-      config does not have them
+    * set `PSG_CONNECT_PARAMS`, `CP_CLAIR_DATABASE_SSL_MODE` and `CP_VM_MONITOR_DEPLOY_NAMES`, adding the ones the
+      config map does not have
 
     Every `pipectl` run builds this config map again from its config file. So put the same values into the
     `pipectl` options or the `-c` config file for later runs.
@@ -273,14 +289,14 @@ The last `schema_version` must be the same as on `cp-api-db`.
     * you can sign in, and open runs, pipelines and data storages
     * `cp-notifier` and `cp-search-srv` start, and their logs have no database errors
     * a security scan of one tool version finishes
-5. Scale the deployment autoscaler back up, if there is one.
+5. Scale the deployment autoscalers back up, if there are any.
 
 ### Roll back
 
 Roll back while users are still away: data written to RDS after the switch is lost.
 
-1. Scale the deployment autoscaler to `0`, if there is one. Then stop the services, with the `replicas.txt` saved
-   at the backup:
+1. Scale the deployment autoscalers to `0`, if there are any (see [Back up](#back-up), step 1). Then stop the
+   services, with the `replicas.txt` saved at the backup:
 
     ```bash
     while read -r d n; do kubectl scale deploy "$d" --replicas=0; done < replicas.txt
@@ -288,7 +304,8 @@ Roll back while users are still away: data written to RDS after the switch is lo
 
 2. Edit `cp-config-global` back to the values in `cp-config-global.yaml`, saved at the backup:
     * set `PSG_HOST`, `PSG_PASS`, `CP_CLAIR_DATABASE_HOST` and `CP_CLAIR_DATABASE_PASSWORD` back
-    * delete `PSG_CONNECT_PARAMS`, `CP_CLAIR_DATABASE_SSL_MODE` and `CP_VM_MONITOR_DEPLOY_NAMES`
+    * set `PSG_CONNECT_PARAMS`, `CP_CLAIR_DATABASE_SSL_MODE` and `CP_VM_MONITOR_DEPLOY_NAMES` back, and delete the
+      ones that `cp-config-global.yaml` does not have
 
     Make the same changes in the `pipectl` options and in the `-c` config file. `pipectl` writes the `-env` values
     into that file in place of the old ones, so check the file itself. Do not just delete the host and password
@@ -304,7 +321,7 @@ Roll back while users are still away: data written to RDS after the switch is lo
     ```
 
 4. Check the platform, as in [Switch](#switch), step 4.
-5. Scale the deployment autoscaler back up, if there is one.
+5. Scale the deployment autoscalers back up, if there are any.
 
 ### After
 

@@ -1408,6 +1408,8 @@ A star to the left of a storage path adds the folder, or at the root the storage
 
 The API database can now run on Amazon RDS for PostgreSQL 18.7, in place of the `cp-api-db` pod, with SSL for the API, the notifier, the search service and Clair. An existing `cp-api-db` moves to RDS by a manual procedure, see [The API database on Amazon RDS](../../installation/api_db/api_db_on_rds.md).
 
+`pipectl` now creates the database users and databases of the API and Clair only in a run that installs `cp-api-db`. For a service added later, or a new database password, set up the database by hand.
+
 ***
 
 ## Notable Bug fixes
