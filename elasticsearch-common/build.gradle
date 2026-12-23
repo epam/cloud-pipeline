@@ -1,0 +1,73 @@
+import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+    id 'jacoco'
+    id 'com.gradleup.shadow' version '8.3.5'
+}
+
+group = 'com.epam.pipeline'
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    // Elasticsearch V6
+    implementation group: "org.elasticsearch.client", name: "elasticsearch-rest-client", version: elasticsearchVersion
+    implementation group: "org.elasticsearch.client", name: "elasticsearch-rest-high-level-client", version: elasticsearchVersion
+    implementation group: "org.elasticsearch", name: "elasticsearch", version: elasticsearchVersion
+
+    // OpenSearch Java client (V7 path)
+    implementation 'org.opensearch.client:opensearch-java:3.9.0'
+    implementation "com.fasterxml.jackson.core:jackson-databind:$jaksonVersion"
+
+    // Logging
+    implementation group: "org.apache.logging.log4j", name: "log4j-slf4j-impl", version: log4jVersion
+    implementation group: "org.apache.logging.log4j", name: "log4j-api", version: log4jVersion
+    implementation group: "org.apache.logging.log4j", name: "log4j-core", version: log4jVersion
+    implementation group: "org.apache.logging.log4j", name: "log4j-jcl", version: log4jVersion
+
+    // Apache Commons
+    implementation group: "commons-io", name: "commons-io", version: apacheCommonsIOVersion
+    implementation group: "org.apache.commons", name: "commons-lang3", version: apacheCommonsLangVersion
+    implementation group: "org.apache.commons", name: "commons-collections4", version: apacheCommonsCollectionsVersion
+
+    // Jakarta Annotations
+    implementation 'jakarta.annotation:jakarta.annotation-api:2.1.1'
+
+    // Lombok
+    compileOnly group: "org.projectlombok", name: "lombok", version: lombokVersion
+    annotationProcessor group: "org.projectlombok", name: "lombok", version: lombokVersion
+
+    // Tests
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
+}
+
+test {
+    useJUnitPlatform()
+    reports.html.required = true
+}
+
+tasks.withType(ShadowJar).configureEach {
+    mergeServiceFiles()
+    exclude('org/apache/logging/log4j/**')
+    exclude('org/slf4j/**')
+    exclude('com/fasterxml/**')
+}
+
+// Replacement for legacy 'maven' plugin
+publishing {
+    publications {
+        create('mavenJava', MavenPublication) {
+            from components.java
+        }
+    }
+}
