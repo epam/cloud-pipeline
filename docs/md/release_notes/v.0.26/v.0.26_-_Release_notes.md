@@ -1,5 +1,6 @@
 # Cloud Pipeline v.0.26 - Release notes
 
+- [#5166 Placing a run by its own node selector is a privilege](#5166-placing-a-run-by-its-own-node-selector-is-a-privilege)
 - [#5171 Favourite storage folders](#5171-favourite-storage-folders)
 - [Fallback node types are not offered for a node pool](#fallback-node-types-are-not-offered-for-a-node-pool)
 - [A node pool sets the launch parameters it needs](#a-node-pool-sets-the-launch-parameters-it-needs)
@@ -115,6 +116,36 @@ The API, `monitoring-service` and `vm-monitor` talked to Kubernetes through two 
 The API now sends all its Kubernetes calls through that client, including the two it made by its own HTTP client before: the update of the NFS network policy (`networking.k8s.io/v1`) and the restart of a deployment (`apps/v1`). Both API versions are served by Kubernetes **1.15** and by current releases. As a result, the `kube.deployment.api.url.prefix` property of the API, set by the `CP_API_KUBE_DEPLOYMENT_API_URL_PREFIX` variable, is removed: a deployment is always restarted through `apps/v1`, which was the property's default.
 
 ***
+
+## #5166 Placing a run by its own node selector is a privilege
+
+[#5166](https://github.com/epam/cloud-pipeline/issues/5166)
+
+A launch request may carry a `podAssignPolicy`, which places the run's pod by a node selector of its own and so
+goes through none of the validation a run bound to a node pool with `CP_CAP_POOL_ID` passes - neither the pool's
+instance type, region, disk and image checks, nor its **Filters**. Sending one now requires `ROLE_ADMIN` or the
+`ROLE_ADVANCED_RUN_POLICY_MANAGER` role. Until now the privilege was needed only for a policy that both named a
+selector other than `runid` **and** carried tolerations, so a policy on the `runid` selector was accepted from
+anyone, whatever else it carried.
+
+**Behaviour changes to expect on upgrade.** Each of these succeeds today and will start being refused:
+
+- a user holding neither role sending a `podAssignPolicy` - directly, through a detached configuration, or
+  stored in the `config.json` of a pipeline or the settings of a tool version
+- a request carrying both `CP_CAP_POOL_ID` and a `podAssignPolicy`, which until now was resolved silently: in
+  favour of the pool for a shareable one, and in favour of the policy for every other pool type, which has no
+  launch configuration to override it. This is refused for administrators too, as a malformed request, and so is
+  a request whose policy comes with it while the pool is named by the configuration being launched. The reverse
+  case, a request naming only a pool against a configuration that stores a policy, is still accepted
+- an administrator launching on behalf of another user, unless that user also holds the privilege - the launch
+  is validated in both identities
+- a non-administrator setting, changing or removing the node selector in a shareable pool's **Launch
+  configuration**; pool **WRITE** permission no longer carries it. Pointing a pool's `pool_id` selector at
+  another pool's ID is now refused outright, for administrators as well
+
+Pinning a pool's selector remains possible for an administrator, and makes launching onto that pool a privilege
+too, whatever the pool's own permissions grant. A pool meant for ordinary users should be left on its default
+`pool_id` selector. See [Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#choosing-the-node-a-run-lands-on).
 
 ## #5171 Favourite storage folders
 
