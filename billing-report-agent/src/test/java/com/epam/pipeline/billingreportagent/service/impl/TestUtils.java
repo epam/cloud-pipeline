@@ -23,11 +23,17 @@ import com.epam.pipeline.entity.pipeline.TaskStatus;
 import com.epam.pipeline.entity.region.AbstractCloudRegion;
 import com.epam.pipeline.entity.region.AwsRegion;
 import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.apache.commons.collections4.CollectionUtils;
 import org.elasticsearch.common.Strings;
 import org.elasticsearch.common.xcontent.NamedXContentRegistry;
-import org.elasticsearch.common.xcontent.XContentBuilder;
+import org.elasticsearch.common.xcontent.XContentFactory;
 import org.elasticsearch.common.xcontent.json.JsonXContentParser;
+import org.opensearch.client.json.jackson.JacksonJsonpMapper;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -62,11 +68,36 @@ public final class TestUtils {
         expected.forEach(element -> assertTrue(actual.contains(element)));
     }
 
-    public static Map<String, Object> getPuttedObject(final XContentBuilder contentBuilder) throws IOException {
-        JsonFactory factory = new JsonFactory();
-        JsonXContentParser parser = new JsonXContentParser(NamedXContentRegistry.EMPTY, null,
-                                                           factory.createParser(Strings.toString(contentBuilder)));
+    /**
+     * @return the document as the Elasticsearch 6 client sends it, after checking that the OpenSearch client
+     * sends the same one
+     */
+    public static Map<String, Object> getPuttedObject(final Map<String, ?> content) throws IOException {
+        final String v6 = Strings.toString(XContentFactory.jsonBuilder().map(content));
+        final String v7 = new JacksonJsonpMapper().objectMapper().writeValueAsString(content);
+        final ObjectMapper json = new ObjectMapper();
+        assertEquals(withoutNulls(json.readTree(v6)), withoutNulls(json.readTree(v7)));
+        final JsonXContentParser parser = new JsonXContentParser(NamedXContentRegistry.EMPTY, null,
+                new JsonFactory().createParser(v6));
         return parser.map();
+    }
+
+    private static JsonNode withoutNulls(final JsonNode node) {
+        if (node.isObject()) {
+            final ObjectNode copy = JsonNodeFactory.instance.objectNode();
+            node.fields().forEachRemaining(field -> {
+                if (!field.getValue().isNull()) {
+                    copy.set(field.getKey(), withoutNulls(field.getValue()));
+                }
+            });
+            return copy;
+        }
+        if (node.isArray()) {
+            final ArrayNode copy = JsonNodeFactory.instance.arrayNode();
+            node.forEach(item -> copy.add(withoutNulls(item)));
+            return copy;
+        }
+        return node;
     }
 
     public static PipelineRun createTestPipelineRun(final Long runId, final Long pipelineId, final String tool,

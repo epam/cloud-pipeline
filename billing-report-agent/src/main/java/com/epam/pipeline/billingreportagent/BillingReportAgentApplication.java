@@ -26,7 +26,7 @@ import org.springframework.boot.autoconfigure.web.client.RestClientAutoConfigura
 
 @SpringBootApplication(exclude = {
     DataSourceAutoConfiguration.class,
-    // The Elasticsearch 6 clients are configured in ElasticsearchConfig
+    // The Elasticsearch clients are configured in ElasticsearchConfigurationV6 and ElasticsearchConfigurationV7
     ElasticsearchRestClientAutoConfiguration.class,
     HttpClientAutoConfiguration.class,
     RestClientAutoConfiguration.class
