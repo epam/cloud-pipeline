@@ -925,11 +925,17 @@ function parse_options {
         export CP_KUBE_DNS_DEPLOYMENT_NAME="coredns"
         export CP_EDGE_KUBE_SERVICES_TYPE="${CP_EDGE_KUBE_SERVICES_TYPE:-elb}"
     else
-        export CP_KUBE_DNS_DEPLOYMENT_NAME="kube-dns"
+        # A classic deployment installs kube-dns, but a cluster brought up by a current kubeadm runs coredns,
+        # so a name provided for this branch explicitly wins over the default
+        export CP_KUBE_DNS_DEPLOYMENT_NAME="${CP_KUBE_DNS_DEPLOYMENT_NAME:-kube-dns}"
     fi
     update_config_value "$CP_INSTALL_CONFIG_FILE" \
                         "CP_DEPLOYMENT_TYPE" \
                         "$CP_DEPLOYMENT_TYPE"
+    # Propagate the DNS deployment name in the ConfigMap, the API uses it to restart the DNS after a NAT route change
+    update_config_value "$CP_INSTALL_CONFIG_FILE" \
+                        "CP_KUBE_DNS_DEPLOYMENT_NAME" \
+                        "$CP_KUBE_DNS_DEPLOYMENT_NAME"
 
     return 0
 }
