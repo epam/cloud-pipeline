@@ -16,6 +16,7 @@
 
 package com.epam.pipeline.manager.cluster.pool;
 
+import com.epam.pipeline.common.MessageConstants;
 import com.epam.pipeline.common.MessageHelper;
 import com.epam.pipeline.controller.vo.cluster.capacityreservation.CapacityBlockOfferingRequest;
 import com.epam.pipeline.controller.vo.cluster.pool.CapacityReservationRequest;
@@ -90,6 +91,12 @@ public class NodePoolValidatorTest {
     private static final int FALLBACK_INSTANCE_COUNT = 1;
     private static final String UNCATALOGUED_FALLBACK_TYPE = "m5.unknown";
     private static final String OFFERING_ID = "cbr-0123456789abcdef0";
+    private static final String SHAREABLE_AUTOSCALING_ERROR = "shareable autoscaling";
+    private static final int MIN_SIZE = 1;
+    private static final int MAX_SIZE = 3;
+    private static final int SCALE_STEP = 1;
+    private static final double SCALE_DOWN_THRESHOLD = 30.0;
+    private static final double SCALE_UP_THRESHOLD = 70.0;
 
     @Mock
     private MessageHelper messageHelper;
@@ -378,6 +385,42 @@ public class NodePoolValidatorTest {
         when(poolDao.findByName(POOL_NAME)).thenReturn(Optional.of(unchanged));
 
         validator.validate(vo);
+    }
+
+    @Test
+    public void shouldRejectAnAutoscaledShareablePool() {
+        final NodePoolVO vo = autoscaledVO();
+        vo.setPoolType(NodePoolType.SHAREABLE_NODE);
+        when(messageHelper.getMessage(MessageConstants.ERROR_NODE_POOL_SHAREABLE_AUTOSCALING_NOT_SUPPORTED))
+                .thenReturn(SHAREABLE_AUTOSCALING_ERROR);
+
+        assertThatThrownBy(() -> validator.validate(vo))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(SHAREABLE_AUTOSCALING_ERROR);
+    }
+
+    @Test
+    public void shouldAcceptAShareablePoolOfAFixedSize() {
+        final NodePoolVO vo = baseVO();
+        vo.setPoolType(NodePoolType.SHAREABLE_NODE);
+
+        validator.validate(vo);
+    }
+
+    @Test
+    public void shouldAcceptAnAutoscaledStandardPool() {
+        validator.validate(autoscaledVO());
+    }
+
+    private NodePoolVO autoscaledVO() {
+        final NodePoolVO vo = baseVO();
+        vo.setAutoscaled(true);
+        vo.setMinSize(MIN_SIZE);
+        vo.setMaxSize(MAX_SIZE);
+        vo.setScaleStep(SCALE_STEP);
+        vo.setScaleDownThreshold(SCALE_DOWN_THRESHOLD);
+        vo.setScaleUpThreshold(SCALE_UP_THRESHOLD);
+        return vo;
     }
 
     private static NodePool reservationPool() {
