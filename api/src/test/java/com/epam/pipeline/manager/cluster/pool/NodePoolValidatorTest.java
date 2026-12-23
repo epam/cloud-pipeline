@@ -38,6 +38,7 @@ import com.epam.pipeline.manager.pipeline.ToolManager;
 import com.epam.pipeline.manager.preference.PreferenceManager;
 import com.epam.pipeline.manager.preference.SystemPreferences;
 import com.epam.pipeline.manager.region.CloudRegionManager;
+import com.epam.pipeline.manager.security.AuthManager;
 import com.epam.pipeline.vo.CapacitySpecification;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -115,6 +116,9 @@ public class NodePoolValidatorTest {
     @Mock
     private NodePoolDao poolDao;
 
+    @Mock
+    private AuthManager authManager;
+
     private final AwsRegion region = new AwsRegion();
 
     private NodePoolValidator validator;
@@ -153,7 +157,7 @@ public class NodePoolValidatorTest {
         });
         when(poolDao.findByName(anyString())).thenReturn(Optional.empty());
         validator = new NodePoolValidator(messageHelper, regionManager, instanceOfferManager,
-                toolManager, cloudFacade, preferenceManager, reservationCloudFacade, poolDao);
+                toolManager, cloudFacade, preferenceManager, reservationCloudFacade, poolDao, authManager);
     }
 
     @Test

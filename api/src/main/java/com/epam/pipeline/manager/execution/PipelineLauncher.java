@@ -62,9 +62,11 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
@@ -78,6 +80,17 @@ public class PipelineLauncher {
     private static final String DEFAULT_CLUSTER_NAME = "CLOUD_PIPELINE";
     private static final String ENV_DELIMITER = ",";
     private static final String CP_POD_PULL_POLICY = "CP_POD_PULL_POLICY";
+
+    /**
+     * The node selector labels the platform sets itself, and the only ones a run may be placed by without the
+     * privilege to choose a node.
+     *
+     * <p>{@code runid} is what it builds for a run that owns its node, and for {@code parentNodeId}/
+     * {@code useRunId}; {@code pool_id} is what a node pool's own {@code kubeAssignPolicy} carries. A cluster
+     * worker inherits whichever of the two its master had.
+     */
+    private static final Set<String> PLATFORM_ASSIGN_LABELS = Collections.unmodifiableSet(new HashSet<>(
+            Arrays.asList(KubernetesConstants.RUN_ID_LABEL, KubernetesConstants.NODE_POOL_ID_LABEL)));
 
     @Getter
     public enum LinuxLaunchScriptParams {
@@ -247,18 +260,36 @@ public class PipelineLauncher {
         }
     }
 
+    /**
+     * Refuses a run whose effective pod assign policy would place its pod by a node selector the platform did not
+     * set itself, unless the user is an administrator or holds
+     * {@link DefaultRoles#ROLE_ADVANCED_RUN_POLICY_MANAGER}.
+     *
+     * <p>{@link #PLATFORM_ASSIGN_LABELS} is the pair it accepts. Anything else was supplied rather than built, and
+     * {@code PipelineConfigurationManager} has already refused it at the request level - the only layer that can
+     * tell the two apart. This is the net under that check, and the only one that sees a cluster worker, whose
+     * configuration is cloned from its master's and never passes through the request level at all.
+     *
+     * <p><b>Tolerances are deliberately not examined.</b> Requiring the privilege for a policy carrying any would
+     * refuse every run on the platform: {@code PipelineRunManager}'s own default policy pairs a {@code runid}
+     * selector with tolerations of an unreachable and a not-ready node, and that policy reaches this method for
+     * every launch. A pool's {@code kubeAssignPolicy} may carry tolerances an administrator configured on the
+     * pool, which a plain user launching onto that pool must not be refused for either. Since no policy a user
+     * supplied reaches this point any more, what is left here was built by the platform or configured by an
+     * administrator, and its tolerations are theirs rather than the caller's.
+     *
+     * <p>{@code getSelector()} is non-null only because {@link #validateRunAssignPolicy} runs first and refuses a
+     * policy without one. <b>Keep that order</b> - reversing it turns this into an NPE.
+     */
     private void validateConfigurationOnAdvancedAssignPolicy(final PipelineConfiguration configuration,
                                                              final PipelineUser user) {
         if (user.isAdmin()) {
             return;
         }
-        final boolean isAdvancedRunAssignPolicy = Optional.ofNullable(configuration.getPodAssignPolicy())
-                .map(policy -> !policy.getSelector().getLabel().equals(KubernetesConstants.RUN_ID_LABEL))
-                .orElse(false);
-        if (!isAdvancedRunAssignPolicy) {
-            return;
-        }
-        if (CollectionUtils.isEmpty(configuration.getPodAssignPolicy().getTolerances())) {
+        final String selectorLabel = Optional.ofNullable(configuration.getPodAssignPolicy())
+                .map(policy -> policy.getSelector().getLabel())
+                .orElse(null);
+        if (selectorLabel == null || PLATFORM_ASSIGN_LABELS.contains(selectorLabel)) {
             return;
         }
         final List<String> userRoles = ListUtils.emptyIfNull(user.getRoles()).stream()
@@ -266,8 +297,8 @@ public class PipelineLauncher {
         if (userRoles.contains(DefaultRoles.ROLE_ADVANCED_RUN_POLICY_MANAGER.getName())) {
             return;
         }
-        throw new IllegalStateException(
-                messageHelper.getMessage(MessageConstants.ERROR_RUN_ASSIGN_POLICY_FORBIDDEN, user.getUserName()));
+        throw new IllegalStateException(messageHelper.getMessage(
+                MessageConstants.ERROR_RUN_ASSIGN_POLICY_SELECTOR_FORBIDDEN, user.getUserName(), selectorLabel));
     }
 
     private Map<String, String> buildRegionSpecificEnvVars(final Long cloudRegionId,

@@ -32,6 +32,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.Optional;
 
+
 /**
  * Builds the launch configuration of a node pool: how a run's container is placed on the pool's nodes, and how much
  * of each node is kept for the system.
@@ -72,6 +73,18 @@ public class NodePoolLaunchConfigBuilder {
         return config;
     }
 
+    /**
+     * Fills in the pool's node selector where the configuration names none: {@code pool_id} with the pool's own
+     * id, the label every node of every pool is created with, and so the only selector that reaches the pool's
+     * own nodes.
+     *
+     * <p>A selector an administrator pinned is kept instead - only an administrator can have put it there, see
+     * {@link NodePoolValidator#validateLaunchConfigSelector}. It may name one of the pool's own {@code kubeLabels},
+     * which {@code CloudInstanceService#getPoolLabels} writes onto every node of the pool beside {@code pool_id},
+     * and so reach the pool's nodes as intended; or a label the pool does not add, and so place its runs outside
+     * the pool. Nothing here can tell those apart, which is why launching onto such a pool needs the privilege to
+     * be placed by a selector the platform did not set - {@code PipelineLauncher} enforces that.
+     */
     private RunContainerSpec withSelector(final RunContainerSpec requested, final Long poolId) {
         final RunContainerSpec spec = requested != null ? requested : defaultContainerSpec();
         if (!hasSelectorValue(spec)) {

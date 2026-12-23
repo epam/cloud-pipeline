@@ -3,9 +3,12 @@ package com.epam.pipeline.manager.execution;
 import com.epam.pipeline.common.MessageHelper;
 import com.epam.pipeline.entity.configuration.PipelineConfiguration;
 import com.epam.pipeline.entity.pipeline.run.container.RunContainerSpec;
+import com.epam.pipeline.entity.user.DefaultRoles;
 import com.epam.pipeline.entity.user.PipelineUser;
+import com.epam.pipeline.entity.user.Role;
 import com.epam.pipeline.manager.cluster.KubernetesConstants;
 import com.epam.pipeline.manager.security.AuthManager;
+import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -14,6 +17,7 @@ import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 
+import java.util.Arrays;
 import java.util.Collections;
 
 import static com.epam.pipeline.util.CustomAssertions.assertThrows;
@@ -26,6 +30,7 @@ public class PipelineLauncherValidateConfigurationTest {
     public static final String VALUE = "true";
     public static final String KUBE_SERVICE_ACCOUNT = "some-account";
     public static final String RUN_ID_VALUE = "1";
+    public static final String POOL_ID_VALUE = "5";
 
     @Mock
     private AuthManager authManager;
@@ -77,8 +82,13 @@ public class PipelineLauncherValidateConfigurationTest {
         assertThrows(IllegalStateException.class, () -> pipelineLauncher.validateLaunchConfiguration(configuration));
     }
 
+    /**
+     * The hole issue 5166 closes. A custom selector carrying no tolerances used to pass, which is how a run
+     * reached a node pool without {@code CP_CAP_POOL_ID} and so skipped that pool's filters and its instance
+     * type, region, disk and image validation.
+     */
     @Test
-    public void checkRunLaunchWithAdvancedRunAssignPolicyWithoutToleranceAllowedForSimpleUser() {
+    public void checkRunLaunchWithAdvancedRunAssignPolicyWithoutToleranceIsForbiddenForSimpleUser() {
         Mockito.doReturn(PipelineUser.builder().admin(false).build()).when(authManager).getCurrentUser();
         final PipelineConfiguration configuration = new PipelineConfiguration();
         configuration.setPodAssignPolicy(
@@ -87,6 +97,95 @@ public class PipelineLauncherValidateConfigurationTest {
                                 RunContainerSpec.PodAssignSelector.builder()
                                         .label(SOME_LABEL)
                                         .value(VALUE).build())
+                        .build()
+        );
+        assertThrows(IllegalStateException.class, () -> pipelineLauncher.validateLaunchConfiguration(configuration));
+    }
+
+    @Test
+    public void checkRunLaunchWithAdvancedRunAssignPolicyIsAllowedForAdvancedRunPolicyManager() {
+        Mockito.doReturn(PipelineUser.builder()
+                        .admin(false)
+                        .roles(Collections.singletonList(
+                                new Role(DefaultRoles.ROLE_ADVANCED_RUN_POLICY_MANAGER.getName())))
+                        .build())
+                .when(authManager).getCurrentUser();
+        final PipelineConfiguration configuration = new PipelineConfiguration();
+        configuration.setPodAssignPolicy(
+                RunContainerSpec.builder()
+                        .selector(
+                                RunContainerSpec.PodAssignSelector.builder()
+                                        .label(SOME_LABEL)
+                                        .value(VALUE).build())
+                        .build()
+        );
+        pipelineLauncher.validateLaunchConfiguration(configuration);
+    }
+
+    /**
+     * A run bound to a node pool is placed by the pool's own {@code pool_id} selector, which the platform sets
+     * from the pool's launch configuration - so a plain user launching onto a pool, and a cluster worker that
+     * inherited the selector from such a master, must both pass.
+     */
+    @Test
+    public void checkRunLaunchWithPoolSelectorIsAllowedForSimpleUser() {
+        Mockito.doReturn(PipelineUser.builder().admin(false).build()).when(authManager).getCurrentUser();
+        final PipelineConfiguration configuration = new PipelineConfiguration();
+        configuration.setPodAssignPolicy(
+                RunContainerSpec.builder()
+                        .selector(
+                                RunContainerSpec.PodAssignSelector.builder()
+                                        .label(KubernetesConstants.NODE_POOL_ID_LABEL)
+                                        .value(POOL_ID_VALUE).build())
+                        .build()
+        );
+        pipelineLauncher.validateLaunchConfiguration(configuration);
+    }
+
+    /**
+     * The guard against the regression the issue's own suggested implementation would have introduced. Requiring
+     * the privilege whenever {@code tolerances} is non-empty would refuse every run on the platform, because
+     * {@code PipelineRunManager}'s default policy pairs a {@code run_id} selector with exactly these two.
+     */
+    @Test
+    public void checkRunLaunchWithPlatformDefaultPolicyTolerancesIsAllowedForSimpleUser() {
+        Mockito.doReturn(PipelineUser.builder().admin(false).build()).when(authManager).getCurrentUser();
+        final PipelineConfiguration configuration = new PipelineConfiguration();
+        configuration.setPodAssignPolicy(
+                RunContainerSpec.builder()
+                        .selector(
+                                RunContainerSpec.PodAssignSelector.builder()
+                                        .label(KubernetesConstants.RUN_ID_LABEL)
+                                        .value(RUN_ID_VALUE).build())
+                        .tolerances(Arrays.asList(
+                                RunContainerSpec.PodAssignTolerance.builder()
+                                        .label(KubernetesConstants.KUBE_UNREACHABLE_NODE_LABEL)
+                                        .value(StringUtils.EMPTY).build(),
+                                RunContainerSpec.PodAssignTolerance.builder()
+                                        .label(KubernetesConstants.KUBE_NOT_READY_NODE_LABEL)
+                                        .value(StringUtils.EMPTY).build()))
+                        .build()
+        );
+        pipelineLauncher.validateLaunchConfiguration(configuration);
+    }
+
+    /**
+     * A pool's launch configuration may carry tolerances an administrator set on the pool. The plain user
+     * launching onto that pool did not ask for them and must not be refused for them.
+     */
+    @Test
+    public void checkRunLaunchWithPoolSelectorAndTolerancesIsAllowedForSimpleUser() {
+        Mockito.doReturn(PipelineUser.builder().admin(false).build()).when(authManager).getCurrentUser();
+        final PipelineConfiguration configuration = new PipelineConfiguration();
+        configuration.setPodAssignPolicy(
+                RunContainerSpec.builder()
+                        .selector(
+                                RunContainerSpec.PodAssignSelector.builder()
+                                        .label(KubernetesConstants.NODE_POOL_ID_LABEL)
+                                        .value(POOL_ID_VALUE).build())
+                        .tolerances(Collections.singletonList(RunContainerSpec.PodAssignTolerance.builder()
+                                .label(SOME_LABEL)
+                                .value(VALUE).build()))
                         .build()
         );
         pipelineLauncher.validateLaunchConfiguration(configuration);

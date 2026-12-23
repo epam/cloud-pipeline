@@ -31,18 +31,23 @@ import com.epam.pipeline.entity.cluster.capacityreservation.CapacityBlockOfferin
 import com.epam.pipeline.entity.cluster.capacityreservation.CapacityReservation;
 import com.epam.pipeline.entity.cluster.capacityreservation.CapacityReservationType;
 import com.epam.pipeline.entity.cluster.pool.NodePool;
+import com.epam.pipeline.entity.cluster.pool.NodePoolLaunchConfig;
+import com.epam.pipeline.entity.pipeline.run.container.RunContainerSpec;
+import com.epam.pipeline.entity.pipeline.run.container.RunContainerSpec.PodAssignSelector;
 import com.epam.pipeline.entity.utils.DateUtils;
 import com.epam.pipeline.entity.region.AbstractCloudRegion;
 import com.epam.pipeline.entity.region.CloudProvider;
 import com.epam.pipeline.manager.cloud.CloudFacade;
 import com.epam.pipeline.manager.cloud.aws.capacityreservation.AwsCapacityReservationService;
 import com.epam.pipeline.manager.cluster.InstanceOfferManager;
+import com.epam.pipeline.manager.cluster.KubernetesConstants;
 import com.epam.pipeline.manager.cluster.capacityreservation.CapacityReservationCloudFacade;
 import com.epam.pipeline.manager.pipeline.ToolManager;
 import com.epam.pipeline.manager.preference.PreferenceManager;
 import com.epam.pipeline.manager.preference.SystemPreferences;
 import com.epam.pipeline.manager.pipeline.ToolUtils;
 import com.epam.pipeline.manager.region.CloudRegionManager;
+import com.epam.pipeline.manager.security.AuthManager;
 import com.epam.pipeline.utils.DoubleUtils;
 import com.epam.pipeline.utils.InstanceTypePatternMatcher;
 import com.epam.pipeline.vo.CapacitySpecification;
@@ -93,6 +98,7 @@ public class NodePoolValidator {
     private final PreferenceManager preferenceManager;
     private final CapacityReservationCloudFacade reservationCloudFacade;
     private final NodePoolDao poolDao;
+    private final AuthManager authManager;
 
     /**
      * Validates a pool, including the reservation it asks for if any. For a {@code CAPACITY_BLOCK} reservation
@@ -157,6 +163,98 @@ public class NodePoolValidator {
         Assert.isTrue(!clash.isPresent(), messageHelper.getMessage(
                 MessageConstants.ERROR_NODE_POOL_NAME_NOT_UNIQUE,
                 name, clash.map(NodePool::getId).orElse(null)));
+    }
+
+    /**
+     * Refuses a request that chooses the node selector of a shareable pool's launch configuration unless an
+     * administrator is making it.
+     *
+     * <p>Left alone, a pool is given {@code pool_id} with its own id - the label every node of a pool is created
+     * with. An administrator may pin something else, which may equally name one of the pool's own
+     * {@code kubeLabels}, written onto its nodes beside {@code pool_id}, or a label the pool does not add at all
+     * and so place its runs outside the pool. Nothing can distinguish the two, so launching onto a pool with a
+     * pinned selector takes the privilege to be placed by a selector the platform did not set
+     * ({@code PipelineLauncher}): pinning one narrows the pool to administrators and holders of
+     * {@link com.epam.pipeline.entity.user.DefaultRoles#ROLE_ADVANCED_RUN_POLICY_MANAGER} however the pool's own
+     * permissions read.
+     *
+     * <p>That role grants nothing here. It is a launch-time privilege - being placed by an unusual selector - and
+     * says nothing about who may configure a pool.
+     *
+     * <p>Echoing back the selector the pool already has is free, which is what the pool form does whenever its
+     * launch-configuration field was edited: it sends the whole JSON, selector included. <b>Any other change is
+     * an administrator's, including removing one</b> - dropping a pinned selector hands the pool back to every
+     * user who may launch onto it, so it is as much the administrator's decision as pinning it was. A create,
+     * and an update turning a pool into a shareable one, start from no selector, so naming one there is a change
+     * like any other.
+     *
+     * <p>One selector nobody may pin, administrators included: {@code pool_id} carrying some <b>other</b> pool's
+     * id. Downstream that is indistinguishable from the selector the platform writes itself, so
+     * {@code PipelineLauncher} accepts it and every user launching onto this pool is placed on that other pool's
+     * nodes - with this pool's filters applied and the other pool's never asked. A pool's own id is the only
+     * value {@code pool_id} may carry here.
+     *
+     * @param current the launch configuration the pool already has, or {@code null} on a create and on an update
+     *                that turns a pool into a shareable one
+     */
+    public void validateLaunchConfigSelector(final NodePoolVO vo, final NodePoolLaunchConfig current) {
+        final PodAssignSelector requested = effectiveSelector(vo.getLaunchConfig(), vo.getId());
+        final PodAssignSelector existing = effectiveSelector(current, vo.getId());
+        if (Objects.equals(requested, existing)) {
+            return;
+        }
+        Assert.isTrue(authManager.isAdmin(),
+                messageHelper.getMessage(MessageConstants.ERROR_NODE_POOL_SELECTOR_NOT_ALLOWED));
+        validateNoForeignPoolId(requested, vo.getId());
+    }
+
+    /**
+     * The selector a launch configuration will end up stored with: its own, or the pool's {@code pool_id} where
+     * it names none, since {@link NodePoolLaunchConfigBuilder} fills that in.
+     *
+     * <p>Comparing the effective selectors, rather than the raw ones, is what makes "has the selector changed?"
+     * the question being asked. A request that replaces the launch configuration while naming no selector is not
+     * removing anything from a pool on the default {@code pool_id} - the same value is written straight back -
+     * but it <b>is</b> removing a pinned one, and only the effective form tells those apart. A {@code null}
+     * {@code current} is a create, or a pool turning shareable, where the default is likewise what it starts
+     * from.
+     */
+    private static PodAssignSelector effectiveSelector(final NodePoolLaunchConfig config, final Long poolId) {
+        return Optional.ofNullable(selectorOf(config))
+                .orElseGet(() -> PodAssignSelector.builder()
+                        .label(KubernetesConstants.NODE_POOL_ID_LABEL)
+                        .value(String.valueOf(poolId))
+                        .build());
+    }
+
+    /**
+     * A {@code pool_id} selector may only ever carry the id of the pool it belongs to - see
+     * {@link #validateLaunchConfigSelector}. Refused for everyone, an administrator included, because what it
+     * builds is not a pool an administrator may configure but a pool whose runs silently go somewhere else.
+     */
+    private void validateNoForeignPoolId(final PodAssignSelector requested, final Long poolId) {
+        if (requested == null || !KubernetesConstants.NODE_POOL_ID_LABEL.equals(requested.getLabel())) {
+            return;
+        }
+        Assert.isTrue(Objects.equals(requested.getValue(), String.valueOf(poolId)), messageHelper.getMessage(
+                MessageConstants.ERROR_NODE_POOL_SELECTOR_FOREIGN_POOL,
+                KubernetesConstants.NODE_POOL_ID_LABEL, requested.getValue(), poolId));
+    }
+
+
+    /**
+     * The selector a launch configuration will actually be stored with, or {@code null} where it names none.
+     *
+     * <p>A selector whose value is blank counts as none, exactly as {@code NodePoolLaunchConfigBuilder} treats
+     * it - it overwrites such a selector with the pool's own {@code pool_id} - so the two agree on what a
+     * request has really asked for and no one is refused a change that would not have happened.
+     */
+    private static PodAssignSelector selectorOf(final NodePoolLaunchConfig config) {
+        return Optional.ofNullable(config)
+                .map(NodePoolLaunchConfig::getKubeAssignPolicy)
+                .map(RunContainerSpec::getSelector)
+                .filter(selector -> StringUtils.isNotBlank(selector.getValue()))
+                .orElse(null);
     }
 
     @SuppressWarnings("deprecation")

@@ -30,6 +30,7 @@ import com.epam.pipeline.entity.cluster.AMIConfiguration;
 import com.epam.pipeline.entity.cluster.InstanceOffer;
 import com.epam.pipeline.entity.cluster.PriceType;
 import com.epam.pipeline.entity.cluster.pool.NodePoolLaunchConfig;
+import com.epam.pipeline.entity.pipeline.run.container.RunContainerSpec;
 import com.epam.pipeline.entity.cluster.pool.NodePool;
 import com.epam.pipeline.entity.pipeline.RunInstance;
 import com.epam.pipeline.entity.cluster.pool.NodePoolType;
@@ -86,6 +87,8 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
     private static final long ONE_HOUR_SECONDS = 3600L;
     private static final String APPROVER = "APPROVER";
     private static final String OWNER = "requester";
+    private static final String CUSTOM_SELECTOR_LABEL = "cloud-pipeline/gpu";
+    private static final String CUSTOM_SELECTOR_VALUE = "true";
     private static final String ADMIN = "ADMIN";
     private static final int CALLER_CPU_RESERVED = 4;
     private static final int OTHER_INSTANCE_COUNT = 5;
@@ -537,6 +540,233 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
         assertThat(replaced.getCpuRequestsReserved()).isEqualTo(CALLER_CPU_RESERVED);
         assertThat(replaced.getKubeAssignPolicy().getSelector().getValue())
                 .isEqualTo(generated.getKubeAssignPolicy().getSelector().getValue());
+    }
+
+    @Test
+    @WithMockUser(username = OWNER, roles = ADMIN)
+    public void shouldLetAnAdminPinTheLaunchConfigSelectorOnCreate() {
+        final NodePoolLaunchConfig requested = new NodePoolLaunchConfig();
+        requested.setKubeAssignPolicy(selectorPolicy(CUSTOM_SELECTOR_LABEL, CUSTOM_SELECTOR_VALUE));
+        final NodePoolVO vo = basePoolVO();
+        vo.setPoolType(NodePoolType.SHAREABLE_NODE);
+        vo.setLaunchConfig(requested);
+
+        final NodePool created = poolManager.create(vo);
+
+        final NodePoolLaunchConfig stored = poolDao.find(created.getId())
+                .orElseThrow(AssertionError::new)
+                .getLaunchConfig();
+        assertThat(stored.getKubeAssignPolicy().getSelector().getLabel()).isEqualTo(CUSTOM_SELECTOR_LABEL);
+        assertThat(stored.getKubeAssignPolicy().getSelector().getValue()).isEqualTo(CUSTOM_SELECTOR_VALUE);
+    }
+
+    /**
+     * Pinning a selector points the pool's runs away from its own nodes, and makes launching onto the pool a
+     * privilege - so it is an administrator's act, not something pool WRITE carries.
+     */
+    @Test
+    @WithMockUser(username = OWNER)
+    public void shouldRefuseANonAdminPinningTheLaunchConfigSelectorOnCreate() {
+        final NodePoolLaunchConfig requested = new NodePoolLaunchConfig();
+        requested.setKubeAssignPolicy(selectorPolicy(CUSTOM_SELECTOR_LABEL, CUSTOM_SELECTOR_VALUE));
+        final NodePoolVO vo = basePoolVO();
+        vo.setPoolType(NodePoolType.SHAREABLE_NODE);
+        vo.setLaunchConfig(requested);
+
+        assertThatThrownBy(() -> poolManager.create(vo))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /**
+     * The pool form sends the whole launch configuration back whenever it was edited, and what it read includes
+     * the selector the platform wrote - so echoing it must be accepted, or no pool could ever be edited.
+     */
+    @Test
+    @WithMockUser(username = OWNER)
+    public void shouldAcceptAnUpdateThatEchoesThePoolsOwnSelector() {
+        final NodePoolVO vo = basePoolVO();
+        vo.setPoolType(NodePoolType.SHAREABLE_NODE);
+        final NodePool created = poolManager.create(vo);
+
+        final NodePoolVO edit = editOf(created.getId());
+        edit.getLaunchConfig().setCpuRequestsReserved(CALLER_CPU_RESERVED);
+        poolManager.update(created.getId(), edit);
+
+        final NodePoolLaunchConfig stored = poolDao.find(created.getId())
+                .orElseThrow(AssertionError::new)
+                .getLaunchConfig();
+        assertThat(stored.getCpuRequestsReserved()).isEqualTo(CALLER_CPU_RESERVED);
+        assertThat(stored.getKubeAssignPolicy().getSelector().getLabel())
+                .isEqualTo(KubernetesConstants.NODE_POOL_ID_LABEL);
+        assertThat(stored.getKubeAssignPolicy().getSelector().getValue())
+                .isEqualTo(String.valueOf(created.getId()));
+    }
+
+    @Test
+    @WithMockUser(username = OWNER)
+    public void shouldRefuseANonAdminChangingThePoolsSelectorOnUpdate() {
+        final NodePoolVO vo = basePoolVO();
+        vo.setPoolType(NodePoolType.SHAREABLE_NODE);
+        final NodePool created = poolManager.create(vo);
+
+        final NodePoolVO edit = editOf(created.getId());
+        edit.getLaunchConfig().setKubeAssignPolicy(selectorPolicy(CUSTOM_SELECTOR_LABEL, CUSTOM_SELECTOR_VALUE));
+
+        assertThatThrownBy(() -> poolManager.update(created.getId(), edit))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /**
+     * The one case a pool writer who is not an administrator must not reach: repointing a pool's runs at another
+     * pool's nodes, which would hand them that pool's capacity with none of its filters or validation.
+     */
+    @Test
+    @WithMockUser(username = OWNER)
+    public void shouldRefuseANonAdminRepointingThePoolsSelectorAtAnotherPool() {
+        final NodePoolVO vo = basePoolVO();
+        vo.setPoolType(NodePoolType.SHAREABLE_NODE);
+        final NodePool created = poolManager.create(vo);
+
+        final NodePoolVO edit = editOf(created.getId());
+        edit.getLaunchConfig().setKubeAssignPolicy(
+                selectorPolicy(KubernetesConstants.NODE_POOL_ID_LABEL, String.valueOf(created.getId() + 1)));
+
+        assertThatThrownBy(() -> poolManager.update(created.getId(), edit))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /**
+     * Refused for an administrator too, unlike every other selector. Downstream a {@code pool_id} selector is
+     * indistinguishable from the one the platform writes itself, so the launcher would accept it and place the
+     * pool's runs on the other pool's nodes - with this pool's filters applied and the other pool's never asked.
+     */
+    @Test
+    @WithMockUser(username = OWNER, roles = ADMIN)
+    public void shouldRefuseEvenAnAdminPointingThePoolsSelectorAtAnotherPool() {
+        final NodePoolVO vo = basePoolVO();
+        vo.setPoolType(NodePoolType.SHAREABLE_NODE);
+        final NodePool created = poolManager.create(vo);
+
+        final NodePoolVO edit = editOf(created.getId());
+        edit.getLaunchConfig().setKubeAssignPolicy(
+                selectorPolicy(KubernetesConstants.NODE_POOL_ID_LABEL, String.valueOf(created.getId() + 1)));
+
+        assertThatThrownBy(() -> poolManager.update(created.getId(), edit))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /**
+     * Dropping a pinned selector hands the pool back to everyone who may launch onto it, so it is as much the
+     * administrator's decision as pinning it was.
+     */
+    @Test
+    @WithMockUser(username = OWNER)
+    public void shouldRefuseANonAdminRemovingAPinnedSelector() {
+        final NodePool created = createPoolWithPinnedSelector();
+
+        final NodePoolVO edit = editOf(created.getId());
+        edit.getLaunchConfig().setKubeAssignPolicy(null);
+
+        assertThatThrownBy(() -> poolManager.update(created.getId(), edit))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @WithMockUser(username = OWNER, roles = ADMIN)
+    public void shouldLetAnAdminRemoveAPinnedSelector() {
+        final NodePool created = createPoolWithPinnedSelector();
+
+        final NodePoolVO edit = editOf(created.getId());
+        edit.getLaunchConfig().setKubeAssignPolicy(null);
+        poolManager.update(created.getId(), edit);
+
+        final NodePoolLaunchConfig stored = poolDao.find(created.getId())
+                .orElseThrow(AssertionError::new)
+                .getLaunchConfig();
+        assertThat(stored.getKubeAssignPolicy().getSelector().getLabel())
+                .isEqualTo(KubernetesConstants.NODE_POOL_ID_LABEL);
+        assertThat(stored.getKubeAssignPolicy().getSelector().getValue())
+                .isEqualTo(String.valueOf(created.getId()));
+    }
+
+    /**
+     * A selector with no value is overwritten with the pool's own {@code pool_id} by the builder, so it asks for
+     * no change at all and needs no privilege.
+     */
+    @Test
+    @WithMockUser(username = OWNER)
+    public void shouldLetANonAdminSendASelectorWithNoValue() {
+        final NodePoolVO vo = basePoolVO();
+        vo.setPoolType(NodePoolType.SHAREABLE_NODE);
+        final NodePoolLaunchConfig requested = new NodePoolLaunchConfig();
+        requested.setKubeAssignPolicy(selectorPolicy(CUSTOM_SELECTOR_LABEL, null));
+        vo.setLaunchConfig(requested);
+
+        final NodePool created = poolManager.create(vo);
+
+        final NodePoolLaunchConfig stored = poolDao.find(created.getId())
+                .orElseThrow(AssertionError::new)
+                .getLaunchConfig();
+        assertThat(stored.getKubeAssignPolicy().getSelector().getLabel())
+                .isEqualTo(KubernetesConstants.NODE_POOL_ID_LABEL);
+    }
+
+    /**
+     * A pool already carrying a pinned selector, written straight through the DAO so that the pin is in place
+     * whichever identity the test itself runs as - only an administrator could have put it there through the
+     * manager.
+     */
+    private NodePool createPoolWithPinnedSelector() {
+        final NodePoolVO vo = basePoolVO();
+        vo.setPoolType(NodePoolType.SHAREABLE_NODE);
+        final NodePool created = poolManager.create(vo);
+        final NodePool pinned = poolDao.find(created.getId()).orElseThrow(AssertionError::new);
+        pinned.getLaunchConfig().setKubeAssignPolicy(
+                selectorPolicy(CUSTOM_SELECTOR_LABEL, CUSTOM_SELECTOR_VALUE));
+        poolDao.update(pinned);
+        return created;
+    }
+
+    @Test
+    @WithMockUser(username = OWNER, roles = ADMIN)
+    public void shouldLetAnAdminChangeThePoolsSelectorOnUpdate() {
+        final NodePoolVO vo = basePoolVO();
+        vo.setPoolType(NodePoolType.SHAREABLE_NODE);
+        final NodePool created = poolManager.create(vo);
+
+        final NodePoolVO edit = editOf(created.getId());
+        edit.getLaunchConfig().setKubeAssignPolicy(selectorPolicy(CUSTOM_SELECTOR_LABEL, CUSTOM_SELECTOR_VALUE));
+        poolManager.update(created.getId(), edit);
+
+        final NodePoolLaunchConfig stored = poolDao.find(created.getId())
+                .orElseThrow(AssertionError::new)
+                .getLaunchConfig();
+        assertThat(stored.getKubeAssignPolicy().getSelector().getLabel()).isEqualTo(CUSTOM_SELECTOR_LABEL);
+    }
+
+    /**
+     * Turning a pool into a shareable one builds its launch configuration from scratch, so there is no selector
+     * of its own yet and any the request names is a change.
+     */
+    @Test
+    @WithMockUser(username = OWNER)
+    public void shouldRefuseANonAdminNamingTheSelectorWhenSwitchingToShareable() {
+        final NodePool created = poolManager.create(basePoolVO());
+
+        final NodePoolVO edit = editOf(created.getId());
+        edit.setPoolType(NodePoolType.SHAREABLE_NODE);
+        final NodePoolLaunchConfig requested = new NodePoolLaunchConfig();
+        requested.setKubeAssignPolicy(selectorPolicy(CUSTOM_SELECTOR_LABEL, CUSTOM_SELECTOR_VALUE));
+        edit.setLaunchConfig(requested);
+
+        assertThatThrownBy(() -> poolManager.update(created.getId(), edit))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private static RunContainerSpec selectorPolicy(final String label, final String value) {
+        return RunContainerSpec.builder()
+                .selector(RunContainerSpec.PodAssignSelector.builder().label(label).value(value).build())
+                .build();
     }
 
     @Test
