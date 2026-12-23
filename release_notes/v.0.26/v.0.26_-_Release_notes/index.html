@@ -80,6 +80,8 @@
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#5171-favourite-storage-folders">#5171 Favourite storage folders</a>
     </li>
+    <li class="toctree-l2"><a class="reference internal" href="#5006-the-nat-gateway-restarts-the-dns-deployment-by-its-configured-name">#5006 The NAT gateway restarts the DNS deployment by its configured name</a>
+    </li>
     <li class="toctree-l2"><a class="reference internal" href="#fallback-node-types-are-not-offered-for-a-node-pool">Fallback node types are not offered for a node pool</a>
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#a-node-pool-sets-the-launch-parameters-it-needs">A node pool sets the launch parameters it needs</a>
@@ -517,6 +519,7 @@
 <li><a href="#service-endpoints-accept-the-authorization-bearer-header">Service endpoints accept the <code>Authorization: Bearer</code> header</a></li>
 <li><a href="#4906-kubelet-metrics-collector-in-place-of-heapster">#4906 Kubelet metrics collector in place of heapster</a></li>
 <li><a href="#4997-one-kubernetes-client-version-across-the-platform">#4997 One Kubernetes client version across the platform</a></li>
+<li><a href="#5006-the-nat-gateway-restarts-the-dns-deployment-by-its-configured-name">#5006 The NAT gateway restarts the DNS deployment by its configured name</a></li>
 <li><a href="#binding-a-run-to-a-node-pool-from-the-cli-and-unique-node-pool-names">Binding a run to a node pool from the CLI, and unique node pool names</a></li>
 <li><a href="#node-pools-are-shared-by-permission-and-configured-by-json">Node pools are shared by permission, and configured by JSON</a></li>
 <li><a href="#tool-version-deletion-the-tag-only-or-the-whole-image">Tool version deletion: the tag only or the whole image</a></li>
@@ -592,6 +595,12 @@ For more details see <a href="../../../manual/15_Interactive_services/15.1._Star
 <h2 id="5171-favourite-storage-folders">#5171 Favourite storage folders</h2>
 <p><a href="https://github.com/epam/cloud-pipeline/issues/5171">#5171</a></p>
 <p>A star to the left of a storage path adds the folder, or at the root the storage itself, to the favourites. Favourites are listed first on the <strong>All storages</strong> page, which can also show only them, and in the Dashboard <strong>Data</strong> widget, where a favourite beyond the first page is no longer hidden. See <a href="../../../manual/08_Manage_Data_Storage/8._Manage_Data_Storage/#favourite-folders">Manage Data Storage</a>.</p>
+<h2 id="5006-the-nat-gateway-restarts-the-dns-deployment-by-its-configured-name">#5006 The NAT gateway restarts the DNS deployment by its configured name</h2>
+<p><a href="https://github.com/epam/cloud-pipeline/issues/5006">#5006</a></p>
+<p>Making a NAT route resolvable ends with a restart of the cluster's DNS deployment, so that it picks up the new record. The API addressed that deployment as <code>kube-dns</code> — the name a <code>classic</code> deployment gets because the platform's own kubeadm configuration asks for it. An <code>aws-native</code> deployment, and any cluster left to kubeadm's own default, runs <strong>CoreDNS</strong> instead, whose deployment is named <code>coredns</code>: the restart failed with "not found", and the route never became <code>ACTIVE</code>.</p>
+<p>In the current version the name comes from the new <code>nat.gateway.kube.dns.deployment.name</code> property of the API, set by the <code>CP_KUBE_DNS_DEPLOYMENT_NAME</code> variable the installer already resolves per deployment type, and <code>kube-dns</code> by default. The pods are still awaited by the <code>k8s-app=kube-dns</code> label, which CoreDNS keeps as well. An <code>aws-native</code> deployment resolves the name to <code>coredns</code>; a <code>classic</code> one resolves it to <code>kube-dns</code> unless <code>-env CP_KUBE_DNS_DEPLOYMENT_NAME=coredns</code> is passed at install time, which it now respects. The resolved name is kept in the installation config, so a re-install of the same deployment keeps it without the option being passed again.</p>
+<p>The records themselves still go to the <code>cp-dnsmasq-hosts</code> ConfigMap, in the same format, and a CoreDNS deployment that reads that ConfigMap serves them through its <code>hosts</code> plugin — there the name is all a route needs to reach <code>ACTIVE</code>. Wiring that ConfigMap into CoreDNS is not part of an installation yet, and is tracked by <a href="https://github.com/epam/cloud-pipeline/issues/5000">#5000</a>.</p>
+<hr />
 <h2 id="fallback-node-types-are-not-offered-for-a-node-pool">Fallback node types are not offered for a node pool</h2>
 <p><a href="https://github.com/epam/cloud-pipeline/issues/5024">#5024</a></p>
 <p>Picking a node pool on the <strong>Launch</strong> page now hides the <strong>Fallback node types</strong> control, since a run on a pool takes the pool's own instance type. The resume-run dialog of a run on a pool hides it too. See <a href="../../../manual/06_Manage_Pipeline/6._Manage_Pipeline/#configuration">Manage Pipeline</a>.</p>
