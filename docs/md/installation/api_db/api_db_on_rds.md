@@ -42,10 +42,41 @@ same warning is logged for 16.4. It does not stop the API.
   databases, and `-e` (`CP_FORCE_DATA_ERASE`) does not drop them. You manage them on RDS yourself.
 * Every later `pipectl` run needs the same RDS values, as `-env` options or in the `-c` config file. Without them,
   the services connect to `cp-api-db` again.
-* Leave `cp-api-db` out of the deployments that `cp-vm-monitor` checks. Set `CP_VM_MONITOR_DEPLOY_NAMES` to its
+* Leave `cp-api-db` out of the deployments that `cp-vm-monitor` checks: set `CP_VM_MONITOR_DEPLOY_NAMES` to its
   default list (`monitor.k8s.deployment.names` in `deploy/docker/cp-vm-monitor/config/application.properties`)
-  without `cp-api-db`:
-  `cp-api-srv,cp-notifier,cp-git,cp-git-sync,cp-edge,cp-docker-registry,cp-docker-comp,cp-clair,cp-search-elk,cp-search-srv,cp-heapster-elk,cp-heapster,cp-dav`
+  without `cp-api-db`.
+
+## Settings
+
+The `pipectl` parameters of the database, with `cp-api-db` and with RDS. The `cp-api-db` column has the defaults of
+the install config, except the passwords; a deployment can have other values.
+
+| Parameter | `cp-api-db` | RDS |
+|---|---|---|
+| `PSG_HOST` | `cp-api-db.default.svc.cluster.local` | the endpoint of the instance |
+| `PSG_PORT` | `5432` | the port of the instance |
+| `PSG_DB` | `pipeline` | `pipeline` |
+| `PSG_USER` | `pipeline` | `pipeline` |
+| `PSG_PASS` | the current value | the password of the `pipeline` role on RDS |
+| `PSG_CONNECT_PARAMS` | not set | `?sslmode=require` |
+| `CP_CLAIR_VERSION` | `v4` | `v4` |
+| `CP_CLAIR_DATABASE_HOST` | `cp-api-db.default.svc.cluster.local` | the endpoint of the instance |
+| `CP_CLAIR_DATABASE_PORT` | `5432` | the port of the instance |
+| `CP_CLAIR_DATABASE_DATABASE` | `clair` | `clair` |
+| `CP_CLAIR_DATABASE_USERNAME` | `clair` | `clair` |
+| `CP_CLAIR_DATABASE_PASSWORD` | the current value | the password of the `clair` role on RDS |
+| `CP_CLAIR_DATABASE_SSL_MODE` | not set: Clair uses `disable` | `require` |
+| `CP_VM_MONITOR_DEPLOY_NAMES` | not set: `cp-vm-monitor` checks its default list, `cp-api-db` too | `cp-api-srv,cp-notifier,cp-git,cp-git-sync,cp-edge,cp-docker-registry,cp-docker-comp,cp-clair,cp-search-elk,cp-search-srv,cp-heapster-elk,cp-heapster,cp-dav` |
+
+Where to find the values:
+
+* The current values of a deployment are in its `cp-config-global` config map, for example
+  `kubectl get configmap cp-config-global -o jsonpath='{.data.PSG_HOST}'`. A missing key is "not set".
+* The endpoint and the port of the instance are on the "Connectivity & security" tab of the instance in the RDS
+  console, or:
+  `aws rds describe-db-instances --db-instance-identifier <instance> --query 'DBInstances[0].[Endpoint.Address,Endpoint.Port]' --output text`
+* The passwords of the `pipeline` and `clair` roles on RDS are the ones you set in
+  [Create the roles and the databases](#create-the-roles-and-the-databases).
 
 ## Create the RDS instance
 
@@ -103,7 +134,7 @@ Add these options to the `pipectl` command, and leave out `-s cp-api-db`:
 -env CP_CLAIR_DATABASE_USERNAME=clair \
 -env CP_CLAIR_DATABASE_PASSWORD=<clair password> \
 -env CP_CLAIR_DATABASE_SSL_MODE=require \
--env CP_VM_MONITOR_DEPLOY_NAMES=<the list from the rules above>
+-env CP_VM_MONITOR_DEPLOY_NAMES=<the list from Settings above>
 ```
 
 ## Move an existing cp-api-db to RDS
@@ -139,7 +170,13 @@ Run the `kubectl` commands on a host with access to the cluster. Keep the files 
 
 1. If a deployment autoscaler is installed (`kubectl get deploy | grep autoscaler`), scale it to `0`. Otherwise it
    starts the API again.
-2. Save the replica counts, then stop every service that writes to the database:
+2. Save the config map, for the rollback. The file holds the passwords: keep it where only you can read it.
+
+    ```bash
+    kubectl get configmap cp-config-global -o yaml > cp-config-global.yaml
+    ```
+
+3. Save the replica counts, then stop every service that writes to the database:
 
     ```bash
     CP_DB_CLIENTS="cp-api-srv cp-notifier cp-search-srv cp-search-srv-nfs-only cp-clair"
@@ -150,14 +187,14 @@ Run the `kubectl` commands on a host with access to the cluster. Keep the files 
     while read -r d n; do kubectl scale deploy "$d" --replicas=0; done < replicas.txt
     ```
 
-3. Check that no one is connected to the two databases. The query must return no rows:
+4. Check that no one is connected to the two databases. The query must return no rows:
 
     ```bash
     kubectl exec "$CP_API_DB_POD" -- psql -U postgres -Atc \
         "SELECT datname, usename, client_addr FROM pg_stat_activity WHERE datname IN ('pipeline', 'clair')"
     ```
 
-4. Dump both databases, check that each dump reads to its end, and count the rows:
+5. Dump both databases, check that each dump reads to its end, and count the rows:
 
     ```bash
     for db in pipeline clair; do
@@ -169,7 +206,7 @@ Run the `kubectl` commands on a host with access to the cluster. Keep the files 
         "SELECT version FROM pipeline.schema_version ORDER BY installed_rank DESC LIMIT 1"
     ```
 
-5. Copy the dumps to a safe place outside the cluster.
+6. Copy the dumps to a safe place outside the cluster.
 
 ### Migrate
 
@@ -207,8 +244,8 @@ The last `schema_version` must be the same as on `cp-api-db`.
 
 ### Switch
 
-1. Edit the `cp-config-global` config map (`kubectl edit configmap cp-config-global`). Use the values of a new
-   deployment, above:
+1. Edit the `cp-config-global` config map (`kubectl edit configmap cp-config-global`). Use the RDS column of
+   [Settings](#settings):
     * change `PSG_HOST`, `PSG_PASS`, `CP_CLAIR_DATABASE_HOST` and `CP_CLAIR_DATABASE_PASSWORD`
     * add `PSG_CONNECT_PARAMS`, `CP_CLAIR_DATABASE_SSL_MODE` and `CP_VM_MONITOR_DEPLOY_NAMES`: the default install
       config does not have them
@@ -249,9 +286,8 @@ Roll back while users are still away: data written to RDS after the switch is lo
     while read -r d n; do kubectl scale deploy "$d" --replicas=0; done < replicas.txt
     ```
 
-2. Edit `cp-config-global` back to the values of `cp-api-db`:
-    * `PSG_HOST` and `CP_CLAIR_DATABASE_HOST`: `cp-api-db.default.svc.cluster.local`
-    * `PSG_PASS` and `CP_CLAIR_DATABASE_PASSWORD`: the passwords of `cp-api-db` (`pipeline` and `clair` by default)
+2. Edit `cp-config-global` back to the values in `cp-config-global.yaml`, saved at the backup:
+    * set `PSG_HOST`, `PSG_PASS`, `CP_CLAIR_DATABASE_HOST` and `CP_CLAIR_DATABASE_PASSWORD` back
     * delete `PSG_CONNECT_PARAMS`, `CP_CLAIR_DATABASE_SSL_MODE` and `CP_VM_MONITOR_DEPLOY_NAMES`
 
     Make the same changes in the `pipectl` options and in the `-c` config file. `pipectl` writes the `-env` values
