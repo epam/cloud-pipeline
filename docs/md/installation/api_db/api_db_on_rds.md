@@ -17,6 +17,9 @@ It was tested with:
   migrations from an empty database, and the database tests of the API and of the search service
 * Clair 4.7.4 with `sslmode=require`
 * a dump of a PostgreSQL 16.4 `pipeline` and `clair` database, restored into 18.7 with the commands on this page
+* a move of a 0.16 `pipeline` database into an RDS 18.7 instance with the commands on this page: the API ran on it
+  over SSL, then it was rolled back and moved again
+* Clair 4.7.4 on a new `clair` database on that RDS instance, over SSL
 
 At start, the API logs a warning that PostgreSQL 18.7 is newer than the latest version its Flyway supports (15). The
 same warning is logged for 16.4. It does not stop the API.
@@ -49,7 +52,7 @@ same warning is logged for 16.4. It does not stop the API.
 1. Create an RDS for PostgreSQL instance of the version above, in the VPC of the cluster. Its security group must
    allow port `5432` from the cluster nodes, and from the host you run `psql` and `pg_restore` on.
 2. The default parameter group works. `cp-api-db` runs with `max_connections=100`: check that the instance class
-   gives at least that many.
+   gives at least that many (`SHOW max_connections;` in `psql`).
 3. Turn on automated backups.
 
 The commands below run the PostgreSQL 18 client in docker, on any host that can reach the instance.
