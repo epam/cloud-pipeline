@@ -16,8 +16,8 @@
 
 package com.epam.pipeline.elasticsearchagent.utils;
 
-import com.epam.pipeline.elasticsearchagent.model.status.IndexInfo;
-import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
+import com.epam.pipeline.elasticsearch.model.IndexInfo;
+import com.epam.pipeline.elasticsearch.client.ElasticsearchServiceClient;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 

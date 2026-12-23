@@ -20,7 +20,8 @@ import com.epam.pipeline.elasticsearchagent.dao.PipelineEventDao;
 import com.epam.pipeline.elasticsearchagent.model.PipelineEvent;
 import org.elasticsearch.ElasticsearchStatusException;
 import org.elasticsearch.action.DocWriteRequest;
-import org.elasticsearch.action.bulk.BulkItemResponse;
+import com.epam.pipeline.elasticsearch.model.BulkItemResponse;
+import com.epam.pipeline.elasticsearch.model.v6.action.bulk.BulkItemResponseV6;
 import org.elasticsearch.action.index.IndexResponse;
 import org.elasticsearch.index.Index;
 import org.elasticsearch.index.shard.ShardId;
@@ -251,8 +252,8 @@ class BulkResponsePostProcessorImplTest {
 
     private static BulkItemResponse successItem() {
         final ShardId shardId = new ShardId(new Index(INDEX, "uuid"), 1);
-        return new BulkItemResponse(1, DocWriteRequest.OpType.INDEX,
-                new IndexResponse(shardId, TYPE, String.valueOf(ID), 1, 1, 1, true));
+        return new BulkItemResponseV6(new org.elasticsearch.action.bulk.BulkItemResponse(1,
+                DocWriteRequest.OpType.INDEX, new IndexResponse(shardId, TYPE, String.valueOf(ID), 1, 1, 1, true)));
     }
 
     private static BulkItemResponse failedItem() {
@@ -261,8 +262,9 @@ class BulkResponsePostProcessorImplTest {
     }
 
     private static BulkItemResponse failedItem(final Exception cause) {
-        return new BulkItemResponse(2, DocWriteRequest.OpType.INDEX,
-                new BulkItemResponse.Failure(INDEX, TYPE, String.valueOf(ID), cause));
+        return new BulkItemResponseV6(new org.elasticsearch.action.bulk.BulkItemResponse(2,
+                DocWriteRequest.OpType.INDEX,
+                new org.elasticsearch.action.bulk.BulkItemResponse.Failure(INDEX, TYPE, String.valueOf(ID), cause)));
     }
 
     private static final class MutableClock extends Clock {

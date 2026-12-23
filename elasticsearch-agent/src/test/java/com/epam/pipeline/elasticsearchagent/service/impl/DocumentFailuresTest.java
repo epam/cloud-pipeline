@@ -15,7 +15,10 @@
  */
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
-import org.elasticsearch.ElasticsearchException;
+import com.epam.pipeline.elasticsearch.ElasticsearchException;
+import com.epam.pipeline.elasticsearch.model.v6.action.bulk.BulkItemResponseV6;
+import com.epam.pipeline.elasticsearch.model.v7.action.bulk.BulkItemResponseV7;
+import org.apache.hc.core5.http.ConnectionClosedException;
 import org.elasticsearch.ElasticsearchStatusException;
 import org.elasticsearch.action.DocWriteRequest;
 import org.elasticsearch.action.bulk.BulkItemResponse;
@@ -24,6 +27,10 @@ import org.elasticsearch.index.Index;
 import org.elasticsearch.index.shard.ShardId;
 import org.elasticsearch.rest.RestStatus;
 import org.junit.jupiter.api.Test;
+import org.opensearch.client.opensearch._types.ErrorResponse;
+import org.opensearch.client.opensearch._types.OpenSearchException;
+import org.opensearch.client.opensearch.core.bulk.BulkResponseItem;
+import org.opensearch.client.opensearch.core.bulk.OperationType;
 
 import java.io.IOException;
 import java.net.ConnectException;
@@ -35,6 +42,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class DocumentFailuresTest {
 
     private static final String INDEX = "cp-pipeline-run";
+    private static final int BAD_REQUEST = 400;
+    private static final int TOO_MANY_REQUESTS = 429;
 
     @Test
     void shouldAttributeBadRequestAndTooLargeRequestToDocument() {
@@ -63,6 +72,12 @@ class DocumentFailuresTest {
     }
 
     @Test
+    void shouldAttributeConnectionClosedByOpenSearchToDocument() {
+        assertTrue(DocumentFailures.isCausedByDocument(new ElasticsearchException("Failed to insert",
+                new ConnectionClosedException("Connection closed by peer"))));
+    }
+
+    @Test
     void shouldNotAttributeListenerTimeoutToDocument() {
         // the synchronous client of Elasticsearch 6 throws a plain IOException on its retry timeout
         assertFalse(DocumentFailures.isCausedByDocument(new ElasticsearchException("Failed to insert",
@@ -84,20 +99,44 @@ class DocumentFailuresTest {
     }
 
     @Test
+    void shouldAttributeOpenSearchErrorsByStatus() {
+        assertTrue(DocumentFailures.isCausedByDocument(openSearchError(BAD_REQUEST)));
+        assertFalse(DocumentFailures.isCausedByDocument(openSearchError(TOO_MANY_REQUESTS)));
+    }
+
+    @Test
     void shouldAttributeItemFailuresByStatus() {
         assertTrue(DocumentFailures.isCausedByDocument(failedItem(new IllegalArgumentException("mapping"))));
         assertFalse(DocumentFailures.isCausedByDocument(failedItem(status(RestStatus.TOO_MANY_REQUESTS))));
         final ShardId shardId = new ShardId(new Index(INDEX, "uuid"), 1);
-        assertFalse(DocumentFailures.isCausedByDocument(new BulkItemResponse(1, DocWriteRequest.OpType.INDEX,
-                new IndexResponse(shardId, "_doc", "1", 1, 1, 1, true))));
+        assertFalse(DocumentFailures.isCausedByDocument(new BulkItemResponseV6(new BulkItemResponse(1,
+                DocWriteRequest.OpType.INDEX, new IndexResponse(shardId, "_doc", "1", 1, 1, 1, true)))));
+    }
+
+    @Test
+    void shouldAttributeOpenSearchItemFailuresByStatus() {
+        assertTrue(DocumentFailures.isCausedByDocument(openSearchItem(BAD_REQUEST)));
+        assertFalse(DocumentFailures.isCausedByDocument(openSearchItem(TOO_MANY_REQUESTS)));
     }
 
     private static ElasticsearchStatusException status(final RestStatus status) {
         return new ElasticsearchStatusException("failed", status);
     }
 
-    private static BulkItemResponse failedItem(final Exception cause) {
-        return new BulkItemResponse(1, DocWriteRequest.OpType.INDEX,
-                new BulkItemResponse.Failure(INDEX, "_doc", "1", cause));
+    private static BulkItemResponseV6 failedItem(final Exception cause) {
+        return new BulkItemResponseV6(new BulkItemResponse(1, DocWriteRequest.OpType.INDEX,
+                new BulkItemResponse.Failure(INDEX, "_doc", "1", cause)));
+    }
+
+    private static OpenSearchException openSearchError(final int status) {
+        return new OpenSearchException(ErrorResponse.of(r -> r
+                .status(status)
+                .error(e -> e.type("error").reason("failed"))));
+    }
+
+    private static BulkItemResponseV7 openSearchItem(final int status) {
+        return new BulkItemResponseV7(BulkResponseItem.of(b -> b
+                .operationType(OperationType.Index).index(INDEX).id("1").status(status)
+                .error(e -> e.type("error").reason("failed"))));
     }
 }

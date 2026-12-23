@@ -27,12 +27,9 @@ import com.epam.pipeline.entity.pipeline.run.parameter.PipelineRunParameter;
 import com.epam.pipeline.entity.search.SearchDocumentType;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
-import org.elasticsearch.common.xcontent.XContentBuilder;
-import org.elasticsearch.common.xcontent.XContentFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
@@ -41,7 +38,9 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
@@ -68,44 +67,41 @@ public class PipelineRunMapper implements EntityMapper<PipelineRunWithLog> {
     }
 
     @Override
-    public XContentBuilder map(final EntityContainer<PipelineRunWithLog> container) {
-        PipelineRunWithLog run = container.getEntity();
-        try (XContentBuilder jsonBuilder = XContentFactory.jsonBuilder()) {
-            jsonBuilder
-                    .startObject()
-                    .field("id", run.getPipelineRun().getId())
-                    .field(DOC_TYPE_FIELD, SearchDocumentType.PIPELINE_RUN.name())
-                    .field("description", getRunDescription(run.getPipelineRun()))
-                    .field("createdDate", parseDataToString(run.getPipelineRun().getCreatedDate()))
-                    .field("startDate", parseDataToString(run.getPipelineRun().getStartDate()))
-                    .field("endDate", parseDataToString(run.getPipelineRun().getEndDate()))
-                    .field("pipelineName", run.getPipelineRun().getPipelineName())
-                    .field("pipelineVersion", run.getPipelineRun().getVersion())
-                    .field("status", run.getPipelineRun().getStatus())
-                    .field("dockerImage", run.getPipelineRun().getDockerImage())
-                    .field("actualCmd", run.getPipelineRun().getActualCmd())
-                    .field("configurationName", run.getPipelineRun().getConfigName())
-                    .field("configurationId", run.getPipelineRun().getConfigurationId())
-                    .field("environment", Optional.ofNullable(run.getPipelineRun().getExecutionPreferences())
-                            .map(preferences -> preferences.getEnvironment().name())
-                            .orElse(null))
-                    .field("pricePerHour", run.getPipelineRun().getPricePerHour().doubleValue())
-                    .field("parentRunId", run.getPipelineRun().getParentRunId())
-                    .field("nodeCount", run.getPipelineRun().getNodeCount())
-                    .field("podId", run.getPipelineRun().getPodId());
+    public Map<String, ?> map(final EntityContainer<PipelineRunWithLog> container) {
+        final PipelineRun pipelineRun = container.getEntity().getPipelineRun();
+        final Map<String, Object> jsonMap = new HashMap<>();
+        jsonMap.put("id", pipelineRun.getId());
+        jsonMap.put(DOC_TYPE_FIELD, SearchDocumentType.PIPELINE_RUN.name());
+        jsonMap.put("description", getRunDescription(pipelineRun));
+        jsonMap.put("createdDate", parseDataToString(pipelineRun.getCreatedDate()));
+        jsonMap.put("startDate", parseDataToString(pipelineRun.getStartDate()));
+        jsonMap.put("endDate", parseDataToString(pipelineRun.getEndDate()));
+        jsonMap.put("pipelineName", pipelineRun.getPipelineName());
+        jsonMap.put("pipelineVersion", pipelineRun.getVersion());
+        jsonMap.put("status", pipelineRun.getStatus());
+        jsonMap.put("dockerImage", pipelineRun.getDockerImage());
+        jsonMap.put("actualCmd", pipelineRun.getActualCmd());
+        jsonMap.put("configurationName", pipelineRun.getConfigName());
+        jsonMap.put("configurationId", pipelineRun.getConfigurationId());
+        jsonMap.put("environment", Optional.ofNullable(pipelineRun.getExecutionPreferences())
+                .map(preferences -> preferences.getEnvironment().name())
+                .orElse(null));
+        jsonMap.put("pricePerHour", pipelineRun.getPricePerHour().doubleValue());
+        jsonMap.put("parentRunId", pipelineRun.getParentRunId());
+        jsonMap.put("nodeCount", pipelineRun.getNodeCount());
+        jsonMap.put("podId", pipelineRun.getPodId());
 
-            buildRunInstance(run.getPipelineRun().getInstance(), jsonBuilder);
-            buildRunStatus(run.getPipelineRun().getRunStatuses(), jsonBuilder);
-            buildRunParam(run.getPipelineRun().getPipelineRunParameters(), jsonBuilder);
-            buildRunLog(run.getRunLogs(), jsonBuilder);
-            buildUserContent(container.getOwner(), jsonBuilder);
-            buildPermissions(container.getPermissions(), jsonBuilder);
-
-            jsonBuilder.endObject();
-            return jsonBuilder;
-        } catch (IOException e) {
+        buildRunInstance(pipelineRun.getInstance(), jsonMap);
+        buildRunStatus(pipelineRun.getRunStatuses(), jsonMap);
+        buildRunParam(pipelineRun.getPipelineRunParameters(), jsonMap);
+        try {
+            buildRunLog(container.getEntity().getRunLogs(), jsonMap);
+        } catch (CharacterCodingException e) {
             throw new IllegalArgumentException("Failed to create elasticsearch document for pipeline run: ", e);
         }
+        buildUserContent(container.getOwner(), jsonMap);
+        buildPermissions(container.getPermissions(), jsonMap);
+        return jsonMap;
     }
 
     private String getRunDescription(final PipelineRun pipelineRun) {
@@ -116,29 +112,27 @@ public class PipelineRunMapper implements EntityMapper<PipelineRunWithLog> {
         return pipelineRun.getDockerImage();
     }
 
-    private void buildRunInstance(RunInstance instance, XContentBuilder jsonBuilder) throws IOException {
+    private void buildRunInstance(final RunInstance instance, final Map<String, Object> jsonMap) {
         if (instance == null) {
             return;
         }
-        jsonBuilder
-                .field("instance")
-                .startObject()
-                .field("nodeType", instance.getNodeType())
-                .field("nodeDisk", instance.getNodeDisk())
-                .field("nodeIP", instance.getNodeIP())
-                .field("nodeId", instance.getNodeId())
-                .field("nodeImage", instance.getNodeImage())
-                .field("nodeName", instance.getNodeName())
-                .field("priceType", instance.getSpot())
-                .field("cloudRegionId", instance.getCloudRegionId())
-                .endObject();
+        final Map<String, Object> instanceMap = new HashMap<>();
+        instanceMap.put("nodeType", instance.getNodeType());
+        instanceMap.put("nodeDisk", instance.getNodeDisk());
+        instanceMap.put("nodeIP", instance.getNodeIP());
+        instanceMap.put("nodeId", instance.getNodeId());
+        instanceMap.put("nodeImage", instance.getNodeImage());
+        instanceMap.put("nodeName", instance.getNodeName());
+        instanceMap.put("priceType", instance.getSpot());
+        instanceMap.put("cloudRegionId", instance.getCloudRegionId());
+        jsonMap.put("instance", instanceMap);
     }
 
-    private void buildRunParam(List<PipelineRunParameter> runParams, XContentBuilder jsonBuilder) throws IOException {
+    private void buildRunParam(final List<PipelineRunParameter> runParams, final Map<String, Object> jsonMap) {
         if (CollectionUtils.isEmpty(runParams)) {
             return;
         }
-        jsonBuilder.array("parameters", runParams.stream()
+        jsonMap.put("parameters", runParams.stream()
                 .map(param -> {
                     final String paramName = param.getName();
                     final String paramValue = StringUtils.defaultIfBlank(
@@ -151,22 +145,22 @@ public class PipelineRunMapper implements EntityMapper<PipelineRunWithLog> {
                 .toArray(String[]::new));
     }
 
-    private void buildRunStatus(List<RunStatus> runStatuses, XContentBuilder jsonBuilder) throws IOException {
+    private void buildRunStatus(final List<RunStatus> runStatuses, final Map<String, Object> jsonMap) {
         if (CollectionUtils.isEmpty(runStatuses)) {
             return;
         }
-        jsonBuilder.startArray("statuses");
-        for (RunStatus runStatus : runStatuses) {
-            jsonBuilder
-                    .startObject()
-                    .field("status", runStatus.getStatus())
-                    .field("timestamp", parseLocalDataToString(runStatus.getTimestamp()))
-                    .endObject();
+        final List<Map<String, Object>> statuses = new ArrayList<>();
+        for (final RunStatus runStatus : runStatuses) {
+            final Map<String, Object> statusMap = new HashMap<>();
+            statusMap.put("status", runStatus.getStatus());
+            statusMap.put("timestamp", parseLocalDataToString(runStatus.getTimestamp()));
+            statuses.add(statusMap);
         }
-        jsonBuilder.endArray();
+        jsonMap.put("statuses", statuses);
     }
 
-    private void buildRunLog(List<RunLog> runLogs, XContentBuilder jsonBuilder) throws IOException {
+    private void buildRunLog(final List<RunLog> runLogs, final Map<String, Object> jsonMap)
+            throws CharacterCodingException {
         if (CollectionUtils.isEmpty(runLogs)) {
             return;
         }
@@ -184,7 +178,7 @@ public class PipelineRunMapper implements EntityMapper<PipelineRunWithLog> {
                     return taskName + " " + logText;
                 })
                 .collect(Collectors.toList());
-        jsonBuilder.array("logs", limitSize(lines).toArray(new String[0]));
+        jsonMap.put("logs", limitSize(lines).toArray(new String[0]));
     }
 
     private List<String> limitSize(final List<String> lines) throws CharacterCodingException {

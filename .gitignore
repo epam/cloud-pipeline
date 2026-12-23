@@ -16,6 +16,7 @@ vscode-cloud-pipeline/.env
 /cloud-pipeline-common/model/build/
 /billing-report-agent/build/
 /elasticsearch-agent/build/
+/elasticsearch-agent/target/
 /elasticsearch-common/build/
 /data-transfer-service/build/
 /notifier/smtp/build/

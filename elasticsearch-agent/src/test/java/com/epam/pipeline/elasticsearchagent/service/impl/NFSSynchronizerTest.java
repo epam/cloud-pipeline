@@ -16,7 +16,7 @@
 
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
-import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
+import com.epam.pipeline.elasticsearch.client.ElasticsearchServiceClient;
 import org.mockito.ArgumentCaptor;
 import com.epam.pipeline.elasticsearchagent.service.IndexStatusRecorder;
 import com.epam.pipeline.elasticsearchagent.model.status.SyncTypeStatus;

@@ -17,10 +17,11 @@ package com.epam.pipeline.elasticsearchagent.service.impl.converter.dockerregist
 
 import com.epam.pipeline.elasticsearchagent.model.EntityContainer;
 import com.epam.pipeline.entity.pipeline.DockerRegistry;
-import org.elasticsearch.common.xcontent.XContentBuilder;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+
+import java.util.Map;
 
 import static com.epam.pipeline.elasticsearchagent.MapperVerificationUtils.verifyDockerRegistry;
 import static com.epam.pipeline.elasticsearchagent.MapperVerificationUtils.verifyMetadata;
@@ -55,7 +56,7 @@ class DockerRegistryMapperTest {
                 .metadata(METADATA)
                 .permissions(PERMISSIONS_CONTAINER)
                 .build();
-        XContentBuilder contentBuilder = mapper.map(container);
+        Map<String, ?> contentBuilder = mapper.map(container);
 
         verifyDockerRegistry(registry, contentBuilder);
         verifyPipelineUser(USER, contentBuilder);

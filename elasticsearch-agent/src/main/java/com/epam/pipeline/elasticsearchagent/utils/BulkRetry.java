@@ -16,16 +16,16 @@
 
 package com.epam.pipeline.elasticsearchagent.utils;
 
+import com.epam.pipeline.elasticsearch.model.BulkItemResponse;
+import com.epam.pipeline.elasticsearch.model.BulkResponse;
+import com.epam.pipeline.elasticsearch.model.DocWriteRequest;
 import com.epam.pipeline.elasticsearchagent.service.BulkRequestCreator;
 import lombok.extern.slf4j.Slf4j;
-import org.elasticsearch.action.DocWriteRequest;
-import org.elasticsearch.action.bulk.BulkItemResponse;
-import org.elasticsearch.action.bulk.BulkResponse;
-import org.elasticsearch.rest.RestStatus;
 
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -38,6 +38,8 @@ import java.util.stream.IntStream;
 @Slf4j
 public final class BulkRetry {
 
+    private static final int TOO_MANY_REQUESTS = 429;
+
     private BulkRetry() {
         // no-op
     }
@@ -49,10 +51,11 @@ public final class BulkRetry {
     public static BulkResponse send(final BulkRequestCreator creator, final List<? extends DocWriteRequest> requests,
                                     final int attempts, final Duration delay) {
         final BulkResponse response = creator.sendRequest(requests);
-        if (response == null || response.getItems() == null) {
+        final BulkItemResponse[] sent = response == null ? null : response.getItems();
+        if (sent == null) {
             return response;
         }
-        final BulkItemResponse[] items = response.getItems().clone();
+        final BulkItemResponse[] items = sent.clone();
         List<Integer> rejected = rejected(items, IntStream.range(0, items.length).boxed()
                 .collect(Collectors.toList()));
         for (int attempt = 2; attempt <= attempts && !rejected.isEmpty(); attempt++) {
@@ -62,21 +65,22 @@ public final class BulkRetry {
             final List<DocWriteRequest> again = new ArrayList<>();
             rejected.forEach(position -> again.add(requests.get(position)));
             final BulkResponse retried = creator.sendRequest(again);
-            if (retried == null || retried.getItems() == null) {
+            final BulkItemResponse[] retriedItems = retried == null ? null : retried.getItems();
+            if (retriedItems == null) {
                 break;
             }
             for (int i = 0; i < rejected.size(); i++) {
-                items[rejected.get(i)] = retried.getItems()[i];
+                items[rejected.get(i)] = retriedItems[i];
             }
             rejected = rejected(items, rejected);
         }
-        return new BulkResponse(items, response.getTook().millis());
+        return () -> items;
     }
 
     private static List<Integer> rejected(final BulkItemResponse[] items, final List<Integer> positions) {
         return positions.stream()
                 .filter(position -> items[position].isFailed()
-                        && items[position].getFailure().getStatus() == RestStatus.TOO_MANY_REQUESTS)
+                        && Objects.equals(items[position].getFailureStatus(), TOO_MANY_REQUESTS))
                 .collect(Collectors.toList());
     }
 

@@ -16,7 +16,7 @@
 
 package com.epam.pipeline.elasticsearchagent.utils;
 
-import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
+import com.epam.pipeline.elasticsearch.client.ElasticsearchServiceClient;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 

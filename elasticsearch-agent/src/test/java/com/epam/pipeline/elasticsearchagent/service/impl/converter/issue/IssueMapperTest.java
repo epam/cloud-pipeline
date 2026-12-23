@@ -22,10 +22,10 @@ import com.epam.pipeline.entity.issue.IssueComment;
 import com.epam.pipeline.entity.issue.IssueStatus;
 import com.epam.pipeline.entity.security.acl.AclClass;
 import com.epam.pipeline.vo.EntityVO;
-import org.elasticsearch.common.xcontent.XContentBuilder;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.util.Map;
 import java.util.Collections;
 
 import static com.epam.pipeline.elasticsearchagent.MapperVerificationUtils.verifyAttachments;
@@ -77,7 +77,7 @@ class IssueMapperTest {
                 .owner(USER)
                 .permissions(PERMISSIONS_CONTAINER)
                 .build();
-        XContentBuilder contentBuilder = mapper.map(container);
+        Map<String, ?> contentBuilder = mapper.map(container);
 
         verifyIssue(issue, contentBuilder);
         verifyAttachments(Collections.singletonList(attachment.getPath()), contentBuilder);

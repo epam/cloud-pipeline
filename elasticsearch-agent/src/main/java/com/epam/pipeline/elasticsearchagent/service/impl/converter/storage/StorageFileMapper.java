@@ -16,7 +16,6 @@
 
 package com.epam.pipeline.elasticsearchagent.service.impl.converter.storage;
 
-import com.amazonaws.services.s3.model.AmazonS3Exception;
 import com.epam.pipeline.elasticsearchagent.utils.StorageFileIds;
 import com.epam.pipeline.elasticsearchagent.model.PermissionsContainer;
 import com.epam.pipeline.elasticsearchagent.utils.ESConstants;
@@ -26,10 +25,7 @@ import com.epam.pipeline.entity.datastorage.DataStorageFile;
 import com.epam.pipeline.entity.search.SearchDocumentType;
 import org.apache.commons.collections4.MapUtils;
 import org.apache.commons.lang3.tuple.ImmutablePair;
-import org.elasticsearch.common.xcontent.XContentBuilder;
-import org.elasticsearch.common.xcontent.XContentFactory;
 
-import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Locale;
@@ -50,54 +46,44 @@ public class StorageFileMapper {
                         .getOrDefault(ESConstants.STORAGE_CLASS_LABEL, STANDARD_TIER));
     }
 
-    public XContentBuilder fileToDocument(final DataStorageFile dataStorageFile,
-                                          final AbstractDataStorage dataStorage,
-                                          final String region,
-                                          final PermissionsContainer permissions,
-                                          final SearchDocumentType type) {
-        try (XContentBuilder jsonBuilder = XContentFactory.jsonBuilder()) {
-            final Map<String, String> labels = MapUtils.emptyIfNull(dataStorageFile.getLabels());
-            jsonBuilder
-                    .startObject()
-                    .field("lastModified", dataStorageFile.getChanged())
-                    .field("size", dataStorageFile.getSize())
-                    .field("path", dataStorageFile.getPath())
-                    .field("id", dataStorageFile.getPath())
-                    .field("name", dataStorageFile.getPath())
-                    .field("parentId", dataStorage.getId())
-                    .field("tags", dataStorageFile.getTags())
-                    .field("storage_id", dataStorage.getId())
-                    .field("storage_name", dataStorage.getName())
-                    .field("storage_region", region)
-                    .field("is_deleted", Boolean.TRUE.equals(dataStorageFile.getDeleteMarker()))
-                    .field("storage_class", labels.getOrDefault(ESConstants.STORAGE_CLASS_LABEL, STANDARD_TIER))
-                    .field(DOC_TYPE_FIELD, type.name())
-                    .field(StorageFileIds.INDEXED_AT_FIELD, System.currentTimeMillis());
+    public Map<String, ?> fileToDocument(final DataStorageFile dataStorageFile,
+                                         final AbstractDataStorage dataStorage,
+                                         final String region,
+                                         final PermissionsContainer permissions,
+                                         final SearchDocumentType type) {
+        final Map<String, String> labels = MapUtils.emptyIfNull(dataStorageFile.getLabels());
+        final Map<String, Object> jsonMap = new HashMap<>();
+        jsonMap.put("lastModified", dataStorageFile.getChanged());
+        jsonMap.put("size", dataStorageFile.getSize());
+        jsonMap.put("path", dataStorageFile.getPath());
+        jsonMap.put("id", dataStorageFile.getPath());
+        jsonMap.put("name", dataStorageFile.getPath());
+        jsonMap.put("parentId", dataStorage.getId());
+        jsonMap.put("tags", dataStorageFile.getTags());
+        jsonMap.put("storage_id", dataStorage.getId());
+        jsonMap.put("storage_name", dataStorage.getName());
+        jsonMap.put("storage_region", region);
+        jsonMap.put("is_deleted", Boolean.TRUE.equals(dataStorageFile.getDeleteMarker()));
+        jsonMap.put("storage_class", labels.getOrDefault(ESConstants.STORAGE_CLASS_LABEL, STANDARD_TIER));
+        jsonMap.put(DOC_TYPE_FIELD, type.name());
+        jsonMap.put(StorageFileIds.INDEXED_AT_FIELD, System.currentTimeMillis());
 
-            if (MapUtils.isNotEmpty(dataStorageFile.getVersions())) {
-                final Map<String, ImmutablePair<Long, Integer>> versionSizesByStorageClass =
-                        calculateVersionSizes(dataStorageFile.getVersions());
-                for (String key : versionSizesByStorageClass.keySet()) {
-                    String storageClassKey = key.toLowerCase(Locale.ROOT);
-                    jsonBuilder.field(
-                            String.format("ov_%s_size", storageClassKey),
-                            versionSizesByStorageClass.get(key).getLeft());
-                    jsonBuilder.field(
-                            String.format("ov_%s_count", storageClassKey),
-                            versionSizesByStorageClass.get(key).getRight());
-                }
+        if (MapUtils.isNotEmpty(dataStorageFile.getVersions())) {
+            final Map<String, ImmutablePair<Long, Integer>> versionSizesByStorageClass =
+                    calculateVersionSizes(dataStorageFile.getVersions());
+            for (final Map.Entry<String, ImmutablePair<Long, Integer>> entry
+                    : versionSizesByStorageClass.entrySet()) {
+                final String storageClassKey = entry.getKey().toLowerCase(Locale.ROOT);
+                jsonMap.put(String.format("ov_%s_size", storageClassKey), entry.getValue().getLeft());
+                jsonMap.put(String.format("ov_%s_count", storageClassKey), entry.getValue().getRight());
             }
-
-            jsonBuilder.array("allowed_users", permissions.getAllowedUsers().toArray());
-            jsonBuilder.array("denied_users", permissions.getDeniedUsers().toArray());
-            jsonBuilder.array("allowed_groups", permissions.getAllowedGroups().toArray());
-            jsonBuilder.array("denied_groups", permissions.getDeniedGroups().toArray());
-
-            jsonBuilder.endObject();
-            return jsonBuilder;
-        } catch (IOException e) {
-            throw new AmazonS3Exception("An error occurred while creating document: ", e);
         }
+
+        jsonMap.put("allowed_users", permissions.getAllowedUsers().toArray());
+        jsonMap.put("denied_users", permissions.getDeniedUsers().toArray());
+        jsonMap.put("allowed_groups", permissions.getAllowedGroups().toArray());
+        jsonMap.put("denied_groups", permissions.getDeniedGroups().toArray());
+        return jsonMap;
     }
 
     private Map<String, ImmutablePair<Long, Integer>> calculateVersionSizes(

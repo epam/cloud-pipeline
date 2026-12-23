@@ -15,19 +15,17 @@
  */
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
+import com.epam.pipeline.elasticsearch.client.ElasticsearchServiceClient;
+import com.epam.pipeline.elasticsearch.model.BulkItemResponse;
+import com.epam.pipeline.elasticsearch.model.BulkResponse;
+import com.epam.pipeline.elasticsearch.model.DocWriteRequest;
+import com.epam.pipeline.elasticsearch.model.IndexRequest;
 import com.epam.pipeline.elasticsearchagent.model.PipelineEvent;
 import com.epam.pipeline.elasticsearchagent.service.BulkResponsePostProcessor;
-import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
 import com.epam.pipeline.elasticsearchagent.service.ResponseIdConverter;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.ListUtils;
-import org.elasticsearch.action.DocWriteRequest;
-import org.elasticsearch.action.bulk.BulkItemResponse;
-import org.elasticsearch.action.bulk.BulkResponse;
-import org.elasticsearch.action.index.IndexRequest;
-import org.elasticsearch.common.bytes.BytesReference;
-import org.springframework.util.ObjectUtils;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -170,11 +168,7 @@ public class BulkRequestSender {
     }
 
     private long getSourceSize(final DocWriteRequest request) {
-        if (request instanceof IndexRequest) {
-            final BytesReference source = ((IndexRequest) request).source();
-            return source == null ? 0 : source.length();
-        }
-        return 0;
+        return request instanceof IndexRequest ? ((IndexRequest) request).sourceSize() : 0;
     }
 
     @SuppressWarnings("PMD.AvoidCatchingGenericException")
@@ -190,14 +184,17 @@ public class BulkRequestSender {
             return handleRequestFailure(indexName, docs, objectTypes, results, e);
         }
 
-        if (ObjectUtils.isEmpty(response)) {
+        final BulkItemResponse[] items = response == null ? null : response.getItems();
+        if (items == null) {
+
             log.error("Elasticsearch documents for {} were not created.", objectTypes);
             addFailures(docs, results, "no response", false);
             return docs.size();
         }
-        Arrays.stream(response.getItems()).forEach(item -> getResult(results, idConverter.getId(item))
+        Arrays.stream(items).forEach(item -> getResult(results, idConverter.getId(item))
                 .getItems().add(item));
-        return (int) Arrays.stream(response.getItems())
+        return (int) Arrays.stream(items)
+
                 .filter(BulkItemResponse::isFailed)
                 .count();
     }

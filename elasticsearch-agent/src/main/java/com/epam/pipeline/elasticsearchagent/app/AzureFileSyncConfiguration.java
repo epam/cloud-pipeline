@@ -18,7 +18,7 @@ package com.epam.pipeline.elasticsearchagent.app;
 
 import java.time.Duration;
 import com.epam.pipeline.elasticsearchagent.utils.StorageIndexCleanup;
-import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
+import com.epam.pipeline.elasticsearch.client.ElasticsearchServiceClient;
 import com.epam.pipeline.elasticsearchagent.service.ObjectStorageFileManager;
 import com.epam.pipeline.elasticsearchagent.service.ObjectStorageIndex;
 import com.epam.pipeline.elasticsearchagent.service.impl.AzureBlobManager;

@@ -23,13 +23,13 @@ import com.epam.pipeline.elasticsearchagent.model.EventType;
 import com.epam.pipeline.elasticsearchagent.model.PipelineDoc;
 import com.epam.pipeline.elasticsearchagent.model.PipelineEvent;
 import com.epam.pipeline.elasticsearchagent.service.BulkResponsePostProcessor;
-import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
+import com.epam.pipeline.elasticsearch.client.ElasticsearchServiceClient;
+import com.epam.pipeline.elasticsearch.ElasticStackVersion;
 import com.epam.pipeline.elasticsearchagent.service.impl.converter.pipeline.PipelineLoader;
 import com.epam.pipeline.elasticsearchagent.service.impl.converter.pipeline.PipelineMapper;
 import com.epam.pipeline.entity.pipeline.Pipeline;
 import com.epam.pipeline.exception.PipelineResponseApiException;
 import org.elasticsearch.ElasticsearchException;
-import org.elasticsearch.common.xcontent.XContentFactory;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -148,6 +148,7 @@ class PipelineSynchronizerIndexingTest {
     }
 
     private void mockPipelines(final Long... ids) throws EntityNotFoundException {
+        when(elasticsearchClient.getVersion()).thenReturn(ElasticStackVersion.V6);
         final List<PipelineEvent> events = new ArrayList<>();
         for (final Long id : ids) {
             final PipelineEvent event = new PipelineEvent();
@@ -162,14 +163,10 @@ class PipelineSynchronizerIndexingTest {
                     .entity(PipelineDoc.builder().pipeline(pipeline).build())
                     .build();
             when(loader.loadEntity(id)).thenReturn(Optional.of(container));
-            when(mapper.map(container)).thenAnswer(invocation -> emptyDocument());
+            when(mapper.map(container)).thenAnswer(invocation -> Collections.emptyMap());
             when(apiClient.loadPipelineVersions(id)).thenReturn(Collections.emptyList());
         }
         when(eventDao.loadPipelineEventsByObjectType(PipelineEvent.ObjectType.PIPELINE, syncStart))
                 .thenReturn(events);
-    }
-
-    private static Object emptyDocument() throws IOException {
-        return XContentFactory.jsonBuilder().startObject().endObject();
     }
 }
