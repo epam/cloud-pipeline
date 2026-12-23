@@ -18,6 +18,7 @@
 - [#5006 The NAT gateway restarts the DNS deployment by its configured name](#5006-the-nat-gateway-restarts-the-dns-deployment-by-its-configured-name)
 - [Binding a run to a node pool from the CLI, and unique node pool names](#binding-a-run-to-a-node-pool-from-the-cli-and-unique-node-pool-names)
 - [Node pools are shared by permission, and configured by JSON](#node-pools-are-shared-by-permission-and-configured-by-json)
+- [#5202 A shareable node pool can't be autoscaled](#5202-a-shareable-node-pool-cant-be-autoscaled)
 - [Tool version deletion: the tag only or the whole image](#tool-version-deletion-the-tag-only-or-the-whole-image)
 - [#5001 A node bootstrap template that joins a 1.37 cluster](#5001-a-node-bootstrap-template-that-joins-a-137-cluster)
 - [#4999 Kubelet log collection on Kubernetes 1.37+](#4999-kubelet-log-collection-on-kubernetes-137)
@@ -171,6 +172,18 @@ The grant stops at the node. A pool node running a job the user may not read is 
 The **AMI** field is replaced by the **AMI Configuration** JSON field, and a **Launch configuration** JSON field is added for a **Shareable node** pool. Each has its own tab. See [Pool creation](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#pool-creation).
 
 **Pool type** can now be changed on an existing pool, and a refused **CREATE** or **SAVE** no longer closes the form. See [Edit existing pool](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#edit-existing-pool).
+
+***
+
+## #5202 A shareable node pool can't be autoscaled
+
+[#5202](https://github.com/epam/cloud-pipeline/issues/5202)
+
+A **Shareable node** pool now keeps a fixed nodes count. A pool can't be saved as both **Shareable node** and **Autoscaled** - on creation, on switching an autoscaled pool to **Shareable node**, or on setting **Autoscaled** for a shareable pool. Clearing **Autoscaled** in the same save is enough.
+
+An existing shareable pool that was saved as autoscaled keeps its current nodes count: the autoscaler's resize of it is refused and logged, and the other pools are still resized. It can't be saved again until autoscaling is turned off.
+
+See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#shareable-pool-runs-configuration).
 
 ***
 
