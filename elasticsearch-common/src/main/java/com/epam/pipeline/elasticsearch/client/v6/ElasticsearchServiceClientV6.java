@@ -101,6 +101,19 @@ public class ElasticsearchServiceClientV6 implements ElasticsearchServiceClient 
                                         final String elasticsearchScheme,
                                         final Integer socketTimeout,
                                         final String elasticsearchAuth) {
+        this(elasticsearchUrl, elasticsearchPort, elasticsearchScheme, socketTimeout, elasticsearchAuth, null);
+    }
+
+    /**
+     * @param maxConnections the connections to the cluster, in total and per node; {@code null} keeps the
+     *                       client's default
+     */
+    public ElasticsearchServiceClientV6(final String elasticsearchUrl,
+                                        final int elasticsearchPort,
+                                        final String elasticsearchScheme,
+                                        final Integer socketTimeout,
+                                        final String elasticsearchAuth,
+                                        final Integer maxConnections) {
         final RestClientBuilder builder = RestClient.builder(
                 new HttpHost(elasticsearchUrl, elasticsearchPort, elasticsearchScheme));
         if (StringUtils.isNotBlank(elasticsearchAuth)) {
@@ -109,6 +122,11 @@ public class ElasticsearchServiceClientV6 implements ElasticsearchServiceClient 
         if (socketTimeout != null && socketTimeout != 0) {
             builder.setRequestConfigCallback(requestConfigBuilder ->
                     requestConfigBuilder.setSocketTimeout(socketTimeout));
+        }
+        if (maxConnections != null && maxConnections > 0) {
+            builder.setHttpClientConfigCallback(httpClientBuilder -> httpClientBuilder
+                    .setMaxConnTotal(maxConnections)
+                    .setMaxConnPerRoute(maxConnections));
         }
         this.client = new RestHighLevelClient(builder);
     }
@@ -418,9 +436,10 @@ public class ElasticsearchServiceClientV6 implements ElasticsearchServiceClient 
         log.debug("Search request: {}", request);
         try {
             return buildDeleteRequests(indexName, request);
-        } catch (ElasticsearchException | IOException e) {
+        } catch (org.elasticsearch.ElasticsearchException | IOException e) {
             return Collections.emptyList();
         }
+
     }
 
     @Override

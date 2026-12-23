@@ -39,6 +39,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.collections4.MapUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.hc.client5.http.config.ConnectionConfig;
+import org.apache.hc.client5.http.impl.nio.PoolingAsyncClientConnectionManager;
+import org.apache.hc.client5.http.impl.nio.PoolingAsyncClientConnectionManagerBuilder;
+import org.apache.hc.client5.http.ssl.ClientTlsStrategyBuilder;
 import org.apache.hc.core5.http.HttpHost;
 import org.apache.hc.core5.http.message.BasicHeader;
 import org.apache.hc.core5.util.Timeout;
@@ -74,8 +78,10 @@ import jakarta.json.JsonObject;
 import jakarta.json.JsonValue;
 import jakarta.json.stream.JsonParser;
 import java.io.IOException;
+import javax.net.ssl.SSLContext;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
@@ -112,18 +118,40 @@ public class ElasticsearchServiceClientV7 implements ElasticsearchServiceClient 
                                         final String elasticsearchScheme,
                                         final Integer socketTimeout,
                                         final String elasticsearchAuth) {
+        this(elasticsearchUrl, elasticsearchPort, elasticsearchScheme, socketTimeout, elasticsearchAuth, null);
+    }
+
+    /**
+     * @param maxConnections the connections to the cluster, in total and per node; {@code null} keeps the
+     *                       client's default
+     */
+    public ElasticsearchServiceClientV7(final String elasticsearchUrl,
+                                        final int elasticsearchPort,
+                                        final String elasticsearchScheme,
+                                        final Integer socketTimeout,
+                                        final String elasticsearchAuth,
+                                        final Integer maxConnections) {
         this.mapper = new JacksonJsonpMapper();
         final HttpHost host = new HttpHost(elasticsearchScheme, elasticsearchUrl, elasticsearchPort);
         final ApacheHttpClient5TransportBuilder builder =
                 ApacheHttpClient5TransportBuilder.builder(host)
                         .setMapper(mapper);
 
-        if (StringUtils.isNotBlank(elasticsearchAuth)) {
-            final String encodedAuth = Base64.getEncoder()
-                    .encodeToString(elasticsearchAuth.getBytes(StandardCharsets.UTF_8));
-            builder.setHttpClientConfigCallback(httpClientBuilder ->
+        final boolean withAuth = StringUtils.isNotBlank(elasticsearchAuth);
+        final boolean withPool = maxConnections != null && maxConnections > 0;
+        if (withAuth || withPool) {
+            builder.setHttpClientConfigCallback(httpClientBuilder -> {
+                if (withAuth) {
+                    final String encodedAuth = Base64.getEncoder()
+                            .encodeToString(elasticsearchAuth.getBytes(StandardCharsets.UTF_8));
                     httpClientBuilder.setDefaultHeaders(List.of(
-                            new BasicHeader("Authorization", "Basic " + encodedAuth))));
+                            new BasicHeader("Authorization", "Basic " + encodedAuth)));
+                }
+                if (withPool) {
+                    httpClientBuilder.setConnectionManager(buildConnectionManager(maxConnections));
+                }
+                return httpClientBuilder;
+            });
         }
         if (socketTimeout != null && socketTimeout != 0) {
             builder.setRequestConfigCallback(reqConfigBuilder ->
@@ -135,6 +163,27 @@ public class ElasticsearchServiceClientV7 implements ElasticsearchServiceClient 
     ElasticsearchServiceClientV7(final OpenSearchClient client) {
         this.mapper = new JacksonJsonpMapper();
         this.client = client;
+    }
+
+    // replaces the transport's own manager, so it repeats that manager's default SSL context and connection timeouts
+    static PoolingAsyncClientConnectionManager buildConnectionManager(final int maxConnections) {
+        try {
+            return PoolingAsyncClientConnectionManagerBuilder.create()
+                    .setMaxConnTotal(maxConnections)
+                    .setMaxConnPerRoute(maxConnections)
+                    .setDefaultConnectionConfig(ConnectionConfig.custom()
+                            .setConnectTimeout(Timeout.ofMilliseconds(
+                                    ApacheHttpClient5TransportBuilder.DEFAULT_CONNECT_TIMEOUT_MILLIS))
+                            .setSocketTimeout(Timeout.ofMilliseconds(
+                                    ApacheHttpClient5TransportBuilder.DEFAULT_RESPONSE_TIMEOUT_MILLIS))
+                            .build())
+                    .setTlsStrategy(ClientTlsStrategyBuilder.create()
+                            .setSslContext(SSLContext.getDefault())
+                            .build())
+                    .build();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("Cannot create the default SSL context", e);
+        }
     }
 
     @Override

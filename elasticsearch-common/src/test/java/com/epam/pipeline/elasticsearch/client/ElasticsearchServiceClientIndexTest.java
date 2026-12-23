@@ -211,6 +211,15 @@ class ElasticsearchServiceClientIndexTest {
         assertAliasAction(actions.get(1).path("remove"), OLD_INDEX);
     }
 
+    @ParameterizedTest
+    @EnumSource(ElasticStackVersion.class)
+    void shouldGetNoDeleteRequestsFromMissingIndex(final ElasticStackVersion version) {
+        server.answer("POST", "/" + INDEX + "/_search", NOT_FOUND, indexNotFound());
+
+        assertEquals(Collections.emptyList(), client(version).getDeleteRequestsByTerm(FIELD, "v1", INDEX));
+        assertEquals(Collections.emptyList(), client(version).getDeleteRequests("1", INDEX));
+    }
+
     private ElasticsearchServiceClient client(final ElasticStackVersion version) {
         return version == ElasticStackVersion.V6
                 ? new ElasticsearchServiceClientV6("localhost", server.getPort(), "http", null)
@@ -243,6 +252,12 @@ class ElasticsearchServiceClientIndexTest {
                 + "\"batches\":1,\"version_conflicts\":0,\"noops\":0,\"retries\":{\"bulk\":0,\"search\":0},"
                 + "\"throttled_millis\":0,\"requests_per_second\":-1.0,\"throttled_until_millis\":0,"
                 + "\"failures\":" + failures + "}";
+    }
+
+    private static String indexNotFound() {
+        return "{\"error\":{\"root_cause\":[{\"type\":\"index_not_found_exception\",\"reason\":\"no such index\"}],"
+                + "\"type\":\"index_not_found_exception\",\"reason\":\"no such index\",\"index\":\"" + INDEX + "\"},"
+                + "\"status\":404}";
     }
 
     private static String error() {
