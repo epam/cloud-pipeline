@@ -522,7 +522,7 @@ But this mechanism can be expanded and be a bit more flexible by another platfor
     (e.g. <code>pipe run --pool</code>, see <a href="../../14_CLI/14.5._Manage_pipeline_executions_via_CLI/#launch-a-run-bound-to-a-node-pool">14.5. Manage pipeline executions via CLI</a>), only by ID.</li>
 <li>Specify the <strong>Pool type</strong>:<ul>
 <li><strong>Standard</strong> - a pool node runs one job at a time, as every pool does today.</li>
-<li><strong>Shareable node</strong> - several jobs may share one pool node, which the platform divides between them.<br />
+<li><strong>Shareable node</strong> - several jobs may share one pool node, which the platform divides between them. Such a pool can't be <strong>Autoscaled</strong> (see step 6).<br />
 The pool type can also be changed on an existing pool - see <a href="#edit-existing-pool">Edit existing pool</a>.</li>
 </ul>
 </li>
@@ -537,42 +537,41 @@ The pool type can also be changed on an existing pool - see <a href="#edit-exist
 <strong><em>Note</em></strong>: the pool shall have at least one schedule, except a pool backed by a capacity reservation, which takes none - see <a href="#pools-backed-by-a-capacity-reservation">Pools backed by a capacity reservation</a></li>
 </ul>
 </li>
-<li>Specify the pool nodes count, e.g.:<br />
+<li>
+<p>Specify the pool nodes count, e.g.:<br />
 <img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_07.png" /><br />
     It is the number of nodes in the creating pool (nodes count that will be run according to the schedule and wait for jobs).<br />
     Also you can set the checkbox <strong>Autoscaled</strong> - it allows to create instance pools with <em>non-static</em> size. In such case, the node pool size will be automatically adjust according to current cluster workload: increase pool size if most of its instances are assigned to active runs and decrease pool size if most of its instances are idle:
     <img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_35.png" /><br />
-    In case of <strong>Autoscaled</strong> node pool, additional fields appear:  <ul>
+    In case of <strong>Autoscaled</strong> node pool, additional fields appear:  </p>
+<ul>
 <li><strong><em>Min Size</em></strong> - pool size cannot be decreased below this value. This count of nodes will be always run in cluster (<em>according to the schedule(s)</em>)</li>
 <li><strong><em>Max Size</em></strong> - pool size cannot be increased above this value</li>
 <li><strong><em>Scale Up Threshold</em></strong> - sets the threshold in percent. If percent of occupied instances of the pool is higher than this value, pool size shall be increased</li>
 <li><strong><em>Scale Down Threshold</em></strong> - sets the threshold in percent. If percent of occupied instances of the pool is lower than this value, pool size shall be decreased</li>
 <li><strong><em>Scale Step</em></strong> - pool size shall be decreased/increased with this step</li>
 </ul>
-</li>
-<li>Specify the <strong>Cloud Provider</strong>/<strong>Region</strong> from where the pool nodes will be run:<br />
-<img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_08.png" /></li>
-<li>Specify the price type for the pool nodes (<em>Spot</em> by default):<br />
-<img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_09.png" /></li>
-<li>Specify the instance type that will be used for the pool nodes:<br />
-<img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_10.png" /></li>
-<li>Specify the disk size (in <code>Gb</code>) for the pool nodes, e.g.:<br />
+<p><strong><em>Note</em></strong>: a <strong>Shareable node</strong> pool can't be autoscaled - it keeps a fixed nodes count. <strong>CREATE</strong> or <strong>SAVE</strong> is refused while <strong>Pool type</strong> is <strong>Shareable node</strong> and <strong>Autoscaled</strong> is set - whether the pool is new, an autoscaled pool is switched to <strong>Shareable node</strong>, or <strong>Autoscaled</strong> is set on a shareable pool. Clear <strong>Autoscaled</strong>, or keep the <strong>Standard</strong> type - both can be changed in the same save.
+7. Specify the <strong>Cloud Provider</strong>/<strong>Region</strong> from where the pool nodes will be run:<br />
+<img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_08.png" />
+8. Specify the price type for the pool nodes (<em>Spot</em> by default):<br />
+<img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_09.png" />
+9. Specify the instance type that will be used for the pool nodes:<br />
+<img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_10.png" />
+10. Specify the disk size (in <code>Gb</code>) for the pool nodes, e.g.:<br />
 <img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_11.png" /><br />
 <strong><em>Note</em></strong>: the pool node will be assign to the job only if user request for a job a smaller disk than pool node has. Also note that the <em>real</em> disk size used for a job differs upwards from the user request - both these notes should be considered. E.g. if user requests 30 GB disk, <em>real</em> node disk may be 40 GB. Then if the pool node has disk setting 35 GB - it will not be assigned to the user job (as the <em>real</em> disk size 40 GB is more than the pool node disk size 35 GB). But if the pool node has disk setting 45 GB - it <strong>will be</strong> assigned normally to the user job. So, the pool disk should be set with a margin - of course, if the admin knows the disk size usually requested by the user.<br />
-    On the other hand, the pool node disk size can be purposely set as a large volume. In that case, it would be inefficient to use such pool nodes for user "small" requests. For resolve that issue, the certain system preference is implemented - <strong><code>cluster.reassign.disk.delta</code></strong> - this delta sets the <strong>max</strong> possible difference that could be between the pool node disk size and the <em>real</em> disk size requested by the user for a job. E.g. if the <em>real</em> disk size requested by the user is 100 GB, the pool node has disk setting 500 GB and <strong><code>cluster.reassign.disk.delta</code></strong> is set 300 GB - the pool node will not be assigned to the such user requested job (as the difference is more than delta). But if the <em>real</em> disk size requested by the user is 250 GB - the pool node <strong>will be</strong> assigned to the such requested job.</li>
-<li>Specify Docker image(s) that should be pre-uploaded to the pool nodes:<ul>
-<li>click the "<strong>+ Add docker image</strong>" button:<br />
-<img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_12.png" /></li>
-<li>select the image in the appeared dropdown list, e.g.:<br />
-<img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_13.png" /></li>
-<li>select the image version in the appeared additional dropdown list:<br />
-<img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_14.png" /></li>
-<li>you may add several images analogically as described above<br />
-<strong><em>Note</em></strong>: at least one Docker image shall be added. Select of these images means that they will be pre-uploaded to the pool nodes. But such nodes also can be assigned to other jobs (with non-selected images) if other pool settings match the user request. In this case necessary requested image will be uploaded during the job initialization (so, it will just take longer).</li>
-</ul>
-</li>
-<li>
-<p>If you wish, you may specify the <strong>AMI Configuration</strong> of the pool nodes - the image they launch from and what is applied on top of it - on the pop-up's own <strong>AMI Configuration</strong> tab. It is non-required; without it, the default deployment <strong>AMI</strong> is used. The field takes a JSON object, e.g.:</p>
+On the other hand, the pool node disk size can be purposely set as a large volume. In that case, it would be inefficient to use such pool nodes for user "small" requests. For resolve that issue, the certain system preference is implemented - <strong><code>cluster.reassign.disk.delta</code></strong> - this delta sets the <strong>max</strong> possible difference that could be between the pool node disk size and the <em>real</em> disk size requested by the user for a job. E.g. if the <em>real</em> disk size requested by the user is 100 GB, the pool node has disk setting 500 GB and <strong><code>cluster.reassign.disk.delta</code></strong> is set 300 GB - the pool node will not be assigned to the such user requested job (as the difference is more than delta). But if the <em>real</em> disk size requested by the user is 250 GB - the pool node <strong>will be</strong> assigned to the such requested job.
+11. Specify Docker image(s) that should be pre-uploaded to the pool nodes:
+- click the "<strong>+ Add docker image</strong>" button:<br />
+<img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_12.png" />
+- select the image in the appeared dropdown list, e.g.:<br />
+<img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_13.png" />
+- select the image version in the appeared additional dropdown list:<br />
+<img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_14.png" />
+- you may add several images analogically as described above<br />
+<strong><em>Note</em></strong>: at least one Docker image shall be added. Select of these images means that they will be pre-uploaded to the pool nodes. But such nodes also can be assigned to other jobs (with non-selected images) if other pool settings match the user request. In this case necessary requested image will be uploaded during the job initialization (so, it will just take longer).
+12. If you wish, you may specify the <strong>AMI Configuration</strong> of the pool nodes - the image they launch from and what is applied on top of it - on the pop-up's own <strong>AMI Configuration</strong> tab. It is non-required; without it, the default deployment <strong>AMI</strong> is used. The field takes a JSON object, e.g.:</p>
 <p><code>json
 {
   "ami": "ami-0123456789abcdef0",
@@ -712,6 +711,8 @@ their own tabs of the pop-up.</p>
   the pool was opened with.</li>
 <li>A <strong>Shareable node</strong> pool saved with an empty <strong>Launch configuration</strong> gets the platform's default
   one: CPU and memory requests enabled, GPU requests only for a GPU instance type.</li>
+<li>A <strong>Shareable node</strong> pool can't be <strong>Autoscaled</strong> - see the note in step 6 of
+  <a href="#pool-creation">Pool creation</a>.</li>
 </ul>
 <p>Make changes and click the <strong>SAVE</strong> button to confirm.</p>
 <p>If the platform refuses <strong>CREATE</strong> or <strong>SAVE</strong>, the pop-up stays open and keeps what you entered. The
@@ -874,6 +875,7 @@ pool can be deleted once its block has run out and its reservation has reached <
 <li>if an update request specifies it, it replaces the current one; if not, the current one is kept</li>
 </ul>
 <p>An update request may also change the pool's <code>poolType</code> itself: switching it to <code>SHAREABLE_NODE</code> builds a default <code>launchConfig</code> exactly as a create request with none would, and switching it away from <code>SHAREABLE_NODE</code> drops the <code>launchConfig</code> entirely, since other pool types don't use one.</p>
+<p>A <code>SHAREABLE_NODE</code> pool can't be <code>autoscaled</code>. A create or update request that sets both is rejected - so an autoscaled pool can't be switched to <code>SHAREABLE_NODE</code> until its <code>autoscaled</code> flag is cleared in the same or an earlier request. A shareable pool saved as autoscaled before this rule existed keeps its current nodes count: the autoscaler's attempt to resize it is refused by the same rule and logged as an error, without affecting the other pools. Such a pool can't be saved again until <code>autoscaled</code> is turned off.</p>
 <p>The runs are assigned to the pool's own nodes by the <code>pool_id</code> label, which every node of a pool carries, with the pool's ID as its value - unless the <code>launchConfig</code> specifies a selector of its own. Naming the pool's ID via the <code>CP_CAP_POOL_ID</code> parameter (see <a href="#guaranteeing-a-runs-capacity">Guaranteeing a run's capacity</a>) reaches a shareable pool's nodes the same way: the run's own launch picks up this stored selector automatically.</p>
 <p>The <code>launchConfig</code> may also carry <code>additionalParameters</code> - a map of run parameter names to values. A run does not get them merely by landing on one of the pool's nodes; it gets them by naming the pool - either by picking it in the launch form, which applies them for the pools it offers there and only when the run reserves CPU, GPU or RAM from one, or through the <code>CP_CAP_POOL_ID</code> parameter (see <a href="#guaranteeing-a-runs-capacity">Guaranteeing a run's capacity</a>). An entry with no value is skipped either way.</p>
 <p>Whose runs a shareable pool serves is decided by its <strong>Filters</strong>, as on every other pool type: a run the filters reject is refused at launch, naming the filter (see step 14 of <a href="#pool-creation">Pool creation</a>). This is the only place that question is asked for such a pool - the autoscaler never sees a run placed by the pool's own selector - so the filters are what keeps a shareable pool's nodes to the users it was created for.</p>
