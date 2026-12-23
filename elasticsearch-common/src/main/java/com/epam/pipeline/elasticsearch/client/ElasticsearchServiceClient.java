@@ -19,6 +19,7 @@ package com.epam.pipeline.elasticsearch.client;
 import com.epam.pipeline.elasticsearch.ElasticStackVersion;
 import com.epam.pipeline.elasticsearch.model.BulkResponse;
 import com.epam.pipeline.elasticsearch.model.DocWriteRequest;
+import com.epam.pipeline.elasticsearch.model.IndexInfo;
 import com.epam.pipeline.elasticsearch.model.MultiSearchRequest;
 import com.epam.pipeline.elasticsearch.model.MultiSearchResponse;
 import com.epam.pipeline.elasticsearch.model.Scroll;
@@ -31,6 +32,7 @@ import org.apache.http.message.BasicHeader;
 import jakarta.annotation.Nullable;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.Collection;
 import java.util.List;
 
 public interface ElasticsearchServiceClient {
@@ -46,7 +48,36 @@ public interface ElasticsearchServiceClient {
     boolean isIndexExists(String indexName);
     void createIndexAlias(String indexName, String indexAlias);
     String getIndexNameByAlias(String alias);
+
+    /**
+     * @return the indexes the alias points to, empty if there is no such alias
+     */
+    List<String> getIndexNamesByAlias(String alias);
+
+    /**
+     * Points the alias to the index and away from the other indexes, in one atomic request.
+     */
+    void moveIndexAlias(String alias, String indexName, Collection<String> fromIndexes);
     List<String> findIndices(String pattern);
+
+    /**
+     * @return the indexes matching the pattern, with their aliases and when they were created
+     */
+    List<IndexInfo> listIndices(String pattern);
+
+    /**
+     * Sets {@code index.refresh_interval} of an index, e.g. {@code -1} to disable the refresh while it is built;
+     * {@code null} restores the default.
+     */
+    void updateRefreshInterval(String indexName, @Nullable String refreshInterval);
+    void refreshIndex(String indexName);
+
+    /**
+     * Deletes the documents of an index whose {@code field} (epoch milliseconds) is before {@code before}.
+     *
+     * @return the count of the deleted documents
+     */
+    long deleteDocumentsBefore(String indexName, String field, long before);
     SearchResponse search(SearchRequest request);
     SearchResponse nextScrollPage(String scrollId, Scroll scroll);
     SearchResponse nextScrollPage(String scrollId);

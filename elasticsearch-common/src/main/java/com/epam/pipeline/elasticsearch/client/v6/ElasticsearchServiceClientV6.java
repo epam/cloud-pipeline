@@ -21,6 +21,7 @@ import com.epam.pipeline.elasticsearch.ElasticsearchException;
 import com.epam.pipeline.elasticsearch.client.ElasticsearchServiceClient;
 import com.epam.pipeline.elasticsearch.model.DeleteRequest;
 import com.epam.pipeline.elasticsearch.model.DocWriteRequest;
+import com.epam.pipeline.elasticsearch.model.IndexInfo;
 import com.epam.pipeline.elasticsearch.model.MultiSearchRequest;
 import com.epam.pipeline.elasticsearch.model.MultiSearchResponse;
 import com.epam.pipeline.elasticsearch.model.Scroll;
@@ -38,6 +39,7 @@ import jakarta.annotation.Nullable;
 
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
+import org.apache.commons.collections4.ListUtils;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.http.HttpHost;
@@ -47,21 +49,30 @@ import org.elasticsearch.action.admin.indices.create.CreateIndexResponse;
 import org.elasticsearch.action.admin.indices.delete.DeleteIndexRequest;
 import org.elasticsearch.action.admin.indices.get.GetIndexRequest;
 import org.elasticsearch.action.admin.indices.get.GetIndexResponse;
+import org.elasticsearch.action.admin.indices.refresh.RefreshRequest;
+import org.elasticsearch.action.admin.indices.settings.put.UpdateSettingsRequest;
 import org.elasticsearch.action.bulk.BulkRequest;
 import org.elasticsearch.action.bulk.BulkResponse;
 import org.elasticsearch.action.search.SearchScrollRequest;
+import org.elasticsearch.action.support.IndicesOptions;
+import org.elasticsearch.action.support.master.AcknowledgedResponse;
 import org.elasticsearch.client.RequestOptions;
 import org.elasticsearch.client.RestClient;
 import org.elasticsearch.client.RestClientBuilder;
 import org.elasticsearch.client.RestHighLevelClient;
+import org.elasticsearch.cluster.metadata.AliasMetaData;
+import org.elasticsearch.common.settings.Settings;
 import org.elasticsearch.common.unit.TimeValue;
 import org.elasticsearch.common.xcontent.XContentType;
 import org.elasticsearch.index.query.QueryBuilders;
+import org.elasticsearch.index.reindex.BulkByScrollResponse;
+import org.elasticsearch.index.reindex.DeleteByQueryRequest;
 import org.elasticsearch.rest.RestStatus;
 import org.elasticsearch.search.builder.SearchSourceBuilder;
 
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -73,6 +84,8 @@ public class ElasticsearchServiceClientV6 implements ElasticsearchServiceClient 
     private static final org.elasticsearch.search.Scroll TIME_SCROLL =
             new org.elasticsearch.search.Scroll(new TimeValue(60000));
     private static final String INDEX_TYPE = "_doc";
+    private static final String REFRESH_INTERVAL = "index.refresh_interval";
+    private static final String CREATION_DATE = "index.creation_date";
 
     private final RestHighLevelClient client;
 
@@ -250,6 +263,108 @@ public class ElasticsearchServiceClientV6 implements ElasticsearchServiceClient 
             return Arrays.asList(indices);
         } catch (IOException e) {
             throw new ElasticsearchException("Failed to get indices for pattern:" + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public List<String> getIndexNamesByAlias(final String alias) {
+        if (!isIndexExists(alias)) {
+            return Collections.emptyList();
+        }
+        final GetIndexRequest request = new GetIndexRequest();
+        request.indices(alias);
+        try {
+            final GetIndexResponse response = client.indices().get(request, RequestOptions.DEFAULT);
+            if (response.aliases().isEmpty()) {
+                throw new ElasticsearchException("No alias is available.");
+            }
+            return Arrays.asList(response.indices());
+        } catch (IOException e) {
+            throw new ElasticsearchException("Failed to get alias name:" + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public void moveIndexAlias(final String alias, final String indexName, final Collection<String> fromIndexes) {
+        final IndicesAliasesRequest request = new IndicesAliasesRequest();
+        request.addAliasAction(new IndicesAliasesRequest.AliasActions(IndicesAliasesRequest.AliasActions.Type.ADD)
+                .index(indexName).alias(alias));
+        fromIndexes.stream()
+                .filter(index -> !index.equals(indexName))
+                .forEach(index -> request.addAliasAction(
+                        new IndicesAliasesRequest.AliasActions(IndicesAliasesRequest.AliasActions.Type.REMOVE)
+                                .index(index).alias(alias)));
+        try {
+            client.indices().updateAliases(request, RequestOptions.DEFAULT);
+        } catch (IOException e) {
+            throw new ElasticsearchException("Failed to move alias " + alias + ": " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public List<IndexInfo> listIndices(final String pattern) {
+        final GetIndexRequest request = new GetIndexRequest();
+        request.indices(pattern);
+        request.indicesOptions(IndicesOptions.lenientExpandOpen());
+        try {
+            final GetIndexResponse response = client.indices().get(request, RequestOptions.DEFAULT);
+            return Arrays.stream(response.indices())
+                    .map(name -> new IndexInfo(name,
+                            ListUtils.emptyIfNull(response.aliases().get(name)).stream()
+                                    .map(AliasMetaData::alias)
+                                    .collect(Collectors.toList()),
+                            response.settings().get(name).getAsLong(CREATION_DATE, 0L)))
+                    .collect(Collectors.toList());
+        } catch (IOException e) {
+            throw new ElasticsearchException("Failed to list the indexes " + pattern + ": " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public void updateRefreshInterval(final String indexName, final @Nullable String refreshInterval) {
+        final Settings.Builder settings = Settings.builder();
+        if (refreshInterval == null) {
+            settings.putNull(REFRESH_INTERVAL);
+        } else {
+            settings.put(REFRESH_INTERVAL, refreshInterval);
+        }
+        try {
+            final AcknowledgedResponse response = client.indices().putSettings(
+                    new UpdateSettingsRequest(indexName).settings(settings), RequestOptions.DEFAULT);
+            if (!response.isAcknowledged()) {
+                throw new IllegalStateException("Update the refresh interval of index " + indexName);
+            }
+        } catch (IOException e) {
+            throw new ElasticsearchException("Failed to update the settings of index " + indexName + ": "
+                    + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public void refreshIndex(final String indexName) {
+        try {
+            client.indices().refresh(new RefreshRequest(indexName), RequestOptions.DEFAULT);
+        } catch (IOException e) {
+            throw new ElasticsearchException("Failed to refresh index " + indexName + ": " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public long deleteDocumentsBefore(final String indexName, final String field, final long before) {
+        final DeleteByQueryRequest request = new DeleteByQueryRequest(indexName);
+        request.setQuery(QueryBuilders.rangeQuery(field).lt(before));
+        request.setConflicts("proceed");
+        request.setRefresh(true);
+        try {
+            final BulkByScrollResponse response = client.deleteByQuery(request, RequestOptions.DEFAULT);
+            if (!response.getBulkFailures().isEmpty() || !response.getSearchFailures().isEmpty()) {
+                throw new IllegalStateException("Failed to delete the old documents of index " + indexName
+                        + ": " + response);
+            }
+            return response.getDeleted();
+        } catch (IOException e) {
+            throw new ElasticsearchException("Failed to delete the old documents of index " + indexName + ": "
+                    + e.getMessage(), e);
         }
     }
 

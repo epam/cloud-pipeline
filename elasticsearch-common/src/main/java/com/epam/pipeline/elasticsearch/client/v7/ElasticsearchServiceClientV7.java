@@ -21,6 +21,7 @@ import com.epam.pipeline.elasticsearch.ElasticsearchException;
 import com.epam.pipeline.elasticsearch.client.ElasticsearchServiceClient;
 import com.epam.pipeline.elasticsearch.model.DeleteRequest;
 import com.epam.pipeline.elasticsearch.model.DocWriteRequest;
+import com.epam.pipeline.elasticsearch.model.IndexInfo;
 import com.epam.pipeline.elasticsearch.model.MultiSearchRequest;
 import com.epam.pipeline.elasticsearch.model.MultiSearchResponse;
 import com.epam.pipeline.elasticsearch.model.Scroll;
@@ -36,26 +37,41 @@ import com.epam.pipeline.elasticsearch.model.v7.action.search.SearchResponseV7;
 import com.epam.pipeline.elasticsearch.model.v7.search.ScrollV7;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
+import org.apache.commons.collections4.MapUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.hc.core5.http.HttpHost;
 import org.apache.hc.core5.http.message.BasicHeader;
 import org.apache.hc.core5.util.Timeout;
+import org.opensearch.client.json.JsonData;
 import org.opensearch.client.json.jackson.JacksonJsonpMapper;
 import org.opensearch.client.opensearch.OpenSearchClient;
+import org.opensearch.client.opensearch._types.Conflicts;
+import org.opensearch.client.opensearch._types.ExpandWildcard;
 import org.opensearch.client.opensearch._types.FieldValue;
 import org.opensearch.client.opensearch._types.OpenSearchException;
+import org.opensearch.client.opensearch._types.Refresh;
 import org.opensearch.client.opensearch._types.query_dsl.Query;
 import org.opensearch.client.opensearch.core.BulkRequest;
+import org.opensearch.client.opensearch.core.DeleteByQueryResponse;
 import org.opensearch.client.opensearch.core.MsearchResponse;
 import org.opensearch.client.opensearch.core.ScrollRequest;
 import org.opensearch.client.opensearch.core.bulk.BulkOperation;
+import org.opensearch.client.opensearch.generic.Body;
+import org.opensearch.client.opensearch.generic.Request;
+import org.opensearch.client.opensearch.generic.Requests;
+import org.opensearch.client.opensearch.generic.Response;
 import org.opensearch.client.opensearch.indices.CreateIndexResponse;
 import org.opensearch.client.opensearch.indices.GetIndexResponse;
+import org.opensearch.client.opensearch.indices.IndexSettings;
+import org.opensearch.client.opensearch.indices.update_aliases.Action;
 import org.opensearch.client.transport.httpclient5.ApacheHttpClient5TransportBuilder;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.Nullable;
+import jakarta.json.Json;
+import jakarta.json.JsonObject;
+import jakarta.json.JsonValue;
 import jakarta.json.stream.JsonParser;
 import java.io.IOException;
 import java.io.StringReader;
@@ -63,16 +79,19 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 @Slf4j
 public class ElasticsearchServiceClientV7 implements ElasticsearchServiceClient {
 
     private static final String DEFAULT_SCROLL_KEEPALIVE = "1m";
+    private static final int HTTP_ERROR = 300;
 
     @SuppressWarnings("unchecked")
     private static final Class<Map<String, Object>> DOCUMENT_CLASS =
@@ -301,6 +320,108 @@ public class ElasticsearchServiceClientV7 implements ElasticsearchServiceClient 
     }
 
     @Override
+    public List<String> getIndexNamesByAlias(final String alias) {
+        if (!isIndexExists(alias)) {
+            return Collections.emptyList();
+        }
+        try {
+            final GetIndexResponse response = client.indices().get(r -> r.index(alias));
+            if (response.result().isEmpty()) {
+                throw new ElasticsearchException("No alias is available.");
+            }
+            return new ArrayList<>(response.result().keySet());
+        } catch (IOException e) {
+            throw new ElasticsearchException("Failed to get alias name:" + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public void moveIndexAlias(final String alias, final String indexName, final Collection<String> fromIndexes) {
+        final List<Action> actions = new ArrayList<>();
+        actions.add(Action.of(a -> a.add(add -> add.index(indexName).alias(alias))));
+        fromIndexes.stream()
+                .filter(index -> !index.equals(indexName))
+                .forEach(index -> actions.add(Action.of(a -> a.remove(remove -> remove.index(index).alias(alias)))));
+        try {
+            client.indices().updateAliases(r -> r.actions(actions));
+        } catch (IOException e) {
+            throw new ElasticsearchException("Failed to move alias " + alias + ": " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public List<IndexInfo> listIndices(final String pattern) {
+        try {
+            final GetIndexResponse response = client.indices().get(r -> r.index(pattern)
+                    .ignoreUnavailable(true)
+                    .allowNoIndices(true)
+                    .expandWildcards(ExpandWildcard.Open));
+            return response.result().entrySet().stream()
+                    .map(entry -> new IndexInfo(entry.getKey(),
+                            new ArrayList<>(MapUtils.emptyIfNull(entry.getValue().aliases()).keySet()),
+                            getCreationDate(entry.getValue().settings())))
+                    .collect(Collectors.toList());
+        } catch (IOException e) {
+            throw new ElasticsearchException("Failed to list the indexes " + pattern + ": " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public void updateRefreshInterval(final String indexName, final @Nullable String refreshInterval) {
+        // the typed settings cannot send the explicit null that restores the default
+        final JsonObject settings = Json.createObjectBuilder()
+                .add("index", Json.createObjectBuilder()
+                        .add("refresh_interval",
+                                refreshInterval == null ? JsonValue.NULL : Json.createValue(refreshInterval)))
+                .build();
+        final Request request = Requests.builder()
+                .method("PUT")
+                .endpoint("/" + indexName + "/_settings")
+                .json(settings)
+                .build();
+        try (Response response = client.generic().execute(request)) {
+            final String body = response.getBody().map(Body::bodyAsString).orElse(StringUtils.EMPTY);
+            if (response.getStatus() >= HTTP_ERROR) {
+                throw new ElasticsearchException(String.format("Failed to update the settings of index %s: %d %s",
+                        indexName, response.getStatus(), body));
+            }
+            if (!mapper.objectMapper().readTree(body).path("acknowledged").asBoolean(false)) {
+                throw new IllegalStateException("Update the refresh interval of index " + indexName);
+            }
+        } catch (IOException e) {
+            throw new ElasticsearchException("Failed to update the settings of index " + indexName + ": "
+                    + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public void refreshIndex(final String indexName) {
+        try {
+            client.indices().refresh(r -> r.index(indexName));
+        } catch (IOException e) {
+            throw new ElasticsearchException("Failed to refresh index " + indexName + ": " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public long deleteDocumentsBefore(final String indexName, final String field, final long before) {
+        try {
+            final DeleteByQueryResponse response = client.deleteByQuery(r -> r.index(indexName)
+                    .query(q -> q.range(range -> range.field(field).lt(JsonData.of(before))))
+                    .conflicts(Conflicts.Proceed)
+                    .refresh(Refresh.True));
+            if (CollectionUtils.isNotEmpty(response.failures())) {
+                throw new IllegalStateException("Failed to delete the old documents of index " + indexName
+                        + ": " + response);
+            }
+            return Optional.ofNullable(response.deleted()).orElse(0L);
+        } catch (IOException e) {
+            throw new ElasticsearchException("Failed to delete the old documents of index " + indexName + ": "
+                    + e.getMessage(), e);
+        }
+    }
+
+    @Override
     public SearchResponse search(final SearchRequest request) {
         try {
             final SearchRequestV7 inner = (SearchRequestV7) request.getInner();
@@ -387,6 +508,17 @@ public class ElasticsearchServiceClientV7 implements ElasticsearchServiceClient 
                     return (DocWriteRequest) new DeleteRequest(indexName, hit.id(), ElasticStackVersion.V7);
                 })
                 .collect(Collectors.toList());
+    }
+
+    // GET <index> returns the settings nested under "index", unless they are flat
+    private static long getCreationDate(final @Nullable IndexSettings settings) {
+        if (settings == null) {
+            return 0L;
+        }
+        final Long created = Optional.ofNullable(settings.index())
+                .map(IndexSettings::creationDate)
+                .orElse(settings.creationDate());
+        return Optional.ofNullable(created).orElse(0L);
     }
 
     private String getWildcardId(final String id) {
