@@ -35,4 +35,8 @@ public class ElasticSearchRequest {
     private boolean highlight = false;
     private List<SearchDocumentType> filterTypes;
 
+    // escape '/' symbol as it going to fail elasticsearch on search request
+    public String getQuery() {
+        return ElasticSearchQueryUtils.getEscapedQuery(query);
+    }
 }
