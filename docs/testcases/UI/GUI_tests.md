@@ -279,8 +279,8 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**4865_1**](Data_storages/4865/4865_1.md) | Controls row and column header stay visible while scrolling the storage content |  |
 | [**4865_2**](Data_storages/4865/4865_2.md) | [MANUAL] An item focused by keyboard is not hidden under the sticky rows |  |
 | [**5171_1**](Data_storages/5171_favourite_folders/5171_1.md) | Add a storage folder to the favourites |  |
-| [**5171_2**](Data_storages/5171_favourite_folders/5171_2.md) | Favourites on top of the "All storages" page |  |
-| [**5171_3**](Data_storages/5171_favourite_folders/5171_3.md) | Favourite folders in the Dashboard DATA widget |  |
+| [**5171_2**](Data_storages/5171_favourite_folders/5171_2.md) | Favourite folders in the Dashboard DATA widget |  |
+| [**5171_3**](Data_storages/5171_favourite_folders/5171_3.md) | Favourites on top of the "All storages" page |  |
 | [**EPMCMBIBPC-2274**](Data_storages/NFS_mount/EPMCMBIBPC-2274.md) | Validation of NFS storage creation | :white_check_mark: |
 | [**EPMCMBIBPC-2275**](Data_storages/NFS_mount/EPMCMBIBPC-2275.md) | Create existing NFS mount (negative), validation | :white_check_mark: |
 | [**EPMCMBIBPC-2276**](Data_storages/NFS_mount/EPMCMBIBPC-2276.md) | Create folder/file in NFS mount, validation | :white_check_mark: |
