@@ -79,6 +79,7 @@
 - [Apptainer run capability](#apptainer-run-capability)
 - [An administrator of the whole Library](#an-administrator-of-the-whole-library)
 - [Favourite storage folders](#favourite-storage-folders)
+- [The API database on Amazon RDS](#the-api-database-on-amazon-rds)
 
 ***
 
@@ -1400,6 +1401,12 @@ For more details see [here](../../manual/13_Permissions/13._Permissions.md#libra
 [#5171](https://github.com/epam/cloud-pipeline/issues/5171)
 
 A star to the left of a storage path adds the folder, or at the root the storage itself, to the favourites. Favourites are listed first on the **All storages** page, which can also show only them, and in the Dashboard **Data** widget, where a favourite beyond the first page is no longer hidden. See [Manage Data Storage](../../manual/08_Manage_Data_Storage/8._Manage_Data_Storage.md#favourite-folders).
+
+## The API database on Amazon RDS
+
+[#5201](https://github.com/epam/cloud-pipeline/issues/5201)
+
+The API database can now run on Amazon RDS for PostgreSQL 18.7, in place of the `cp-api-db` pod, with SSL for the API, the notifier, the search service and Clair. An existing `cp-api-db` moves to RDS by a manual procedure, see [The API database on Amazon RDS](../../installation/api_db/api_db_on_rds.md).
 
 ***
 
