@@ -263,7 +263,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**4570_2**](Data_storages/4570/4570_2.md) | "Download archive" name pop-up: defaults and validation | |
 | [**4570_3**](Data_storages/4570/4570_3.md) | Queue, track and download an archive | |
 | [**4570_4**](Data_storages/4570/4570_4.md) | Storage tasks window: cancel a task, paging | |
-| [**4570_5**](Data_storages/4570/4570_5.md) | Storage tasks window: the Owner column is admin/ROLE_STORAGE_ADMIN-only | |
+| [**4570_5**](Data_storages/4570/4570_5.md) | Storage tasks window: the Owner column is admin/ROLE_STORAGE_ADMIN/ROLE_LIBRARY_ADMIN-only | |
 | [**4570_6**](Data_storages/4570/4570_6.md) | The per-user archive-download task cap blocks queueing | |
 | [**4570_7**](Data_storages/4570/4570_7.md) | An archive download fails once the selection exceeds the `maxFilesCount` configured in `system.async.tasks.config` | |
 | [**4570_8**](Data_storages/4570/4570_8.md) | An archive download fails once the selection exceeds the `maxSizeBytes` configured in `system.async.tasks.config` | |
@@ -808,7 +808,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Role_Based_Access_Control</b> (30 tests, 14 automated)</summary>
+<summary><b>Role_Based_Access_Control</b> (34 tests, 14 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
@@ -842,6 +842,10 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**4146_4_10**](Role_Based_Access_Control/4146_Admin_privileges/4146_role_user_admin/4146_4_10.md) | ROLE_USER_ADMIN: impersonate admin user |  |
 | [**4146_4_11**](Role_Based_Access_Control/4146_Admin_privileges/4146_role_user_admin/4146_4_11.md) | ROLE_USER_ADMIN: add admin roles to user |  |
 | [**4593_1**](Role_Based_Access_Control/4593_storage_reader_role/4593_1.md) | ROLE_STORAGE_READER: read-only access to existing storages |  |
+| [**5158_1**](Role_Based_Access_Control/5158_library_admin_role/5158_1.md) | ROLE_LIBRARY_ADMIN: objects of the Library without permissions |  |
+| [**5158_2**](Role_Based_Access_Control/5158_library_admin_role/5158_2.md) | ROLE_LIBRARY_ADMIN: creating at the root of the Library and managing permissions |  |
+| [**5158_3**](Role_Based_Access_Control/5158_library_admin_role/5158_3.md) | ROLE_LIBRARY_ADMIN: metadata entities of a project |  |
+| [**5158_4**](Role_Based_Access_Control/5158_library_admin_role/5158_4.md) | [Negative] ROLE_LIBRARY_ADMIN: nothing outside the Library |  |
 
 </details>
 
