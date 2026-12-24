@@ -212,7 +212,7 @@ public class NodePoolValidator {
         }
         Assert.isTrue(authManager.isAdmin(),
                 messageHelper.getMessage(MessageConstants.ERROR_NODE_POOL_ASSIGN_POLICY_NOT_ALLOWED));
-        validateNoForeignPoolId(requestedSelector, poolId);
+        validateAssignPolicyMatchesPoolId(requestedSelector, poolId);
     }
 
     /**
@@ -250,7 +250,7 @@ public class NodePoolValidator {
      * {@link #validateLaunchConfigPolicy}. Refused for everyone, an administrator included, because what it
      * builds is not a pool an administrator may configure but a pool whose runs silently go somewhere else.
      */
-    private void validateNoForeignPoolId(final PodAssignSelector requested, final Long poolId) {
+    private void validateAssignPolicyMatchesPoolId(final PodAssignSelector requested, final Long poolId) {
         if (requested == null || !KubernetesConstants.NODE_POOL_ID_LABEL.equals(requested.getLabel())) {
             return;
         }

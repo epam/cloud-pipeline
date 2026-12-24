@@ -82,7 +82,7 @@ public class PipelineLauncher {
     private static final String CP_POD_PULL_POLICY = "CP_POD_PULL_POLICY";
 
     /**
-     * The node selector labels the platform sets itself, and the only ones a run may be placed by without the
+     * The node selector labels the platform allows, and the only ones a run may be placed by without the
      * privilege to choose a node.
      *
      * <p>{@code runid} is what it builds for a run that owns its node, and for {@code parentNodeId}/
@@ -273,9 +273,9 @@ public class PipelineLauncher {
     }
 
     /**
-     * Refuses a run whose effective pod assign policy would place its pod by a node selector or toleration
-     * outside {@link #PLATFORM_ASSIGN_LABELS}/{@link #PLATFORM_TOLERATION_LABELS}, unless the user is an
-     * administrator or holds {@link DefaultRoles#ROLE_ADVANCED_RUN_POLICY_MANAGER}.
+     * Refuses a run whose effective pod assign policy would place its pod by a node selector or toleration the
+     * platform does not allow ({@link #PLATFORM_ASSIGN_LABELS}/{@link #PLATFORM_TOLERATION_LABELS}), unless the
+     * user is an administrator or holds {@link DefaultRoles#ROLE_ADVANCED_RUN_POLICY_MANAGER}.
      *
      * <p><b>Keep {@link #validateRunAssignPolicy} running first</b> - it guarantees {@code getSelector()} is
      * non-null here, and reversing the order turns this into an NPE.
