@@ -193,6 +193,27 @@ public class PipelineLauncherValidateConfigurationTest {
     }
 
     /**
+     * A toleration with no label tolerates nothing: {@code RunContainerSpec#loadTolerances} drops such an entry
+     * when the pod is built, so refusing the launch over it would refuse one over nothing at all.
+     */
+    @Test
+    public void checkRunLaunchWithLabellessToleranceIsAllowedForSimpleUser() {
+        Mockito.doReturn(PipelineUser.builder().admin(false).build()).when(authManager).getCurrentUser();
+        final PipelineConfiguration configuration = new PipelineConfiguration();
+        configuration.setPodAssignPolicy(
+                RunContainerSpec.builder()
+                        .selector(
+                                RunContainerSpec.PodAssignSelector.builder()
+                                        .label(KubernetesConstants.NODE_POOL_ID_LABEL)
+                                        .value(POOL_ID_VALUE).build())
+                        .tolerances(Collections.singletonList(RunContainerSpec.PodAssignTolerance.builder()
+                                .value(VALUE).build()))
+                        .build()
+        );
+        pipelineLauncher.validateLaunchConfiguration(configuration);
+    }
+
+    /**
      * So a pool whose launch configuration carries tolerations is privileged to launch onto, exactly as a pool
      * with a pinned selector is - which is why setting them is an administrator's act.
      */

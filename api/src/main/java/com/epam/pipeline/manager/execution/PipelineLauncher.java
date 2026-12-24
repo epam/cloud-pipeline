@@ -312,6 +312,9 @@ public class PipelineLauncher {
         final boolean platformOwned = PLATFORM_ASSIGN_LABELS.contains(selectorLabel)
                 && ListUtils.emptyIfNull(policy.getTolerances()).stream()
                         .map(RunContainerSpec.PodAssignTolerance::getLabel)
+                        // a blank label tolerates nothing - RunContainerSpec#loadTolerances drops such an entry
+                        // when the pod is built, so refusing a launch over it would refuse one over nothing
+                        .filter(StringUtils::hasText)
                         .allMatch(PLATFORM_TOLERATION_LABELS::contains);
         if (platformOwned) {
             return;
