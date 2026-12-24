@@ -44,6 +44,13 @@ if [ $? -ne 0 ]; then
     print_err "Unable to setup installation configuration, exiting"
     exit 1
 fi
+# Pods get the config value literally, the installer reads it with bash source: allow only characters both read the same
+_search_elk_auth_line="$(grep '^[[:space:]]*CP_SEARCH_ELK_AUTH_SECRET=' "$CP_INSTALL_CONFIG_FILE" | tail -n 1)"
+_search_elk_auth_value="${_search_elk_auth_line#*=}"
+if [ "$_search_elk_auth_value" ] && ! [[ "$_search_elk_auth_value" =~ ^[A-Za-z0-9._@%+-]+:[A-Za-z0-9._@%+-]+$ ]]; then
+    print_err "CP_SEARCH_ELK_AUTH_SECRET shall be user:password, each of letters, digits and -_.@%+ only, without quotes. Change the user or the password, then rerun with a valid -env CP_SEARCH_ELK_AUTH_SECRET=, or fix the value in $CP_INSTALL_CONFIG_FILE, exiting"
+    exit 1
+fi
 echo
 
 ##########
