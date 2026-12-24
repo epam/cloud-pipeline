@@ -1,0 +1,59 @@
+apiVersion: extensions/v1beta1
+kind: Deployment
+metadata:
+  name: cp-search-elk-curator
+  namespace: default
+spec:
+  replicas: 1
+  template:
+    metadata:
+      namespace: default
+      labels:
+        cloud-pipeline/cp-search-elk-curator: "true"
+        cloud-pipeline/core-component: "Deployment"
+    spec:
+      nodeSelector:
+        cloud-pipeline/cp-search-elk: "true"
+      tolerations:
+      - key: node-role.kubernetes.io/master
+        effect: NoSchedule
+      containers:
+        - name: cp-search-elk-curator
+          image: $CP_COMMON_DISTR_DOCKER_PREFIX:search-elk-curator-$CP_VERSION
+          imagePullPolicy: "IfNotPresent"
+          command: ["bash"]
+          args: ["-c", "/init.sh"]
+          envFrom:
+          - configMapRef:
+              name: cp-config-global
+          # crond starts once the search engine is up: the init waits up to 10 minutes for it
+          livenessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - /liveness.sh
+            initialDelaySeconds: 660
+          readinessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - /liveness.sh
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          volumeMounts:
+            - mountPath: /var/log/curator
+              name: search-elk-curator-log
+            - name: cp-cloud-credentials
+              mountPath: "/root/.cloud"
+              readOnly: true
+      volumes:
+        - name: search-elk-curator-log
+          hostPath:
+            path: /opt/search-elk/log/curator
+        - name: cp-cloud-credentials
+          secret:
+            secretName: cp-cloud-credentials
+      imagePullSecrets:
+        - name: cp-distr-docker-registry-secret
