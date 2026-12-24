@@ -95,7 +95,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Cluster_nodes</b> (61 tests, 15 automated)</summary>
+<summary><b>Cluster_nodes</b> (64 tests, 15 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
@@ -160,6 +160,9 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**5024_1**](Cluster_nodes/Hot_node_pools/5024/5024_1.md) | "Fallback node types" are not offered for a node type from a pool |  |
 | [**5024_2**](Cluster_nodes/Hot_node_pools/5024/5024_2.md) | Resuming a run launched on a pool offers no "Fallback node types" |  |
 | [**5024_3**](Cluster_nodes/Hot_node_pools/5024/5024_3.md)| Run assigned to Capacity reservation pool node can't be paused|
+| [**5166_1**](Cluster_nodes/Hot_node_pools/5166_launch_config_privilege/5166_1.md) | Only an administrator may pin, change or remove a shareable pool's selector or tolerations | |
+| [**5166_2**](Cluster_nodes/Hot_node_pools/5166_launch_config_privilege/5166_2.md) | A non-admin can't drop a pool's pin by flipping its type away from Shareable node and back | |
+| [**5166_3**](Cluster_nodes/Hot_node_pools/5166_launch_config_privilege/5166_3.md) | [Negative] A regular user can't launch onto a pool pinned to a privileged selector or toleration | |
 
 </details>
 
