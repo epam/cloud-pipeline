@@ -18,7 +18,8 @@ package com.epam.pipeline.elasticsearchagent.service.impl;
 import com.epam.pipeline.elasticsearchagent.model.PermissionsContainer;
 import com.epam.pipeline.elasticsearchagent.model.status.IndexSyncStatus;
 import com.epam.pipeline.elasticsearchagent.model.status.SyncTypeStatus;
-import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
+import com.epam.pipeline.elasticsearch.client.ElasticsearchServiceClient;
+import com.epam.pipeline.elasticsearch.model.IndexRequest;
 import com.epam.pipeline.elasticsearchagent.service.ElasticsearchSynchronizer;
 import com.epam.pipeline.elasticsearchagent.service.IndexStatusRecorder;
 import com.epam.pipeline.elasticsearchagent.utils.ESConstants;
@@ -44,9 +45,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.ListUtils;
 import org.apache.commons.lang3.tuple.ImmutablePair;
 import org.apache.commons.lang3.tuple.Pair;
-import org.elasticsearch.action.index.IndexRequest;
-import org.elasticsearch.common.xcontent.XContentBuilder;
-import org.elasticsearch.common.xcontent.XContentFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -58,6 +56,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -296,7 +295,8 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
             (file, attributes, container) -> {
                 final String relativePath = getRelativePath(mountFolder, file);
                 container.add(new IndexRequest(indexName, DOC_MAPPING_TYPE,
-                        StorageFileIds.of(dataStorage.getId(), relativePath, STANDARD_CLASS))
+                        StorageFileIds.of(dataStorage.getId(), relativePath, STANDARD_CLASS),
+                        elasticsearchServiceClient.getVersion())
                         .source(dataStorageToDocument(
                                 ESConstants.formatFileDate(attributes.lastModifiedTime().toInstant()),
                                 attributes.size(), relativePath, dataStorage.getId(), dataStorage.getName(),
@@ -392,35 +392,28 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
         }
     }
 
-    private XContentBuilder dataStorageToDocument(final String lastModified, final Long size, final String path,
-                                                  final Long storageId, final String storageName,
-                                                  final PermissionsContainer permissions,
-                                                  final String regionCode) {
-        try (XContentBuilder jsonBuilder = XContentFactory.jsonBuilder()) {
-            jsonBuilder
-                    .startObject()
-                    .field("lastModified", lastModified)
-                    .field("size", size)
-                    .field("path", path)
-                    .field(DOC_TYPE_FIELD, SearchDocumentType.NFS_FILE.name())
-                    .field("storage_id", storageId)
-                    .field("storage_name", storageName)
-                    .field("id", path)
-                    .field("name", path)
-                    .field("storage_region", regionCode)
-                    .field("storage_class", STANDARD_CLASS)
-                    .field("parentId", storageId)
-                    .field(StorageFileIds.INDEXED_AT_FIELD, System.currentTimeMillis());
+    private Map<String, Object> dataStorageToDocument(final String lastModified, final Long size, final String path,
+                                                      final Long storageId, final String storageName,
+                                                      final PermissionsContainer permissions,
+                                                      final String regionCode) {
+        final Map<String, Object> jsonMap = new HashMap<>();
+        jsonMap.put("lastModified", lastModified);
+        jsonMap.put("size", size);
+        jsonMap.put("path", path);
+        jsonMap.put(DOC_TYPE_FIELD, SearchDocumentType.NFS_FILE.name());
+        jsonMap.put("storage_id", storageId);
+        jsonMap.put("storage_name", storageName);
+        jsonMap.put("id", path);
+        jsonMap.put("name", path);
+        jsonMap.put("storage_region", regionCode);
+        jsonMap.put("storage_class", STANDARD_CLASS);
+        jsonMap.put("parentId", storageId);
+        jsonMap.put(StorageFileIds.INDEXED_AT_FIELD, System.currentTimeMillis());
 
-            jsonBuilder.array("allowed_users", permissions.getAllowedUsers().toArray());
-            jsonBuilder.array("denied_users", permissions.getDeniedUsers().toArray());
-            jsonBuilder.array("allowed_groups", permissions.getAllowedGroups().toArray());
-            jsonBuilder.array("denied_groups", permissions.getDeniedGroups().toArray());
-
-            jsonBuilder.endObject();
-            return jsonBuilder;
-        } catch (IOException e) {
-            throw new IllegalArgumentException("An error occurred while creating document: ", e);
-        }
+        jsonMap.put("allowed_users", permissions.getAllowedUsers().toArray());
+        jsonMap.put("denied_users", permissions.getDeniedUsers().toArray());
+        jsonMap.put("allowed_groups", permissions.getAllowedGroups().toArray());
+        jsonMap.put("denied_groups", permissions.getDeniedGroups().toArray());
+        return jsonMap;
     }
 }

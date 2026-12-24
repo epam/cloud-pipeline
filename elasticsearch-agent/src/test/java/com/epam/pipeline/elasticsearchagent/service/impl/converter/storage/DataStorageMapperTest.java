@@ -22,10 +22,11 @@ import com.epam.pipeline.entity.datastorage.NFSDataStorage;
 import com.epam.pipeline.entity.datastorage.S3bucketDataStorage;
 import com.epam.pipeline.entity.datastorage.StoragePolicy;
 import com.epam.pipeline.entity.search.SearchDocumentType;
-import org.elasticsearch.common.xcontent.XContentBuilder;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+
+import java.util.Map;
 
 import static com.epam.pipeline.elasticsearchagent.MapperVerificationUtils.verifyMetadata;
 import static com.epam.pipeline.elasticsearchagent.MapperVerificationUtils.verifyNFSStorage;
@@ -64,7 +65,7 @@ class DataStorageMapperTest {
                 .storage(dataStorage)
                 .build();
 
-        XContentBuilder contentBuilder = mapper.map(buildContainer(doc));
+        Map<String, ?> contentBuilder = mapper.map(buildContainer(doc));
 
         verifyS3Storage(dataStorage, TEST_REGION, contentBuilder);
         verifyPermissions(PERMISSIONS_CONTAINER, contentBuilder);
@@ -84,7 +85,7 @@ class DataStorageMapperTest {
                 .storage(dataStorage)
                 .build();
 
-        XContentBuilder contentBuilder = mapper.map(buildContainer(doc));
+        Map<String, ?> contentBuilder = mapper.map(buildContainer(doc));
 
         verifyNFSStorage(dataStorage, contentBuilder);
         verifyPermissions(PERMISSIONS_CONTAINER, contentBuilder);

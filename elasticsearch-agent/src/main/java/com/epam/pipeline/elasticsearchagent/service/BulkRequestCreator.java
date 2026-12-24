@@ -15,8 +15,8 @@
  */
 package com.epam.pipeline.elasticsearchagent.service;
 
-import org.elasticsearch.action.DocWriteRequest;
-import org.elasticsearch.action.bulk.BulkResponse;
+import com.epam.pipeline.elasticsearch.model.BulkResponse;
+import com.epam.pipeline.elasticsearch.model.DocWriteRequest;
 
 import java.util.List;
 

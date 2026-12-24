@@ -1,0 +1,30 @@
+setup.template.name: "security_log_template"
+setup.template.pattern: "security_log*"
+setup.template.enabled: false
+setup.ilm.enabled: false
+output.elasticsearch:
+  hosts: ["${CP_SEARCH_ELK_INTERNAL_SCHEME}://${CP_SEARCH_ELK_INTERNAL_HOST}:${CP_SEARCH_ELK_ELASTIC_INTERNAL_PORT}"]
+  username: ${CP_SEARCH_ELK_FILEBEAT_USERNAME}
+  password: ${CP_SEARCH_ELK_FILEBEAT_PASSWORD}
+  pipeline: "api_server"
+  index: "security_log"
+filebeat:
+  inputs:
+    - paths:
+        - /opt/api/logs/security.json
+      json.keys_under_root: true
+      json.add_error_key: true
+      fields:
+        service: api-srv
+processors:
+  - rename:
+      fields:
+        - from: "log_context"
+          to: "fields.type"
+      ignore_missing: true
+      fail_on_error: false
+  - drop_fields:
+      fields: ["instant", "beat", "log", "loggerFqcn", "threadId", "offset", "threadPriority", "endOfBatch", "agent", "log.offset", "ecs" ]
+
+# The seccomp policy of filebeat 7.10 does not allow clone3, which glibc 2.34+ (Rocky Linux 9) uses to start threads
+seccomp.enabled: false

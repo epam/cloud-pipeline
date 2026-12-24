@@ -15,11 +15,9 @@
  */
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
+import com.epam.pipeline.elasticsearch.ElasticsearchErrors;
+import com.epam.pipeline.elasticsearch.model.BulkItemResponse;
 import org.apache.commons.lang3.StringUtils;
-import org.elasticsearch.ElasticsearchStatusException;
-import org.elasticsearch.action.bulk.BulkItemResponse;
-import org.elasticsearch.client.ResponseException;
-import org.elasticsearch.rest.RestStatus;
 
 import java.io.IOException;
 import java.net.ConnectException;
@@ -31,28 +29,30 @@ import java.util.Objects;
  * Elasticsearch, which may pass.
  * <p>
  * Caused by the document: a 400 (e.g. a mapping error), a 413, and a connection that Elasticsearch breaks while
- * the request is sent ("Broken pipe", "Connection reset", e.g. on a request over {@code http.max_content_length}).
+ * the request is sent ("Broken pipe", "Connection reset", "Connection closed", e.g. on a request over
+ * {@code http.max_content_length}).
  * Anything else - 403 of a cluster block, 429, 5xx, timeouts, a refused connection - is a failure of
- * Elasticsearch.
+ * Elasticsearch. Both the Elasticsearch (V6) and the OpenSearch (V7) clients are covered: the status of an error
+ * is read by {@link ElasticsearchErrors}.
  */
 public final class DocumentFailures {
+
+    private static final int BAD_REQUEST = 400;
+    private static final int REQUEST_ENTITY_TOO_LARGE = 413;
 
     private DocumentFailures() {}
 
     public static boolean isCausedByDocument(final BulkItemResponse item) {
-        return item.isFailed() && isCausedByDocument(item.getFailure().getStatus());
+        return item.isFailed() && isCausedByDocument(item.getFailureStatus());
     }
 
     public static boolean isCausedByDocument(final Throwable requestError) {
+        final Integer status = ElasticsearchErrors.getStatus(requestError);
+        if (Objects.nonNull(status)) {
+            return isCausedByDocument(status);
+        }
         boolean brokenConnection = false;
         for (Throwable error = requestError; Objects.nonNull(error); error = error.getCause()) {
-            if (error instanceof ElasticsearchStatusException) {
-                return isCausedByDocument(((ElasticsearchStatusException) error).status());
-            }
-            if (error instanceof ResponseException) {
-                return isCausedByDocument(RestStatus.fromCode(
-                        ((ResponseException) error).getResponse().getStatusLine().getStatusCode()));
-            }
             if (error instanceof SocketTimeoutException || error instanceof ConnectException) {
                 return false;
             }
@@ -63,10 +63,12 @@ public final class DocumentFailures {
 
     private static boolean isBrokenConnection(final String message) {
         final String text = StringUtils.lowerCase(message);
-        return StringUtils.contains(text, "broken pipe") || StringUtils.contains(text, "connection reset");
+        // "Connection closed": the OpenSearch (V7) client reports a connection that the server closes this way
+        return StringUtils.contains(text, "broken pipe") || StringUtils.contains(text, "connection reset")
+                || StringUtils.contains(text, "connection closed");
     }
 
-    private static boolean isCausedByDocument(final RestStatus status) {
-        return status == RestStatus.BAD_REQUEST || status == RestStatus.REQUEST_ENTITY_TOO_LARGE;
+    private static boolean isCausedByDocument(final Integer status) {
+        return Objects.nonNull(status) && (status == BAD_REQUEST || status == REQUEST_ENTITY_TOO_LARGE);
     }
 }

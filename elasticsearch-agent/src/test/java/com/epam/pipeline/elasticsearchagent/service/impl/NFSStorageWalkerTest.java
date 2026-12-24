@@ -18,8 +18,10 @@ package com.epam.pipeline.elasticsearchagent.service.impl;
 
 import org.elasticsearch.action.DocWriteRequest;
 import org.elasticsearch.action.bulk.BulkItemResponse;
+import com.epam.pipeline.elasticsearch.model.v6.action.bulk.BulkResponseV6;
 import org.elasticsearch.action.bulk.BulkResponse;
-import org.elasticsearch.action.index.IndexRequest;
+import com.epam.pipeline.elasticsearch.model.IndexRequest;
+import com.epam.pipeline.elasticsearch.ElasticStackVersion;
 import org.elasticsearch.action.index.IndexResponse;
 import org.elasticsearch.index.Index;
 import org.elasticsearch.index.shard.ShardId;
@@ -63,7 +65,7 @@ class NFSStorageWalkerTest {
         final long indexed = new NFSStorageWalker(2).walk(root, null, this::container,
             (file, attributes, container) -> {
                 walked.add(root.relativize(file).toString());
-                container.add(new IndexRequest("index", "_doc", file.toString()));
+                container.add(new IndexRequest("index", "_doc", file.toString(), ElasticStackVersion.V6));
             }, positions::add).getIndexed();
 
         assertEquals(new HashSet<>(Arrays.asList("a/1.txt", "a/2.txt", "b/3.txt", "c/d/4.txt", "top.txt")),
@@ -131,7 +133,7 @@ class NFSStorageWalkerTest {
                 items[i] = new BulkItemResponse(i, DocWriteRequest.OpType.INDEX, new IndexResponse(
                         new ShardId(new Index("index", "uuid"), 0), "_doc", String.valueOf(i), 1, 1, 1, true));
             }
-            return new BulkResponse(items, 1);
+            return new BulkResponseV6(new BulkResponse(items, 1));
         }, BULK_SIZE);
     }
 

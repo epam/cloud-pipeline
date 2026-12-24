@@ -44,6 +44,13 @@ if [ $? -ne 0 ]; then
     print_err "Unable to setup installation configuration, exiting"
     exit 1
 fi
+# Pods get the config value literally, the installer reads it with bash source: allow only characters both read the same
+_search_elk_auth_line="$(grep '^[[:space:]]*CP_SEARCH_ELK_AUTH_SECRET=' "$CP_INSTALL_CONFIG_FILE" | tail -n 1)"
+_search_elk_auth_value="${_search_elk_auth_line#*=}"
+if [ "$_search_elk_auth_value" ] && ! [[ "$_search_elk_auth_value" =~ ^[A-Za-z0-9._@%+-]+:[A-Za-z0-9._@%+-]+$ ]]; then
+    print_err "CP_SEARCH_ELK_AUTH_SECRET shall be user:password, each of letters, digits and -_.@%+ only, without quotes. Change the user or the password, then rerun with a valid -env CP_SEARCH_ELK_AUTH_SECRET=, or fix the value in $CP_INSTALL_CONFIG_FILE, exiting"
+    exit 1
+fi
 echo
 
 ##########
@@ -137,6 +144,28 @@ else
 fi
 echo
 
+
+# The search clients use the API of the Search ELK type: Elasticsearch 6 (V6), or OpenSearch 2 in the compatibility
+# mode of Elasticsearch 7 (V7). The values below follow the type on each run: an own install config holds the last ones
+print_ok "[Configuring Search ELK type]"
+export CP_SEARCH_ELK_TYPE="${CP_SEARCH_ELK_TYPE:-elasticsearch}"
+if [ "$CP_SEARCH_ELK_TYPE" == "elasticsearch" ]; then
+    export CP_SEARCH_ELK_VERSION="V6"
+    export CP_VM_MONITOR_DEPLOY_SEARCH_ELK_NAMES="cp-search-elk,cp-search-elk-curator"
+elif [ "$CP_SEARCH_ELK_TYPE" == "opensearch" ]; then
+    export CP_SEARCH_ELK_VERSION="V7"
+    export CP_VM_MONITOR_DEPLOY_SEARCH_ELK_NAMES="cp-search-elk-curator"
+else
+    print_err "CP_SEARCH_ELK_TYPE is set to \"$CP_SEARCH_ELK_TYPE\", but only elasticsearch or opensearch are supported, exiting"
+    exit 1
+fi
+for _search_elk_option in CP_SEARCH_ELK_TYPE CP_SEARCH_ELK_VERSION CP_VM_MONITOR_DEPLOY_SEARCH_ELK_NAMES; do
+    update_config_value "$CP_INSTALL_CONFIG_FILE" \
+                        "$_search_elk_option" \
+                        "${!_search_elk_option}"
+done
+print_info "-> Search ELK type is $CP_SEARCH_ELK_TYPE, the search clients use the $CP_SEARCH_ELK_VERSION API"
+echo
 
 ##########
 # Setup config for Kube
@@ -1151,20 +1180,33 @@ if is_service_requested cp-search; then
     delete_deployment_and_service   "cp-search-srv" \
                                     "/opt/search"
 
+    print_info "-> Deleting existing instance of Search ELK curator"
+    delete_deployment_and_service   "cp-search-elk-curator"
+
     print_info "-> Deleting existing instance of Search ELK service"
     delete_deployment_and_service   "cp-search-elk" \
                                     "/opt/search-elk"
 
     if is_install_requested; then
-        print_info "-> Deploying Search ELK service"
-        create_kube_resource $K8S_SPECS_HOME/cp-search/cp-search-elk-dpl.yaml
-        create_kube_resource $K8S_SPECS_HOME/cp-search/cp-search-elk-svc.yaml
+        if [ "$CP_SEARCH_ELK_TYPE" == "elasticsearch" ]; then
+            print_info "-> Deploying Search ELK service"
+            create_kube_resource $K8S_SPECS_HOME/cp-search/cp-search-elk-dpl.yaml
+            create_kube_resource $K8S_SPECS_HOME/cp-search/cp-search-elk-svc.yaml
 
-        print_info "-> Waiting for Search ELK service to initialize"
-        wait_for_deployment "cp-search-elk"
+            print_info "-> Waiting for Search ELK service to initialize"
+            wait_for_deployment "cp-search-elk"
+        else
+            print_info "-> CP_SEARCH_ELK_TYPE is set to $CP_SEARCH_ELK_TYPE, cp-search-elk is not deployed"
+        fi
+
+        print_info "-> Deploying Search ELK curator"
+        create_kube_resource $K8S_SPECS_HOME/cp-search/cp-search-elk-curator-dpl.yaml
+
+        print_info "-> Waiting for Search ELK curator to initialize"
+        wait_for_deployment "cp-search-elk-curator"
 
         CP_INSTALL_SUMMARY="$CP_INSTALL_SUMMARY\ncp-search-elk:"
-        CP_INSTALL_SUMMARY="$CP_INSTALL_SUMMARY\nElastic:   http://$CP_SEARCH_ELK_INTERNAL_HOST:$CP_SEARCH_ELK_ELASTIC_INTERNAL_PORT"
+        CP_INSTALL_SUMMARY="$CP_INSTALL_SUMMARY\nElastic:   $CP_SEARCH_ELK_INTERNAL_SCHEME://$CP_SEARCH_ELK_INTERNAL_HOST:$CP_SEARCH_ELK_ELASTIC_INTERNAL_PORT"
 
         print_info "-> Deploying Search service"
         create_kube_resource $K8S_SPECS_HOME/cp-search/cp-search-srv-dpl.yaml

@@ -32,8 +32,9 @@ import org.apache.logging.log4j.core.LogEvent;
 import org.apache.logging.log4j.core.Logger;
 import org.apache.logging.log4j.core.appender.AbstractAppender;
 import org.apache.logging.log4j.core.config.Property;
-import org.elasticsearch.action.DocWriteRequest;
-import org.elasticsearch.action.index.IndexRequest;
+import com.epam.pipeline.elasticsearch.model.DocWriteRequest;
+import com.epam.pipeline.elasticsearch.model.IndexRequest;
+import com.epam.pipeline.elasticsearch.ElasticStackVersion;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
@@ -142,7 +143,7 @@ class EntitySynchronizerTest {
                         createEvent(EventType.UPDATE, syncStart.minusMinutes(1), PipelineEvent.ObjectType.TOOL, 7L)));
         when(apiClient.loadTool("7")).thenThrow(new PipelineResponseIOException("Connection refused"));
         final EventToRequestConverterImpl<ToolWithDescription> converter = new EventToRequestConverterImpl<>(
-                "cp-", "tool", new ToolLoader(apiClient), new ToolMapper());
+                "cp-", "tool", new ToolLoader(apiClient), new ToolMapper(), ElasticStackVersion.V6);
 
         new EntitySynchronizer(eventDao, PipelineEvent.ObjectType.TOOL, MAPPING, converter,
                 mock(ElasticIndexService.class), sender, CHUNK_SIZE, SEND_CHUNK_SIZE).synchronize(null, syncStart);
@@ -187,7 +188,8 @@ class EntitySynchronizerTest {
         final List<PipelineEvent> events = Arrays.asList(
                 createEvent(EventType.INSERT, syncStart.minusMinutes(2), PipelineEvent.ObjectType.RUN, 1L),
                 createEvent(EventType.UPDATE, syncStart.minusMinutes(1), PipelineEvent.ObjectType.RUN, 1L));
-        final List<DocWriteRequest> requests = Collections.singletonList(new IndexRequest(INDEX, "_doc", "1"));
+        final List<DocWriteRequest> requests = Collections.singletonList(
+                new IndexRequest(INDEX, "_doc", "1", ElasticStackVersion.V6));
         when(eventDao.loadPipelineEventsByObjectType(PipelineEvent.ObjectType.RUN, syncStart, CHUNK_SIZE))
                 .thenReturn(events);
         when(converter.buildIndexName()).thenReturn(INDEX);

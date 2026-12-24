@@ -15,6 +15,7 @@
  */
 package com.epam.pipeline.elasticsearchagent.service.impl.converter.configuration;
 
+import com.epam.pipeline.elasticsearch.model.v6.action.bulk.BulkItemResponseV6;
 import org.elasticsearch.action.DocWriteRequest;
 import org.elasticsearch.action.bulk.BulkItemResponse;
 import org.elasticsearch.action.index.IndexResponse;
@@ -40,8 +41,8 @@ class ConfigurationIdConverterTest {
     @Test
     void shouldGetConfigurationIdFromBulkItemResponse() {
         final ShardId shardId = new ShardId(new Index(INDEX, "uuid"), 1);
-        final BulkItemResponse response = new BulkItemResponse(1, DocWriteRequest.OpType.INDEX,
-                new IndexResponse(shardId, "_doc", DOCUMENT_ID, 1, 1, 1, true));
+        final BulkItemResponseV6 response = new BulkItemResponseV6(new BulkItemResponse(1,
+                DocWriteRequest.OpType.INDEX, new IndexResponse(shardId, "_doc", DOCUMENT_ID, 1, 1, 1, true)));
 
         assertEquals(CONFIGURATION_ID, (long) idConverter.getId(response));
     }

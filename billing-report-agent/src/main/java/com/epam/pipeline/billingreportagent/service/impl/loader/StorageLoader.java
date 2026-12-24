@@ -31,6 +31,7 @@ import com.epam.pipeline.entity.region.AbstractCloudRegion;
 import com.epam.pipeline.entity.security.acl.AclClass;
 import com.epam.pipeline.entity.user.PipelineUser;
 import com.epam.pipeline.vo.EntityVO;
+import org.apache.commons.collections4.ListUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -67,7 +68,7 @@ public class StorageLoader implements EntityLoader<AbstractDataStorage> {
         final Map<Long, AbstractCloudRegion> regions = prepareRegions(apiClient);
         final Set<Long> storageIdsToIgnore = loadStorageIdsToIgnoreByTag();
         fileshareMountsService.ifPresent(FileShareMountsService::updateSharesRegions);
-        return apiClient.loadAllDataStorages()
+        return ListUtils.emptyIfNull(apiClient.loadAllDataStorages())
                 .stream()
                 .filter(storage -> isStorageBillable(storage, storageIdsToIgnore))
                 .map(storage -> EntityContainer.<AbstractDataStorage>builder()
@@ -107,7 +108,8 @@ public class StorageLoader implements EntityLoader<AbstractDataStorage> {
     }
 
     private Set<Long> loadStorageIdsToIgnoreByTag() {
-        return apiClient.searchEntriesByMetadata(AclClass.DATA_STORAGE, storageExcludeKey, storageExcludeValue)
+        return ListUtils.emptyIfNull(
+                apiClient.searchEntriesByMetadata(AclClass.DATA_STORAGE, storageExcludeKey, storageExcludeValue))
             .stream()
             .map(EntityVO::getEntityId)
             .collect(Collectors.toSet());

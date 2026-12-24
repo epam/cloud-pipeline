@@ -187,15 +187,33 @@ CRON_PID="$!"
 nohup bash /etc/maintenance/crontab.sh &> /dev/null &
 MAINTENANCE_CRON_PID="$!"
 
-# Run Filebeat instances
-nohup filebeat \
-      -path.data /var/lib/filebeat/security-log \
-      -path.logs /var/log/filebeat/security-log \
-      -c filebeat-security-log.yml &
-nohup filebeat \
-      -path.data /var/lib/filebeat/audit-dav \
-      -path.logs /var/log/filebeat/audit-dav \
-      -c filebeat-audit-dav.yml &
+# Run Filebeat instances: filebeat-oss 7.10 for OpenSearch, filebeat 6.8 for the Elasticsearch of cp-search-elk
+CP_SEARCH_ELK_TYPE="${CP_SEARCH_ELK_TYPE:-elasticsearch}"
+if [ "$CP_SEARCH_ELK_TYPE" == "opensearch" ]; then
+    # The user and password as YAML single-quoted strings, as the password may hold any character
+    _quote="'"
+    _elk_auth_user="${CP_SEARCH_ELK_AUTH_SECRET%%:*}"
+    _elk_auth_password="${CP_SEARCH_ELK_AUTH_SECRET#*:}"
+    export CP_SEARCH_ELK_FILEBEAT_USERNAME="'${_elk_auth_user//$_quote/$_quote$_quote}'"
+    export CP_SEARCH_ELK_FILEBEAT_PASSWORD="'${_elk_auth_password//$_quote/$_quote$_quote}'"
+    export CP_SEARCH_ELK_INTERNAL_SCHEME="${CP_SEARCH_ELK_INTERNAL_SCHEME:-http}"
+    for _filebeat_config in security-log audit-dav; do
+        envsubst < "/opt/filebeat-oss/filebeat-$_filebeat_config-template.yml" > "/opt/filebeat-oss/filebeat-$_filebeat_config.yml"
+        nohup /opt/filebeat-oss/filebeat \
+              -path.data "/var/lib/filebeat/$_filebeat_config" \
+              -path.logs "/var/log/filebeat/$_filebeat_config" \
+              -c "/opt/filebeat-oss/filebeat-$_filebeat_config.yml" &
+    done
+else
+    nohup filebeat \
+          -path.data /var/lib/filebeat/security-log \
+          -path.logs /var/log/filebeat/security-log \
+          -c filebeat-security-log.yml &
+    nohup filebeat \
+          -path.data /var/lib/filebeat/audit-dav \
+          -path.logs /var/log/filebeat/audit-dav \
+          -c filebeat-audit-dav.yml &
+fi
 
 # Start nginx
 echo "Starting nginx..."

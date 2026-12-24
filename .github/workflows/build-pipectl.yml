@@ -167,6 +167,10 @@ jobs:
             context: cp-search-elk
             tag: search-elk-$DOCKERS_VERSION
 
+          - service: cp-search-elk-curator
+            context: cp-search-elk-curator
+            tag: search-elk-curator-$DOCKERS_VERSION
+
           - service: cp-heapster-elk
             context: cp-heapster-elk
             tag: heapster-elk-$DOCKERS_VERSION

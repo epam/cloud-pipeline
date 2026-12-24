@@ -16,10 +16,12 @@
 
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
-import org.elasticsearch.action.DocWriteRequest;
+import com.epam.pipeline.elasticsearch.ElasticStackVersion;
+import com.epam.pipeline.elasticsearch.model.BulkResponse;
+import com.epam.pipeline.elasticsearch.model.DocWriteRequest;
+import com.epam.pipeline.elasticsearch.model.IndexRequest;
+import com.epam.pipeline.elasticsearch.model.v6.action.bulk.BulkResponseV6;
 import org.elasticsearch.action.bulk.BulkItemResponse;
-import org.elasticsearch.action.bulk.BulkResponse;
-import org.elasticsearch.action.index.IndexRequest;
 import org.elasticsearch.action.index.IndexResponse;
 import org.elasticsearch.index.Index;
 import org.elasticsearch.index.shard.ShardId;
@@ -109,17 +111,18 @@ class IndexRequestContainerTest {
 
     private static void add(final IndexRequestContainer container, final int count) {
         for (int i = 0; i < count; i++) {
-            container.add(new IndexRequest(INDEX, "_doc", String.valueOf(i)));
+            container.add(new IndexRequest(INDEX, "_doc", String.valueOf(i), ElasticStackVersion.V6));
         }
     }
 
     private static BulkResponse response(final List<? extends DocWriteRequest> requests) {
         final BulkItemResponse[] items = new BulkItemResponse[requests.size()];
         for (int i = 0; i < items.length; i++) {
-            items[i] = new BulkItemResponse(i, DocWriteRequest.OpType.INDEX, new IndexResponse(
-                    new ShardId(new Index(INDEX, "uuid"), 0), "_doc", String.valueOf(i), 1, 1, 1, true));
+            items[i] = new BulkItemResponse(i, org.elasticsearch.action.DocWriteRequest.OpType.INDEX,
+                    new IndexResponse(new ShardId(new Index(INDEX, "uuid"), 0), "_doc", String.valueOf(i),
+                            1, 1, 1, true));
         }
-        return new BulkResponse(items, 1);
+        return new BulkResponseV6(new org.elasticsearch.action.bulk.BulkResponse(items, 1));
     }
 
     private static void await(final CountDownLatch latch) {

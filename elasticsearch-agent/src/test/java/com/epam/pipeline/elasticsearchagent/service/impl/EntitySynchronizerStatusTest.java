@@ -23,8 +23,9 @@ import com.epam.pipeline.elasticsearchagent.model.status.IndexSyncStatus;
 import com.epam.pipeline.elasticsearchagent.model.status.SyncTypeStatus;
 import com.epam.pipeline.elasticsearchagent.service.EventToRequestConverter;
 import com.epam.pipeline.elasticsearchagent.service.IndexStatusRecorder;
-import org.elasticsearch.action.DocWriteRequest;
-import org.elasticsearch.action.index.IndexRequest;
+import com.epam.pipeline.elasticsearch.model.DocWriteRequest;
+import com.epam.pipeline.elasticsearch.model.IndexRequest;
+import com.epam.pipeline.elasticsearch.ElasticStackVersion;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -123,8 +124,9 @@ class EntitySynchronizerStatusTest {
                 .thenReturn(Arrays.asList(
                         createEvent(EventType.INSERT, syncStart.minusMinutes(1), PipelineEvent.ObjectType.RUN, 1L),
                         createEvent(EventType.INSERT, syncStart.minusMinutes(1), PipelineEvent.ObjectType.RUN, 2L)));
-        final List<DocWriteRequest> requests = Arrays.asList(new IndexRequest(INDEX, "_doc", "1"),
-                new IndexRequest(INDEX, "_doc", "2"));
+        final List<DocWriteRequest> requests = Arrays.asList(
+                new IndexRequest(INDEX, "_doc", "1", ElasticStackVersion.V6),
+                new IndexRequest(INDEX, "_doc", "2", ElasticStackVersion.V6));
         when(converter.buildIndexName()).thenReturn(INDEX);
         when(converter.convertEventsToRequest(anyList(), eq(INDEX), any())).thenReturn(requests);
         return requests;

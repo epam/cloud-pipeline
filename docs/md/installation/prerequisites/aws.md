@@ -441,3 +441,7 @@ The following policy shall be attached to the key:
     ]
 }
 ```
+
+## OpenSearch
+
+Optional. By default the search services keep their data in `cp-search-elk`, an Elasticsearch in the cluster. An Amazon OpenSearch Service domain can take its place: OpenSearch 2.19 with the compatibility mode, in the VPC of the cluster, with fine-grained access control. The domain settings, and the move of an existing deployment, are in [Move the search Elasticsearch to AWS OpenSearch](../../operation/migrate_search_elk_to_aws_opensearch.md).

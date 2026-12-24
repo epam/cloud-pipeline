@@ -15,18 +15,16 @@
  */
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
+import com.epam.pipeline.elasticsearch.client.ElasticsearchServiceClient;
+import com.epam.pipeline.elasticsearch.client.v6.ElasticsearchServiceClientV6;
 import com.epam.pipeline.elasticsearchagent.AbstractSpringApplicationTest;
-import com.epam.pipeline.elasticsearchagent.model.status.IndexInfo;
+import com.epam.pipeline.elasticsearch.model.IndexInfo;
 import com.epam.pipeline.entity.utils.DateUtils;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.http.HttpHost;
 import org.elasticsearch.ResourceAlreadyExistsException;
 import org.elasticsearch.action.admin.indices.create.CreateIndexResponse;
 import org.elasticsearch.action.index.IndexResponse;
 import org.elasticsearch.client.Client;
-import org.elasticsearch.client.RestClient;
-import org.elasticsearch.client.RestClientBuilder;
-import org.elasticsearch.client.RestHighLevelClient;
 import org.elasticsearch.common.settings.Settings;
 import org.elasticsearch.common.xcontent.XContentFactory;
 import org.elasticsearch.common.xcontent.XContentType;
@@ -76,7 +74,6 @@ public class ElasticsearchClientTest extends AbstractSpringApplicationTest {
     private static Node node = null;
 
     private Client client;
-    private RestHighLevelClient highLevelClient;
     private static CreateIndexResponse createIndexResponse;
     private static String indexName;
 
@@ -125,9 +122,10 @@ public class ElasticsearchClientTest extends AbstractSpringApplicationTest {
     @BeforeEach
     public void setUp() throws Exception {
         client = node.client();
-        RestClientBuilder lowLevelClient = RestClient.builder(
-                new HttpHost("localhost", ELASTICSEARCH_DEFAULT_PORT, "http"));
-        highLevelClient = new RestHighLevelClient(lowLevelClient);
+    }
+
+    private static ElasticsearchServiceClient serviceClient() {
+        return new ElasticsearchServiceClientV6("localhost", ELASTICSEARCH_DEFAULT_PORT, "http", null);
     }
 
     @AfterAll
@@ -156,7 +154,7 @@ public class ElasticsearchClientTest extends AbstractSpringApplicationTest {
 
     @Test
     public void shouldDisableAndRestoreRefreshOfIndex() {
-        final ElasticsearchServiceClientImpl serviceClient = new ElasticsearchServiceClientImpl(highLevelClient);
+        final ElasticsearchServiceClient serviceClient = serviceClient();
         final String newIndex = "refresh-" + indexName;
         serviceClient.createIndex(newIndex, "{}");
 
@@ -171,7 +169,7 @@ public class ElasticsearchClientTest extends AbstractSpringApplicationTest {
 
     @Test
     public void shouldDeleteTheDocumentsIndexedBeforeAPass() {
-        final ElasticsearchServiceClientImpl serviceClient = new ElasticsearchServiceClientImpl(highLevelClient);
+        final ElasticsearchServiceClient serviceClient = serviceClient();
         final String newIndex = "sweep-" + indexName;
         serviceClient.createIndex(newIndex, "{\"mappings\": {\"_doc\": {\"properties\": "
                 + "{\"indexed_at\": {\"type\": \"date\", \"format\": \"epoch_millis\"}}}}}");
@@ -188,7 +186,7 @@ public class ElasticsearchClientTest extends AbstractSpringApplicationTest {
 
     @Test
     public void shouldListTheIndexesWithTheirAliasesAndCreationDates() {
-        final ElasticsearchServiceClientImpl serviceClient = new ElasticsearchServiceClientImpl(highLevelClient);
+        final ElasticsearchServiceClient serviceClient = serviceClient();
         final String aliased = "abcde-cp-list-file-1";
         final String unaliased = "fghij-cp-list-file-1";
         serviceClient.createIndex(aliased, "{}");
@@ -209,7 +207,7 @@ public class ElasticsearchClientTest extends AbstractSpringApplicationTest {
 
     @Test
     public void shouldMoveAnAliasFromSeveralIndexesInOneRequest() {
-        final ElasticsearchServiceClientImpl serviceClient = new ElasticsearchServiceClientImpl(highLevelClient);
+        final ElasticsearchServiceClient serviceClient = serviceClient();
         final String alias = "cp-move-file-1";
         final List<String> former = Arrays.asList("abcde-" + alias, "fghij-" + alias);
         final String next = "klmno-" + alias;

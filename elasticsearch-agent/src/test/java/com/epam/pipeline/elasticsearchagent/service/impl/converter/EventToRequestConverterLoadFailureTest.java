@@ -18,14 +18,16 @@ package com.epam.pipeline.elasticsearchagent.service.impl.converter;
 import com.epam.pipeline.elasticsearchagent.exception.EntityLoadException;
 import com.epam.pipeline.elasticsearchagent.model.EventType;
 import com.epam.pipeline.elasticsearchagent.model.PipelineEvent;
-import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
+import com.epam.pipeline.elasticsearch.client.ElasticsearchServiceClient;
 import com.epam.pipeline.elasticsearchagent.service.EntityLoader;
 import com.epam.pipeline.elasticsearchagent.service.EntityMapper;
 import com.epam.pipeline.elasticsearchagent.service.impl.ElasticIndexService;
 import com.epam.pipeline.elasticsearchagent.service.impl.converter.configuration.RunConfigurationDocumentBuilder;
 import com.epam.pipeline.elasticsearchagent.service.impl.converter.configuration.RunConfigurationEventConverter;
 import com.epam.pipeline.elasticsearchagent.service.impl.converter.configuration.RunConfigurationLoader;
-import org.elasticsearch.action.DocWriteRequest;
+import com.epam.pipeline.elasticsearch.model.DeleteRequest;
+import com.epam.pipeline.elasticsearch.model.DocWriteRequest;
+import com.epam.pipeline.elasticsearch.ElasticStackVersion;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
@@ -54,7 +56,7 @@ class EventToRequestConverterLoadFailureTest {
         final EntityLoader<Object> loader = mock(EntityLoader.class);
         when(loader.loadEntity(FAILING_ID)).thenThrow(new EntityLoadException(ERROR, new IllegalStateException()));
         final EventToRequestConverterImpl<Object> converter = new EventToRequestConverterImpl<>(
-                "cp-", "tool", loader, mock(EntityMapper.class));
+                "cp-", "tool", loader, mock(EntityMapper.class), ElasticStackVersion.V6);
         final Map<Long, String> failures = new HashMap<>();
 
         final List<DocWriteRequest> requests = converter.convertEventsToRequest(
@@ -64,7 +66,7 @@ class EventToRequestConverterLoadFailureTest {
         assertEquals(Collections.singletonMap(FAILING_ID, ERROR), failures);
         assertEquals(1, requests.size());
         assertEquals(String.valueOf(DELETED_ID), requests.get(0).id());
-        assertEquals(DocWriteRequest.OpType.DELETE, requests.get(0).opType());
+        assertTrue(requests.get(0) instanceof DeleteRequest);
     }
 
     @Test
@@ -72,7 +74,7 @@ class EventToRequestConverterLoadFailureTest {
         final EntityLoader<Object> loader = mock(EntityLoader.class);
         when(loader.loadEntity(FAILING_ID)).thenThrow(new EntityLoadException(ERROR, new IllegalStateException()));
         final EventToRequestConverterImpl<Object> converter = new EventToRequestConverterImpl<>(
-                "cp-", "tool", loader, mock(EntityMapper.class));
+                "cp-", "tool", loader, mock(EntityMapper.class), ElasticStackVersion.V6);
 
         assertTrue(converter.convertEventsToRequest(
                 Collections.singletonList(event(FAILING_ID, EventType.UPDATE)), INDEX).isEmpty());

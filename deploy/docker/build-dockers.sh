@@ -240,6 +240,12 @@ docker build    $DOCKERS_SOURCES_PATH/cp-search-elk \
                 -t "$CP_SEARCH_ELK_DIST_NAME"
 docker push "$CP_SEARCH_ELK_DIST_NAME"
 
+# Search ELK curator
+CP_SEARCH_ELK_CURATOR_DIST_NAME=${CP_SEARCH_ELK_CURATOR_DIST_NAME:-"$CP_DIST_REPO_NAME:search-elk-curator-${DOCKERS_VERSION}"}
+docker build    $DOCKERS_SOURCES_PATH/cp-search-elk-curator \
+                -t "$CP_SEARCH_ELK_CURATOR_DIST_NAME"
+docker push "$CP_SEARCH_ELK_CURATOR_DIST_NAME"
+
 # Heapster ELK
 CP_HEAPSTER_ELK_DIST_NAME=${CP_HEAPSTER_ELK_DIST_NAME:-"$CP_DIST_REPO_NAME:heapster-elk-${DOCKERS_VERSION}"}
 docker build    $DOCKERS_SOURCES_PATH/cp-heapster-elk \
