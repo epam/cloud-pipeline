@@ -20,6 +20,7 @@ on:
       - 'deploy/docker/cp-metrics-collector/**'
       - 'deploy/docker/cp-dns-hosts-sync/**'
       - 'deploy/docker/cp-run-policy-manager/**'
+      - 'deploy/docker/cp-deployment-autoscaler/**'
 
 jobs:
   CalculateCodeChanges:
@@ -38,6 +39,7 @@ jobs:
       metrics-collector:  ${{ steps.detect.outputs.metrics-collector }}
       dns-hosts-sync:     ${{ steps.detect.outputs.dns-hosts-sync }}
       run-policy-manager: ${{ steps.detect.outputs.run-policy-manager }}
+      deployment-autoscaler: ${{ steps.detect.outputs.deployment-autoscaler }}
     steps:
       - uses: actions/checkout@v3
         with:
@@ -63,6 +65,7 @@ jobs:
           echo "metrics-collector=$(detect  '^deploy/docker/cp-metrics-collector/')"                >> $GITHUB_OUTPUT
           echo "dns-hosts-sync=$(detect     '^deploy/docker/cp-dns-hosts-sync/')"                   >> $GITHUB_OUTPUT
           echo "run-policy-manager=$(detect '^deploy/docker/cp-run-policy-manager/')"               >> $GITHUB_OUTPUT
+          echo "deployment-autoscaler=$(detect '^deploy/docker/cp-deployment-autoscaler/')"         >> $GITHUB_OUTPUT
 
   api-tests:
     needs: CalculateCodeChanges
@@ -410,5 +413,30 @@ jobs:
         if: failure()
         with:
           name: test-results-run-policy-manager
+          path: python-test-results/
+          retention-days: 7
+
+  deployment-autoscaler-tests:
+    needs: CalculateCodeChanges
+    name: Deployment autoscaler test suite
+    if: needs.CalculateCodeChanges.outputs.deployment-autoscaler == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r deploy/docker/cp-deployment-autoscaler/requirements.txt
+          python -m pip install pytest
+      - name: Run deployment autoscaler tests
+        working-directory: deploy/docker/cp-deployment-autoscaler
+        run: python -m pytest tests --junitxml="$GITHUB_WORKSPACE/python-test-results/deployment-autoscaler.xml"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-results-deployment-autoscaler
           path: python-test-results/
           retention-days: 7

@@ -1,4 +1,4 @@
-# Copyright 2017-2022 EPAM Systems, Inc. (https://www.epam.com/)
+# Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -54,7 +54,7 @@ AwsInstanceConfiguration = collections.namedtuple('AwsInstanceConfiguration',
                                                   'security_groups, role, init_script')
 KubeNodeConfiguration = collections.namedtuple('KubeNodeConfiguration',
                                                'kube_token, kube_ip, kube_port, kube_dns_ip, aws_fs_url, '
-                                               'http_proxy, https_proxy, no_proxy')
+                                               'http_proxy, https_proxy, no_proxy, distribution_url')
 TimeoutConfiguration = collections.namedtuple('TimeoutConfiguration',
                                               'scale_up_node_timeout, scale_up_node_delay, '
                                               'scale_up_instance_timeout, scale_up_instance_delay, '
@@ -223,7 +223,8 @@ class LocalFileAutoscalingConfiguration(AutoscalingConfiguration, RefreshableCon
             aws_fs_url=self._get_string(configuration, 'node.aws_fs_url'),
             http_proxy=self._get_string(configuration, 'node.http_proxy', ''),
             https_proxy=self._get_string(configuration, 'node.https_proxy', ''),
-            no_proxy=self._get_string(configuration, 'node.no_proxy', ''))
+            no_proxy=self._get_string(configuration, 'node.no_proxy', ''),
+            distribution_url=self._get_string(configuration, 'node.distribution_url', ''))
         self._timeout = TimeoutConfiguration(
             scale_up_node_timeout=self._get_number(configuration, 'timeout.scale_up_node_timeout', 15 * 60),
             scale_up_node_delay=self._get_number(configuration, 'timeout.scale_up_node_delay', 10),

@@ -23,6 +23,7 @@
 - [#5001 A node bootstrap template that joins a 1.37 cluster](#5001-a-node-bootstrap-template-that-joins-a-137-cluster)
 - [#4999 Kubelet log collection on Kubernetes 1.37+](#4999-kubelet-log-collection-on-kubernetes-137)
 - [#5010 The run policy manager: Python 3.12 and a current Kubernetes client](#5010-the-run-policy-manager-python-312-and-a-current-kubernetes-client)
+- [#5009 The deployment autoscaler on Kubernetes 1.37](#5009-the-deployment-autoscaler-on-kubernetes-137)
 - [#5143 Apptainer run capability](#5143-apptainer-run-capability)
 - [#5158 ROLE_LIBRARY_ADMIN: an administrator of the whole Library](#5158-role_library_admin-an-administrator-of-the-whole-library)
 - [Notable Bug fixes](#notable-bug-fixes)
@@ -236,6 +237,21 @@ On a Kubernetes 1.37+ node (see [#5001](#5001-a-node-bootstrap-template-that-joi
 Calico 3.33 adds `tier: default` to every stored policy. Before, the manager saw that as a changed policy and patched it on every poll, every 5 seconds by default. It now compares only the fields its template sets.
 
 It still reads the node's kubeconfig, mounted from `/root/.kube`. Where none is mounted, as in the aws-native deployment, it now uses the pod's service account. Before, it read only a kubeconfig.
+
+***
+
+## #5009 The deployment autoscaler on Kubernetes 1.37
+
+[#5009](https://github.com/epam/cloud-pipeline/issues/5009)
+
+`cp-deployment-autoscaler`, which scales the platform's own deployments (e.g. `cp-api-srv`) and adds nodes for them, now runs on Rocky Linux 9.8 with Python 3.12 and pykube-ng 23.6.0, in place of Alpine with Python 3.8 and pykube 0.15.0. pykube 0.15.0 read deployments and replica sets from `extensions/v1beta1`, which Kubernetes 1.16 and later no longer serve. pykube-ng reads them from `apps/v1`, which Kubernetes 1.15 also serves, so the same image works on both versions. Its CPU and memory triggers still read the `heapster-YYYY.MM.DD` indices, which the metrics collector of [#4906](https://github.com/epam/cloud-pipeline/issues/4906) writes in the same shape.
+
+The image now has two node templates. `instance.instance_init_script` in the autoscaler's `config.json` chooses one:
+
+- `/opt/deployment-autoscaler/init_multicloud.sh` is for a 1.15 cluster. It is the default, and it is unchanged.
+- `/opt/deployment-autoscaler/init_multicloud_v1.37.4.sh` is for a 1.37 cluster, on an Amazon Linux 2023 image. When a node starts, the template installs docker, kube 1.37.4 and cri-dockerd, and then joins the cluster through cri-dockerd. It downloads them from the new optional `node.distribution_url` (by default, the public `cloud-pipeline-oss-builds` bucket).
+
+A new node's disk size now applies to the image's own root device, which the autoscaler reads from the image. Before, the size always went to `/dev/sda1`. On an image whose root device is `/dev/xvda`, as on Amazon Linux 2023, that added a second, empty disk and left the root disk small. If the image cannot be described, the autoscaler still uses `/dev/sda1`.
 
 ***
 
