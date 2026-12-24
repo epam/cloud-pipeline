@@ -22,6 +22,39 @@
 # CP_PREF_STORAGE_SCHEMA
 # CP_LOGGER_CYCLE_TIMEOUT
 # CP_LOGGER_SOURCE_DIRECTORY
+# CP_LOGGER_LOG_PATH
+# NODE_NAME - only if CP_LOGGER_LOG_PATH is "journalctl"
+
+# Kubernetes removed kubelet's --log-dir/--logtostderr flags at 1.26 GA (KEP-2845), so a 1.26+
+# node's kubelet logs to the systemd journal instead of $CP_LOGGER_SOURCE_DIRECTORY. Set
+# CP_LOGGER_LOG_PATH to "journalctl" on such nodes to read the journal instead.
+function resolve_journald_log_source() {
+    CP_LOGGER_ACTIVE_DIRECTORY=""
+    CP_LOGGER_FILE_PATTERN=""
+
+    local journal_dir=""
+    local candidate
+    # Persistent before volatile, matching journald's own Storage=auto precedence.
+    for candidate in "$CP_LOGGER_JOURNALD_PERSISTENT_DIRECTORY"/*/ "$CP_LOGGER_JOURNALD_VOLATILE_DIRECTORY"/*/; do
+        if [ -d "$candidate" ]; then
+            journal_dir="$candidate"
+            break
+        fi
+    done
+    if [ -z "$journal_dir" ]; then
+        return 1
+    fi
+
+    mkdir -p "$CP_LOGGER_JOURNALD_EXPORT_DIRECTORY" || return 1
+    if ! journalctl --directory="$journal_dir" -u kubelet --no-pager -o short-iso \
+        --cursor-file="$CP_LOGGER_JOURNALD_EXPORT_DIRECTORY/kubelet.cursor" \
+        >>"$CP_LOGGER_JOURNALD_EXPORT_DIRECTORY/kubelet.log"; then
+        return 1
+    fi
+    CP_LOGGER_ACTIVE_DIRECTORY="$CP_LOGGER_JOURNALD_EXPORT_DIRECTORY"
+    CP_LOGGER_FILE_PATTERN="kubelet.log"
+    return 0
+}
 
 echo "Install jq"
 curl -sL "https://cloud-pipeline-oss-builds.s3.amazonaws.com/tools/jq/jq-1.6/jq-linux64" -o /usr/bin/jq
@@ -64,6 +97,10 @@ echo "CP_NODE_LOGGER_SYNC_MODE configured as ${CP_NODE_LOGGER_SYNC_MODE}."
 CP_PREF_STORAGE_SCHEMA=${CP_PREF_STORAGE_SCHEMA:-"cp"}
 CP_LOGGER_CYCLE_TIMEOUT=${CP_LOGGER_CYCLE_TIMEOUT:-30}
 CP_LOGGER_SOURCE_DIRECTORY=${CP_LOGGER_SOURCE_DIRECTORY:-"/var/log/kubelet"}
+CP_LOGGER_LOG_PATH=${CP_LOGGER_LOG_PATH:-"kubelet.log"}
+CP_LOGGER_JOURNALD_EXPORT_DIRECTORY=${CP_LOGGER_JOURNALD_EXPORT_DIRECTORY:-"/var/lib/cp-node-logger"}
+CP_LOGGER_JOURNALD_PERSISTENT_DIRECTORY=${CP_LOGGER_JOURNALD_PERSISTENT_DIRECTORY:-"/var/log/journal"}
+CP_LOGGER_JOURNALD_VOLATILE_DIRECTORY=${CP_LOGGER_JOURNALD_VOLATILE_DIRECTORY:-"/run/log/journal"}
 
 if [ "$CP_NODE_LOGGER_SYNC_MODE" == "mount" ]; then
   CP_LOGGER_SYSTEM_STORAGE_MOUNT_DIRECTORY=${CP_LOGGER_SYSTEM_STORAGE_MOUNT_DIRECTORY:-"/opt/system-storage-mountpoint"}
@@ -77,7 +114,27 @@ fi
 
 echo "Starting copy loop. Logs transfer will occur each $CP_LOGGER_CYCLE_TIMEOUT seconds"
 while : ; do
-    if [ ! -d "$CP_LOGGER_SOURCE_DIRECTORY" ]; then
+    if [ "$CP_LOGGER_LOG_PATH" == "journalctl" ]; then
+        if ! resolve_journald_log_source; then
+            echo "No systemd journal found for the kubelet unit on this node"
+        else
+            if [ "$CP_NODE_LOGGER_SYNC_MODE" == "mount" ]; then
+              CP_LOGGER_COPY_CMD="mkdir -p \"$CP_LOGGER_SYSTEM_STORAGE_MOUNT_DIRECTORY/logs/nodes/$NODE_NAME/kubelet/\" && \
+                                  cp -uf \$(find $CP_LOGGER_ACTIVE_DIRECTORY -name '$CP_LOGGER_FILE_PATTERN') \
+                                  \"$CP_LOGGER_SYSTEM_STORAGE_MOUNT_DIRECTORY/logs/nodes/$NODE_NAME/kubelet/\""
+            else
+              CP_LOGGER_COPY_CMD="/pipe storage cp \"$CP_LOGGER_ACTIVE_DIRECTORY/\" \
+                                  \"$CP_PREF_STORAGE_SCHEMA://$CP_LOGGER_SYSTEM_STORAGE_NAME/logs/nodes/$NODE_NAME/kubelet/\" \
+                                  --recursive \
+                                  --force  \
+                                  --include \"$CP_LOGGER_FILE_PATTERN\" \
+                                  --quiet"
+            fi
+            echo "Copying logs using a command:"
+            echo "$CP_LOGGER_COPY_CMD"
+            eval $CP_LOGGER_COPY_CMD
+        fi
+    elif [ ! -d "$CP_LOGGER_SOURCE_DIRECTORY" ]; then
         echo "Log directory does not exist at $CP_LOGGER_SOURCE_DIRECTORY"
     elif [ $(ls $CP_LOGGER_SOURCE_DIRECTORY | wc -l) == 0  ]; then
         echo "Log directory $CP_LOGGER_SOURCE_DIRECTORY is empty"
@@ -86,7 +143,8 @@ while : ; do
         CP_LOGGER_NODE_NAME="${log_file_parts[1]}"
 
         if [ "$CP_NODE_LOGGER_SYNC_MODE" == "mount" ]; then
-          CP_LOGGER_COPY_CMD="cp -uf \$(find $CP_LOGGER_SOURCE_DIRECTORY -name 'kubelet.*.log.*') \
+          CP_LOGGER_COPY_CMD="mkdir -p \"$CP_LOGGER_SYSTEM_STORAGE_MOUNT_DIRECTORY/logs/nodes/$CP_LOGGER_NODE_NAME/$(basename $CP_LOGGER_SOURCE_DIRECTORY)/\" && \
+                              cp -uf \$(find $CP_LOGGER_SOURCE_DIRECTORY -name 'kubelet.*.log.*') \
                               \"$CP_LOGGER_SYSTEM_STORAGE_MOUNT_DIRECTORY/logs/nodes/$CP_LOGGER_NODE_NAME/$(basename $CP_LOGGER_SOURCE_DIRECTORY)/\""
         else
           CP_LOGGER_COPY_CMD="/pipe storage cp \"$CP_LOGGER_SOURCE_DIRECTORY/\" \

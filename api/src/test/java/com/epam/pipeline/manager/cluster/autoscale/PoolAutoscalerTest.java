@@ -45,12 +45,14 @@ import java.util.stream.Collectors;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 public class PoolAutoscalerTest {
 
     private static final Long POOL_ID = 11L;
+    private static final Long OTHER_POOL_ID = 12L;
     private static final String RUN_ID_1 = "1";
     private static final String RUN_ID_2 = "2";
     private static final String RUN_ID_3 = "3";
@@ -113,6 +115,22 @@ public class PoolAutoscalerTest {
         poolAutoscaler.adjustPoolSizes();
 
         verify(poolManager, times(0)).update(any(), any());
+    }
+
+    @Test
+    public void shouldAdjustTheOtherPoolsWhenOnePoolFails() {
+        initKubeResources(RUN_ID_1, RUN_ID_2, RUN_ID_3, RUN_ID_4);
+        final NodePool failing = NodePoolCreatorUtils.getPoolWithoutSchedule(OTHER_POOL_ID);
+        final NodePool pool = NodePoolCreatorUtils.getPoolWithoutSchedule(POOL_ID);
+        doReturn(Arrays.asList(failing, pool)).when(poolManager).getActivePools();
+        doThrow(new IllegalArgumentException()).when(poolManager).update(eq(OTHER_POOL_ID), any());
+
+        poolAutoscaler.adjustPoolSizes();
+
+        verify(poolManager).update(eq(OTHER_POOL_ID), any());
+        final NodePoolVO vo = poolMapper.toVO(pool);
+        vo.setCount(pool.getCount() + pool.getScaleStep());
+        verify(poolManager).update(eq(POOL_ID), eq(vo));
     }
 
     private List<Node> buildNodes(final Long poolId, final List<String> nodeIds) {

@@ -16,10 +16,15 @@
 - [Service endpoints accept the `Authorization: Bearer` header](#service-endpoints-accept-the-authorization-bearer-header)
 - [#4906 Kubelet metrics collector in place of heapster](#4906-kubelet-metrics-collector-in-place-of-heapster)
 - [#4997 One Kubernetes client version across the platform](#4997-one-kubernetes-client-version-across-the-platform)
+- [#5006 The NAT gateway restarts the DNS deployment by its configured name](#5006-the-nat-gateway-restarts-the-dns-deployment-by-its-configured-name)
 - [Binding a run to a node pool from the CLI, and unique node pool names](#binding-a-run-to-a-node-pool-from-the-cli-and-unique-node-pool-names)
 - [Node pools are shared by permission, and configured by JSON](#node-pools-are-shared-by-permission-and-configured-by-json)
+- [#5202 A shareable node pool can't be autoscaled](#5202-a-shareable-node-pool-cant-be-autoscaled)
 - [Tool version deletion: the tag only or the whole image](#tool-version-deletion-the-tag-only-or-the-whole-image)
 - [#5001 A node bootstrap template that joins a 1.37 cluster](#5001-a-node-bootstrap-template-that-joins-a-137-cluster)
+- [#4999 Kubelet log collection on Kubernetes 1.37+](#4999-kubelet-log-collection-on-kubernetes-137)
+- [#5010 The run policy manager: Python 3.12 and a current Kubernetes client](#5010-the-run-policy-manager-python-312-and-a-current-kubernetes-client)
+- [#5009 The deployment autoscaler on Kubernetes 1.37](#5009-the-deployment-autoscaler-on-kubernetes-137)
 - [#5143 Apptainer run capability](#5143-apptainer-run-capability)
 - [#5158 ROLE_LIBRARY_ADMIN: an administrator of the whole Library](#5158-role_library_admin-an-administrator-of-the-whole-library)
 - [Notable Bug fixes](#notable-bug-fixes)
@@ -158,6 +163,18 @@ pool meant for ordinary users should be left on its default `pool_id` selector w
 
 A star to the left of a storage path adds the folder, or at the root the storage itself, to the favourites. Favourites are listed first on the **All storages** page, which can also show only them, and in the Dashboard **Data** widget, where a favourite beyond the first page is no longer hidden. See [Manage Data Storage](../../manual/08_Manage_Data_Storage/8._Manage_Data_Storage.md#favourite-folders).
 
+## #5006 The NAT gateway restarts the DNS deployment by its configured name
+
+[#5006](https://github.com/epam/cloud-pipeline/issues/5006)
+
+Making a NAT route resolvable ends with a restart of the cluster's DNS deployment, so that it picks up the new record. The API addressed that deployment as `kube-dns` — the name a `classic` deployment gets because the platform's own kubeadm configuration asks for it. An `aws-native` deployment, and any cluster left to kubeadm's own default, runs **CoreDNS** instead, whose deployment is named `coredns`: the restart failed with "not found", and the route never became `ACTIVE`.
+
+In the current version the name comes from the new `nat.gateway.kube.dns.deployment.name` property of the API, set by the `CP_KUBE_DNS_DEPLOYMENT_NAME` variable the installer already resolves per deployment type, and `kube-dns` by default. The pods are still awaited by the `k8s-app=kube-dns` label, which CoreDNS keeps as well. An `aws-native` deployment resolves the name to `coredns`; a `classic` one resolves it to `kube-dns` unless `-env CP_KUBE_DNS_DEPLOYMENT_NAME=coredns` is passed at install time, which it now respects. The resolved name is kept in the installation config, so a re-install of the same deployment keeps it without the option being passed again.
+
+The records themselves still go to the `cp-dnsmasq-hosts` ConfigMap, in the same format, and a CoreDNS deployment that reads that ConfigMap serves them through its `hosts` plugin — there the name is all a route needs to reach `ACTIVE`. Wiring that ConfigMap into CoreDNS is not part of an installation yet, and is tracked by [#5000](https://github.com/epam/cloud-pipeline/issues/5000).
+
+***
+
 ## Fallback node types are not offered for a node pool
 
 [#5024](https://github.com/epam/cloud-pipeline/issues/5024)
@@ -196,6 +213,18 @@ The **AMI** field is replaced by the **AMI Configuration** JSON field, and a **L
 
 ***
 
+## #5202 A shareable node pool can't be autoscaled
+
+[#5202](https://github.com/epam/cloud-pipeline/issues/5202)
+
+A **Shareable node** pool now keeps a fixed nodes count. A pool can't be saved as both **Shareable node** and **Autoscaled** - on creation, on switching an autoscaled pool to **Shareable node**, or on setting **Autoscaled** for a shareable pool. Clearing **Autoscaled** in the same save is enough.
+
+An existing shareable pool that was saved as autoscaled keeps its current nodes count: the autoscaler's resize of it is refused and logged, and the other pools are still resized. It can't be saved again until autoscaling is turned off.
+
+See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#shareable-pool-runs-configuration).
+
+***
+
 ## Tool version deletion: the tag only or the whole image
 
 [#5038](https://github.com/epam/cloud-pipeline/issues/5038)
@@ -221,9 +250,44 @@ The `DELETE /tool/delete` API method has a new `mode` parameter: `TAG` or `DIGES
 
 A new node bootstrap template, `init_multicloud_v1.37.4.sh`, joins a Kubernetes **1.37.4** cluster on AWS, Azure or GCP: besides kubeadm, kubelet and kubectl 1.37.4, it installs cri-dockerd **0.4.11** and Docker **28.5.2** itself, and joins with `--cri-socket unix:///var/run/cri-dockerd.sock`, since 1.37 no longer talks to Docker through dockershim. The join verifies the cluster CA by its cert hash when the platform has one, and skips the verification otherwise, as the 1.15 templates always do. Name it as the `init_script` of an `amis[]` entry of the `cluster.networks.config` preference to use it. On a cgroup v1 host it starts the kubelet with `--fail-cgroupv1=false`, since the 1.37 kubelet refuses cgroup v1 by default.
 The 1.15 templates are unchanged.
-On such a node the kubelet logs to the systemd journal, so `cp-node-logger` does not collect its logs yet, and the CNI images are pulled from their registry rather than preloaded.
+On such a node the kubelet logs to the systemd journal rather than to a file, and the CNI images are pulled from their registry rather than preloaded. See [#4999](#4999-kubelet-log-collection-on-kubernetes-137) for `cp-node-logger` picking up those journal logs.
 
 The node Ready condition is now read by its `type` field on every cloud, rather than assumed to sit at a fixed position among a node's conditions: GCP (through `pipeline/autoscaling/kubeprovider.py`) and Azure read it this way now, matching how AWS already did.
+
+***
+
+## #4999 Kubelet log collection on Kubernetes 1.37+
+
+[#4999](https://github.com/epam/cloud-pipeline/issues/4999)
+
+On a Kubernetes 1.37+ node (see [#5001](#5001-a-node-bootstrap-template-that-joins-a-137-cluster)) kubelet logs to the systemd journal instead of a file, so `cp-node-logger` could not collect them. It now reads the journal with `journalctl` when `CP_LOGGER_LOG_PATH` is set to `journalctl`, instead of the default `kubelet.log` filename-based collection pre-1.26 nodes still use. The DaemonSet mounts `/var/log/journal` and `/run/log/journal` read-only and passes the node name through `NODE_NAME`.
+
+***
+
+## #5010 The run policy manager: Python 3.12 and a current Kubernetes client
+
+[#5010](https://github.com/epam/cloud-pipeline/issues/5010)
+
+`cp-run-policy-manager`, which keeps the Calico network policies that isolate the runs of different owners, now runs on Rocky Linux 9.8 with Python 3.12 and the Kubernetes Python client 37.0.3, in place of CentOS 7 with Python 3.6 and client 12.0.1. It writes the same `crd.projectcalico.org/v1` policies, which Calico 3.14 and Calico 3.33 both register, so its templates are unchanged.
+
+Calico 3.33 adds `tier: default` to every stored policy. Before, the manager saw that as a changed policy and patched it on every poll, every 5 seconds by default. It now compares only the fields its template sets.
+
+It still reads the node's kubeconfig, mounted from `/root/.kube`. Where none is mounted, as in the aws-native deployment, it now uses the pod's service account. Before, it read only a kubeconfig.
+
+***
+
+## #5009 The deployment autoscaler on Kubernetes 1.37
+
+[#5009](https://github.com/epam/cloud-pipeline/issues/5009)
+
+`cp-deployment-autoscaler`, which scales the platform's own deployments (e.g. `cp-api-srv`) and adds nodes for them, now runs on Rocky Linux 9.8 with Python 3.12 and pykube-ng 23.6.0, in place of Alpine with Python 3.8 and pykube 0.15.0. pykube 0.15.0 read deployments and replica sets from `extensions/v1beta1`, which Kubernetes 1.16 and later no longer serve. pykube-ng reads them from `apps/v1`, which Kubernetes 1.15 also serves, so the same image works on both versions. Its CPU and memory triggers still read the `heapster-YYYY.MM.DD` indices, which the metrics collector of [#4906](https://github.com/epam/cloud-pipeline/issues/4906) writes in the same shape.
+
+The image now has two node templates. `instance.instance_init_script` in the autoscaler's `config.json` chooses one:
+
+- `/opt/deployment-autoscaler/init_multicloud.sh` is for a 1.15 cluster. It is the default, and it is unchanged.
+- `/opt/deployment-autoscaler/init_multicloud_v1.37.4.sh` is for a 1.37 cluster, on an Amazon Linux 2023 image. When a node starts, the template installs docker, kube 1.37.4 and cri-dockerd, and then joins the cluster through cri-dockerd. It downloads them from the new optional `node.distribution_url` (by default, the public `cloud-pipeline-oss-builds` bucket).
+
+A new node's disk size now applies to the image's own root device, which the autoscaler reads from the image. Before, the size always went to `/dev/sda1`. On an image whose root device is `/dev/xvda`, as on Amazon Linux 2023, that added a second, empty disk and left the root disk small. If the image cannot be described, the autoscaler still uses `/dev/sda1`.
 
 ***
 

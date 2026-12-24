@@ -31,6 +31,7 @@ import com.epam.pipeline.entity.cluster.capacityreservation.CapacityBlockOfferin
 import com.epam.pipeline.entity.cluster.capacityreservation.CapacityReservation;
 import com.epam.pipeline.entity.cluster.capacityreservation.CapacityReservationType;
 import com.epam.pipeline.entity.cluster.pool.NodePool;
+import com.epam.pipeline.entity.cluster.pool.NodePoolType;
 import com.epam.pipeline.entity.cluster.pool.NodePoolLaunchConfig;
 import com.epam.pipeline.entity.pipeline.run.container.RunContainerSpec;
 import com.epam.pipeline.entity.pipeline.run.container.RunContainerSpec.PodAssignSelector;
@@ -142,6 +143,8 @@ public class NodePoolValidator {
         validateInstanceImage(vo.getRegionId(), vo.getInstanceImage());
 
         if (vo.isAutoscaled()) {
+            Assert.isTrue(NodePoolType.SHAREABLE_NODE != vo.getPoolType(), messageHelper.getMessage(
+                    MessageConstants.ERROR_NODE_POOL_SHAREABLE_AUTOSCALING_NOT_SUPPORTED));
             validateAutoscalingParams(vo);
         }
         Optional.ofNullable(vo.getCapacityReservationRequest())

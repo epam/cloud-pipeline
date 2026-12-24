@@ -61,8 +61,8 @@ The last two are looked up under the `SYSTEM_PODS_DISTR_PREFIX` of the region wh
 every template of the region: with a prefix pointing at a `1.15.4` folder, a node pulls these two images from their
 registry instead, unless the files are put there as well. Unlike the 1.15
 templates, this one does not preload the CNI images, so the nodes must be able to pull them from their registry. Its
-kubelet logs to the systemd journal rather than to `/var/log/kubelet`, so `cp-node-logger` collects no kubelet logs from
-such a node.
+kubelet logs to the systemd journal rather than to `/var/log/kubelet`; `cp-node-logger` reads it from there instead
+once `CP_LOGGER_LOG_PATH` is set to `journalctl`.
 
 ## VPC S3 Endpoint
 

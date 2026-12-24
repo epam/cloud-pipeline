@@ -881,6 +881,8 @@ public final class MessageConstants {
     public static final String ERROR_NODE_POOL_WIN_TOOLS_ARE_NOT_ALLOWED = "error.node.pool.win.tools.not.allowed";
     public static final String ERROR_NODE_POOL_WIN_INSTANCES_ARE_NOT_ALLOWED =
         "error.node.pool.win.instance.not.allowed";
+    public static final String ERROR_NODE_POOL_SHAREABLE_AUTOSCALING_NOT_SUPPORTED =
+        "error.node.pool.shareable.autoscaling.not.supported";
     public static final String ERROR_NODE_POOL_ZONE_NOT_CONFIGURED = "error.node.pool.zone.not.configured";
     public static final String ERROR_NODE_POOL_SUBNET_NOT_CONFIGURED = "error.node.pool.subnet.not.configured";
     public static final String ERROR_NODE_POOL_SUBNET_NOT_IN_NETWORKS = "error.node.pool.subnet.not.in.networks";
