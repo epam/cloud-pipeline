@@ -20,6 +20,7 @@ import {
   canEditPool,
   canDeletePool,
   canChangePoolPermissions,
+  canEditPoolConfiguration,
   canViewPoolUsage
 } from './permissions';
 
@@ -189,6 +190,23 @@ describe('canChangePoolPermissions', () => {
 
   test('an unloaded user may not', () => {
     expect(canChangePoolPermissions({owner: 'USER'}, undefined)).toBe(false);
+  });
+});
+
+describe('canEditPoolConfiguration', () => {
+  test('an admin and a RUN_ADMIN may', () => {
+    expect(canEditPoolConfiguration({value: {admin: true}})).toBe(true);
+    expect(canEditPoolConfiguration({value: {admin: false, roles: [{name: 'ROLE_RUN_ADMIN'}]}}))
+      .toBe(true);
+  });
+
+  test('a NODE_POOL_MANAGER and a plain user may not', () => {
+    expect(canEditPoolConfiguration({value: nodePoolManager()})).toBe(false);
+    expect(canEditPoolConfiguration({value: plainUser('USER')})).toBe(false);
+  });
+
+  test('an unloaded user may not', () => {
+    expect(canEditPoolConfiguration(undefined)).toBe(false);
   });
 });
 

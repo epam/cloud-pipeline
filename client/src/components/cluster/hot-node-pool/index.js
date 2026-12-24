@@ -41,6 +41,7 @@ import {
   canEditPool,
   canDeletePool,
   canChangePoolPermissions,
+  canEditPoolConfiguration,
   canViewPoolUsage
 } from './permissions';
 import {MODE_DEFAULT, MODE_FUTURE_DATED, MODE_ML_BLOCK} from './edit-hot-node-pool/constants';
@@ -322,6 +323,7 @@ class HotCluster extends React.Component {
           pool={editablePool}
           viewOnly={!!editablePool && !canEditPool(editablePool, authenticatedUserInfo)}
           canEditPermissions={canChangePoolPermissions(editablePool, authenticatedUserInfo)}
+          canEditConfiguration={canEditPoolConfiguration(authenticatedUserInfo)}
           currentUserName={this.currentUserName}
           // Never put MODE_ML_BLOCK first: `edit-hot-node-pool/index.js` relies on a
           // reopened dialog not defaulting to it.

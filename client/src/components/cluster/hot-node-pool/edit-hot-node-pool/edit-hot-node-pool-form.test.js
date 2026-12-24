@@ -970,6 +970,18 @@ test('clicking Autoscaled calls onChange with the plain boolean', async () => {
   expect(onChange).toHaveBeenLastCalledWith('autoscaled', true);
 });
 
+test('a Shareable node pool disables an unticked Autoscaled', () => {
+  renderForm({values: {...baseValues(), poolType: 'SHAREABLE_NODE', autoscaled: false}});
+
+  expect(within(row('Autoscaled:')).getByRole('checkbox')).toBeDisabled();
+});
+
+test('a Shareable node pool stored autoscaled keeps the checkbox enabled to untick it', () => {
+  renderForm({values: {...baseValues(), poolType: 'SHAREABLE_NODE', autoscaled: true}});
+
+  expect(within(row('Autoscaled:')).getByRole('checkbox')).toBeEnabled();
+});
+
 test('Add docker image calls onChange with an add action', async () => {
   const onChange = fn();
   renderForm({onChange});
