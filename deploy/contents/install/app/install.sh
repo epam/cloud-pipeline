@@ -139,15 +139,15 @@ echo
 
 
 # The search clients use the API of the Search ELK type: Elasticsearch 6 (V6), or OpenSearch 2 in the compatibility
-# mode of Elasticsearch 7 (V7)
+# mode of Elasticsearch 7 (V7). The values below follow the type on each run: an own install config holds the last ones
 print_ok "[Configuring Search ELK type]"
 export CP_SEARCH_ELK_TYPE="${CP_SEARCH_ELK_TYPE:-elasticsearch}"
 if [ "$CP_SEARCH_ELK_TYPE" == "elasticsearch" ]; then
     export CP_SEARCH_ELK_VERSION="V6"
-    export CP_VM_MONITOR_DEPLOY_SEARCH_ELK_NAMES="${CP_VM_MONITOR_DEPLOY_SEARCH_ELK_NAMES:-cp-search-elk,cp-search-elk-curator}"
+    export CP_VM_MONITOR_DEPLOY_SEARCH_ELK_NAMES="cp-search-elk,cp-search-elk-curator"
 elif [ "$CP_SEARCH_ELK_TYPE" == "opensearch" ]; then
     export CP_SEARCH_ELK_VERSION="V7"
-    export CP_VM_MONITOR_DEPLOY_SEARCH_ELK_NAMES="${CP_VM_MONITOR_DEPLOY_SEARCH_ELK_NAMES:-cp-search-elk-curator}"
+    export CP_VM_MONITOR_DEPLOY_SEARCH_ELK_NAMES="cp-search-elk-curator"
 else
     print_err "CP_SEARCH_ELK_TYPE is set to \"$CP_SEARCH_ELK_TYPE\", but only elasticsearch or opensearch are supported, exiting"
     exit 1
