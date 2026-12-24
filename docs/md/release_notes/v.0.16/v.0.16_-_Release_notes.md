@@ -79,6 +79,7 @@
 - [Apptainer run capability](#apptainer-run-capability)
 - [An administrator of the whole Library](#an-administrator-of-the-whole-library)
 - [Favourite storage folders](#favourite-storage-folders)
+- [AWS OpenSearch for the search services](#aws-opensearch-for-the-search-services)
 
 ***
 
@@ -1400,6 +1401,12 @@ For more details see [here](../../manual/13_Permissions/13._Permissions.md#libra
 [#5171](https://github.com/epam/cloud-pipeline/issues/5171)
 
 A star to the left of a storage path adds the folder, or at the root the storage itself, to the favourites. Favourites are listed first on the **All storages** page, which can also show only them, and in the Dashboard **Data** widget, where a favourite beyond the first page is no longer hidden. See [Manage Data Storage](../../manual/08_Manage_Data_Storage/8._Manage_Data_Storage.md#favourite-folders).
+
+## AWS OpenSearch for the search services
+
+[#5200](https://github.com/epam/cloud-pipeline/issues/5200)
+
+The search services can now use an Amazon OpenSearch Service domain (OpenSearch 2.19) in place of `cp-search-elk`, set by `CP_SEARCH_ELK_TYPE=opensearch`. How to move a deployment, back it up and roll it back: [Move the search Elasticsearch to AWS OpenSearch](../../operation/migrate_search_elk_to_aws_opensearch.md).
 
 ***
 
