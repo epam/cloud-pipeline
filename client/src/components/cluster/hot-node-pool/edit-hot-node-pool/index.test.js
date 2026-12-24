@@ -143,7 +143,13 @@ async function renderPool (props = {}, instanceTypesForCall = () => instanceAllo
     payload: instanceTypesForCall(call)
   }));
   const result = renderWithStores(
-    <EditHotNodePool visible disabled={false} currentUserName="USER1" {...props} />,
+    <EditHotNodePool
+      visible
+      disabled={false}
+      currentUserName="USER1"
+      canEditConfiguration
+      {...props}
+    />,
     stores()
   );
   // Mounting always fires this request; awaiting it stops its `.then()` from rejecting after
@@ -1626,6 +1632,95 @@ describe('the modal\'s tabs', () => {
     await renderPool();
     expect(screen.queryByText('AMI:')).not.toBeInTheDocument();
   });
+});
+
+describe('without canEditConfiguration', () => {
+  test('neither AMI Configuration nor Launch configuration is shown', async () => {
+    await renderPool({
+      pool: fullPool({id: 42, poolType: 'SHAREABLE_NODE'}),
+      canEditConfiguration: false
+    });
+
+    expect(screen.getByText('Info')).toBeInTheDocument();
+    expect(screen.queryByText('AMI Configuration')).not.toBeInTheDocument();
+    expect(screen.queryByText('Launch configuration')).not.toBeInTheDocument();
+  });
+
+  test('SAVE sends neither configuration', async () => {
+    const onSave = fn();
+    await renderPool({
+      pool: fullPool({
+        id: 42,
+        poolType: 'SHAREABLE_NODE',
+        launchConfig: {cpuRequestsEnabled: true}
+      }),
+      canEditConfiguration: false,
+      onSave
+    });
+
+    await click(screen.getByText('SAVE'));
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    const [payload] = onSave.mock.calls[0];
+    expect(payload.amiConfiguration).toBeUndefined();
+    expect(payload.launchConfig).toBeUndefined();
+  });
+});
+
+describe('Autoscaled on a Shareable node pool', () => {
+  async function selectPoolType (name) {
+    await click(within(row('Pool type:')).getByRole('combobox'));
+    await click(screen.getByText(name));
+  }
+
+  test('selecting Shareable node unticks and disables Autoscaled', async () => {
+    await renderPool({pool: fullPool({autoscaled: true, minSize: 1, maxSize: 3})});
+    expect(screen.getByText('Min Size:')).toBeInTheDocument();
+
+    await selectPoolType('Shareable node');
+
+    const checkbox = within(row('Autoscaled:')).getByRole('checkbox');
+    expect(checkbox).not.toBeChecked();
+    expect(checkbox).toBeDisabled();
+    expect(screen.queryByText('Min Size:')).not.toBeInTheDocument();
+  });
+
+  test('switching back to Standard enables Autoscaled again', async () => {
+    await renderPool();
+
+    await selectPoolType('Shareable node');
+    await selectPoolType('Standard');
+
+    expect(within(row('Autoscaled:')).getByRole('checkbox')).toBeEnabled();
+  });
+
+  test('SAVE of a pool switched to Shareable node sends autoscaled false', async () => {
+    const onSave = fn();
+    await renderPool({pool: fullPool({autoscaled: true, minSize: 1, maxSize: 3}), onSave});
+
+    await selectPoolType('Shareable node');
+    await click(screen.getByText('SAVE'));
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    const [payload] = onSave.mock.calls[0];
+    expect(payload.poolType).toBe('SHAREABLE_NODE');
+    expect(payload.autoscaled).toBe(false);
+  });
+
+  test('a pool stored shareable and autoscaled can be unticked, and then stays off',
+    async () => {
+      await renderPool({
+        pool: fullPool({poolType: 'SHAREABLE_NODE', autoscaled: true, minSize: 1, maxSize: 3})
+      });
+
+      const checkbox = within(row('Autoscaled:')).getByRole('checkbox');
+      expect(checkbox).toBeEnabled();
+      await click(checkbox);
+
+      const after = within(row('Autoscaled:')).getByRole('checkbox');
+      expect(after).not.toBeChecked();
+      expect(after).toBeDisabled();
+    });
 });
 
 // A pool's permissions live on the backend's generic ACL endpoints, so the tab is only

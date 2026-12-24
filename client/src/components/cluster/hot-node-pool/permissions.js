@@ -100,6 +100,11 @@ export function canChangePoolPermissions (pool, authenticatedUserInfo) {
   return Boolean(isAdmin(user)) || isPoolOwner(pool, user);
 }
 
+// Gates the AMI and launch configuration tabs - a GUI restriction, not an API one.
+export function canEditPoolConfiguration (authenticatedUserInfo) {
+  return hasBlanketManageRights(currentUser(authenticatedUserInfo));
+}
+
 // The pool card's chart button opens `/cluster/usage`, which reads `POST /report/pools` -
 // ADMIN, RUN_ADMIN or ROLE_CLUSTER_READER, with no node-pool-manager exception.
 export function canViewPoolUsage (authenticatedUserInfo) {

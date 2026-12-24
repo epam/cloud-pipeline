@@ -144,7 +144,13 @@ async function renderPool (props = {}, instanceTypesForCall = () => instanceAllo
     payload: instanceTypesForCall(call)
   }));
   const result = renderWithStores(
-    <EditHotNodePool visible disabled={false} currentUserName="USER1" {...props} />,
+    <EditHotNodePool
+      visible
+      disabled={false}
+      currentUserName="USER1"
+      canEditConfiguration
+      {...props}
+    />,
     stores()
   );
   // Mounting always fires this request; awaiting it stops its `.then()` from rejecting after

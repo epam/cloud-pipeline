@@ -21,8 +21,6 @@ import classNames from 'classnames';
 import HintControl from './HintControl';
 import styles from '../../edit-hot-node-pool.css';
 
-// `marginLeft: 11` on check mirrors the Autoscaled row, hand-tuned to line up
-// with the indented rows that appear below it once checked.
 function CheckboxControl ({
   label,
   checked,
@@ -40,7 +38,6 @@ function CheckboxControl ({
           {label}
         </span>
         <Checkbox
-          style={checked ? {marginLeft: 11} : {}}
           className={classNames(styles.formItem, styles.small)}
           disabled={disabled}
           checked={checked}
