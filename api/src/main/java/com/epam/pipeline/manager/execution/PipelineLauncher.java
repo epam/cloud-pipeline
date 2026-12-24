@@ -288,9 +288,11 @@ public class PipelineLauncher {
      * the allowlist the only workable shape. Every other toleration lets the pod onto a node tainted against
      * ordinary work, so it takes the same privilege as an unusual selector.
      *
-     * <p>A consequence worth knowing: a node pool whose {@code kubeAssignPolicy} carries tolerations becomes
-     * privileged to launch onto, exactly as a pool with a pinned selector does, because its tolerations are not
-     * the platform's two. {@code NodePoolValidator} makes setting them an administrator's act for that reason.
+     * <p>A consequence worth knowing: a node pool whose {@code kubeAssignPolicy} carries a toleration outside
+     * that pair becomes privileged to launch onto, exactly as a pool with a pinned selector does.
+     * {@code NodePoolValidator} makes setting a pool's tolerations an administrator's act for that reason. Note
+     * the allowlist is matched per label, so a pool given nothing but the platform's own two is still launched
+     * onto by anyone - the narrowing follows from what the tolerations are, not from their presence.
      *
      * <p>What is <b>not</b> guarded on a pool is the rest of its {@code kubeAssignPolicy}: its security context
      * and {@code skipContainerRequests} are whatever a pool editor configured. Neither affects placement, which
