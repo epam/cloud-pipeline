@@ -636,15 +636,15 @@ storages' download and extract tasks: `cp-sandbox-<name>-async-tasks`, on the ne
 ## The GUI
 
 `sandbox.sh ui` runs the GUI of the checkout you run it from, `client/`, against the API that
-`services` runs: `npm start` in Node's image of the version `client/.nvmrc` names, in the container
-`cp-sandbox-<name>-ui` on the sandbox's network, labelled `cp-sandbox=<name>`. It waits for the
-first compile, which takes several minutes, and prints where the GUI is: `http://localhost:3100/`,
-or the next free port. `ui --stop` removes the container; `down --yes` does too.
+`services` runs: `npm start` in Node's image of the version `client/.nvmrc` names, or `npm run
+serve` for an older checkout (the last item below), in the container `cp-sandbox-<name>-ui` on the
+sandbox's network, labelled `cp-sandbox=<name>`. It waits for the first compile, which takes
+several minutes, and prints where the GUI is: `http://localhost:3100/`, or the next free port.
+`ui --stop` removes the container; `down --yes` does too.
 
 - **The ports.** The GUI's is the one `--port` names, or the one the sandbox's GUI has already, or
   the first free from 3100; the proxy's, the one it has, or the first free from 9199. So the GUIs
   of several sandboxes run side by side, and each keeps its address while it runs.
-
 - The GUI's requests go to its dev proxy, `client/scripts/dev-proxy.js`, at
   `http://localhost:9199/pipeline/` say, which forwards them to the API at
   `https://api:9999/pipeline/` on the network, with its certificate unchecked, and the admin's
@@ -655,7 +655,7 @@ or the next free port. `ui --stop` removes the container; `down --yes` does too.
   that a page of another site in your browser cannot read what it answers. It does not check the
   `Host` a request names, so a site whose name it makes resolve to `127.0.0.1` could still reach
   it from your browser: stop the GUI (`ui --stop`) once you are done with it.
-- `ui` sets every setting of the proxy, an empty one where unset (`PROXY_TARGET`, `PROXY_PORT`,
+- `ui` sets every setting of the dev proxy, an empty one where unset (`PROXY_TARGET`, `PROXY_PORT`,
   `PROXY_DISABLED` among them): `client/.env` and the other `.env` files of the checkout, which
   the client reads too, set only what the environment does not, so none of them sends the token
   anywhere else. The rest of what they set takes effect, as in a developer's own `npm start`.
@@ -675,6 +675,17 @@ or the next free port. `ui --stop` removes the container; `down --yes` does too.
 - `ui` leaves a GUI that runs on the same checkout and settings, and starts one that does not
   again, as one started from another worktree. Like the tunnel, it runs what the checkout holds:
   removing the checkout breaks it.
+- **An older checkout**, whose `client/package.json` has a `serve` script and no `start`, as
+  release/0.16's, has no dev server: `ui` builds the GUI with a 4 GB heap (`UI_BUILD_HEAP_MB` in
+  `lib/ui.sh`), not the 6 GB its `npm run build` asks for, then runs `npm run serve`. That serves
+  the GUI at `http://localhost:3100/pipeline/` say, and forwards its requests to the API with
+  the admin's token, on one port. It listens on `127.0.0.1` in the container and answers any
+  page, so `docker/ui-forward.js` forwards the published port to it for the GUI alone: it
+  answers 403 to a request whose `Host` or `Origin` is not `localhost` or `127.0.0.1` on that
+  port, or that the browser marks as from another site, and drops the CORS headers of the
+  answers. A change to a file is not built again: `ui --stop`, then `ui`. A build that stops
+  with no error was killed for memory: give Docker more, or lower the heap. With no
+  `package-lock.json`, `node_modules` comes from `npm install --no-package-lock`.
 
 ## A run
 

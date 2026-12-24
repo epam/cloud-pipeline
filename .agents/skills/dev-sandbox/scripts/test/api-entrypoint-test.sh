@@ -284,6 +284,42 @@ EOF
     "$STATUS $(handed args) $(handed PROXY_BEARER_TOKEN)" "0 start $admin"
   check "and prints nothing" "$(wc -c <"$OUTPUT" | tr -d ' ')" 0
 
+  # node, recording its arguments.
+  cat >"$STUBS/node" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$*" >"$HANDED.node"
+EOF
+  chmod +x "$STUBS/node"
+  rm -f "$HANDED" "$HANDED.node"
+  if PATH=$STUBS:$PATH SANDBOX_FORWARD=3100:3101 SANDBOX_ORIGIN=http://localhost:3100 \
+    SANDBOX_TOKEN_FILE=$token bash "$entrypoint" "$STUBS/ui-handed-to" serve >"$OUTPUT" 2>&1; then
+    STATUS=0
+  else
+    STATUS=$?
+  fi
+  local tries=0
+  until [[ -e $HANDED.node ]] || ((++tries > 50)); do sleep 0.1; done
+  check "SANDBOX_FORWARD starts ui-forward.js from the first port to the second, for SANDBOX_ORIGIN" \
+    "$STATUS $(handed args) $(cat "$HANDED.node" 2>/dev/null)" \
+    "0 serve $(dirname "$entrypoint")/ui-forward.js 3100 3101 http://localhost:3100"
+  rm -f "$HANDED" "$HANDED.node"
+  if PATH=$STUBS:$PATH SANDBOX_FORWARD=3100:3101 SANDBOX_TOKEN_FILE=$token \
+    bash "$entrypoint" "$STUBS/ui-handed-to" serve >"$OUTPUT" 2>&1; then
+    STATUS=0
+  else
+    STATUS=$?
+  fi
+  sleep 0.5
+  check "with no SANDBOX_ORIGIN, it fails, and starts neither" \
+    "$STATUS $([[ -e $HANDED ]] && echo ran)$([[ -e $HANDED.node ]] && echo started)" '1 '
+  rm -f "$HANDED" "$HANDED.node"
+  if SANDBOX_TOKEN_FILE=$token PATH=$STUBS:$PATH \
+    bash "$entrypoint" "$STUBS/ui-handed-to" start >"$OUTPUT" 2>&1; then
+    sleep 0.5
+  fi
+  check "and without it, none" "$([[ -e $HANDED.node ]] && echo started)" ''
+  rm -f "$STUBS/node"
+
   rm -f "$HANDED" "$token"
   if SANDBOX_TOKEN_FILE=$token bash "$entrypoint" "$STUBS/ui-handed-to" >"$OUTPUT" 2>&1; then
     STATUS=0

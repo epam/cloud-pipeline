@@ -63,6 +63,8 @@ them.
   compile, several minutes; run it in the background. Every request it
   makes goes as the platform's admin, so its ports are on `127.0.0.1` only: run `ui --stop` once
   the check is over. Its log holds no secret: `docker logs cp-sandbox-<name>-ui` is safe.
+  A checkout with no `npm start`, as an older one, is built and served under `/pipeline/`, and is
+  not built again on a change: `ui --stop`, then `ui`.
 - **A run's pod holds the developer's AWS credentials**, in its spec and its environment: never
   print either (`kubectl get pod -o yaml` or `-o json`, `kubectl describe pod`, `env` in it).
   Follow a run through `sandbox.sh api` and `services --log`. A committed image keeps the run's

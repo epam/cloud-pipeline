@@ -156,14 +156,27 @@ real_repo() {
   REPO_ROOT=$REAL_REPO_ROOT
 }
 
-# fake_client [<node_modules>]: the fake checkout's client/, with client/.nvmrc as the real one
-# has it, and with node_modules installed when asked. After fake_repo.
+# fake_client [node_modules] [old]: the fake checkout's client/, with client/.nvmrc as the real one
+# has it, a package.json with a dev server, or without one for old, and with node_modules installed
+# when asked. After fake_repo.
 fake_client() {
   mkdir -p "$FAKE_REPO/client"
   cp "$REAL_REPO_ROOT/$UI_NVMRC" "$FAKE_REPO/$UI_NVMRC"
-  if [ "${1-}" = node_modules ]; then
-    mkdir -p "$FAKE_REPO/client/node_modules"
-  fi
+  case " $* " in
+    # An older checkout's: no dev server, and no lock file.
+    *" old "*)
+      printf '{"scripts": {"build": "node scripts/build.js", "serve": "node scripts/serve.js"}}\n' \
+        >"$FAKE_REPO/client/package.json"
+      ;;
+    *)
+      printf '{"scripts": {"start": "node scripts/start.js", "serve-build": "serve"}}\n' \
+        >"$FAKE_REPO/client/package.json"
+      : >"$FAKE_REPO/client/package-lock.json"
+      ;;
+  esac
+  case " $* " in
+    *" node_modules "*) mkdir -p "$FAKE_REPO/client/node_modules" ;;
+  esac
 }
 
 # host_stubbed <function> [args...]: runs a host function from lib/tunnel.sh or lib/services.sh
@@ -1235,6 +1248,50 @@ done
 real_repo
 end_case
 
+start_case "ui builds and serves an older checkout's client/, which has no dev server, on one port"
+fake_state dev-abcd
+printf 'header.payload.signature\n' >"$STATE/dev-abcd/admin-token.secret"
+fake_repo
+fake_client old
+NODE_IMAGE=node:$(tr -d '[:space:]' <"$REAL_REPO_ROOT/$UI_NVMRC")
+FAKE_API_STATE=running FAKE_SERVICE_LOG=$(printf '%s\n' \
+  'Creating an optimized production build...' 'Compiled successfully.' \
+  '[serve] http://localhost:3101/pipeline/ -> https://api:9999')
+host_stubbed cmd_ui --name dev-abcd
+expect_status 0
+expect "without a lock file, npm install installs client/node_modules, and writes none" \
+  "$(counted "--workdir $FAKE_REPO/client $NODE_IMAGE npm install --no-package-lock") $(counted 'npm ci')" '1 0'
+expect "the GUI's port alone is published, where the entrypoint forwards to npm run serve" \
+  "$(calls 'docker run --detach --init' | grep -cF -- ' --label cp-sandbox-ports=3100,9199 --network cp-sandbox-dev-abcd --publish 127.0.0.1:3100:3100 --user ' || true) $(calls 'docker run --detach --init' | grep -cF -- ' --env PORT=3101 --env SANDBOX_FORWARD=3100:3101 ' || true)" \
+  '1 1'
+expect "it builds as npm run serve would, with a heap Docker holds, then serves the build, forwarding the rest to the API with the admin's token, for the GUI's origin alone" \
+  "$(calls 'docker run --detach --init' | grep -cF -- " --env SERVER=https://api:9999/pipeline/ --env PROXY_INSECURE=1 --volume $SKILL_DIR/docker/ui-forward.js:/usr/local/bin/ui-forward.js:ro --env PORT=3101 --env SANDBOX_FORWARD=3100:3101 --env SANDBOX_ORIGIN=http://localhost:3100 --env PUBLIC_URL=/pipeline --entrypoint bash $NODE_IMAGE /usr/local/bin/ui-entrypoint.sh bash -c node --max-old-space-size=4096 scripts/build.js && exec npm run serve -- --skip-build" || true) $(calls 'docker run --detach --init' | grep -c -e PROXY_SERVER -e 'npm start' || true)" \
+  '1 0'
+expect_output "  gui    http://localhost:3100/pipeline/, on 127.0.0.1 only: every request goes to the"
+expect_output "Its client/ has no dev server, so it does not build again when a file changes: ui --stop, then ui."
+FAKE_API_STATE=running FAKE_SERVICE_LOG='Failed to compile.'
+host_stubbed cmd_ui --name dev-abcd
+expect_status 1
+expect_output "the GUI did not compile; its container cp-sandbox-dev-abcd-ui stays, for its log. Once it is fixed, sandbox.sh ui --stop, then ui, builds it again"
+FAKE_API_STATE=running FAKE_STATES='ui=exited' \
+  FAKE_SERVICE_LOG='Creating an optimized production build...'
+host_stubbed cmd_ui --name dev-abcd
+expect_status 1
+expect_output "A build that stops with no error is one killed for memory: give Docker more, or lower UI_BUILD_HEAP_MB in lib/ui.sh."
+FAKE_API_STATE=running FAKE_STATES='ui=exited' FAKE_SERVICE_LOG='Compiled successfully.'
+host_stubbed cmd_ui --name dev-abcd
+expect_status 1
+expect "a server that stops once the build is done fails it, with no word of memory" \
+  "$(grep -c 'killed for memory' "$CASE_DIR/output" || true)" 0
+printf '%s\n' '{' '  "scripts": {' '    "build": "node scripts/build.js"' '  },' \
+  '  "dependencies": {' '    "serve": "^12.0.0"' '  }' '}' >"$FAKE_REPO/client/package.json"
+FAKE_API_STATE=running
+host_stubbed cmd_ui --name dev-abcd
+expect_status 1
+expect_output "client/package.json in $FAKE_REPO has neither a start nor a serve script"
+real_repo
+end_case
+
 start_case "ui installs client/node_modules with npm ci first, when it is missing"
 fake_state dev-abcd
 printf 'header.payload.signature\n' >"$STATE/dev-abcd/admin-token.secret"
@@ -1828,6 +1885,18 @@ if OUTPUT=$(docker run --rm --user 0:0 --entrypoint bash --volume "$SKILL_DIR:$S
   printf '%s\n' "$OUTPUT" | sed 's/^/  /'
 else
   fail "api-entrypoint-test.sh failed"
+fi
+end_case
+
+start_case "ui-forward-test.js: the GUI's serve-mode forwarder, in the Node image of client/.nvmrc"
+OUTPUT=
+if OUTPUT=$(docker run --rm --network none --user "$(id -u):$(id -g)" \
+  --volume "$SKILL_DIR:$SKILL_DIR:ro" "node:$(tr -d '[:space:]' <"$REAL_REPO_ROOT/$UI_NVMRC")" \
+  node "$TEST_DIR/ui-forward-test.js" 2>&1); then
+  printf '%s\n' "$OUTPUT" | sed 's/^/  /'
+else
+  printf '%s\n' "$OUTPUT" | sed 's/^/  /'
+  fail "ui-forward-test.js failed"
 fi
 end_case
 

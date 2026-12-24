@@ -69,9 +69,10 @@ Commands:
                                <path> under https://api:9999/pipeline/restapi/. Writes the payload,
                                its secrets blanked out, through the jq filter.
   ui [--name <name>] [--port <port>] [--stop]
-                               Run the GUI of this checkout's client/ (npm start, in Node's image)
-                               on the sandbox's network, against the API services runs, as its
-                               admin, and wait for it to compile, on 127.0.0.1 only: at
+                               Run the GUI of this checkout's client/ (npm start, in Node's image,
+                               or npm run serve where it has no start script) on the sandbox's
+                               network, against the API services runs, as its admin, and wait for
+                               it to compile, on 127.0.0.1 only: at
                                http://localhost:<port>/, with --port's, the one the sandbox's GUI
                                has already, or the first free from 3100. --stop removes its
                                container.
