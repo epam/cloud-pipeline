@@ -989,7 +989,8 @@ function api_setup_base_preferences {
 
 function api_register_search {
 
-    api_set_preference "search.elastic.scheme" "http" "false"
+    api_set_preference "search.elastic.scheme" "${CP_SEARCH_ELK_INTERNAL_SCHEME:-http}" "false"
+    api_set_preference "search.elastic.version" "${CP_SEARCH_ELK_VERSION:-V6}" "false"
     api_set_preference "search.elastic.allowed.users.field" "allowed_users" "false"
     api_set_preference "search.elastic.denied.users.field" "denied_users" "false"
     api_set_preference "search.elastic.denied.groups.field" "denied_groups" "false"
