@@ -95,7 +95,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Cluster_nodes</b> (61 tests, 15 automated)</summary>
+<summary><b>Cluster_nodes</b> (63 tests, 15 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
@@ -137,6 +137,8 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**4591_16**](Cluster_nodes/Hot_node_pools/4591/4591_16.md) | A run on a shareable node pool requests its RAM in bytes | |
 | [**4591_17**](Cluster_nodes/Hot_node_pools/4591/4591_17.md) | The launch pop-up does not offer a larger disk for a run on a node pool | |
 | [**4591_18**](Cluster_nodes/Hot_node_pools/4591/4591_18.md) | A node pool turns off rescheduling to a different region | |
+| [**4591_19**](Cluster_nodes/Hot_node_pools/4591/4591_19.md) | Pool configuration tabs are shown to an admin and a RUN_ADMIN only | |
+| [**4591_20**](Cluster_nodes/Hot_node_pools/4591/4591_20.md) | A Shareable node pool cannot be autoscaled | |
 | [**4960_1**](Cluster_nodes/Hot_node_pools/4960_pools_on_launch_form/4960_1.md) | "Pools" group in the Node type list of the launch form | |
 | [**4960_2**](Cluster_nodes/Hot_node_pools/4960_pools_on_launch_form/4960_2.md) | A run on a standard pool gets CP_CAP_POOL_ID, a run on a plain instance type does not | |
 | [**4960_3**](Cluster_nodes/Hot_node_pools/4960_pools_on_launch_form/4960_3.md) | A run on a shareable pool gets the CPU/RAM/GPU requests set on the launch form | |
