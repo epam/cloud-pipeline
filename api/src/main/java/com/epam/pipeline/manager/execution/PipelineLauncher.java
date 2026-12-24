@@ -273,16 +273,9 @@ public class PipelineLauncher {
     }
 
     /**
-     * Refuses a run whose effective pod assign policy would place its pod by a node selector or toleration the
-     * platform did not set itself, unless the user is an administrator or holds
-     * {@link DefaultRoles#ROLE_ADVANCED_RUN_POLICY_MANAGER}.
-     *
-     * <p>Only {@link #PLATFORM_ASSIGN_LABELS} and {@link #PLATFORM_TOLERATION_LABELS} pass; this is the net under
-     * {@code PipelineConfigurationManager}'s request-level check, and the only one a cluster worker sees, since
-     * its configuration is cloned from its master's rather than passed through a request. A pool whose
-     * {@code kubeAssignPolicy} carries a toleration outside that pair becomes privileged to launch onto for the
-     * same reason - {@code NodePoolValidator} guards a pool's tolerations as an administrator's act, though not
-     * the rest of its {@code kubeAssignPolicy}, which never affects placement.
+     * Refuses a run whose effective pod assign policy would place its pod by a node selector or toleration
+     * outside {@link #PLATFORM_ASSIGN_LABELS}/{@link #PLATFORM_TOLERATION_LABELS}, unless the user is an
+     * administrator or holds {@link DefaultRoles#ROLE_ADVANCED_RUN_POLICY_MANAGER}.
      *
      * <p><b>Keep {@link #validateRunAssignPolicy} running first</b> - it guarantees {@code getSelector()} is
      * non-null here, and reversing the order turns this into an NPE.

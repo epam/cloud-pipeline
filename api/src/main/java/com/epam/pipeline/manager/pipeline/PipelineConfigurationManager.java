@@ -283,18 +283,13 @@ public class PipelineConfigurationManager {
     }
 
     /**
-     * Refuses a run whose pod assign policy was supplied rather than built by the platform, unless the user is an
+     * Refuses a run whose pod assign policy was supplied - by the request itself, or by a pipeline's
+     * {@code config.json} or tool version settings - rather than built by the platform, unless the user is an
      * administrator or holds {@link DefaultRoles#ROLE_ADVANCED_RUN_POLICY_MANAGER}.
      *
-     * <p>A supplied policy places the pod by a selector of someone's choosing and bypasses the pool validation
-     * and filters a {@link PipelineRun#CP_CAP_POOL_ID} launch goes through, so everyone else is instead placed via
-     * {@code CP_CAP_POOL_ID} or {@code parentNodeId}/{@code useRunId} - both built here rather than taken from
-     * the request, and so never refused. Both the request's own field and a pipeline's {@code config.json} or
-     * tool version settings count as "supplied", since this is the only layer that can tell a supplied policy
-     * from one the platform builds later; it is called from the two {@link #mergeAssignPolicy} points that adopt
-     * one.
-     *
-     * <p>A run-as launch checks both the requester and the user the run is made for.
+     * <p>A supplied policy bypasses the pool validation and filters a {@link PipelineRun#CP_CAP_POOL_ID} launch
+     * goes through, so this runs from the two {@link #mergeAssignPolicy} points that adopt one, checking both the
+     * requester and, on a run-as launch, the user the run is made for.
      */
     private void validateAssignPolicyPrivilege() {
         final PipelineUser user = authManager.getCurrentUser();
@@ -347,9 +342,9 @@ public class PipelineConfigurationManager {
      * {@code parentNodeId}/{@code useRunId}, the default configuration's, or an empty one that
      * {@code PipelineRunManager} replaces with a selector of the run's own id.
      *
-     * <p>A supplied policy is validated where it is adopted - see {@link #validateAssignPolicyPrivilege}; an
+     * <p>A supplied policy is validated where it is adopted - see {@link #validateAssignPolicyPrivilege} - and an
      * invalid one is replaced here by an empty policy instead, dropping any tolerances and security context it
-     * carried. {@code PipelineLauncher} reports a malformed policy that reaches it from elsewhere.
+     * carried.
      */
     private RunContainerSpec mergeAssignPolicy(final PipelineStart runVO,
                                                final PipelineConfiguration defaultConfig,
