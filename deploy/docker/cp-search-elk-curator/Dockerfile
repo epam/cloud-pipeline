@@ -39,5 +39,7 @@ RUN chmod +x /liveness.sh
 ADD aws-s3-backup-repo-registration.py /opt/aws-s3-backup-repo-registration.py
 RUN chmod +x /opt/aws-s3-backup-repo-registration.py
 
+ADD copy-indices.py /opt/copy-indices.py
+
 COPY init.sh /
 RUN chmod +x /init.sh

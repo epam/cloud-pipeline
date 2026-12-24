@@ -9,6 +9,7 @@ parser.add_argument("--region", type=str, required=True)
 parser.add_argument("--backup_role_arn", type=str, required=True)
 parser.add_argument("--backup_bucket", type=str, required=True)
 parser.add_argument("--snapshot_repo", type=str, required=True)
+parser.add_argument("--base_path", type=str, required=True)
 
 args, unknown = parser.parse_known_args()
 es_host = args.es_host
@@ -16,6 +17,7 @@ region = args.region
 backup_role_arn = args.backup_role_arn
 backup_bucket = args.backup_bucket
 snapshot_repo = args.snapshot_repo
+base_path = args.base_path
 
 service = 'es'
 credentials = boto3.Session().get_credentials()
@@ -30,7 +32,7 @@ payload = {
     "type": "s3",
     "settings": {
         "bucket": f"{backup_bucket}",
-        "base_path": f"{snapshot_repo}",
+        "base_path": f"{base_path}",
         "region": f"{region}",
         "role_arn": f"{backup_role_arn}"
     }

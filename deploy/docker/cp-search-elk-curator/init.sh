@@ -528,11 +528,13 @@ elif [ "$CP_SEARCH_ELK_TYPE" == "opensearch" ]; then
     if [ -f "$CP_CLOUD_CREDENTIALS_LOCATION" ]; then
         export AWS_SHARED_CREDENTIALS_FILE="$CP_CLOUD_CREDENTIALS_LOCATION"
     fi
+    # Not the path of the Elasticsearch repository: Elasticsearch 6 cannot read a repository that OpenSearch wrote to
     python3 /opt/aws-s3-backup-repo-registration.py --es_host "$CP_SEARCH_ELK_ADDRESS" \
                                                     --region "$CP_CLOUD_REGION_ID" \
                                                     --backup_bucket "${CP_PREF_STORAGE_SYSTEM_STORAGE_NAME}" \
                                                     --backup_role_arn "$CP_SEARCH_ELK_BACKUP_SERVICE_ROLE_ARN" \
-                                                    --snapshot_repo ${_ELK_SNAPSHOT_REPO_NAME}
+                                                    --snapshot_repo ${_ELK_SNAPSHOT_REPO_NAME} \
+                                                    --base_path "opensearch/${_ELK_SNAPSHOT_REPO_NAME}"
 else
   if [ "$CP_CLOUD_PLATFORM" == 'aws' ]; then
       LOG_BACKUP_REPO="{
