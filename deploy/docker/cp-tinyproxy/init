@@ -273,9 +273,22 @@ if [ "$CP_TP_SMTP_DEST" ]; then
     nginx_add_proxy_entry "$CP_TP_SMTP_DEST" "smtp"
     # Start nginx smtp auth server: http://nginx.org/en/docs/mail/ngx_mail_auth_http_module.html
     nohup $MAMBA_ROOT_PREFIX/envs/auth-srv/bin/python /opt/smtp/smtp-auth-srv.py &> "$CP_TP_NGINX_SMTP_AUTH_SRV_LOG_FILE" &
-    # Run Filebeat
-    envsubst < /etc/filebeat/filebeat-template.yml > /etc/filebeat/filebeat.yml
-    nohup filebeat &
+    # Run Filebeat: filebeat-oss 7.10 for OpenSearch, filebeat 6.8 for the Elasticsearch of cp-search-elk
+    CP_SEARCH_ELK_TYPE="${CP_SEARCH_ELK_TYPE:-elasticsearch}"
+    if [ "$CP_SEARCH_ELK_TYPE" == "opensearch" ]; then
+        # The user and password as YAML single-quoted strings, as the password may hold any character
+        _quote="'"
+        _elk_auth_user="${CP_SEARCH_ELK_AUTH_SECRET%%:*}"
+        _elk_auth_password="${CP_SEARCH_ELK_AUTH_SECRET#*:}"
+        export CP_SEARCH_ELK_FILEBEAT_USERNAME="'${_elk_auth_user//$_quote/$_quote$_quote}'"
+        export CP_SEARCH_ELK_FILEBEAT_PASSWORD="'${_elk_auth_password//$_quote/$_quote$_quote}'"
+        export CP_SEARCH_ELK_INTERNAL_SCHEME="${CP_SEARCH_ELK_INTERNAL_SCHEME:-http}"
+        envsubst < /opt/filebeat-oss/filebeat-template.yml > /opt/filebeat-oss/filebeat.yml
+        nohup /opt/filebeat-oss/filebeat -c /opt/filebeat-oss/filebeat.yml &
+    else
+        envsubst < /etc/filebeat/filebeat-template.yml > /etc/filebeat/filebeat.yml
+        nohup filebeat &
+    fi
 fi
 
 # Add general nginx footer
