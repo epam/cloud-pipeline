@@ -78,7 +78,7 @@ public class NodePoolLaunchConfigBuilder {
      * own nodes.
      *
      * <p>A selector an administrator pinned is kept instead - only an administrator can have put it there, see
-     * {@link NodePoolValidator#validateLaunchConfigSelector}. It may name one of the pool's own {@code kubeLabels},
+     * {@link NodePoolValidator#validateLaunchConfigPolicy}. It may name one of the pool's own {@code kubeLabels},
      * which {@code CloudInstanceService#getPoolLabels} writes onto every node of the pool beside {@code pool_id},
      * and so reach the pool's nodes as intended; or a label the pool does not add, and so place its runs outside
      * the pool. Nothing here can tell those apart, which is why launching onto such a pool needs the privilege to

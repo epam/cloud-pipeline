@@ -92,6 +92,18 @@ public class PipelineLauncher {
     private static final Set<String> PLATFORM_ASSIGN_LABELS = Collections.unmodifiableSet(new HashSet<>(
             Arrays.asList(KubernetesConstants.RUN_ID_LABEL, KubernetesConstants.NODE_POOL_ID_LABEL)));
 
+    /**
+     * The taints the platform tolerates on every run's behalf, and the only ones a run may be placed by without
+     * the privilege to choose where it lands.
+     *
+     * <p>{@code PipelineRunManager}'s default pod assign policy attaches exactly these two, so they appear on
+     * every launch and cannot be treated as a caller's choice. Any other toleration puts the pod on a node that
+     * was tainted to keep ordinary work off it, which is the same kind of decision as naming an unusual selector.
+     */
+    private static final Set<String> PLATFORM_TOLERATION_LABELS = Collections.unmodifiableSet(new HashSet<>(
+            Arrays.asList(KubernetesConstants.KUBE_UNREACHABLE_NODE_LABEL,
+                    KubernetesConstants.KUBE_NOT_READY_NODE_LABEL)));
+
     @Getter
     public enum LinuxLaunchScriptParams {
         LINUX_LAUNCH_SCRIPT_URL_PARAM("linuxLaunchScriptUrl"),
@@ -270,18 +282,19 @@ public class PipelineLauncher {
      * tell the two apart. This is the net under that check, and the only one that sees a cluster worker, whose
      * configuration is cloned from its master's and never passes through the request level at all.
      *
-     * <p><b>Tolerances are deliberately not examined.</b> Requiring the privilege for a policy carrying any would
-     * refuse every run on the platform: {@code PipelineRunManager}'s own default policy pairs a {@code runid}
-     * selector with tolerations of an unreachable and a not-ready node, and that policy reaches this method for
-     * every launch. A pool's {@code kubeAssignPolicy} may carry tolerances too, which a plain user launching onto
-     * that pool must not be refused for either.
+     * <p><b>Tolerations are examined too</b>, and only {@link #PLATFORM_TOLERATION_LABELS} pass. Those two are
+     * the pair {@code PipelineRunManager}'s own default policy attaches to every run, so they have to be let
+     * through - a blanket "no tolerations" rule would refuse every launch on the platform, which is what makes
+     * the allowlist the only workable shape. Every other toleration lets the pod onto a node tainted against
+     * ordinary work, so it takes the same privilege as an unusual selector.
      *
-     * <p>Note what that does <b>not</b> say: those tolerances are not necessarily an administrator's.
-     * {@code NodePoolValidator} guards a pool's node selector and nothing else in its launch configuration, so
-     * anyone who may edit the pool may put tolerances, and a security context, into its
-     * {@code kubeAssignPolicy}. Placement still cannot escape the pool - the selector is what this method
-     * validates, and the pool's own nodes are where it points - but do not read this guard as proof that
-     * everything reaching it was configured by an administrator.
+     * <p>A consequence worth knowing: a node pool whose {@code kubeAssignPolicy} carries tolerations becomes
+     * privileged to launch onto, exactly as a pool with a pinned selector does, because its tolerations are not
+     * the platform's two. {@code NodePoolValidator} makes setting them an administrator's act for that reason.
+     *
+     * <p>What is <b>not</b> guarded on a pool is the rest of its {@code kubeAssignPolicy}: its security context
+     * and {@code skipContainerRequests} are whatever a pool editor configured. Neither affects placement, which
+     * is all this method decides, so do not extend the trust above to them.
      *
      * <p>{@code getSelector()} is non-null only because {@link #validateRunAssignPolicy} runs first and refuses a
      * policy without one. <b>Keep that order</b> - reversing it turns this into an NPE.
@@ -291,10 +304,16 @@ public class PipelineLauncher {
         if (user.isAdmin()) {
             return;
         }
-        final String selectorLabel = Optional.ofNullable(configuration.getPodAssignPolicy())
-                .map(policy -> policy.getSelector().getLabel())
-                .orElse(null);
-        if (selectorLabel == null || PLATFORM_ASSIGN_LABELS.contains(selectorLabel)) {
+        final RunContainerSpec policy = configuration.getPodAssignPolicy();
+        if (policy == null) {
+            return;
+        }
+        final String selectorLabel = policy.getSelector().getLabel();
+        final boolean platformOwned = PLATFORM_ASSIGN_LABELS.contains(selectorLabel)
+                && ListUtils.emptyIfNull(policy.getTolerances()).stream()
+                        .map(RunContainerSpec.PodAssignTolerance::getLabel)
+                        .allMatch(PLATFORM_TOLERATION_LABELS::contains);
+        if (platformOwned) {
             return;
         }
         final List<String> userRoles = ListUtils.emptyIfNull(user.getRoles()).stream()

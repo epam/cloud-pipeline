@@ -170,11 +170,34 @@ public class PipelineLauncherValidateConfigurationTest {
     }
 
     /**
-     * A pool's launch configuration may carry tolerances an administrator set on the pool. The plain user
-     * launching onto that pool did not ask for them and must not be refused for them.
+     * A toleration other than the platform's own puts the pod on a node tainted to keep ordinary work off it, so
+     * it takes the same privilege as an unusual selector - even alongside the platform's own {@code runid}
+     * selector, which is how such a toleration used to slip through.
      */
     @Test
-    public void checkRunLaunchWithPoolSelectorAndTolerancesIsAllowedForSimpleUser() {
+    public void checkRunLaunchWithCustomToleranceOnRunIdSelectorIsForbiddenForSimpleUser() {
+        Mockito.doReturn(PipelineUser.builder().admin(false).build()).when(authManager).getCurrentUser();
+        final PipelineConfiguration configuration = new PipelineConfiguration();
+        configuration.setPodAssignPolicy(
+                RunContainerSpec.builder()
+                        .selector(
+                                RunContainerSpec.PodAssignSelector.builder()
+                                        .label(KubernetesConstants.RUN_ID_LABEL)
+                                        .value(RUN_ID_VALUE).build())
+                        .tolerances(Collections.singletonList(RunContainerSpec.PodAssignTolerance.builder()
+                                .label(SOME_LABEL)
+                                .value(VALUE).build()))
+                        .build()
+        );
+        assertThrows(IllegalStateException.class, () -> pipelineLauncher.validateLaunchConfiguration(configuration));
+    }
+
+    /**
+     * So a pool whose launch configuration carries tolerations is privileged to launch onto, exactly as a pool
+     * with a pinned selector is - which is why setting them is an administrator's act.
+     */
+    @Test
+    public void checkRunLaunchWithPoolSelectorAndCustomToleranceIsForbiddenForSimpleUser() {
         Mockito.doReturn(PipelineUser.builder().admin(false).build()).when(authManager).getCurrentUser();
         final PipelineConfiguration configuration = new PipelineConfiguration();
         configuration.setPodAssignPolicy(
@@ -188,7 +211,7 @@ public class PipelineLauncherValidateConfigurationTest {
                                 .value(VALUE).build()))
                         .build()
         );
-        pipelineLauncher.validateLaunchConfiguration(configuration);
+        assertThrows(IllegalStateException.class, () -> pipelineLauncher.validateLaunchConfiguration(configuration));
     }
 
     @Test

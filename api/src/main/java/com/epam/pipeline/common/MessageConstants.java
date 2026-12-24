@@ -891,7 +891,7 @@ public final class MessageConstants {
     public static final String ERROR_CAPACITY_POOL_ID_INVALID = "error.capacity.pool.id.invalid";
     public static final String ERROR_NODE_POOL_RESERVATION_EXPIRED = "error.node.pool.reservation.expired";
     public static final String ERROR_NODE_POOL_FILTER_MISMATCH = "error.node.pool.filter.mismatch";
-    public static final String ERROR_NODE_POOL_SELECTOR_NOT_ALLOWED = "error.node.pool.selector.not.allowed";
+    public static final String ERROR_NODE_POOL_ASSIGN_POLICY_NOT_ALLOWED = "error.node.pool.assign.policy.not.allowed";
     public static final String ERROR_NODE_POOL_SELECTOR_FOREIGN_POOL = "error.node.pool.selector.foreign.pool";
     public static final String ERROR_NODE_POOL_ID_NO_LONGER_ACTIVE = "error.node.pool.id.no.longer.active";
     public static final String INFO_NODE_POOL_ID_WAITING = "info.node.pool.id.waiting";

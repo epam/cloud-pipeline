@@ -728,6 +728,69 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
     }
 
     /**
+     * Tolerations on a pool apply to every run placed on it, whoever launched it, so they are an administrator's
+     * on the same terms as the selector - otherwise a pool editor could let ordinary users' runs onto nodes
+     * tainted against ordinary work.
+     */
+    @Test
+    @WithMockUser(username = OWNER)
+    public void shouldRefuseANonAdminSettingThePoolsTolerations() {
+        final NodePoolVO vo = basePoolVO();
+        vo.setPoolType(NodePoolType.SHAREABLE_NODE);
+        final NodePool created = poolManager.create(vo);
+
+        final NodePoolVO edit = editOf(created.getId());
+        edit.getLaunchConfig().getKubeAssignPolicy().setTolerances(
+                Collections.singletonList(RunContainerSpec.PodAssignTolerance.builder()
+                        .label(CUSTOM_SELECTOR_LABEL).value(CUSTOM_SELECTOR_VALUE).build()));
+
+        assertThatThrownBy(() -> poolManager.update(created.getId(), edit))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @WithMockUser(username = OWNER, roles = ADMIN)
+    public void shouldLetAnAdminSetThePoolsTolerations() {
+        final NodePoolVO vo = basePoolVO();
+        vo.setPoolType(NodePoolType.SHAREABLE_NODE);
+        final NodePool created = poolManager.create(vo);
+
+        final NodePoolVO edit = editOf(created.getId());
+        edit.getLaunchConfig().getKubeAssignPolicy().setTolerances(
+                Collections.singletonList(RunContainerSpec.PodAssignTolerance.builder()
+                        .label(CUSTOM_SELECTOR_LABEL).value(CUSTOM_SELECTOR_VALUE).build()));
+        poolManager.update(created.getId(), edit);
+
+        final NodePoolLaunchConfig stored = poolDao.find(created.getId())
+                .orElseThrow(AssertionError::new)
+                .getLaunchConfig();
+        assertThat(stored.getKubeAssignPolicy().getTolerances()).hasSize(1);
+    }
+
+    /**
+     * Removing them is a change too, by the same argument as removing a pinned selector: it alters what every
+     * run on the pool tolerates.
+     */
+    @Test
+    @WithMockUser(username = OWNER)
+    public void shouldRefuseANonAdminRemovingThePoolsTolerations() {
+        final NodePoolVO vo = basePoolVO();
+        vo.setPoolType(NodePoolType.SHAREABLE_NODE);
+        final NodePool created = poolManager.create(vo);
+        final NodePool withTolerations = poolDao.find(created.getId()).orElseThrow(AssertionError::new);
+        withTolerations.getLaunchConfig().getKubeAssignPolicy().setTolerances(
+                Collections.singletonList(RunContainerSpec.PodAssignTolerance.builder()
+                        .label(CUSTOM_SELECTOR_LABEL).value(CUSTOM_SELECTOR_VALUE).build()));
+        poolDao.update(withTolerations);
+
+        final NodePoolVO edit = editOf(created.getId());
+        edit.getLaunchConfig().getKubeAssignPolicy().setTolerances(null);
+
+        assertThatThrownBy(() -> poolManager.update(created.getId(), edit))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /**
      * A selector with no value is overwritten with the pool's own {@code pool_id} by the builder, so it asks for
      * no change at all and needs no privilege.
      */

@@ -292,7 +292,7 @@ public class NodePoolManager implements SecuredEntityManager {
      * one derived from its instance type. Other pools have none.
      *
      * <p>Changing the node selector within it is an administrator's act, removing one included - see
-     * {@link NodePoolValidator#validateLaunchConfigSelector}. A request echoing the pool's own selector changes
+     * {@link NodePoolValidator#validateLaunchConfigPolicy}. A request echoing the pool's own selector changes
      * nothing and is accepted from anyone who may edit the pool; {@link NodePoolLaunchConfigBuilder} then fills in
      * {@code pool_id} only where no selector value survives, so a pinned one is carried through an edit rather
      * than normalised away.
@@ -307,7 +307,7 @@ public class NodePoolManager implements SecuredEntityManager {
         if (vo.getLaunchConfig() == null && current != null) {
             return current;
         }
-        validator.validateLaunchConfigSelector(vo, current);
+        validator.validateLaunchConfigPolicy(vo, current);
         return launchConfigBuilder.build(vo);
     }
 

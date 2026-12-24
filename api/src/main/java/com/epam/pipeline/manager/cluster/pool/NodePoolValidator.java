@@ -34,6 +34,7 @@ import com.epam.pipeline.entity.cluster.pool.NodePool;
 import com.epam.pipeline.entity.cluster.pool.NodePoolLaunchConfig;
 import com.epam.pipeline.entity.pipeline.run.container.RunContainerSpec;
 import com.epam.pipeline.entity.pipeline.run.container.RunContainerSpec.PodAssignSelector;
+import com.epam.pipeline.entity.pipeline.run.container.RunContainerSpec.PodAssignTolerance;
 import com.epam.pipeline.entity.utils.DateUtils;
 import com.epam.pipeline.entity.region.AbstractCloudRegion;
 import com.epam.pipeline.entity.region.CloudProvider;
@@ -181,12 +182,18 @@ public class NodePoolValidator {
      * <p>That role grants nothing here. It is a launch-time privilege - being placed by an unusual selector - and
      * says nothing about who may configure a pool.
      *
-     * <p>Echoing back the selector the pool already has is free, which is what the pool form does whenever its
-     * launch-configuration field was edited: it sends the whole JSON, selector included. <b>Any other change is
-     * an administrator's, including removing one</b> - dropping a pinned selector hands the pool back to every
-     * user who may launch onto it, so it is as much the administrator's decision as pinning it was. A create,
-     * and an update turning a pool into a shareable one, start from no selector, so naming one there is a change
-     * like any other.
+     * <p><b>The pool's tolerations are an administrator's on the same terms.</b> A run on the pool is placed by
+     * the pool's whole {@code kubeAssignPolicy}, tolerations included, so whatever is set here lets every run on
+     * the pool - whoever launched it, however ordinary their rights - onto nodes tainted against ordinary work.
+     * Placing a run by a toleration the platform did not set is the launch-time privilege above, and letting a
+     * pool hand that to its users is the configuration-time equivalent.
+     *
+     * <p>Echoing back what the pool already has is free, which is what the pool form does whenever its
+     * launch-configuration field was edited: it sends the whole JSON, selector and tolerations included.
+     * <b>Any other change is an administrator's, including removing one</b> - dropping a pinned selector hands
+     * the pool back to every user who may launch onto it, so it is as much the administrator's decision as
+     * pinning it was. A create, and an update turning a pool into a shareable one, start from the default
+     * selector and no tolerations, so naming either there is a change like any other.
      *
      * <p>One selector nobody may pin, administrators included: {@code pool_id} carrying some <b>other</b> pool's
      * id. Downstream that is indistinguishable from the selector the platform writes itself, so
@@ -197,8 +204,8 @@ public class NodePoolValidator {
      * @param current the launch configuration the pool already has, or {@code null} on a create and on an update
      *                that turns a pool into a shareable one
      */
-    public void validateLaunchConfigSelector(final NodePoolVO vo, final NodePoolLaunchConfig current) {
-        validateSelectorChange(effectiveSelector(vo.getLaunchConfig(), vo.getId()), current, vo.getId());
+    public void validateLaunchConfigPolicy(final NodePoolVO vo, final NodePoolLaunchConfig current) {
+        validateAssignPolicyChange(vo.getLaunchConfig(), current, vo.getId());
     }
 
     /**
@@ -206,24 +213,43 @@ public class NodePoolValidator {
      * unless an administrator is making it.
      *
      * <p>A pool leaving {@code SHAREABLE_NODE} loses its launch configuration - no other type has one - so the
-     * selector goes too. For a pool on the default that costs nothing, the same {@code pool_id} being written
-     * again the moment it turns shareable once more; for a pinned one it is a removal like any other, and must
-     * not become a way around {@link #validateLaunchConfigSelector} by turning a pool standard and straight back.
+     * selector and the tolerations go with it. For a pool on the default selector and no tolerations that costs
+     * nothing, the same {@code pool_id} being written again the moment it turns shareable once more; otherwise it
+     * is a removal like any other, and must not become a way around {@link #validateLaunchConfigPolicy} by
+     * turning a pool standard and straight back.
      *
      * @param poolId of the pool being changed, which the selector it falls back to carries
      */
     public void validateLaunchConfigDropped(final NodePoolLaunchConfig current, final Long poolId) {
-        validateSelectorChange(effectiveSelector(null, poolId), current, poolId);
+        validateAssignPolicyChange(null, current, poolId);
     }
 
-    private void validateSelectorChange(final PodAssignSelector requested, final NodePoolLaunchConfig current,
-                                        final Long poolId) {
-        if (Objects.equals(requested, effectiveSelector(current, poolId))) {
+    private void validateAssignPolicyChange(final NodePoolLaunchConfig requested,
+                                            final NodePoolLaunchConfig current,
+                                            final Long poolId) {
+        final PodAssignSelector requestedSelector = effectiveSelector(requested, poolId);
+        if (Objects.equals(requestedSelector, effectiveSelector(current, poolId))
+                && Objects.equals(tolerancesOf(requested), tolerancesOf(current))) {
             return;
         }
         Assert.isTrue(authManager.isAdmin(),
-                messageHelper.getMessage(MessageConstants.ERROR_NODE_POOL_SELECTOR_NOT_ALLOWED));
-        validateNoForeignPoolId(requested, poolId);
+                messageHelper.getMessage(MessageConstants.ERROR_NODE_POOL_ASSIGN_POLICY_NOT_ALLOWED));
+        validateNoForeignPoolId(requestedSelector, poolId);
+    }
+
+    /**
+     * The tolerations a launch configuration will be stored with, an absent list and an empty one counting alike.
+     *
+     * <p>Unlike the selector these have no default to fall back on - nothing fills them in - so a pool carries
+     * exactly what was configured on it, and a pool left alone carries none. They are guarded for the same reason
+     * the selector is: a run on the pool is placed by the pool's whole {@code kubeAssignPolicy}, so tolerations
+     * set here let every run on the pool, whoever launched it, onto nodes that are tainted against ordinary work.
+     */
+    private static List<PodAssignTolerance> tolerancesOf(final NodePoolLaunchConfig config) {
+        return Optional.ofNullable(config)
+                .map(NodePoolLaunchConfig::getKubeAssignPolicy)
+                .map(RunContainerSpec::getTolerances)
+                .orElseGet(Collections::emptyList);
     }
 
     /**
@@ -247,7 +273,7 @@ public class NodePoolValidator {
 
     /**
      * A {@code pool_id} selector may only ever carry the id of the pool it belongs to - see
-     * {@link #validateLaunchConfigSelector}. Refused for everyone, an administrator included, because what it
+     * {@link #validateLaunchConfigPolicy}. Refused for everyone, an administrator included, because what it
      * builds is not a pool an administrator may configure but a pool whose runs silently go somewhere else.
      */
     private void validateNoForeignPoolId(final PodAssignSelector requested, final Long poolId) {
