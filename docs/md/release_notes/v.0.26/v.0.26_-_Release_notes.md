@@ -132,6 +132,10 @@ anyone, whatever else it carried.
 
 - a user holding neither role sending a `podAssignPolicy` - directly, through a detached configuration, or
   stored in the `config.json` of a pipeline or the settings of a tool version
+- a run carrying any toleration other than the two the platform adds itself
+  (`node.kubernetes.io/unreachable` and `node.kubernetes.io/not-ready`), whatever selector accompanies it. A
+  consequence is that a node pool whose **Launch configuration** carries tolerations becomes one only
+  administrators and role holders may launch onto, exactly as a pool with a pinned selector is
 - a request carrying both `CP_CAP_POOL_ID` and a `podAssignPolicy`, which until now was resolved silently: in
   favour of the pool for a shareable one, and in favour of the policy for every other pool type, which has no
   launch configuration to override it. This is refused for administrators too, as a malformed request, and so is
@@ -139,9 +143,10 @@ anyone, whatever else it carried.
   case, a request naming only a pool against a configuration that stores a policy, is still accepted
 - an administrator launching on behalf of another user, unless that user also holds the privilege - the launch
   is validated in both identities
-- a non-administrator setting, changing or removing the node selector in a shareable pool's **Launch
-  configuration**; pool **WRITE** permission no longer carries it. Pointing a pool's `pool_id` selector at
-  another pool's ID is now refused outright, for administrators as well
+- a non-administrator setting, changing or removing the node selector **or the tolerations** in a shareable
+  pool's **Launch configuration**; pool **WRITE** permission no longer carries either, since both decide where
+  every run on the pool is placed. Pointing a pool's `pool_id` selector at another pool's ID is now refused
+  outright, for administrators as well
 
 Pinning a pool's selector remains possible for an administrator, and makes launching onto that pool a privilege
 too, whatever the pool's own permissions grant. A pool meant for ordinary users should be left on its default
