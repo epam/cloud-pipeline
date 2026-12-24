@@ -132,10 +132,10 @@ anyone, whatever else it carried.
 
 - a user holding neither role sending a `podAssignPolicy` - directly, through a detached configuration, or
   stored in the `config.json` of a pipeline or the settings of a tool version
-- a run carrying any toleration other than the two the platform adds itself
-  (`node.kubernetes.io/unreachable` and `node.kubernetes.io/not-ready`), whatever selector accompanies it. A
-  consequence is that a node pool whose **Launch configuration** carries tolerations becomes one only
-  administrators and role holders may launch onto, exactly as a pool with a pinned selector is
+- a run carrying a toleration other than the two the platform adds itself
+  (`node.kubernetes.io/unreachable` and `node.kubernetes.io/not-ready`) **alongside the platform's own `runid`
+  selector**. Such a toleration was already refused alongside any other selector, a node pool's included, so a
+  pool whose **Launch configuration** carries one is privileged to launch onto as it was before
 - a request carrying both `CP_CAP_POOL_ID` and a `podAssignPolicy`, which until now was resolved silently: in
   favour of the pool for a shareable one, and in favour of the policy for every other pool type, which has no
   launch configuration to override it. This is refused for administrators too, as a malformed request, and so is
@@ -148,9 +148,9 @@ anyone, whatever else it carried.
   every run on the pool is placed. Pointing a pool's `pool_id` selector at another pool's ID is now refused
   outright, for administrators as well
 
-Pinning a pool's selector remains possible for an administrator, and makes launching onto that pool a privilege
-too, whatever the pool's own permissions grant. A pool meant for ordinary users should be left on its default
-`pool_id` selector. See [Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#choosing-the-node-a-run-lands-on).
+Pinning a pool's selector, or giving it a toleration outside the platform's own two, remains possible for an
+administrator, and makes launching onto that pool a privilege too, whatever the pool's own permissions grant. A
+pool meant for ordinary users should be left on its default `pool_id` selector with no tolerations. See [Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#choosing-the-node-a-run-lands-on).
 
 ## #5171 Favourite storage folders
 
