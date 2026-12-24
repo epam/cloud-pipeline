@@ -22,6 +22,7 @@
 - [Tool version deletion: the tag only or the whole image](#tool-version-deletion-the-tag-only-or-the-whole-image)
 - [#5001 A node bootstrap template that joins a 1.37 cluster](#5001-a-node-bootstrap-template-that-joins-a-137-cluster)
 - [#4999 Kubelet log collection on Kubernetes 1.37+](#4999-kubelet-log-collection-on-kubernetes-137)
+- [#5010 The run policy manager: Python 3.12 and a current Kubernetes client](#5010-the-run-policy-manager-python-312-and-a-current-kubernetes-client)
 - [#5143 Apptainer run capability](#5143-apptainer-run-capability)
 - [#5158 ROLE_LIBRARY_ADMIN: an administrator of the whole Library](#5158-role_library_admin-an-administrator-of-the-whole-library)
 - [Notable Bug fixes](#notable-bug-fixes)
@@ -223,6 +224,18 @@ The node Ready condition is now read by its `type` field on every cloud, rather 
 [#4999](https://github.com/epam/cloud-pipeline/issues/4999)
 
 On a Kubernetes 1.37+ node (see [#5001](#5001-a-node-bootstrap-template-that-joins-a-137-cluster)) kubelet logs to the systemd journal instead of a file, so `cp-node-logger` could not collect them. It now reads the journal with `journalctl` when `CP_LOGGER_LOG_PATH` is set to `journalctl`, instead of the default `kubelet.log` filename-based collection pre-1.26 nodes still use. The DaemonSet mounts `/var/log/journal` and `/run/log/journal` read-only and passes the node name through `NODE_NAME`.
+
+***
+
+## #5010 The run policy manager: Python 3.12 and a current Kubernetes client
+
+[#5010](https://github.com/epam/cloud-pipeline/issues/5010)
+
+`cp-run-policy-manager`, which keeps the Calico network policies that isolate the runs of different owners, now runs on Rocky Linux 9.8 with Python 3.12 and the Kubernetes Python client 37.0.3, in place of CentOS 7 with Python 3.6 and client 12.0.1. It writes the same `crd.projectcalico.org/v1` policies, which Calico 3.14 and Calico 3.33 both register, so its templates are unchanged.
+
+Calico 3.33 adds `tier: default` to every stored policy. Before, the manager saw that as a changed policy and patched it on every poll, every 5 seconds by default. It now compares only the fields its template sets.
+
+It still reads the node's kubeconfig, mounted from `/root/.kube`. Where none is mounted, as in the aws-native deployment, it now uses the pod's service account. Before, it read only a kubeconfig.
 
 ***
 
