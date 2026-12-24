@@ -181,7 +181,7 @@ python -m pip install -r requirements.txt pytest
 python -m pytest tests
 ```
 
-The CI's `python-tests` job (`.github/workflows/java_tests.yml`) runs them.
+The CI's `metrics-collector-tests` job (`.github/workflows/backend_tests.yml`) runs them, whenever this directory changes.
 `tests/fixtures/` holds real responses: `1.15` from a kubeadm 1.15.4 cluster on Docker (one node),
 `1.37` from a kind 1.37.0 cluster on containerd (two nodes), each recorded twice, 30 s or more
 apart, with a pod of two containers, with and without requests and limits, that burns CPU, writes
