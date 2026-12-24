@@ -95,7 +95,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Cluster_nodes</b> (61 tests, 15 automated)</summary>
+<summary><b>Cluster_nodes</b> (62 tests, 15 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
@@ -143,6 +143,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**4960_4**](Cluster_nodes/Hot_node_pools/4960_pools_on_launch_form/4960_4.md) | Notice with the available node pools on the launch form | |
 | [**4960_5**](Cluster_nodes/Hot_node_pools/4960_pools_on_launch_form/4960_5.md) | [Negative] CP_CAP_POOL_ID is not offered as a parameter on the launch form | |
 | [**4960_6**](Cluster_nodes/Hot_node_pools/4960_pools_on_launch_form/4960_6.md) | [MANUAL] Layout of the Node type field with a pool selected | |
+| [**5153**](Cluster_nodes/Hot_node_pools/5153.md) | [MANUAL] Pools usage shows the jobs and resources of a shareable node pool | |
 | [**841_1_pool_creation**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_1_pool_creation.md) | Hot node pool creation | |
 | [**841_2_pool_usage**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_2_pool_usage.md) | Checking hot node pool usage | |
 | [**841_3_pool_disk_delta**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_3_pool_disk_delta.md) | Checking disk delta for a node from the pool | |
