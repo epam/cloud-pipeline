@@ -78,6 +78,8 @@
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#4997-one-kubernetes-client-version-across-the-platform">#4997 One Kubernetes client version across the platform</a>
     </li>
+    <li class="toctree-l2"><a class="reference internal" href="#5166-placing-a-run-by-its-own-node-selector-is-a-privilege">#5166 Placing a run by its own node selector is a privilege</a>
+    </li>
     <li class="toctree-l2"><a class="reference internal" href="#5171-favourite-storage-folders">#5171 Favourite storage folders</a>
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#5006-the-nat-gateway-restarts-the-dns-deployment-by-its-configured-name">#5006 The NAT gateway restarts the DNS deployment by its configured name</a>
@@ -516,6 +518,7 @@
               
                 <h1 id="cloud-pipeline-v026-release-notes">Cloud Pipeline v.0.26 - Release notes</h1>
 <ul>
+<li><a href="#5166-placing-a-run-by-its-own-node-selector-is-a-privilege">#5166 Placing a run by its own node selector is a privilege</a></li>
 <li><a href="#5171-favourite-storage-folders">#5171 Favourite storage folders</a></li>
 <li><a href="#fallback-node-types-are-not-offered-for-a-node-pool">Fallback node types are not offered for a node pool</a></li>
 <li><a href="#a-node-pool-sets-the-launch-parameters-it-needs">A node pool sets the launch parameters it needs</a></li>
@@ -607,6 +610,37 @@ For more details see <a href="../../../manual/15_Interactive_services/15.1._Star
 <p>The API, <code>monitoring-service</code> and <code>vm-monitor</code> talked to Kubernetes through two old versions of the fabric8 client, 3.0.3 and 4.6.1. In the current version all of them use <strong>7.9.0</strong>. The shared model no longer depends on fabric8 at all, so the billing, search, data transfer and data sharing services no longer carry it either.</p>
 <p>The API now sends all its Kubernetes calls through that client, including the two it made by its own HTTP client before: the update of the NFS network policy (<code>networking.k8s.io/v1</code>) and the restart of a deployment (<code>apps/v1</code>). Both API versions are served by Kubernetes <strong>1.15</strong> and by current releases. As a result, the <code>kube.deployment.api.url.prefix</code> property of the API, set by the <code>CP_API_KUBE_DEPLOYMENT_API_URL_PREFIX</code> variable, is removed: a deployment is always restarted through <code>apps/v1</code>, which was the property's default.</p>
 <hr />
+<h2 id="5166-placing-a-run-by-its-own-node-selector-is-a-privilege">#5166 Placing a run by its own node selector is a privilege</h2>
+<p><a href="https://github.com/epam/cloud-pipeline/issues/5166">#5166</a></p>
+<p>A launch request may carry a <code>podAssignPolicy</code>, which places the run's pod by a node selector of its own and so
+goes through none of the validation a run bound to a node pool with <code>CP_CAP_POOL_ID</code> passes - neither the pool's
+instance type, region, disk and image checks, nor its <strong>Filters</strong>. Sending one now requires <code>ROLE_ADMIN</code> or the
+<code>ROLE_ADVANCED_RUN_POLICY_MANAGER</code> role. Until now the privilege was needed only for a policy that both named a
+selector other than <code>runid</code> <strong>and</strong> carried tolerations, so a policy on the <code>runid</code> selector was accepted from
+anyone, whatever else it carried.</p>
+<p><strong>Behaviour changes to expect on upgrade.</strong> Each of these succeeds today and will start being refused:</p>
+<ul>
+<li>a user holding neither role sending a <code>podAssignPolicy</code> - directly, through a detached configuration, or
+  stored in the <code>config.json</code> of a pipeline or the settings of a tool version</li>
+<li>a run carrying a toleration other than the two the platform adds itself
+  (<code>node.kubernetes.io/unreachable</code> and <code>node.kubernetes.io/not-ready</code>) <strong>alongside the platform's own <code>runid</code>
+  selector</strong>. Such a toleration was already refused alongside any other selector, a node pool's included, so a
+  pool whose <strong>Launch configuration</strong> carries one is privileged to launch onto as it was before</li>
+<li>a request carrying both <code>CP_CAP_POOL_ID</code> and a <code>podAssignPolicy</code>, which until now was resolved silently: in
+  favour of the pool for a shareable one, and in favour of the policy for every other pool type, which has no
+  launch configuration to override it. This is refused for administrators too, as a malformed request, and so is
+  a request whose policy comes with it while the pool is named by the configuration being launched. The reverse
+  case, a request naming only a pool against a configuration that stores a policy, is still accepted</li>
+<li>an administrator launching on behalf of another user, unless that user also holds the privilege - the launch
+  is validated in both identities</li>
+<li>a non-administrator setting, changing or removing the node selector <strong>or the tolerations</strong> in a shareable
+  pool's <strong>Launch configuration</strong>; pool <strong>WRITE</strong> permission no longer carries either, since both decide where
+  every run on the pool is placed. Pointing a pool's <code>pool_id</code> selector at another pool's ID is now refused
+  outright, for administrators as well</li>
+</ul>
+<p>Pinning a pool's selector, or giving it a toleration outside the platform's own two, remains possible for an
+administrator, and makes launching onto that pool a privilege too, whatever the pool's own permissions grant. A
+pool meant for ordinary users should be left on its default <code>pool_id</code> selector with no tolerations. See <a href="../../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools/#choosing-the-node-a-run-lands-on">Hot node pools</a>.</p>
 <h2 id="5171-favourite-storage-folders">#5171 Favourite storage folders</h2>
 <p><a href="https://github.com/epam/cloud-pipeline/issues/5171">#5171</a></p>
 <p>A star to the left of a storage path adds the folder, or at the root the storage itself, to the favourites. Favourites are listed first on the <strong>All storages</strong> page, which can also show only them, and in the Dashboard <strong>Data</strong> widget, where a favourite beyond the first page is no longer hidden. See <a href="../../../manual/08_Manage_Data_Storage/8._Manage_Data_Storage/#favourite-folders">Manage Data Storage</a>.</p>

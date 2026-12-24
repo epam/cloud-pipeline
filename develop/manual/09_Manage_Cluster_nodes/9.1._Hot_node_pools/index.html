@@ -205,6 +205,8 @@
     </li>
     <li class="toctree-l4"><a class="reference internal" href="#shareable-pool-runs-configuration">Shareable pool runs configuration</a>
     </li>
+    <li class="toctree-l4"><a class="reference internal" href="#choosing-the-node-a-run-lands-on">Choosing the node a run lands on</a>
+    </li>
     <li class="toctree-l4"><a class="reference internal" href="#guaranteeing-a-runs-capacity">Guaranteeing a run's capacity</a>
     </li>
         </ul>
@@ -497,7 +499,7 @@
 </li>
 </ul>
 <blockquote>
-<p>To create a node pool you need the <strong>ROLE_ADMIN</strong> or <strong>ROLE_RUN_ADMIN</strong> role, or the <strong>ROLE_NODE_POOL_MANAGER</strong> role (restricted to a <strong>Future dated</strong> or an <strong>ML Block</strong> pool - see <a href="#future-dated-node-pools">Future dated node pools</a> and <a href="#ml-block-node-pools">ML Block node pools</a>). Every user can open the <strong>HOT NODE POOLS</strong> tab and see the pools they may read. Editing an existing pool needs <strong>ROLE_ADMIN</strong>, <strong>ROLE_RUN_ADMIN</strong>, <strong>READ</strong> and <strong>WRITE</strong> permissions on that pool, or ownership of it; removing it needs one of the same two roles or ownership - see <a href="#pool-permissions">Pool permissions</a>.</p>
+<p>To create a node pool you need the <strong>ROLE_ADMIN</strong> or <strong>ROLE_RUN_ADMIN</strong> role, or the <strong>ROLE_NODE_POOL_MANAGER</strong> role (restricted to a <strong>Future dated</strong> or an <strong>ML Block</strong> pool - see <a href="#future-dated-node-pools">Future dated node pools</a> and <a href="#ml-block-node-pools">ML Block node pools</a>). Every user can open the <strong>HOT NODE POOLS</strong> tab and see the pools they may read. Editing an existing pool needs <strong>ROLE_ADMIN</strong>, <strong>ROLE_RUN_ADMIN</strong>, <strong>READ</strong> and <strong>WRITE</strong> permissions on that pool, or ownership of it; removing it needs one of the same two roles or ownership - see <a href="#pool-permissions">Pool permissions</a>. Two fields are narrower than the rest: the node selector and the tolerations of a shareable pool's <strong>Launch configuration</strong> may be set only by <strong>ROLE_ADMIN</strong> - see <a href="#pinning-a-pools-node-selector-or-tolerations">Pinning a pool's node selector</a>.</p>
 </blockquote>
 <p>For some jobs, a waiting for a node launch can be too long. It is convenient to have some scope of the running nodes in the background that will be always or on schedule be available.</p>
 <p><strong>Cloud Pipeline</strong> allows controlling the number of persistent compute nodes in the cluster - i.e. a certain number (<strong><code>cluster.min.size</code></strong>) of the nodes of a specified size (<strong><code>cluster.instance.type</code></strong>/<strong><code>cluster.instance.hdd</code></strong>) will be always available in the cluster (even if there is no workload) - see details about System Preferences could be applied for the cluster <a href="../../12_Manage_Settings/12.10._Manage_system-level_settings/#cluster">here</a>.<br />
@@ -880,9 +882,10 @@ pool can be deleted once its block has run out and its reservation has reached <
 <li>if a create request doesn't specify it, it is derived from the pool's instance type: CPU and RAM requests are enabled, GPU requests only when the instance type has GPUs; 1 CPU and <code>1GiB</code> of RAM are held back from each node; the runs' containers are privileged and don't skip container requests</li>
 <li>if an update request specifies it, it replaces the current one; if not, the current one is kept</li>
 </ul>
-<p>An update request may also change the pool's <code>poolType</code> itself: switching it to <code>SHAREABLE_NODE</code> builds a default <code>launchConfig</code> exactly as a create request with none would, and switching it away from <code>SHAREABLE_NODE</code> drops the <code>launchConfig</code> entirely, since other pool types don't use one.</p>
+<p>An update request may also change the pool's <code>poolType</code> itself: switching it to <code>SHAREABLE_NODE</code> builds a default <code>launchConfig</code> exactly as a create request with none would, and switching it away from <code>SHAREABLE_NODE</code> drops the <code>launchConfig</code> entirely, since other pool types don't use one - for free when the pool was left on its default selector with no tolerations. Where either was pinned, only an administrator may make this change, for the same reason removing the pin directly is an administrator's act alone (see <a href="#pinning-a-pools-node-selector-or-tolerations">Pinning a pool's node selector or tolerations</a>): dropping the <code>launchConfig</code> this way would otherwise unpin the pool without ever going through that check.</p>
 <p>A <code>SHAREABLE_NODE</code> pool can't be <code>autoscaled</code>. A create or update request that sets both is rejected - so an autoscaled pool can't be switched to <code>SHAREABLE_NODE</code> until its <code>autoscaled</code> flag is cleared in the same or an earlier request. A shareable pool saved as autoscaled before this rule existed keeps its current nodes count: the autoscaler's attempt to resize it is refused by the same rule and logged as an error, without affecting the other pools. Such a pool can't be saved again until <code>autoscaled</code> is turned off.</p>
-<p>The runs are assigned to the pool's own nodes by the <code>pool_id</code> label, which every node of a pool carries, with the pool's ID as its value - unless the <code>launchConfig</code> specifies a selector of its own. Naming the pool's ID via the <code>CP_CAP_POOL_ID</code> parameter (see <a href="#guaranteeing-a-runs-capacity">Guaranteeing a run's capacity</a>) reaches a shareable pool's nodes the same way: the run's own launch picks up this stored selector automatically.</p>
+<p>The runs are assigned to the pool's own nodes by the <code>pool_id</code> label, which every node of a pool carries, with the pool's ID as its value - unless the <code>launchConfig</code> specifies a selector of its own. Naming the pool's ID via the <code>CP_CAP_POOL_ID</code> parameter (see <a href="#guaranteeing-a-runs-capacity">Guaranteeing a run's capacity</a>) reaches a shareable pool's nodes the same way: the run's own launch picks up this stored selector automatically.
+The runs are assigned to the pool's own nodes by the <code>pool_id</code> label, which every node of a pool carries, with the pool's ID as its value - unless the <code>launchConfig</code> specifies a selector of its own, which <strong>only an administrator may do</strong> (see <a href="#pinning-a-pools-node-selector-or-tolerations">Pinning a pool's node selector</a>). Naming the pool's ID via the <code>CP_CAP_POOL_ID</code> parameter (see <a href="#guaranteeing-a-runs-capacity">Guaranteeing a run's capacity</a>) reaches a shareable pool's nodes the same way: the run's own launch picks up this stored selector automatically.</p>
 <p>The <code>launchConfig</code> may also carry <code>additionalParameters</code> - a map of run parameter names to values. A run does not get them merely by landing on one of the pool's nodes; it gets them by naming the pool - either by picking it in the launch form, which applies them for the pools it offers there and only when the run reserves CPU, GPU or RAM from one, or through the <code>CP_CAP_POOL_ID</code> parameter (see <a href="#guaranteeing-a-runs-capacity">Guaranteeing a run's capacity</a>). An entry with no value is skipped either way.</p>
 <p>Whose runs a shareable pool serves is decided by its <strong>Filters</strong>, as on every other pool type: a run the filters reject is refused at launch, naming the filter (see step 14 of <a href="#pool-creation">Pool creation</a>). This is the only place that question is asked for such a pool - the autoscaler never sees a run placed by the pool's own selector - so the filters are what keeps a shareable pool's nodes to the users it was created for.</p>
 <p>A shareable pool's nodes are reached <strong>only</strong> through that selector - by naming the pool, or by picking it in the launch form. A run that named no pool is never given one of them, even when it asks for the pool's own instance type and a node of the pool is free: it gets a node of its own instead. Sharing is something a user opts into, and a run that did not would otherwise take the whole node, since the <code>launchConfig</code> that divides a node between runs is applied only to a run that names the pool. For the same reason such a node keeps its own <code>p-&lt;poolId&gt;</code> run label for its whole life, rather than being relabelled with the id of a run that took it over.</p>
@@ -890,6 +893,73 @@ pool can be deleted once its block has run out and its reservation has reached <
 <p>A worker of a cluster run inherits its master's selector, so a cluster launched onto a shareable pool puts its workers on the pool's nodes as well, each waiting for room there as the master did. Of the pool binding itself, the selector is all a worker inherits by default: the <code>CP_CAP_POOL_ID</code> parameter that binds a run to the pool is not passed on to the workers the launch starts with the master, so the pool's <strong>Filters</strong> are asked about the master only - see <a href="#guaranteeing-a-runs-capacity">Guaranteeing a run's capacity</a> for when they are asked about a worker as well.</p>
 <p>The <code>launchConfig</code> of other pool types is not used, and is ignored in a request.</p>
 <p>A shareable node's filesystem autoscaler also treats it differently from an ordinary node: instead of attaching a new disk to whichever run happens to be colocated on the node, it attaches the disk to the node itself, since more than one run may be sharing it. The node's pool is fixed into its boot script when the node is provisioned - that never changes for the node's lifetime - while the pool's <code>poolType</code> is read fresh from the platform each time a disk is about to be attached, so switching a pool between <code>STANDARD</code> and <code>SHAREABLE_NODE</code> takes effect on nodes already running, without restarting the autoscaler or recycling the node. This is currently wired up for AWS regions provisioned through <code>init_multicloud.sh</code>, <code>init_multicloud_v1.15.4.sh</code>, <code>init_multicloud_v1.15.4_al2023.sh</code>, <code>init_multicloud_v1.37.4.sh</code> or <code>init_aws_native.sh</code> (EKS-native).</p>
+<h3 id="choosing-the-node-a-run-lands-on">Choosing the node a run lands on</h3>
+<p><code>CP_CAP_POOL_ID</code> is how a run names a node pool, and for most users it is the only way: it is the parameter
+the platform validates a run against, so a run that names a pool is checked against that pool's instance type,
+region, disk and image, and against its <strong>Filters</strong> (see <a href="#guaranteeing-a-runs-capacity">Guaranteeing a run's capacity</a>).</p>
+<p>A launch request may also carry a <code>podAssignPolicy</code> of its own - a node selector, with optional tolerations
+and a container security context - which places the run's pod directly and goes through none of those checks.
+Because it bypasses them, <strong>sending one requires either administrator rights or the <code>ROLE_ADVANCED_RUN_POLICY_MANAGER</code>
+role</strong>. A request from anyone else carrying a <code>podAssignPolicy</code> is refused, whether the policy came with the
+request, from a detached configuration, or from the <code>config.json</code> of the pipeline or the settings of the tool
+version being launched. Users without the privilege bind a run to a pool with <code>CP_CAP_POOL_ID</code>, or to another
+run's node with <code>parentNodeId</code>, neither of which is restricted.</p>
+<p>The same privilege covers <strong>tolerations</strong>. The platform tolerates two taints on every run's behalf -
+<code>node.kubernetes.io/unreachable</code> and <code>node.kubernetes.io/not-ready</code>, which keep a pod on a node that briefly
+stops responding - and those two are the only ones a run may carry without it. Any other toleration puts the pod
+on a node that was tainted to keep ordinary work off it, so it is restricted whatever selector it accompanies,
+including the platform's own.</p>
+<p><code>ROLE_ADVANCED_RUN_POLICY_MANAGER</code> grants exactly this, and only at launch time. It does not allow configuring
+a pool, and it does not exempt a run from anything other than the placement checks - quotas, tool permissions
+and launch limits apply as they do to any run.</p>
+<p>Three things to know before placing a run by a policy of its own:</p>
+<ul>
+<li><strong>A run placed by its own policy does not own its node.</strong> The platform records node ownership by the run id
+  label it assigns, so a run placed by any other selector is not the node's owner. The node may be scaled down
+  or given to another run while that run is still on it, and such a run can never be paused.</li>
+<li><strong>Naming a pool and sending a policy at once is refused</strong>, for administrators too. The two place the run by
+  different rules and nothing reconciles them, so a request that carries both <code>CP_CAP_POOL_ID</code> and a
+  <code>podAssignPolicy</code> is rejected as malformed rather than resolved in either direction. A policy that comes with
+  the request is refused against a pool named by the configuration being launched as well. The reverse is not:
+  a request naming only a pool, launched against a configuration that happens to store a policy, is accepted -
+  for a shareable pool the pool's own selector then wins over the stored policy, as it always has, and for any
+  other pool type, which has no launch configuration, the stored policy places the run.</li>
+<li><strong>A run launched on behalf of another user needs the privilege twice.</strong> The launch is validated once as the
+  requester and once as the user the run is made for, so <strong>both</strong> need administrator rights or the role -
+  granting it to the service account alone is not enough, nor is being an administrator making the request.</li>
+</ul>
+<h4 id="pinning-a-pools-node-selector-or-tolerations">Pinning a pool's node selector or tolerations</h4>
+<p>A shareable pool's <code>launchConfig</code> may name a node selector instead of taking the default <code>pool_id</code> one, and may
+carry tolerations. <strong>Only an administrator may set, change or remove either</strong> - pool <strong>WRITE</strong> permission is not
+enough, and neither is <code>ROLE_ADVANCED_RUN_POLICY_MANAGER</code>, which concerns launching runs rather than
+configuring pools. Both decide where every run on the pool is placed, whoever launched it: a selector points
+the runs at nodes, and tolerations let them onto nodes that are tainted against ordinary work. Removing either
+counts as a change, since it alters the pool for all of them. Switching the pool's type away from
+<code>SHAREABLE_NODE</code> and back is the other way a pin could be lost, since the type change drops the <code>launchConfig</code>
+entirely (see <a href="#shareable-pool-runs-configuration">Shareable pool runs configuration</a>) - so that switch takes
+the same administrator-only restriction whenever a selector or tolerations were pinned, and is free only for a
+pool still on the default selector with none. A request that sends back what the pool already has is accepted
+from anyone who may edit the pool, which is what the pool form does when its <strong>Launch configuration</strong> field is
+edited.</p>
+<p>One selector nobody may pin, administrators included: <code>pool_id</code> carrying another pool's ID. A pool configured
+that way would place its runs on the other pool's nodes while applying its own <strong>Filters</strong> and never the other
+pool's, and nothing downstream can tell it from the selector the platform writes itself, so it is refused when
+the pool is saved.</p>
+<p>Pinning one has a consequence worth weighing. Every node of a pool is created with the <code>pool_id</code> label carrying
+the pool's ID, alongside any labels the pool's <code>kubeLabels</code> field adds, so a pinned selector may well name one
+of those and reach the pool's own nodes exactly as intended. What the platform cannot do is tell that from a
+selector naming a label the pool does not put on its nodes, which would place the pool's runs outside the pool
+altogether - it has no way to know which of the two a given selector is. So placement by any selector other
+than the pool's own <code>pool_id</code> is treated as the privilege described above, and <strong>launching onto a pool with a
+pinned selector is restricted to administrators and holders of <code>ROLE_ADVANCED_RUN_POLICY_MANAGER</code>, however the
+pool's own permissions read</strong> - a user granted access to the pool is refused at launch, with a message naming
+the selector.</p>
+<p><strong>Tolerations narrow a pool the same way</strong>, with one exception. A run placed by a toleration other than the
+platform's own <code>node.kubernetes.io/unreachable</code> and <code>node.kubernetes.io/not-ready</code> needs the same privilege, so
+a pool carrying any of those others becomes one only administrators and role holders may launch onto. A pool
+given nothing but the platform's two stays open to everyone who may launch onto it - though setting even those
+is an administrator's act, since nothing else writes a pool's tolerations. A pool meant for ordinary users is
+simplest left on the default selector with no tolerations at all.</p>
 <h3 id="guaranteeing-a-runs-capacity">Guaranteeing a run's capacity</h3>
 <p>The <a href="#example-of-using">example below</a> is a soft match: a run eligible for a pool is only ever assigned
 to one of its nodes later, by the autoscaler, and only once a node is actually free - it can still land
