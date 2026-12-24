@@ -219,6 +219,10 @@
                 </li>
                 <li class="toctree-l2"><a class="reference internal" href="../../11_Manage_Runs/11.5._Archive_runs/">11.5. Archive completed runs</a>
                 </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../11_Manage_Runs/11.6._Nextflow_runs_visualization/">11.6. Nextflow runs visualization</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../11_Manage_Runs/11.7._Plugins_framework/">11.7. GUI plugins for run pages</a>
+                </li>
     </ul>
                   </li>
                   <li class="toctree-l1 current"><a class="reference internal current" >12. Manage settings</a>
@@ -247,9 +251,9 @@
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#configure-automatic-email-notifications-on-users-runs">Configure automatic email notifications on users' runs</a>
         <ul>
-    <li class="toctree-l4"><a class="reference internal" href="#idle-runs">IDLE runs</a>
+    <li class="toctree-l4"><a class="reference internal" href="#idle-runs">IDLE... runs</a>
     </li>
-    <li class="toctree-l4"><a class="reference internal" href="#notifications-for-long-paused-runs">Notifications for long paused runs</a>
+    <li class="toctree-l4"><a class="reference internal" href="#long-paused-runs">LONG-PAUSED runs</a>
     </li>
     <li class="toctree-l4"><a class="reference internal" href="#high-consumed-runs">HIGH-CONSUMED runs</a>
     </li>
@@ -425,6 +429,8 @@
                   </li>
                   <li class="toctree-l1"><a class="reference internal" href="../../../operation/support_windows_runs/">Support Windows runs</a>
                   </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../operation/plugins_development/">GUI plugins development</a>
+                  </li>
               </ul>
       </div>
     </div>
@@ -458,9 +464,13 @@
 <ul>
 <li><a href="#change-the-email-notification">Change the email notification</a></li>
 <li><a href="#configure-automatic-email-notifications-on-users-runs">Configure automatic email notifications on users' runs</a><ul>
-<li><a href="#idle-runs">IDLE runs</a></li>
-<li><a href="#notifications-for-long-paused-runs">Notifications for long paused runs</a><ul>
-<li><a href="#example-of-the-scenario-for-automatic-notifications-for-idle-runs">Example of the scenario for automatic notifications for "idle" runs</a></li>
+<li><a href="#idle-runs">IDLE runs</a><ul>
+<li><a href="#action-options">Action options</a></li>
+<li><a href="#optional-exclusions">Optional exclusions</a></li>
+</ul>
+</li>
+<li><a href="#long-paused-runs">LONG-PAUSED runs</a><ul>
+<li><a href="#example-of-the-scenario-for-automatic-notifications-for-idle-runs">Example scenario for "idle" runs</a></li>
 </ul>
 </li>
 <li><a href="#high-consumed-runs">HIGH-CONSUMED runs</a></li>
@@ -494,116 +504,239 @@
 <img alt="CP_EmailNotification" src="../attachments/ChangeEmailNotification_5.png" /></li>
 </ol>
 <h2 id="configure-automatic-email-notifications-on-users-runs">Configure automatic email notifications on users' runs</h2>
-<p>Here, the mechanism of automatic email notifications for <strong><em>IDLE</em></strong>, <strong><em>HIGH-CONSUMED</em></strong> and <strong><em>HIGH-CONSUMED NETWORK BANDWIDTH</em></strong> runs is described.</p>
-<h3 id="idle-runs">IDLE runs</h3>
-<p>The system behavior for the <strong><em>IDLE</em></strong> runs is defined by the set of the following parameters:</p>
+<p>Here, the mechanism of automatic email notifications for <strong><em>IDLE...</em></strong>, <strong><em>LONG-PAUSED</em></strong>, <strong><em>HIGH-CONSUMED</em></strong> and <strong><em>HIGH-CONSUMED NETWORK BANDWIDTH</em></strong> runs is described.</p>
+<h3 id="idle-runs"><code>IDLE...</code> runs</h3>
+<p>The system behavior for the <strong><em>IDLE</em></strong>, <strong><em>IDLE_CPU</em></strong>, <strong><em>IDLE_GPU</em></strong> runs is defined by the set of the parameters.<br />
+These parameters can be configured in one of the following ways (both ways duplicate each other):</p>
+<ul>
+<li>via the section <strong>Email notifications</strong> in the <strong>System settings</strong> (in notification types <code>IDLE_RUN</code>, <code>IDLE_CPU_RUN</code>, <code>IDLE_GPU_RUN</code>, <code>IDLE_RUN_PAUSED</code> and <code>IDLE_RUN_STOPPED</code>), e.g.:<br />
+<img alt="CP_EmailNotification" src="../attachments/AutomaticNotifications_03.png" /></li>
+<li>via the System preference <strong><code>system.idle.monitoring.config</code></strong>:<br />
+<img alt="CP_EmailNotification" src="../attachments/AutomaticNotifications_02.png" /><br />
+    In this way, all idle configs shall be specified into one JSON array.<br />
+    Key <code>type</code> defines idle type: <code>CPU</code> - for <strong>IDLE_CPU</strong>, <code>GPU</code> - for <strong>IDLE_GPU</strong>, <code>ABSOLUTE</code> - for <strong>IDLE</strong>.<br />
+    Other keys are described in the table below.</li>
+</ul>
+<p><strong><em>Please note</em></strong>, each idle type acts independently - <strong>IDLE_CPU</strong>, <strong>IDLE_GPU</strong> and <strong>IDLE</strong> each have their own settings, timeouts and action.</p>
 <table>
 <thead>
 <tr>
-<th>Setting</th>
-<th>Preference-duplicate</th>
-<th>Description</th>
+<th>Setting (UI)</th>
+<th>Applicability</th>
+<th>System preference</th>
+<th>Purpose</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><strong>Max duration of idle</strong> (min)</td>
-<td><strong><code>system.max.idle.timeout.minutes</code></strong></td>
-<td>Specifies the duration in minutes after that the system should check node's activity.<br>If after this duration node's CPU utilization will be below <strong>CPU idle threshold</strong> - email notification <strong><code>IDLE_RUN</code></strong> will be sent to the user,<br>and the run itself will be marked by <img alt="CP_EmailNotification" src="../attachments/AutomaticNotifications_01.png" /> label</td>
+<td><strong>Enabled action</strong></td>
+<td><code>IDLE_CPU_RUN</code><br><code>IDLE_GPU_RUN</code><br><code>IDLE_RUN</code></td>
+<td><strong><code>system.idle.monitoring.config</code></strong> &gt;&gt; <code>enabled</code></td>
+<td>Enable utilization monitoring of the corresponding resource</td>
 </tr>
 <tr>
-<td><strong>Action delay</strong> (min)</td>
-<td><strong><code>system.idle.action.timeout.minutes</code></strong></td>
-<td>Specifies the duration in minutes.<br>If node's CPU utilization is still below <strong>CPU idle threshold</strong> for this duration after the <strong>Max duration of idle</strong> is over -<br>an action, specified in <strong>Action</strong> field will be performed</td>
+<td><strong>Max duration of idle</strong> <br>(min)</td>
+<td><code>IDLE_CPU_RUN</code><br><code>IDLE_GPU_RUN</code></td>
+<td><strong><code>system.idle.monitoring.config</code></strong> &gt;&gt; <code>gracePeriodMinutes</code></td>
+<td>Grace period after launch before corresponding idle checks start</td>
 </tr>
 <tr>
-<td><strong>CPU idle threshold</strong> (%)</td>
-<td><strong><code>system.idle.cpu.threshold</code></strong></td>
-<td>Specifies percentage of the node's CPU utilization, below which an <strong>Action</strong> shall be taken</td>
+<td><strong>Action delay</strong> <br>(min)</td>
+<td><code>IDLE_CPU_RUN</code><br><code>IDLE_GPU_RUN</code><br><code>IDLE_RUN</code></td>
+<td><strong><code>system.idle.monitoring.config</code></strong> &gt;&gt; <code>actionTimeoutMinutes</code></td>
+<td>Extra wait after corresponding idle state is detected, before the configured action</td>
+</tr>
+<tr>
+<td><strong>CPU idle threshold</strong> <br>(%)</td>
+<td><code>IDLE_CPU_RUN</code></td>
+<td><strong><code>system.idle.monitoring.config</code></strong> &gt;&gt; <code>thresholdPercent</code></td>
+<td>CPU utilization below this value means the run is CPU idle</td>
 </tr>
 <tr>
 <td><strong>Action</strong></td>
-<td><strong><code>system.idle.action</code></strong></td>
-<td>Sets which action to perform with the node, that has the CPU utilization below than <strong>CPU idle threshold</strong>:<br><ul><li><em>NOTIFY</em> - only send email notification <strong><code>IDLE_RUN</code></strong>.<br>This action will be repeated every <strong>Resend delay</strong> if the node's CPU utilization will be still below than <strong>CPU idle threshold</strong></li><li><em>PAUSE</em> - pause an instance if possible (only if the instance is <code>On-Demand</code>, <code>Spot</code> instances are skipped) and send single email notification <strong><code>IDLE_RUN_PAUSED</code></strong></li><li><em>PAUSE_OR_STOP</em> - pause an instance if it is <code>On-Demand</code> or stop an instance if it is <code>Spot</code>,<br>and send the corresponding email notification <strong><code>IDLE_RUN_PAUSED</code></strong> / <strong><code>IDLE_RUN_STOPPED</code></strong></li><li><em>STOP</em> - Stop an instance, disregarding price-type, and send single email notification <strong><code>IDLE_RUN_STOPPED</code></strong></li></ul></td>
+<td><code>IDLE_CPU_RUN</code><br><code>IDLE_GPU_RUN</code><br><code>IDLE_RUN</code></td>
+<td><strong><code>system.idle.monitoring.config</code></strong> &gt;&gt; <code>action</code></td>
+<td>What to do after corresponding Action delay if the run is still idle</td>
 </tr>
 <tr>
-<td><strong>Resend delay</strong> (sec)<br>Only for <strong><code>IDLE_RUN</code></strong> notification</td>
-<td></td>
-<td>Specifies the duration in seconds.<br>Defines a delay after which the <strong><code>IDLE_RUN</code></strong> notification will be sent repeatedly in case when node's CPU utilization is still below <strong>CPU idle threshold</strong>.<br><strong><code>IDLE_RUN</code></strong> notifications will be repeated until <strong>Action delay</strong> is over. Then <strong>Action</strong> will be performed.<br><strong><em>Note</em></strong>: if <strong>Action</strong> is set as <em>NOTIFY</em> - sending notifications will be continued every <strong>Resend delay</strong>.<br><br><strong>Default value</strong>: <code>-1</code>. In that case, <strong><code>IDLE_RUN</code></strong> notifications will not be resending.</td>
+<td><strong>Resend delay</strong> <br>(sec)</td>
+<td><code>IDLE_RUN</code></td>
+<td><em>N/A</em><br><em>Only notification setting</em></td>
+<td>How often to repeat <code>IDLE_RUN</code> while idle</td>
 </tr>
 <tr>
+<td>-</td>
 <td></td>
 <td><strong><code>system.resource.monitoring.period</code></strong></td>
-<td>Specifies period (in milliseconds) between the scannings of running instances to collect the monitoring metrics.<br>After each such period, it's defined to display <img alt="CP_EmailNotification" src="../attachments/AutomaticNotifications_01.png" /> label for the specific instance or not</td>
+<td>How often (ms) nodes are scanned for metrics / idle labels refresh</td>
 </tr>
 </tbody>
 </table>
-<p>Described parameters are configured in "common" panel for all <strong><em>IDLE</em></strong> notifications - <strong><code>IDLE_RUN</code></strong>, <strong><code>IDLE_RUN_PAUSED</code></strong>, <strong><code>IDLE_RUN_STOP</code></strong>, e.g.:<br />
-<img alt="CP_EmailNotification" src="../attachments/AutomaticNotifications_02.png" /></p>
-<p>Saving of the changes in described parameters values at the <strong>EMAIL NOTIFICATIONS</strong> form automatically changes the corresponding values in <strong>PREFERENCES</strong>, and vice versa.</p>
-<h3 id="notifications-for-long-paused-runs">Notifications for long paused runs</h3>
-<p>There are two notification types for the runs that are in the <strong><em>PAUSED</em></strong> state for a long time:</p>
-<p><strong><code>LONG_PAUSED</code></strong> - this notification will be sent if the run has been paused for a long time.<br />
-<strong><code>LONG_PAUSED_STOPPED</code></strong> - this notification will be sent if the run has been paused for a long time and should be terminated.</p>
-<p>The system behavior for the "long paused" runs is defined by the set of the following parameters:</p>
+<h4 id="action-options">Action options</h4>
+<p>The table below describes possible actions for idle runs and corresponding email notifications assign with these actions.</p>
 <table>
 <thead>
 <tr>
-<th>Setting</th>
-<th>Preference-duplicate</th>
-<th>Description</th>
+<th>Action name</th>
+<th>What happens</th>
+<th>Email notification</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><strong>Action</strong><br><em>Common setting for both notification types</em></td>
-<td><strong><code>system.long.paused.action</code></strong></td>
-<td>Sets which action to perform with the node, that has been paused for a long time:<br><ul><li><em>NOTIFY</em> - only send email notification <strong><code>LONG_PAUSED</code></strong>. Then this action will be repeated every <strong>Resend delay</strong> if the run will be still paused</li><li><em>STOP</em> - terminate the paused run and send single email notification <strong><code>LONG_PAUSED_STOPPED</code></strong></li></ul></td>
+<td><strong><em>NOTIFY</em></strong></td>
+<td>Only notify user; no pause/stop.<br>Notifications can repeat every <strong>Resend delay</strong>.</td>
+<td><code>IDLE_CPU_RUN</code><br>or <code>IDLE_GPU_RUN</code><br>or <code>IDLE_RUN</code></td>
 </tr>
 <tr>
-<td><strong>Threshold</strong> (sec)<br><em>Separately sets for each notification type</em></td>
-<td></td>
-<td>Specifies the duration in seconds.<br>Defines the delay after which an action, specified in <strong>Action</strong> field, will be performed and the corresponding notification will be sent if the run is still paused.</td>
+<td><strong><em>PAUSE</em></strong></td>
+<td>Pause if possible<br>(<em>On-Demand</em> only; <em>Spot</em> is skipped).</td>
+<td><code>IDLE_RUN_PAUSED</code></td>
 </tr>
 <tr>
-<td><strong>Resend delay</strong> (sec)<br>Only for <strong><code>LONG_PAUSED</code></strong> notification type</td>
-<td></td>
-<td>Specifies the duration in seconds.<br>Defines a delay after which the <strong><code>LONG_PAUSED</code></strong> notification will be sent repeatedly in case when the run is still paused after a <strong>Threshold</strong> duration.<br><strong><em>Note</em></strong>: if <strong>Action</strong> is set as <em>NOTIFY</em> - sending notifications will be continued every <strong>Resend delay</strong>.<br><br><strong>Default value</strong>: <code>-1</code>. In that case, <strong><code>LONG_PAUSED</code></strong> notifications will not be resending.</td>
+<td><strong><em>PAUSE_OR_STOP</em></strong></td>
+<td>Pause <em>On-Demand</em>; stop <em>Spot</em>.</td>
+<td><code>IDLE_RUN_PAUSED</code><br>or <code>IDLE_RUN_STOPPED</code></td>
+</tr>
+<tr>
+<td><strong><em>STOP</em></strong></td>
+<td>Stop regardless of price type.</td>
+<td><code>IDLE_RUN_STOPPED</code></td>
 </tr>
 </tbody>
 </table>
-<p>Saving of the changes in described parameter value (for <strong>Action</strong>) at the <strong>EMAIL NOTIFICATIONS</strong> form automatically changes the corresponding value in <strong>PREFERENCES</strong>, and vice versa.<br />
-For usage of such preferences see in the section <a href="../../11_Manage_Runs/11.4._Automatic_actions_after_notifications/#idle-runs">here</a>.</p>
-<p>For example, <strong><code>LONG_PAUSED</code></strong> notification settings:<br />
-<img alt="CP_EmailNotification" src="../attachments/AutomaticNotifications_03.png" /></p>
+<h4 id="optional-exclusions">Optional exclusions</h4>
+<p>The table below describes optional settings that allow to skip idle monitoring for specific runs (according to their instance types or custom parameters).</p>
+<table>
+<thead>
+<tr>
+<th>Setting (UI)</th>
+<th>Applicability</th>
+<th>System preference</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Exclude instance types</strong></td>
+<td><code>IDLE_CPU_RUN</code><br><code>IDLE_GPU_RUN</code><br><code>IDLE_RUN</code></td>
+<td><strong><code>system.notifications.exclude.instance.types</code></strong></td>
+<td>Skip idle notifications for listed instance types (comma-separated; wildcards allowed, e.g. <code>g4dn.*</code>).</td>
+</tr>
+<tr>
+<td><strong>Exclude by parameters</strong></td>
+<td><code>IDLE_CPU_RUN</code><br><code>IDLE_GPU_RUN</code><br><code>IDLE_RUN</code></td>
+<td><strong><code>system.notifications.exclude.params</code></strong></td>
+<td>Skip idle notifications for runs matching any configured parameter rule.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="long-paused-runs">LONG-PAUSED runs</h3>
+<p>There are two notification types for the runs that are in the <strong><em>PAUSED</em></strong> state for a long time:</p>
+<p><strong><code>LONG_PAUSED</code></strong> - this notification will be sent if the run has been paused for a long time.<br />
+<strong><code>LONG_PAUSED_STOPPED</code></strong> - this notification will be sent if the run has been paused for a long time and should be terminated.</p>
+<p>The system behavior for the "long paused" runs is defined by the set of the parameters.
+These parameters can be configured in one of the following ways (both ways duplicate each other):</p>
+<ul>
+<li>via the section <strong>Email notifications</strong> in <strong>System settings</strong> (<code>LONG_PAUSED</code> notification type), e.g.:<br />
+<img alt="CP_AutomaticActions" src="../attachments/AutomaticNotifications_12.png" /> </li>
+<li>via the <strong>System preferences</strong></li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Setting (UI)</th>
+<th>System preference</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Action</strong></td>
+<td><strong><code>system.long.paused.action</code></strong></td>
+<td>What to do after corresponding <strong>Action</strong> delay if the run is still paused:<br>- <strong><em>NOTIFY</em></strong> - send <code>LONG_PAUSED</code> (and resend if configured)<br>- <strong><em>STOP</em></strong> - terminate and send <code>LONG_PAUSED_STOPPED</code></td>
+</tr>
+<tr>
+<td><strong>Action delay</strong> <br>(min)</td>
+<td><strong><code>system.long.paused.action.timeout.minutes</code></strong></td>
+<td>Duration after which paused instances are terminated, if an <strong>Action</strong> is set to <strong><em>STOP</em></strong>.</td>
+</tr>
+<tr>
+<td><strong>Threshold</strong> <br>(sec)</td>
+<td><em>N/A</em><br><em>Only notification setting</em></td>
+<td>Delay after which the instances are considered as long paused and a platform will start sending notifications <code>LONG_PAUSED</code>.</td>
+</tr>
+<tr>
+<td><strong>Resend delay</strong> <br>(sec)</td>
+<td><em>N/A</em><br><em>Only notification setting</em></td>
+<td>Repeat reminders while still paused.</td>
+</tr>
+</tbody>
+</table>
 <h4 id="example-of-the-scenario-for-automatic-notifications-for-idle-runs">Example of the scenario for automatic notifications for "idle" runs</h4>
-<p>In general, the system behavior is the following:</p>
+<p>In general, the behavior will be the following:</p>
 <ol>
-<li>User launches a run</li>
-<li>After <strong>Max duration of idle</strong> (<strong><code>system.max.idle.timeout.minutes</code></strong>) period, the system starts to check the node's activity. Then, the state of the node is checked every <strong><code>system.resource.monitoring.period</code></strong></li>
-<li>If the node's CPU utilization becomes below the <strong>CPU idle threshold</strong> (<strong><code>system.idle.cpu.threshold</code></strong>):<ul>
-<li>email notification <strong><code>IDLE_RUN</code></strong> is being sent, the run itself is being marked by the <img alt="CP_EmailNotification" src="../attachments/AutomaticNotifications_01.png" /> label</li>
+<li>User launches a run.</li>
+<li>For GPU-enabled runs, both consumptions are monitoring separately - for CPU and GPU.
+For runs without GPU - only CPU consumption is monitoring.</li>
+<li>For CPU monitoring:  <ul>
+<li>After configured <strong>maximum duration of CPU idle</strong>, the system starts checking node activity (then every <strong>CPU action timeout</strong>).</li>
+<li>If CPU utilization falls below <strong>CPU idle threshold</strong>:  <ul>
+<li><code>IDLE_CPU_RUN</code> email is sent;</li>
+<li>the run is marked with the <img alt="CP_AutomaticActions" src="../attachments/AutomaticNotifications_10.png" /> label</li>
 </ul>
 </li>
-<li><strong><code>IDLE_RUN</code></strong> notification is being repeated every <strong>Resend delay</strong> (configured for <strong><code>IDLE_RUN</code></strong>) until the <strong>Action delay</strong> (<strong><code>system.idle.action.timeout.minutes</code></strong>) period is over.</li>
-<li>After <strong>Action delay</strong> (<strong><code>system.idle.action.timeout.minutes</code></strong>), if the node's CPU utilization is still below <strong>CPU idle threshold</strong> (<strong><code>system.idle.cpu.threshold</code></strong>):<ul>
-<li>email notification <strong><code>IDLE_RUN</code></strong> is being sent (in case when <strong>Action</strong> (<strong><code>system.idle.action</code></strong>) is set as <em>NOTIFY</em>)</li>
-<li>run is being paused/stopped and the corresponding email notification <strong><code>IDLE_RUN_PAUSED</code></strong> or <strong><code>IDLE_RUN_STOPPED</code></strong> is being sent (in case when <strong>Action</strong> (<strong><code>system.idle.action</code></strong>) is set as <em>PAUSE</em> / <em>PAUSE_OR_STOP</em> / <em>STOP</em>)</li>
+<li><code>IDLE_CPU_RUN</code> email is repeated every <strong>Resend delay</strong> (if configured) until <strong>CPU Action delay</strong> ends.</li>
+<li>After <strong>CPU Action delay</strong>, if the run is still CPU idle, one of the following pre-configured actions will be performed:  <ul>
+<li><strong><em>NOTIFY</em></strong> -&gt; keep sending <code>IDLE_CPU_RUN</code> every <strong>Resend delay</strong> while CPU idle.</li>
+<li><strong><em>PAUSE</em></strong> / <strong><em>PAUSE_OR_STOP</em></strong> / <strong><em>STOP</em></strong> - see details at step 8</li>
 </ul>
 </li>
-<li>In case when <strong>Action</strong> (<strong><code>system.idle.action</code></strong>) is set as <em>NOTIFY</em>, email notifications <strong><code>IDLE_RUN</code></strong> continue to be sent every <strong>Resend delay</strong>, if the node's CPU utilization remains below the <strong>CPU idle threshold</strong> (<strong><code>system.idle.cpu.threshold</code></strong>).</li>
-<li>In case when run has been paused:<ul>
-<li>if the <strong>Action</strong> (for Long Paused notifications - <strong><code>system.long.paused.action</code></strong>) is set as <em>NOTIFY</em>, and the run has been paused for a <strong>Threshold</strong> period (configured for <strong><code>LONG_PAUSED</code></strong>), the notification <strong><code>LONG_PAUSED</code></strong> is being sent.<ul>
-<li>and if <strong>Resend delay</strong> (for <strong><code>LONG_PAUSED</code></strong>) is configured, then email notifications <strong><code>LONG_PAUSED</code></strong> continue to be sent every <strong>Resend delay</strong>, if the run is still paused</li>
 </ul>
 </li>
-<li>if the <strong>Action</strong> (for Long Paused notifications - <strong><code>system.long.paused.action</code></strong>) is set as <em>STOP</em>, and the run has been paused for a <strong>Threshold</strong> period (configured for <strong><code>LONG_PAUSED_STOPPED</code></strong>), run is being stopped (terminated) and the corresponding email notification <strong><code>LONG_PAUSED_STOPPED</code></strong> is being sent.</li>
+<li>For GPU monitoring (if applicable):  <ul>
+<li>After configured <strong>maximum duration of GPU idle</strong>, the system starts checking node activity (then every <strong>GPU action timeout</strong>).</li>
+<li>If GPU is not utilized:  <ul>
+<li><code>IDLE_GPU_RUN</code> email is sent;</li>
+<li>the run is marked with the <img alt="CP_AutomaticActions" src="../attachments/AutomaticNotifications_11.png" /> label</li>
+</ul>
+</li>
+<li><code>IDLE_GPU_RUN</code> email is repeated every <strong>Resend delay</strong> (if configured) until <strong>GPU Action delay</strong> ends.</li>
+<li>After <strong>GPU Action delay</strong>, if the run is still GPU idle, one of the following pre-configured actions will be performed:  <ul>
+<li><strong><em>NOTIFY</em></strong> -&gt; keep sending <code>IDLE_GPU_RUN</code> every <strong>Resend delay</strong> while GPU idle.</li>
+<li><strong><em>PAUSE</em></strong> / <strong><em>PAUSE_OR_STOP</em></strong> / <strong><em>STOP</em></strong> - see details at step 8</li>
+</ul>
+</li>
+</ul>
+</li>
+<li>The run is considered fully idle:  <ul>
+<li>when both <strong>IDLE_CPU</strong> and <strong>IDLE_GPU</strong> are true</li>
+<li>or when the run has no GPU and is already <strong>IDLE_CPU</strong></li>
+<li>or when the run has GPU but one of the utilization monitoring configs (CPU/GPU) is disabled and the run is idle for a second resource type</li>
+</ul>
+</li>
+<li>Once the run becomes fully idle:  <ul>
+<li><code>IDLE_RUN</code> email is sent;</li>
+<li>the run is marked with the <img alt="CP_AutomaticActions" src="../attachments/AutomaticNotifications_01.png" /> label (additionally to <img alt="CP_AutomaticActions" src="../attachments/AutomaticNotifications_10.png" /> and/or <img alt="CP_AutomaticActions" src="../attachments/AutomaticNotifications_11.png" />)</li>
+</ul>
+</li>
+<li><code>IDLE_RUN</code> is repeated every <strong>Resend delay</strong> (if configured) until <strong>Action delay</strong> ends.</li>
+<li>After <strong>Action delay</strong>, if the run is still fully idle, one of the following pre-configured actions will be performed:  <ul>
+<li><strong><em>NOTIFY</em></strong> -&gt; keep sending <code>IDLE_RUN</code> every <strong>Resend delay</strong> while fully idle.</li>
+<li><strong><em>PAUSE</em></strong> -&gt; pause the run (only <em>On-Demand</em>) and send <code>IDLE_RUN_PAUSED</code> email once.</li>
+<li><strong><em>PAUSE_OR_STOP</em></strong> -&gt; pause (only <em>On-Demand</em>) or stop (only <em>Spot</em>) the run and send <code>IDLE_RUN_PAUSED</code> or <code>IDLE_RUN_STOPPED</code> email once.</li>
+<li><strong><em>STOP</em></strong> -&gt; stop the run and send <code>IDLE_RUN_STOPPED</code> once.</li>
+</ul>
+</li>
+<li>If the run was paused and remains in the paused state too <a href="#long-paused-runs-settings">long</a> (i.e. for a timeout defined in <strong><code>system.long.paused.action.timeout.minutes</code></strong>), one of the following pre-configured actions (<strong><code>system.long.paused.action</code></strong>) will be performed:  <ul>
+<li><strong><em>NOTIFY</em></strong> -&gt; keep sending <code>LONG_PAUSED</code> every <strong>Resend delay</strong>.</li>
+<li><strong><em>STOP</em></strong> -&gt; stop the run and send <code>LONG_PAUSED_STOPPED</code> once.</li>
 </ul>
 </li>
 </ol>
-<p><strong><em>Note</em></strong>: users can manually disable the automatic pausing of on-demand instances if they aren't used. For that the "<strong>Auto pause</strong>" checkbox at the Launch page shall be unchecked before the run:<br />
+<p><strong><em>Note</em></strong>: users can manually disable the automatic pausing of <em>On-demand</em> instances if they aren't used. For that, the "<strong>Auto pause</strong>" checkbox at the <strong>Launch</strong> page shall be unchecked before the run:<br />
 <img alt="CP_EmailNotification" src="../attachments/AutomaticNotifications_04.png" /><br />
-This action cancels only the auto pause, but the <strong><code>RUN_IDLE</code></strong> email notifications will be being sent (if the corresponding conditions will be met).</p>
+This action cancels only the auto pause, but the <em>IDLE...</em> email notifications for a run will be being sent (if the corresponding conditions will be met).</p>
 <h3 id="high-consumed-runs">HIGH-CONSUMED runs</h3>
 <p>All settings that configure actions/notifications for "high-consumed" runs are placed in the <strong>EMAIL NOTIFICATIONS</strong> section. These settings duplicate some System Preferences and also can be configured from the <strong>PREFERENCES</strong> section, but it is more comfortable to configure them from the <strong>NOTIFICATIONS</strong>.</p>
 <p><strong><code>HIGH_CONSUMED_RESOURCES</code></strong> notification settings:<br />

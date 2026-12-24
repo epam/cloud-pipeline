@@ -219,6 +219,10 @@
                 </li>
                 <li class="toctree-l2"><a class="reference internal" href="../../11_Manage_Runs/11.5._Archive_runs/">11.5. Archive completed runs</a>
                 </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../11_Manage_Runs/11.6._Nextflow_runs_visualization/">11.6. Nextflow runs visualization</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../11_Manage_Runs/11.7._Plugins_framework/">11.7. GUI plugins for run pages</a>
+                </li>
     </ul>
                   </li>
                   <li class="toctree-l1 current"><a class="reference internal current" >12. Manage settings</a>
@@ -456,6 +460,8 @@
                   <li class="toctree-l1"><a class="reference internal" href="../../../operation/migrate_heapster_to_metrics_collector/">Replace heapster with cp-metrics-collector</a>
                   </li>
                   <li class="toctree-l1"><a class="reference internal" href="../../../operation/support_windows_runs/">Support Windows runs</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../operation/plugins_development/">GUI plugins development</a>
                   </li>
               </ul>
       </div>
@@ -1029,8 +1035,16 @@ On the left you can see a list of the email notification templates.</p>
 <td>tells that memory or disk consuming is higher than a threshold value for a specific period of time. See details <a href="../12.9._Change_email_notification/#high-consumed-runs">here</a></td>
 </tr>
 <tr>
+<td><strong>IDLE_CPU_RUN</strong></td>
+<td>tells that the job's CPU is idle for a long time. See details <a href="../12.9._Change_email_notification/#idle-runs">here</a></td>
+</tr>
+<tr>
+<td><strong>IDLE_GPU_RUN</strong></td>
+<td>tells that the job's GPU is idle for a long time. See details <a href="../12.9._Change_email_notification/#idle-runs">here</a></td>
+</tr>
+<tr>
 <td><strong>IDLE_RUN</strong></td>
-<td>tells that the job is idle for a long time. See details <a href="../12.9._Change_email_notification/#idle-runs">here</a></td>
+<td>tells that the job is fully idle (both CPU and GPU are idle or only CPU is idle for non-GPU run) for a long time. See details <a href="../12.9._Change_email_notification/#idle-runs">here</a></td>
 </tr>
 <tr>
 <td><strong>IDLE_RUN_PAUSED</strong></td>
@@ -1262,7 +1276,7 @@ Via these services automatic data transfer can be executed, for example, between
             </div>
           </div><footer>
     <div class="rst-footer-buttons" role="navigation" aria-label="Footer Navigation">
-        <a href="../../11_Manage_Runs/11.5._Archive_runs/" class="btn btn-neutral float-left" title="11.5. Archive completed runs"><span class="icon icon-circle-arrow-left"></span> Previous</a>
+        <a href="../../11_Manage_Runs/11.7._Plugins_framework/" class="btn btn-neutral float-left" title="11.7. GUI plugins for run pages"><span class="icon icon-circle-arrow-left"></span> Previous</a>
         <a href="../12.1._Add_a_new_system_event/" class="btn btn-neutral float-right" title="12.1. Add a new system event">Next <span class="icon icon-circle-arrow-right"></span></a>
     </div>
 
@@ -1286,7 +1300,7 @@ Via these services automatic data transfer can be executed, for example, between
   <span class="rst-current-version" data-toggle="rst-current-version">
     
     
-      <span><a href="../../11_Manage_Runs/11.5._Archive_runs/" style="color: #fcfcfc">&laquo; Previous</a></span>
+      <span><a href="../../11_Manage_Runs/11.7._Plugins_framework/" style="color: #fcfcfc">&laquo; Previous</a></span>
     
     
       <span><a href="../12.1._Add_a_new_system_event/" style="color: #fcfcfc">Next &raquo;</a></span>

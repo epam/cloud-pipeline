@@ -263,6 +263,10 @@
                 </li>
                 <li class="toctree-l2"><a class="reference internal" href="../11.5._Archive_runs/">11.5. Archive completed runs</a>
                 </li>
+                <li class="toctree-l2"><a class="reference internal" href="../11.6._Nextflow_runs_visualization/">11.6. Nextflow runs visualization</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../11.7._Plugins_framework/">11.7. GUI plugins for run pages</a>
+                </li>
     </ul>
                   </li>
                   <li class="toctree-l1"><a class="reference internal" >12. Manage settings</a>
@@ -437,6 +441,8 @@
                   </li>
                   <li class="toctree-l1"><a class="reference internal" href="../../../operation/support_windows_runs/">Support Windows runs</a>
                   </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../operation/plugins_development/">GUI plugins development</a>
+                  </li>
               </ul>
       </div>
     </div>
@@ -529,7 +535,7 @@
 <li><strong>Completed</strong> - time when a run was finished.</li>
 <li><strong>Elapsed</strong> - include:  <ul>
 <li><em>elapsed time</em> (upper row) - a duration of a run</li>
-<li><em>estimated price</em> (bottom row) - estimated price of run, which is calculated based on the run duration and selected instance type. This field is updated interactively (i.e. each 5 - 10 seconds). It is not shown for a run on a node pool, or with reservation requests: a pool node outlives a single run.</li>
+<li><em>estimated price</em> (bottom row) - estimated price of run, which is calculated based on the run duration and selected instance type. This field is updated interactively (i.e. each 5 - 10 seconds).</li>
 </ul>
 </li>
 <li><strong>Owner</strong> - a user, which launched a run.</li>
@@ -543,7 +549,7 @@
 <h3 id="active-run-states">Active run states</h3>
 <ul>
 <li><img alt="CP_ManageRuns" src="../attachments/ManageRuns_19.png" /> - <strong>Queued</strong> state ("sandglass" icon) - a run is waiting in the queue for the available compute node.</li>
-<li><img alt="CP_ManageRuns" src="../attachments/ManageRuns_20.png" /> - <strong>Initializing</strong> state ("rotating" icon) - a run is being initialized, at this stage a new compute node will be created or an existing free node will be reused. Only a free node that Kubernetes reports as <code>Ready</code> is reused. A run with the <code>CP_CREATE_NEW_NODE</code> parameter set to <code>true</code>, <code>yes</code>, <code>on</code>, <code>y</code> or <code>t</code>, in any letter case, never gets a free node: a new node is always created for it, and no free node is kept for it. A run bound to a node pool by the <code>CP_CAP_POOL_ID</code> parameter is the exception: it takes a free node of that pool anyway (see <a href="../../09_Manage_Cluster_nodes/9.1._Hot_node_pools/#guaranteeing-a-runs-capacity">9.1. Hot node pools</a>).</li>
+<li><img alt="CP_ManageRuns" src="../attachments/ManageRuns_20.png" /> - <strong>Initializing</strong> state ("rotating" icon) - a run is being initialized, at this stage a new compute node will be created or an existing node will be reused.</li>
 <li><img alt="CP_ManageRuns" src="../attachments/ManageRuns_02.png" /> - <strong>Pulling</strong> state ("download" icon) - now pipeline <strong>Docker image</strong> is downloaded to the node.</li>
 <li><img alt="CP_ManageRuns" src="../attachments/ManageRuns_03.png" /> - <strong>Running</strong> state (stable "play" icon) - a pipeline is running. The node is appearing and pipeline input data is being downloaded to the node before the "<strong>InitializeEnvironment</strong>" service task appears.</li>
 <li><strong>Pausing</strong> state (blinking "pause" icon) - a run is being paused. At this moment compute node will be stopped (but persisted) and the docker image state will be kept as well.</li>
@@ -568,7 +574,7 @@
 <tbody>
 <tr>
 <td><strong>PAUSE/RESUME</strong></td>
-<td>Pauses/resumes a run. Available for <strong>On-demand</strong> non-cluster instances only. <strong>PAUSE</strong> is not shown while the run's node is unavailable - see <a href="#controls">Controls</a>. Learn more about feature <a href="../11.1._Manage_runs_lifecycles/#pauseresume-run">here</a>.</td>
+<td>Pauses/resumes a run. Available for <strong>On-demand</strong> non-cluster instances only. Learn more about feature <a href="../11.1._Manage_runs_lifecycles/#pauseresume-run">here</a>.</td>
 </tr>
 <tr>
 <td><strong>TERMINATE</strong></td>
@@ -665,12 +671,16 @@ If launched run uses a cluster or an auto-scaled cluster (see sections <a href="
 <td>unique ID of the run.</td>
 </tr>
 <tr>
+<td><strong>View</strong></td>
+<td>control to switch between view modes,e.g.:<br /><img alt="CP_ManageRuns" src="../attachments/ManageRuns_54.png" /><br />(<em>available only for runs with several supported views</em>)</td>
+</tr>
+<tr>
 <td><strong>Endpoint</strong></td>
-<td>(<em>available only for tools runs</em>) endpoint hyperlink for the service launched in an interactive tool. For more details see <a href="../../15_Interactive_services/15._Interactive_services/">15. Interactive services</a>.</td>
+<td>endpoint hyperlink for the service launched in an interactive tool. For more details see <a href="../../15_Interactive_services/15._Interactive_services/">15. Interactive services</a>.<br />(<em>available only for tools runs</em>)</td>
 </tr>
 <tr>
 <td><strong>Share with</strong></td>
-<td>(<em>available only for tools runs</em>) list of users/groups with whom an interactive tool application is shared. For more details see <a href="../11.3._Sharing_with_other_users_or_groups_of_users/">11.3 Sharing with other users or groups of users</a>.</td>
+<td>list of users/groups with whom an interactive tool application is shared. For more details see <a href="../11.3._Sharing_with_other_users_or_groups_of_users/">11.3 Sharing with other users or groups of users</a>.<br />(<em>available only for tools runs</em>)</td>
 </tr>
 <tr>
 <td><strong>Owner</strong></td>
@@ -694,7 +704,7 @@ If launched run uses a cluster or an auto-scaled cluster (see sections <a href="
 </tr>
 <tr>
 <td><strong>Estimated price</strong></td>
-<td>price of a run according to a run duration and selected instance type. It is not shown for a run on a node pool, or with reservation requests: a pool node outlives a single run.</td>
+<td>price of a run according to a run duration and selected instance type.</td>
 </tr>
 <tr>
 <td><strong>Nested runs</strong></td>
@@ -764,7 +774,6 @@ Changes will be displayed at the <strong>Run logs</strong> page and will be appl
 <p>The "<strong>Instance</strong>" section lists calculation node and execution environment details that were assigned to the run when it was launched.<br />
 <strong><em>Note</em></strong>: node IP is presented as a hyperlink. Clicking it will navigate to the node details, where technical information and resources utilization is available - for more details see <a href="../../09_Manage_Cluster_nodes/9._Manage_Cluster_nodes/#node-information-page">here</a>.<br />
 <strong><em>Note</em></strong>: Docker image name link leads to a specific Tool's detail page (see an <a href="../../10_Manage_Tools/10._Manage_Tools/#description-tab">example</a>).<br />
-<strong><em>Note</em></strong>: if the run is pinned to the Docker image digest (see the <code>launch.docker.image.pin.digest</code> <a href="../../12_Manage_Settings/12.10._Manage_system-level_settings/#launch">system preference</a>), the section also shows the <strong>Docker image digest</strong> - the exact image the run was launched with, even if its tag was moved to another image later.<br />
 <img alt="CP_ManageRuns" src="../attachments/ManageRuns_10.png" /></p>
 <blockquote>
 <p><strong><em>Note</em></strong>: if a specific platform deployment has a number of Cloud Providers registered (e.g. <code>AWS</code>+<code>Azure</code>, <code>GCP</code>+<code>Azure</code>) - corresponding auxiliary Cloud Provider icon is additionally displayed, e.g.:<br />
@@ -788,13 +797,6 @@ Clicking a task and its console output will be loaded in the right panel.<br />
 <img alt="CP_ManageRuns" src="../attachments/ManageRuns_15.png" /></p>
 <p><strong><em>Note</em></strong>: the <strong>Follow log</strong> control enables auto scrolling of the console output. It is useful for logs monitoring. <strong>Follow log</strong> is enabled by default, tick the box to turn it off.<br />
 <img alt="CP_ManageRuns" src="../attachments/ManageRuns_16.png" /></p>
-<p>The console output shows the colors and the bold, italic and underlined text that the ANSI escape codes of the log set. A hyperlink of the <code>OSC 8</code> escape code is shown as a link that opens in a new tab if it is an <code>http</code> or <code>https</code> one. Of any other hyperlink, only the text is shown. An escape code that is not complete at the end of a line, e.g. a hyperlink with no end, is shown as text, with no control characters, together with the rest of the line.</p>
-<p>To search in the console output, press <strong>Ctrl+F</strong>. A search field appears at the top of the output:</p>
-<ul>
-<li>type at least 2 characters: the matches in the shown lines are highlighted, with no regard to the case, and the number of the current match and of all matches is shown next to the buttons, e.g. <code>2 of 5</code>. A text in which the color changes is not found</li>
-<li>click <strong>Next</strong> or press <strong>Enter</strong> to move to the next match, click <strong>Prev</strong> or press <strong>Shift+Enter</strong> to move to the previous one</li>
-<li>click <strong>Close</strong> or press <strong>Esc</strong> to close the search</li>
-</ul>
 <p>Also, during a pipeline run an extended <strong><em>node-level</em></strong> logging is maintained:</p>
 <ul>
 <li><code>kubelet</code> logs (from all compute nodes) are written to the files</li>
@@ -837,11 +839,11 @@ Clicking a task and its console output will be loaded in the right panel.<br />
 <tbody>
 <tr>
 <td><strong>BROWSE</strong></td>
-<td>Allows to open the run instance filesystem in a Storage browser Web GUI - so the user can view, download, upload, delete files and directories for the current active run.</td>
+<td>Allows to open the filesystem of the running instance in a Storage browser Web GUI - so the user can view, download, upload, delete files and folders for the current active run. See <a href="../../15_Interactive_services/15.3._Expose_node_filesystem/">15.3. Expose node filesystem</a> for more details.</td>
 </tr>
 <tr>
 <td><strong>COMMIT</strong></td>
-<td>Allows modifying an existing tool that has been changed via ssh. See <a href="../../10_Manage_Tools/10.4._Edit_a_Tool/#commit-a-tool">10.4. Edit a Tool</a>.</td>
+<td>Allows modifying an existing tool that has been changed via ssh. See <a href="../../10_Manage_Tools/10.4._Edit_a_Tool/#commit-a-tool">10.4. Edit a Tool</a> for more details.</td>
 </tr>
 <tr>
 <td><strong>EXPORT LOGS</strong></td>
@@ -873,7 +875,7 @@ Clicking a task and its console output will be loaded in the right panel.<br />
 </tr>
 <tr>
 <td><strong>SSH</strong></td>
-<td>Allows to shh to the instance running "sleep infinity" mode. See <a href="../../06_Manage_Pipeline/6.1._Create_and_configure_pipeline/">6.1. Create and configure pipeline</a>.</td>
+<td>Allows to ssh to the running instance filesystem. See <a href="../../15_Interactive_services/15.2._Using_Terminal_access/">15.2. Using Terminal access</a> for more details.</td>
 </tr>
 <tr>
 <td><strong>STOP</strong></td>
@@ -885,10 +887,6 @@ Clicking a task and its console output will be loaded in the right panel.<br />
 </tr>
 </tbody>
 </table>
-<blockquote>
-<p><strong><em>Note</em></strong>: if the compute node of an active run stops reporting its status, the run gets the <strong>NODE_UNAVAILABLE</strong> tag. While the run has this tag, the <strong>PAUSE</strong>, <strong>COMMIT</strong>, <strong>BROWSE</strong> and <strong>VERSIONED STORAGE</strong> controls are hidden, because these operations cannot complete without the node. The same applies wherever these controls appear - the <strong>ACTIVE RUNS</strong> tab, the <strong>Home</strong> page and the actions of in-app notifications. Also, the <strong>STOP</strong> dialog does not offer to persist the current docker image state.<br />
-The controls are shown again once the node recovers and the tag is removed. If the node does not recover within the grace period (the <code>cluster.node.unavailable.grace.period.minutes</code> system preference, or the <code>NODE_UNAVAILABLE_GRACE_PERIOD_MINUTES</code> run parameter), the node is terminated.</p>
-</blockquote>
 <h2 id="automatically-rerun-if-a-spot-instance-is-terminated">Automatically rerun if a spot instance is terminated</h2>
 <p>In certain cases - Cloud Provider may terminate a node, that is used to run a job or an interactive tool. It may be in cases:</p>
 <ul>

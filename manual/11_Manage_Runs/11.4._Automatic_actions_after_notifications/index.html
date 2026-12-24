@@ -227,9 +227,17 @@
     </li>
         </ul>
     </li>
+    <li class="toctree-l3"><a class="reference internal" href="#node_unavailable-runs">"NODE_UNAVAILABLE" runs</a>
+    </li>
+    <li class="toctree-l3"><a class="reference internal" href="#proc_out_of_memory-runs">"PROC_OUT_OF_MEMORY" runs</a>
+    </li>
     </ul>
                 </li>
                 <li class="toctree-l2"><a class="reference internal" href="../11.5._Archive_runs/">11.5. Archive completed runs</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../11.6._Nextflow_runs_visualization/">11.6. Nextflow runs visualization</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../11.7._Plugins_framework/">11.7. GUI plugins for run pages</a>
                 </li>
     </ul>
                   </li>
@@ -405,6 +413,8 @@
                   </li>
                   <li class="toctree-l1"><a class="reference internal" href="../../../operation/support_windows_runs/">Support Windows runs</a>
                   </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../operation/plugins_development/">GUI plugins development</a>
+                  </li>
               </ul>
       </div>
     </div>
@@ -431,21 +441,25 @@
           <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
             <div class="section" itemprop="articleBody">
               
-                <h1 id="automatic-actions-with-runs">Automatic actions with runs</h1>
-<p>In this section, let's consider the configurable behavior of automatic actions/notifications for the launched runs that are being in "idle", "under pressure" or "network pressure" state for a long time.</p>
+                <h1 id="automatic-labels-and-actions-with-runs">Automatic labels and actions with runs</h1>
+<p>In this section, let's consider the automatic labels (tags) and actions/notifications for the launched runs that are being in "idle", "under pressure", "network pressure" or other states for a long time.</p>
 <ul>
-<li><a href="#idle-runs">"Idle" runs</a></li>
-<li><a href="#pressure-runs">"Pressure" runs</a></li>
-<li><a href="#network-pressure-runs">"Network pressure" runs</a><ul>
+<li><a href="#idle-runs">"IDLE" runs</a></li>
+<li><a href="#pressure-runs">"PRESSURE" runs</a></li>
+<li><a href="#network-pressure-runs">"NETWORK_PRESSURE" runs</a><ul>
 <li><a href="#limit-pods-network-bandwidth">Limit pod's network bandwidth</a></li>
 </ul>
 </li>
+<li><a href="#node_unavailable-runs">"NODE_UNAVAILABLE" runs</a></li>
+<li><a href="#proc_out_of_memory-runs">"PROC_OUT_OF_MEMORY" runs</a></li>
 </ul>
 <p>The following view of high-level metrics information for the Active Runs is implemented:</p>
 <ul>
-<li><img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_01.png" /> - this auxiliary label is shown when node's CPU consumption is lower than a certain level, defined by the admin. This label should attract the users attention cause such run may produce extra costs.  </li>
+<li><img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_21.png" /> / <img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_22.png" /> / <img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_01.png" /> - these auxiliary labels are shown when node's CPU/GPU/full consumption is lower than a certain level, defined by the admin. These labels should attract the users attention cause such run may produce extra costs.</li>
 <li><img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_02.png" /> - this auxiliary label is shown when node's Memory/Disk consumption is higher than a certain level, defined by the admin. This label should attract the users attention cause such run may accidentally fail.</li>
 <li><img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_11.png" /> - this auxiliary label is shown when node's network consuming is higher than a certain level, defined by the admin. This label should attract the users attention cause such run may lead to network failures.</li>
+<li><img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_06.png" /> - this auxiliary label is shown when the run's node has stopped reporting its status, i.e. the Platform cannot currently reach the run's container.</li>
+<li><img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_27.png" /> - this label is shown when the Linux kernel's OOM killer terminated some process on the run's node because available memory was exhausted.</li>
 </ul>
 <p>These labels are displayed:</p>
 <ul>
@@ -456,60 +470,37 @@
 <li>at the main dashboard (the <strong>ACTIVE RUNS</strong> panel)<br />
 <img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_05.png" /></li>
 </ul>
-<p>By click that label, the <em>Cluster node Monitor</em> will be opened to view the current node consumption.</p>
 <p>Admins can configure the emergence of these labels and system actions by the system-level parameters or <strong>Cloud Pipeline</strong> API.</p>
 <h2 id="idle-runs">"Idle" runs</h2>
-<p>The system behavior for the "idle" runs is defined by the set of the following System-level parameters (<a href="../../12_Manage_Settings/12.10._Manage_system-level_settings/#system">Preferences</a>):</p>
-<table>
-<thead>
-<tr>
-<th>Preference name</th>
-<th>Description</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><strong><code>system.max.idle.timeout.minutes</code></strong></td>
-<td>Specifies the duration in minutes after that the system should check node's activity.<br>If after this duration node's CPU utilization will be below <strong><code>system.idle.cpu.threshold</code></strong> - email notification <em>IDLE_RUN</em> will be sent to the user and the run itself will be marked by the <img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_01.png" /> label</td>
-</tr>
-<tr>
-<td><strong><code>system.idle.action.timeout.minutes</code></strong></td>
-<td>Specifies the duration in minutes.<br>If node's CPU utilization is below <strong><code>system.idle.cpu.threshold</code></strong> for this duration after the <strong><code>system.max.idle.timeout.minutes</code></strong> is over - an action, specified in <strong><code>system.idle.action</code></strong> will be performed</td>
-</tr>
-<tr>
-<td><strong><code>system.idle.cpu.threshold</code></strong></td>
-<td>Specifies percentage of the node's CPU utilization, below which an action shall be taken</td>
-</tr>
-<tr>
-<td><strong><code>system.idle.action</code></strong></td>
-<td>Sets which action to perform with the node, that has the CPU utilization below than <strong><code>system.idle.cpu.threshold</code></strong>: <ul><li><b><i>NOTIFY</i></b> - only send email notification <i>IDLE_RUN</i>. Action is being repeated every <b><code>system.idle.action.timeout.minutes</b></code> if the node's CPU utilization will be still below than <b><code>system.idle.cpu.threshold</code></b></li><li><b><i>PAUSE</i></b> - pause an instance if possible (only if the instance is <i>On-Demand</i>, <i>Spot</i> instances are skipped) and send single email notification <i>IDLE_RUN_PAUSED</i></li><li><b><i>PAUSE_OR_STOP</i></b> - pause an instance if it is <i>On-Demand</i> or stop an instance if it is <i>Spot</i> and send the corresponding single email notification <i>IDLE_RUN_PAUSED</i>/<i>IDLE_RUN_STOPPED</i></li><li><b><i>STOP</i></b> - Stop an instance, disregarding price-type, and send single email notification <i>IDLE_RUN_STOPPED</i></li></ul></td>
-</tr>
-<tr>
-<td><strong><code>system.resource.monitoring.period</code></strong></td>
-<td>Specifies period (in milliseconds) between the scannings of running instances to collect the monitoring metrics.<br>After each such period, it's defined to display <img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_01.png" /> label for the specific instance or not</td>
-</tr>
-</tbody>
-</table>
-<p>Example of these settings:</p>
-<p><img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_06.png" /></p>
-<p>In general, the behavior will be the following:</p>
-<ol>
-<li>User launches a run</li>
-<li>After <strong><code>system.max.idle.timeout.minutes</code></strong> period, the system starts to check the node's activity.</li>
-<li>If the node's CPU utilization becomes below <strong><code>system.idle.cpu.threshold</code></strong>: email notification <em>IDLE_RUN</em> is being sent, the run itself is being marked by the <img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_01.png" /> label</li>
-<li>After <strong><code>system.idle.action.timeout.minutes</code></strong>, if the node's CPU utilization is still below <strong><code>system.idle.cpu.threshold</code></strong>:<ul>
-<li>email notification <em>IDLE_RUN</em> is being sent (in case when <strong><code>system.idle.action</code></strong> is set as <strong><em>NOTIFY</em></strong>)</li>
-<li>run is being paused/stopped and the corresponding email notification <em>IDLE_RUN_PAUSED</em> or <em>IDLE_RUN_STOPPED</em> is being sent (in case when <strong><code>system.idle.action</code></strong> is set as <em>PAUSE</em>/<em>PAUSE_OR_STOP</em>/<em>STOP</em>)</li>
+<p><code>IDLE…</code> tags are shown for runs which nodes are idle, i.e. have low level of resources consumption: </p>
+<ul>
+<li><code>IDLE_CPU</code> - run is marked as <code>IDLE_CPU</code> if run’s node CPU consumption is below predefined threshold for some time duration. Consumption threshold and that time duration are predefined by the administrators:<br />
+<img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_23.png" /></li>
+<li><code>IDLE_GPU</code> (behavior is disabled by default) - run is marked as <code>IDLE_GPU</code> if run’s node GPU consumption is below predefined threshold for some time duration. Consumption threshold and that time duration are predefined by the administrators:<br />
+<img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_24.png" /></li>
+<li><code>IDLE</code> - run is marked as <code>IDLE</code> by both CPU and GPU simultaneously:  <ul>
+<li>CPU consumption is below its threshold and GPU consumption is below its threshold</li>
+<li>OR in case when CPU consumption is below its threshold, and <code>IDLE_GPU</code> behavior is disabled and/or run has no GPU<br />
+<img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_25.png" /></li>
 </ul>
 </li>
-<li>In case when <strong><code>system.idle.action</code></strong> is set as <strong><em>NOTIFY</em></strong>, email notifications <em>IDLE_RUN</em> continue to be sent every <strong><code>system.idle.action.timeout.minutes</code></strong>, if the node's CPU utilization remains below the <strong><code>system.idle.cpu.threshold</code></strong></li>
-<li>The state of the <img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_01.png" /> label (to display or not) is checked every <strong><code>system.resource.monitoring.period</code></strong></li>
-<li>The settings of the email notifications (message, the list of informed users, etc.) the admin can configure via the corresponding tab <a href="../../12_Manage_Settings/12.9._Change_email_notification/#idle-runs">Email notifications</a> of the system-level settings:<br />
-<img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_07.png" /></li>
-</ol>
-<p><strong><em>Note</em></strong>: users can manually disable the automatic pausing of on-demand instances if they aren't used. For that the "<strong>Auto pause</strong>" checkbox at the <strong>Launch</strong> page shall be unchecked before the run:<br />
-<img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_08.png" /></p>
-<p>This action cancels only the auto pause, but the <em>RUN_IDLE</em> email notifications will be being sent (if the corresponding conditions will be met).</p>
+</ul>
+<p>If the run’s node is in <code>IDLE...</code> state for a long time (configured by administrators), for such run a predefined automatic action could be performed:</p>
+<ul>
+<li><strong><em>NOTIFY</em></strong> -&gt; just sending <code>IDLE_RUN</code>/<code>IDLE_CPU_RUN</code>/<code>IDLE_GPU_RUN</code> <a href="../../12_Manage_Settings/12.9._Change_email_notification/#idle-runs">notification</a> every <strong>Resend delay</strong> while idle.</li>
+<li><strong><em>PAUSE</em></strong> -&gt; pause the run (only for <em>On-Demand</em>) and send <code>IDLE_RUN_PAUSED</code> notification once.</li>
+<li><strong><em>PAUSE_OR_STOP</em></strong> -&gt; pause (only for <em>On-Demand</em>) or stop (only for <em>Spot</em>) the run and send <code>IDLE_RUN_PAUSED</code> or <code>IDLE_RUN_STOPPED</code> notification once.</li>
+<li><strong><em>STOP</em></strong> -&gt; stop the run and send <code>IDLE_RUN_STOPPED</code> notification once.</li>
+</ul>
+<p>User may hover an <code>IDLE…</code> tag to see the time interval for which this tag has already been set, e.g.:<br />
+<img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_26.png" /></p>
+<p>By click an <code>IDLE…</code> tag, resources usage <a href="../../09_Manage_Cluster_nodes/9._Manage_Cluster_nodes/#monitor">monitoring page</a> will be opened.</p>
+<p><strong><em>Note</em></strong>: users can manually disable the automatic pausing of <em>On-demand</em> instances if they aren't used. For that, the "<strong>Auto pause</strong>" checkbox at the <strong>Launch</strong> page shall be unchecked before the run:<br />
+<img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_08.png" /><br />
+This action cancels only the auto pause, but the <em>IDLE...</em> email notifications for a run will be being sent (if the corresponding conditions will be met).</p>
+<blockquote>
+<p>Administrators can configure behavior for the "idle" runs, corresponding automatic actions and notifications - see <a href="../../12_Manage_Settings/12.9._Change_email_notification/#idle-runs">here</a> for details.</p>
+</blockquote>
 <h2 id="pressure-runs">"Pressure" runs</h2>
 <p>The system behavior for the runs "under pressure" (high-consumed) is defined by the set of the following System-level parameters (<a href="../../12_Manage_Settings/12.10._Manage_system-level_settings/#system">Preferences</a>):</p>
 <table>
@@ -533,6 +524,7 @@
 <p>Example of these settings:<br />
 <img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_09.png" /></p>
 <p>So, when memory or disk consuming will be higher than a threshold value for a specified period of time (in average) - a notification will be sent (and resent after a delay, if the problem is still in place. The default repeat delay is 30 minutes, it could be configured before the stand deployment).</p>
+<p>By click the <img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_02.png" /> tag, resources usage <a href="../../09_Manage_Cluster_nodes/9._Manage_Cluster_nodes/#monitor">monitoring page</a> will be opened.</p>
 <p>Preferences of the notification could be configured at the <em>HIGH_CONSUMED_RESOURCES</em> section of the <a href="../../12_Manage_Settings/12.9._Change_email_notification/#high-consumed-runs">Email notifications</a> of the system-level settings:<br />
 <img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_10.png" /></p>
 <h2 id="network-pressure-runs">"Network pressure" runs</h2>
@@ -588,6 +580,7 @@
 <li>The settings of the email notifications (message, the list of informed users, etc.) can be configured by admins via the corresponding tab <a href="../../12_Manage_Settings/12.9._Change_email_notification/#high-consumed-network-bandwidth-runs">Email notifications</a> of the system-level settings:<br />
 <img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_13.png" /></li>
 </ol>
+<p>By click the <img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_11.png" /> tag, resources usage <a href="../../09_Manage_Cluster_nodes/9._Manage_Cluster_nodes/#monitor">monitoring page</a> will be opened.</p>
 <h3 id="limit-pods-network-bandwidth">Limit pod's network bandwidth</h3>
 <p>Admins can restrict specific pod's bandwidth to avoid high network consuming - through <strong>Cloud Pipeline</strong> API.<br />
 Currently, setting of the restriction through GUI is not supported.</p>
@@ -635,6 +628,50 @@ Only admins are able to call this method.</p>
 </ul>
 </li>
 </ol>
+<h2 id="node_unavailable-runs">"NODE_UNAVAILABLE" runs</h2>
+<p><img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_06.png" /> is shown in case when the run’s node has stopped reporting its status, i.e. the Platform cannot currently reach the run's container.</p>
+<p><img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_07.png" /></p>
+<p>This tag:</p>
+<ul>
+<li>appears automatically, as soon as the platform's node-availability monitor detects the node is not <code>Ready</code></li>
+<li>is removed automatically once the node reports <code>Ready</code> again</li>
+</ul>
+<p>Effect on the run while the tag is present:</p>
+<ul>
+<li>the <strong>PAUSE</strong>, <strong>COMMIT</strong>, <strong>BROWSE</strong> controls are hidden for the run, corresponding operations are not possible</li>
+<li>if the node does not recover within a grace period, it will be <strong>terminated</strong> automatically. The default grace period is 5 hours</li>
+</ul>
+<p>What the user should do:</p>
+<ul>
+<li>in most cases, nothing - just wait. Brief unavailability usually clears on its own within several minutes</li>
+<li>if the node never recovers and gets terminated, the run ends; user shall check the run's logs/status and rerun if needed.</li>
+</ul>
+<blockquote>
+<p><strong><em>Note</em></strong>: the run has not failed the moment the tag appears; one must wait for the grace period to expire before concluding the node is definitively failed.</p>
+</blockquote>
+<h2 id="proc_out_of_memory-runs">"PROC_OUT_OF_MEMORY" runs</h2>
+<p><img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_27.png" /> is shown in case when the Linux kernel's OOM (out-of-memory) killer terminated a process on the run's node because available memory was exhausted.</p>
+<p><img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_28.png" /></p>
+<p>This tag:</p>
+<ul>
+<li>appears when the run’s node was on high memory load and OOM kernel terminated a process that was a cause of that memory-pressure</li>
+<li>tag is purely informational - it does not hide any controls and does not stop the run or node by itself</li>
+</ul>
+<p>What the user should do:</p>
+<ul>
+<li>open the run's <strong>OOM Logs</strong> task to see exactly which process was killed:  <ul>
+<li>if it was an user job's process, the instance type doesn't have enough memory for the workload - in such cases, the user should:  <ul>
+<li>relaunch with a larger-memory instance type</li>
+<li>OR reduce the job's memory footprint (fewer parallel workers, smaller batch/chunk sizes, etc.)</li>
+</ul>
+</li>
+<li>if it was an unrelated process, the user should additionally verify own results are still correct before trusting them (as the node genuinely running out of memory).</li>
+</ul>
+</li>
+</ul>
+<blockquote>
+<p><strong><em>Note</em></strong>: the user shall not ignore repeated <img alt="CP_AutomaticActions" src="../attachments/AutomaticActions_27.png" /> tags on a run whose results matter - because the tag doesn't stop the run, a killed worker process can leave the job "successfully" finished but with incomplete or corrupted output.</p>
+</blockquote>
               
             </div>
           </div><footer>

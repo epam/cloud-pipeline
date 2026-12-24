@@ -60,6 +60,12 @@
     <ul class="current">
     <li class="toctree-l2"><a class="reference internal" href="#migration-to-java-21">Migration to Java 21</a>
     </li>
+    <li class="toctree-l2"><a class="reference internal" href="#visualization-of-nextflow-pipeline-execution">Visualization of Nextflow pipeline execution</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#visualization-of-genomics-pipeline-results">Visualization of genomics pipeline results</a>
+    </li>
+    <li class="toctree-l2"><a class="reference internal" href="#gui-plugins-framework">GUI plugins framework</a>
+    </li>
     <li class="toctree-l2"><a class="reference internal" href="#4473-terminate-the-web-sessions-of-a-user-or-group">#4473 Terminate the web sessions of a user or group</a>
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#4512-notifications-that-fail-to-send-are-kept">#4512 Notifications that fail to send are kept</a>
@@ -285,6 +291,10 @@
                 </li>
                 <li class="toctree-l2"><a class="reference internal" href="../../../manual/11_Manage_Runs/11.5._Archive_runs/">11.5. Archive completed runs</a>
                 </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../../manual/11_Manage_Runs/11.6._Nextflow_runs_visualization/">11.6. Nextflow runs visualization</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../../manual/11_Manage_Runs/11.7._Plugins_framework/">11.7. GUI plugins for run pages</a>
+                </li>
     </ul>
                   </li>
                   <li class="toctree-l1"><a class="reference internal" >12. Manage settings</a>
@@ -459,6 +469,8 @@
                   </li>
                   <li class="toctree-l1"><a class="reference internal" href="../../../operation/support_windows_runs/">Support Windows runs</a>
                   </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../operation/plugins_development/">GUI plugins development</a>
+                  </li>
               </ul>
       </div>
     </div>
@@ -487,6 +499,9 @@
                 <h1 id="cloud-pipeline-v025-release-notes">Cloud Pipeline v.0.25 - Release notes</h1>
 <ul>
 <li><a href="#migration-to-java-21">Migration to Java 21</a></li>
+<li><a href="#visualization-of-nextflow-pipeline-execution">Visualization of Nextflow pipeline execution</a></li>
+<li><a href="#visualization-of-genomics-pipeline-results">Visualization of genomics pipeline results</a></li>
+<li><a href="#gui-plugins-framework">GUI plugins framework</a></li>
 <li><a href="#4473-terminate-the-web-sessions-of-a-user-or-group">#4473 Terminate the web sessions of a user or group</a></li>
 <li><a href="#4512-notifications-that-fail-to-send-are-kept">#4512 Notifications that fail to send are kept</a></li>
 <li><a href="#4537-firecloud-integration-removed">#4537 FireCloud integration removed</a></li>
@@ -537,6 +552,83 @@
 <li>the Swagger UI stays at <code>/pipeline/restapi/swagger-ui.html</code>, and the API description moved from <code>/pipeline/restapi/v2/api-docs</code> to <code>/pipeline/restapi/v3/api-docs</code></li>
 <li>the size of one file uploaded through the API is limited by <code>CP_API_SPRING_MULTIPART_MAX_FILE_SIZE</code> (<code>CP_SHARE_SPRING_MULTIPART_MAX_FILE_SIZE</code> for the data sharing service), <strong>500MB</strong> by default</li>
 </ul>
+<hr />
+<h2 id="visualization-of-nextflow-pipeline-execution">Visualization of Nextflow pipeline execution</h2>
+<p><strong>Run logs</strong> page of the Cloud Pipeline platform allows to view different run information like timings, instance info, run parameters, console output, etc.<br />
+In some cases, current view could be insufficient or, on the contrary, excessive - for example, for Nextflow runs.<br />
+For such runs, it could be useful to view separate Nextflow tasks and processes, their metrics and separate logs.</p>
+<p>In the current version, the ability to change the view of the <strong>Run logs</strong> page was implemented.<br />
+This view tailored for Nextflow pipeline runs and enabled for them by default:<br />
+<img alt="CP_v.0.25_ReleaseNotes" src="../attachments/RN025_NextflowVisualization_1.png" /></p>
+<p>This view includes:</p>
+<ul>
+<li>header with general run info and main controls</li>
+<li>set of tabs</li>
+</ul>
+<p>Almost the whole functionality of the "original" <strong>Run logs</strong> page is organised and distributed between header and set of tabs.<br />
+The only difference is the <strong>Tasks</strong> tab in the set - this tab contains visualization of specific Nextflow pipeline execution details:</p>
+<ul>
+<li>full list of Nextflow processes and short summary over task statuses per each process<br />
+<img alt="CP_v.0.25_ReleaseNotes" src="../attachments/RN025_NextflowVisualization_2.png" /></li>
+<li>task statuses of all/selected processes as an horizontal bar graph<br />
+<img alt="CP_v.0.25_ReleaseNotes" src="../attachments/RN025_NextflowVisualization_3.png" /></li>
+<li>list of tasks and their metrics of all/selected processes as a table<br />
+<img alt="CP_v.0.25_ReleaseNotes" src="../attachments/RN025_NextflowVisualization_4.png" /></li>
+</ul>
+<p>User can click any task in the tasks list, and task details will be opened in a separate pop-up:</p>
+<ul>
+<li><strong>Command</strong> - displays the command that is executed in the selected task<br />
+<img alt="CP_v.0.25_ReleaseNotes" src="../attachments/RN025_NextflowVisualization_5.png" /></li>
+<li><strong>Metrics</strong> - displays all non-empty task metrics like CPU and memory usage, realtime of the task execution, disk usage<br />
+<img alt="CP_v.0.25_ReleaseNotes" src="../attachments/RN025_NextflowVisualization_6.png" /></li>
+<li><strong>Task log</strong> - displays task execution logs<br />
+<img alt="CP_v.0.25_ReleaseNotes" src="../attachments/RN025_NextflowVisualization_7.png" /></li>
+</ul>
+<p>For more details about visualization of Nextflow pipeline execution integrated to the Cloud Pipeline GUI, see <a href="../../../manual/11_Manage_Runs/11.6._Nextflow_runs_visualization/#tasks-tab">here</a>.</p>
+<h2 id="visualization-of-genomics-pipeline-results">Visualization of genomics pipeline results</h2>
+<p>During genomics pipeline execution, different auxiliary output documents may be generated.<br />
+Once pipeline is completed, user might want to view/download such documents.<br />
+As these documents can be located in different places of the output directory, it can be hard to find files of interest manually.  </p>
+<p>Therefore, in the current version a separate previewer for pipeline output documents was implemented.<br />
+List of documents, retrieved from the pipeline's output directory and available for the preview after the pipeline has completed, can be found at the <strong>Reports</strong> tab of the <strong>Run logs</strong> page:<br />
+<img alt="CP_v.0.25_ReleaseNotes" src="../attachments/RN025_Reports_1.png" /></p>
+<p>Each path in the documents table is presented as a hyperlink - by click it, a corresponding document will be opened in a preview pop-up, e.g.:<br />
+<img alt="CP_v.0.25_ReleaseNotes" src="../attachments/RN025_Reports_2.png" /></p>
+<p>Within the preview pop-up, user can:</p>
+<ul>
+<li>view name and full path of the report document</li>
+<li>view document preview</li>
+<li>download the document as a raw file to the local workstation</li>
+</ul>
+<p>At least, the following formats are supported for the previewing: <code>HTML</code>, <code>PNG</code>, <code>CSV</code>, <code>TSV</code>, <code>JSON</code>, <code>TXT</code> and other plain text files.<br />
+Preview for other binary files is not supported but these files can be easily downloaded to the local workstation via the preview pop-up.</p>
+<p>For more details about visualization of genomics pipeline results see <a href="../../../manual/11_Manage_Runs/11.6._Nextflow_runs_visualization/#reports-tab">here</a>.</p>
+<p>Please note, not all pipeline output files are displayed in the <strong>Reports</strong> tab.<br />
+Here, only documents are available that were loaded whithin special <code>Pipeline Results</code> storage rules, that are defined in the pipeline settings.<br />
+For more details about storage rules see <a href="../../../manual/06_Manage_Pipeline/6._Manage_Pipeline/#storage-rules">here</a>.</p>
+<h2 id="gui-plugins-framework">GUI plugins framework</h2>
+<p>Cloud Pipeline provides wide abilities to launch different tools and pipelines allowing to customize settings and parameters for such runs.<br />
+But in some cases, the appearance of separate platform pages could confuse general users cause of the large amount of different configurable options, seem overloaded or just unfamiliar.<br />
+For such cases, it would be convenient to setup a custom UI for specific pages - to simplify them, or make them similar to other third-party solutions as users used to.</p>
+<p>In <strong><code>v0.25</code></strong>, GUI plugins framework was implemented.<br />
+This framework allows external developers to extend the visualization capabilities of Cloud Pipeline by developing custom UI plugins for platform pages.<br />
+Then, that plugins for specific pages can be easily enabled in the Cloud Pipeline deployment for separate tools/pipelines and users.</p>
+<p>GUI plugins framework implies the following usage workflow:</p>
+<ul>
+<li>Developer creates a new custom UI plugin</li>
+<li>System administrator adds this plugin to the server side</li>
+<li>Then, via the platform GUI, administrator or user with enough permissions:<ul>
+<li>selects tool/pipeline for which the plugin shall be enabled<br />
+<img alt="CP_v.0.25_ReleaseNotes" src="../attachments/RN025_Plugins_1.png" /></li>
+<li>selects a base page that shall be replaced by the plugin, plugin itself, and user(s)/user group(s) for which that plugin shall be applied<br />
+<img alt="CP_v.0.25_ReleaseNotes" src="../attachments/RN025_Plugins_2.png" /></li>
+</ul>
+</li>
+<li>After, when any user (from the assigned ones at the previous step) tries to launch selected tool/pipeline and opens the page for which the plugin was configured - that user will see only custom configured UI from the plugin, not the base UI of the page.<br />
+    For example, enabled Nextflow plugin for the tool/pipeline <strong>Launch form</strong> page:<br />
+<img alt="CP_v.0.25_ReleaseNotes" src="../attachments/RN025_Plugins_3.png" /></li>
+</ul>
+<p>For more details and example see <a href="../../../manual/11_Manage_Runs/11.7._Plugins_framework/">here</a>.</p>
 <hr />
 <h2 id="4473-terminate-the-web-sessions-of-a-user-or-group">#4473 Terminate the web sessions of a user or group</h2>
 <p><a href="https://github.com/epam/cloud-pipeline/issues/4473">#4473</a></p>

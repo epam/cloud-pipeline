@@ -253,6 +253,10 @@
                 </li>
                 <li class="toctree-l2"><a class="reference internal" href="../../11_Manage_Runs/11.5._Archive_runs/">11.5. Archive completed runs</a>
                 </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../11_Manage_Runs/11.6._Nextflow_runs_visualization/">11.6. Nextflow runs visualization</a>
+                </li>
+                <li class="toctree-l2"><a class="reference internal" href="../../11_Manage_Runs/11.7._Plugins_framework/">11.7. GUI plugins for run pages</a>
+                </li>
     </ul>
                   </li>
                   <li class="toctree-l1"><a class="reference internal" >12. Manage settings</a>
@@ -426,6 +430,8 @@
                   <li class="toctree-l1"><a class="reference internal" href="../../../operation/migrate_heapster_to_metrics_collector/">Replace heapster with cp-metrics-collector</a>
                   </li>
                   <li class="toctree-l1"><a class="reference internal" href="../../../operation/support_windows_runs/">Support Windows runs</a>
+                  </li>
+                  <li class="toctree-l1"><a class="reference internal" href="../../../operation/plugins_development/">GUI plugins development</a>
                   </li>
               </ul>
       </div>
@@ -885,16 +891,28 @@ To create your own scenario the default template of the main file shall be edite
 <img alt="CP_ManagePipeline" src="../attachments/ManagePipeline_32.png" /><br />
 <img alt="CP_ManagePipeline" src="../attachments/ManagePipeline_31.png" /></p>
 <h3 id="storage-rules">STORAGE RULES</h3>
-<p>This section displays a list of rules used to upload data to the output data storage, once pipeline finished. It helps to store only data you need and minimize the amount of interim data in data storages.</p>
+<p>This section displays a list of rules used to upload data to the output data storage, once pipeline is finished.<br />
+It helps to store only data you need and minimize the amount of interim data in data storages.</p>
 <p><img alt="CP_ManagePipeline" src="../attachments/ManagePipeline_17.png" /></p>
 <p>Info is organized into a table with the following columns:</p>
 <ul>
-<li><strong>Mask</strong> column contains a relative path from the $ANALYSIS_DIR folder (see <a href="#default-environment-variables">Default environment variables</a> section below for more information). Mask uses bash syntax to specify the data that you want to upload from the $ANALYSIS_DIR. Data from the specified path will be uploaded to the bucket from the pipeline node.<br />
-<strong><em>Note</em></strong>: by default whole $ANALYSIS_DIR folder is uploaded to the cloud bucket (default Mask is - "*"). For example, "*.txt*" mask specifies that all files with <strong>.txt</strong> extension need to be uploaded from the $ANALYSIS_DIR to the data storage.<br />
-<strong><em>Note</em></strong>: Be accurate when specifying masks - if wildcard mask ("*") is specified, all files will be uploaded, no matter what additional masks are specified.</li>
-<li>The <strong>Created</strong> column shows date and time of rules creation.</li>
-<li><strong>Move to Short-Term Storage</strong> column indicates whether pipeline output data will be moved to a short-term storage.</li>
+<li><strong>Name</strong> - name of the storage rule</li>
+<li><strong>Mask</strong> - contains a relative path from the <code>$ANALYSIS_DIR</code> folder (see <a href="#default-environment-variables">Default environment variables</a> section below for more information).<br />
+    Mask uses bash syntax to specify the data that you want to upload from the <code>$ANALYSIS_DIR</code>. Data from the specified path will be uploaded to the bucket from the pipeline node.  </li>
 </ul>
+<blockquote>
+<p><strong><em>Notes</em></strong>:</p>
+<ul>
+<li>by default whole <code>$ANALYSIS_DIR</code> folder is uploaded to the cloud bucket (as default mask is <code>*</code>). For example, <code>*.txt</code> mask specifies that all files with <strong>TXT</strong> extension will be uploaded from the <code>$ANALYSIS_DIR</code> to the data storage.</li>
+<li>be accurate when specifying masks - if wildcard mask (<code>*</code>) is specified, all files will be uploaded, no matter what additional masks are specified.</li>
+</ul>
+</blockquote>
+<ul>
+<li><strong>Created</strong> - shows a timestamp of the rule creation</li>
+<li><strong>Move to Short-Term Storage</strong> - indicates whether pipeline output data will be moved to a short-term storage</li>
+<li><strong>Pipeline Results</strong> - indicates whether pipeline output data will be displayed in the <a href="../../11_Manage_Runs/11.6._Nextflow_runs_visualization/#reports-tab"><strong>Reports tab</strong></a> of the pipeline <strong>Run details</strong> page</li>
+</ul>
+<p>For details how to add or remove a storage rule, see <a href="../6.1._Create_and_configure_pipeline/#adddelete-storage-rules-optional">here</a>.</p>
 <h4 id="storage-rules-tab-control">Storage rules tab control</h4>
 <table>
 <thead>
