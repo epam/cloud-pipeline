@@ -273,33 +273,19 @@ public class PipelineLauncher {
     }
 
     /**
-     * Refuses a run whose effective pod assign policy would place its pod by a node selector the platform did not
-     * set itself, unless the user is an administrator or holds
+     * Refuses a run whose effective pod assign policy would place its pod by a node selector or toleration the
+     * platform did not set itself, unless the user is an administrator or holds
      * {@link DefaultRoles#ROLE_ADVANCED_RUN_POLICY_MANAGER}.
      *
-     * <p>{@link #PLATFORM_ASSIGN_LABELS} is the pair it accepts. Anything else was supplied rather than built, and
-     * {@code PipelineConfigurationManager} has already refused it at the request level - the only layer that can
-     * tell the two apart. This is the net under that check, and the only one that sees a cluster worker, whose
-     * configuration is cloned from its master's and never passes through the request level at all.
+     * <p>Only {@link #PLATFORM_ASSIGN_LABELS} and {@link #PLATFORM_TOLERATION_LABELS} pass; this is the net under
+     * {@code PipelineConfigurationManager}'s request-level check, and the only one a cluster worker sees, since
+     * its configuration is cloned from its master's rather than passed through a request. A pool whose
+     * {@code kubeAssignPolicy} carries a toleration outside that pair becomes privileged to launch onto for the
+     * same reason - {@code NodePoolValidator} guards a pool's tolerations as an administrator's act, though not
+     * the rest of its {@code kubeAssignPolicy}, which never affects placement.
      *
-     * <p><b>Tolerations are examined too</b>, and only {@link #PLATFORM_TOLERATION_LABELS} pass. Those two are
-     * the pair {@code PipelineRunManager}'s own default policy attaches to every run, so they have to be let
-     * through - a blanket "no tolerations" rule would refuse every launch on the platform, which is what makes
-     * the allowlist the only workable shape. Every other toleration lets the pod onto a node tainted against
-     * ordinary work, so it takes the same privilege as an unusual selector.
-     *
-     * <p>A consequence worth knowing: a node pool whose {@code kubeAssignPolicy} carries a toleration outside
-     * that pair becomes privileged to launch onto, exactly as a pool with a pinned selector does.
-     * {@code NodePoolValidator} makes setting a pool's tolerations an administrator's act for that reason. Note
-     * the allowlist is matched per label, so a pool given nothing but the platform's own two is still launched
-     * onto by anyone - the narrowing follows from what the tolerations are, not from their presence.
-     *
-     * <p>What is <b>not</b> guarded on a pool is the rest of its {@code kubeAssignPolicy}: its security context
-     * and {@code skipContainerRequests} are whatever a pool editor configured. Neither affects placement, which
-     * is all this method decides, so do not extend the trust above to them.
-     *
-     * <p>{@code getSelector()} is non-null only because {@link #validateRunAssignPolicy} runs first and refuses a
-     * policy without one. <b>Keep that order</b> - reversing it turns this into an NPE.
+     * <p><b>Keep {@link #validateRunAssignPolicy} running first</b> - it guarantees {@code getSelector()} is
+     * non-null here, and reversing the order turns this into an NPE.
      */
     private void validateConfigurationOnAdvancedAssignPolicy(final PipelineConfiguration configuration,
                                                              final PipelineUser user) {

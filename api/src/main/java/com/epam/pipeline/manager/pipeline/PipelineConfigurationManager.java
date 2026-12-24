@@ -283,37 +283,18 @@ public class PipelineConfigurationManager {
     }
 
     /**
-     * Refuses a run whose pod assign policy was supplied rather than built by the platform, unless the user may
-     * supply one.
+     * Refuses a run whose pod assign policy was supplied rather than built by the platform, unless the user is an
+     * administrator or holds {@link DefaultRoles#ROLE_ADVANCED_RUN_POLICY_MANAGER}.
      *
-     * <p>Such a policy places the run's pod by a node selector of someone's choosing, which reaches a node pool
-     * without {@link PipelineRun#CP_CAP_POOL_ID} and so skips the pool validation and filters that parameter goes
-     * through ({@code RunPoolCompatibilityService}). Only an administrator and a holder of
-     * {@link DefaultRoles#ROLE_ADVANCED_RUN_POLICY_MANAGER} may supply one, and their run is then placed exactly
-     * as asked, with no pool filter check. Every other user binds a run to a pool through {@code CP_CAP_POOL_ID},
-     * or to another run's node through {@code parentNodeId}/{@code useRunId} - both of which build the policy here
-     * rather than taking one from the request, and so are not refused.
+     * <p>A supplied policy places the pod by a selector of someone's choosing and bypasses the pool validation
+     * and filters a {@link PipelineRun#CP_CAP_POOL_ID} launch goes through, so everyone else is instead placed via
+     * {@code CP_CAP_POOL_ID} or {@code parentNodeId}/{@code useRunId} - both built here rather than taken from
+     * the request, and so never refused. Both the request's own field and a pipeline's {@code config.json} or
+     * tool version settings count as "supplied", since this is the only layer that can tell a supplied policy
+     * from one the platform builds later; it is called from the two {@link #mergeAssignPolicy} points that adopt
+     * one.
      *
-     * <p>This is the only layer that can tell a supplied policy from one the platform builds later - the
-     * {@code runid} selector of a dedicated node, a pool's own {@code kubeAssignPolicy}, or the policy a cluster
-     * worker inherits from its master. That is why the check is here and not in {@code PipelineLauncher}, which
-     * sees only the effective configuration, and why a cluster worker is never refused by it: a worker's
-     * configuration is cloned from its master's ({@link #generateWorkerConfiguration}) and never passes through
-     * here at all.
-     *
-     * <p>Its callers are the two points in {@link #mergeAssignPolicy} where a supplied policy is the one adopted,
-     * which is the only case that matters. A policy that is present but loses the merge - a {@code config.json}
-     * policy on a request that also sets {@code parentNodeId} - places nothing, and is not asked about.
-     *
-     * <p>Both sources count. The request's own field is one, which a saved configuration fills as well
-     * ({@code RunConfigurationEntry#toPipelineStart}), so a plain user cannot launch a configuration carrying a
-     * policy. A pipeline's {@code config.json} and a tool version's settings are the other, and are editable by
-     * whoever owns them - so a plain user launching one that carries a policy is refused too, and an
-     * administrator has to take the policy off it or grant the role.
-     *
-     * <p>On a run-as launch this runs twice, once as the requester and once as the user the run is made for, so
-     * both need the privilege. That is the semantic {@code PipelineLauncher} already had, which reads the
-     * requested-as user too.
+     * <p>A run-as launch checks both the requester and the user the run is made for.
      */
     private void validateAssignPolicyPrivilege() {
         final PipelineUser user = authManager.getCurrentUser();
@@ -326,25 +307,19 @@ public class PipelineConfigurationManager {
 
     /**
      * Refuses a pod assign policy that comes together with a node pool named by the same author, for everyone -
-     * an administrator included.
+     * an administrator included - since the two place the run by irreconcilable rules and asking for both says
+     * nothing about which was meant; refused as malformed, not as {@link #validateAssignPolicyPrivilege}'s
+     * unauthorized.
      *
-     * <p>The two place the run by different rules and nothing reconciles them. Where the pool is shareable its own
-     * selector silently wins, the policy being overridden with the pool's {@code kubeAssignPolicy}; where it is
-     * not, nothing overrides anything and the run is validated against the pool and checked against its filters,
-     * then placed by a selector that may name a node of another pool entirely. Asking for both says nothing about
-     * which was meant, so it is refused as malformed rather than unauthorized - hence the exception this throws
-     * rather than {@link #validateAssignPolicyPrivilege}'s.
-     *
-     * <p><b>Which parameters to pass is the whole subtlety</b>, and it differs per call site, because the conflict
-     * is one author asking for two placements rather than any two placements meeting:
+     * <p>Which parameters to pass differs per call site, since the conflict is one author asking for two
+     * placements:
      *
      * <ul>
-     *     <li>for a policy the request sent, pass the <b>merged</b> parameters - a pool named by the request and a
-     *     pool named by the configuration the request is launching both contradict it</li>
-     *     <li>for a policy the configuration stored, pass <b>that configuration's own</b> parameters. Passing the
-     *     merged ones would refuse a request that named a pool and nothing else, which is the established way to
-     *     launch onto a pool and exactly what the launch form sends - {@code CP_CAP_POOL_ID} alone, letting the
-     *     pool's selector win over whatever the configuration happened to store.</li>
+     *     <li>for a policy the request sent, pass the <b>merged</b> parameters - a pool named by either the
+     *     request or the configuration it launches contradicts it</li>
+     *     <li>for a policy the configuration stored, pass <b>that configuration's own</b> parameters - the
+     *     merged ones would wrongly refuse a plain {@code CP_CAP_POOL_ID} launch, where the pool's selector is
+     *     meant to win</li>
      * </ul>
      *
      * @param parameters the parameters of the author whose policy is being adopted, per the rule above
@@ -368,14 +343,13 @@ public class PipelineConfigurationManager {
     }
 
     /**
-     * The pod assign policy of the run: the one the request supplied, the {@code runid} selector built from
-     * {@code parentNodeId}/{@code useRunId}, the one the default configuration supplied, or an empty policy, which
+     * The pod assign policy of the run: the request's own, the {@code runid} selector built from
+     * {@code parentNodeId}/{@code useRunId}, the default configuration's, or an empty one that
      * {@code PipelineRunManager} replaces with a selector of the run's own id.
      *
-     * <p>A supplied policy is validated at the point it is adopted - see {@link #validateAssignPolicyPrivilege}.
-     * An invalid one is not: it names no node, and is replaced here by an empty policy as it always has been,
-     * which drops any tolerances and security context it carried with it. {@code PipelineLauncher} is what
-     * reports a malformed policy that reaches it from elsewhere.
+     * <p>A supplied policy is validated where it is adopted - see {@link #validateAssignPolicyPrivilege}; an
+     * invalid one is replaced here by an empty policy instead, dropping any tolerances and security context it
+     * carried. {@code PipelineLauncher} reports a malformed policy that reaches it from elsewhere.
      */
     private RunContainerSpec mergeAssignPolicy(final PipelineStart runVO,
                                                final PipelineConfiguration defaultConfig,

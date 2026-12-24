@@ -291,11 +291,10 @@ public class NodePoolManager implements SecuredEntityManager {
      * How runs divide a node of a shareable pool: the config the request sends; otherwise the pool's current one, or
      * one derived from its instance type. Other pools have none.
      *
-     * <p>Changing the node selector within it is an administrator's act, removing one included - see
-     * {@link NodePoolValidator#validateLaunchConfigPolicy}. A request echoing the pool's own selector changes
-     * nothing and is accepted from anyone who may edit the pool; {@link NodePoolLaunchConfigBuilder} then fills in
-     * {@code pool_id} only where no selector value survives, so a pinned one is carried through an edit rather
-     * than normalised away.
+     * <p>Pinning or dropping its node selector is an administrator's act - see
+     * {@link NodePoolValidator#validateLaunchConfigPolicy}; echoing the pool's current selector changes nothing,
+     * so {@link NodePoolLaunchConfigBuilder} still fills in {@code pool_id} only where no value survives,
+     * carrying a pinned selector through an edit rather than normalising it away.
      */
     private NodePoolLaunchConfig resolveLaunchConfig(final NodePoolVO vo,
                                                      final NodePoolType poolType,

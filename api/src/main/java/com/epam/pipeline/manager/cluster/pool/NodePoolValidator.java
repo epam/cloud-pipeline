@@ -170,39 +170,15 @@ public class NodePoolValidator {
     }
 
     /**
-     * Refuses a request that chooses the node selector of a shareable pool's launch configuration unless an
-     * administrator is making it.
+     * Refuses a request that pins a shareable pool's node selector or tolerations unless an administrator makes it.
      *
-     * <p>Left alone, a pool is given {@code pool_id} with its own id - the label every node of a pool is created
-     * with. An administrator may pin something else, which may equally name one of the pool's own
-     * {@code kubeLabels}, written onto its nodes beside {@code pool_id}, or a label the pool does not add at all
-     * and so place its runs outside the pool. Nothing can distinguish the two, so launching onto a pool with a
-     * pinned selector takes the privilege to be placed by a selector the platform did not set
-     * ({@code PipelineLauncher}): pinning one narrows the pool to administrators and holders of
-     * {@link com.epam.pipeline.entity.user.DefaultRoles#ROLE_ADVANCED_RUN_POLICY_MANAGER} however the pool's own
-     * permissions read.
-     *
-     * <p>That role grants nothing here. It is a launch-time privilege - being placed by an unusual selector - and
-     * says nothing about who may configure a pool.
-     *
-     * <p><b>The pool's tolerations are an administrator's on the same terms.</b> A run on the pool is placed by
-     * the pool's whole {@code kubeAssignPolicy}, tolerations included, so whatever is set here lets every run on
-     * the pool - whoever launched it, however ordinary their rights - onto nodes tainted against ordinary work.
-     * Placing a run by a toleration the platform did not set is the launch-time privilege above, and letting a
-     * pool hand that to its users is the configuration-time equivalent.
-     *
-     * <p>Echoing back what the pool already has is free, which is what the pool form does whenever its
-     * launch-configuration field was edited: it sends the whole JSON, selector and tolerations included.
-     * <b>Any other change is an administrator's, including removing one</b> - dropping a pinned selector hands
-     * the pool back to every user who may launch onto it, so it is as much the administrator's decision as
-     * pinning it was. A create, and an update turning a pool into a shareable one, start from the default
-     * selector and no tolerations, so naming either there is a change like any other.
-     *
-     * <p>One selector nobody may pin, administrators included: {@code pool_id} carrying some <b>other</b> pool's
-     * id. Downstream that is indistinguishable from the selector the platform writes itself, so
-     * {@code PipelineLauncher} accepts it and every user launching onto this pool is placed on that other pool's
-     * nodes - with this pool's filters applied and the other pool's never asked. A pool's own id is the only
-     * value {@code pool_id} may carry here.
+     * <p>A run on the pool is placed by its whole {@code kubeAssignPolicy}, so pinning either one hands every
+     * launcher of the pool the same privilege {@code PipelineLauncher} otherwise reserves for an administrator or
+     * {@link com.epam.pipeline.entity.user.DefaultRoles#ROLE_ADVANCED_RUN_POLICY_MANAGER} - that role itself
+     * grants nothing here, since configuring a pool is a different act from being placed by one. Echoing the
+     * pool's current selector and tolerations back is free, as the pool form does on every edit; any other
+     * change, including dropping a pinned value, is an administrator's act, and a {@code pool_id} selector may
+     * never name another pool.
      *
      * @param current the launch configuration the pool already has, or {@code null} on a create and on an update
      *                that turns a pool into a shareable one
@@ -212,14 +188,13 @@ public class NodePoolValidator {
     }
 
     /**
-     * Refuses a request that drops a pool's launch configuration altogether, taking a pinned selector with it,
-     * unless an administrator is making it.
+     * Refuses a pool-type change away from {@code SHAREABLE_NODE} that would drop a pinned selector or
+     * tolerations, unless an administrator makes it - since no other pool type keeps a launch configuration at
+     * all.
      *
-     * <p>A pool leaving {@code SHAREABLE_NODE} loses its launch configuration - no other type has one - so the
-     * selector and the tolerations go with it. For a pool on the default selector and no tolerations that costs
-     * nothing, the same {@code pool_id} being written again the moment it turns shareable once more; otherwise it
-     * is a removal like any other, and must not become a way around {@link #validateLaunchConfigPolicy} by
-     * turning a pool standard and straight back.
+     * <p>A pool already on the default selector with no tolerations loses nothing, so the change is free;
+     * otherwise this is the same removal {@link #validateLaunchConfigPolicy} guards, applied here so flipping a
+     * pool's type and back cannot be used to drop a pinned value without that check.
      *
      * @param poolId of the pool being changed, which the selector it falls back to carries
      */
@@ -241,12 +216,10 @@ public class NodePoolValidator {
     }
 
     /**
-     * The tolerations a launch configuration will be stored with, an absent list and an empty one counting alike.
-     *
-     * <p>Unlike the selector these have no default to fall back on - nothing fills them in - so a pool carries
-     * exactly what was configured on it, and a pool left alone carries none. They are guarded for the same reason
-     * the selector is: a run on the pool is placed by the pool's whole {@code kubeAssignPolicy}, so tolerations
-     * set here let every run on the pool, whoever launched it, onto nodes that are tainted against ordinary work.
+     * The tolerations a launch configuration will be stored with - an absent list and an empty one counting
+     * alike, since unlike the selector nothing fills them in by default. Guarded for the same reason as the
+     * selector: they are part of the pool's {@code kubeAssignPolicy}, so setting them lets every run on the pool
+     * onto nodes tainted against ordinary work.
      */
     private static List<PodAssignTolerance> tolerancesOf(final NodePoolLaunchConfig config) {
         return Optional.ofNullable(config)
@@ -256,15 +229,13 @@ public class NodePoolValidator {
     }
 
     /**
-     * The selector a launch configuration will end up stored with: its own, or the pool's {@code pool_id} where
-     * it names none, since {@link NodePoolLaunchConfigBuilder} fills that in.
+     * The selector a launch configuration will end up stored with: its own, or the pool's {@code pool_id} default
+     * where it names none, matching what {@link NodePoolLaunchConfigBuilder} would fill in.
      *
-     * <p>Comparing the effective selectors, rather than the raw ones, is what makes "has the selector changed?"
-     * the question being asked. A request that replaces the launch configuration while naming no selector is not
-     * removing anything from a pool on the default {@code pool_id} - the same value is written straight back -
-     * but it <b>is</b> removing a pinned one, and only the effective form tells those apart. A {@code null}
-     * {@code current} is a create, or a pool turning shareable, where the default is likewise what it starts
-     * from.
+     * <p>Comparing effective selectors rather than raw ones is what lets "has the selector changed?" tell a
+     * request that writes the default back from one that drops a pinned value - both name no selector, but only
+     * the first changes nothing. A {@code null} {@code current} starts from the same default, as on a create or a
+     * pool turning shareable.
      */
     private static PodAssignSelector effectiveSelector(final NodePoolLaunchConfig config, final Long poolId) {
         return Optional.ofNullable(selectorOf(config))

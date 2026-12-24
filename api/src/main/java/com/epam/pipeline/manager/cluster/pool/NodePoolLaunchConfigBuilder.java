@@ -73,16 +73,14 @@ public class NodePoolLaunchConfigBuilder {
     }
 
     /**
-     * Fills in the pool's node selector where the configuration names none: {@code pool_id} with the pool's own
-     * id, the label every node of every pool is created with, and so the only selector that reaches the pool's
-     * own nodes.
+     * Fills in the pool's node selector where the configuration names none, defaulting to {@code pool_id} with
+     * the pool's own id - the label every node of the pool carries.
      *
-     * <p>A selector an administrator pinned is kept instead - only an administrator can have put it there, see
-     * {@link NodePoolValidator#validateLaunchConfigPolicy}. It may name one of the pool's own {@code kubeLabels},
-     * which {@code CloudInstanceService#getPoolLabels} writes onto every node of the pool beside {@code pool_id},
-     * and so reach the pool's nodes as intended; or a label the pool does not add, and so place its runs outside
-     * the pool. Nothing here can tell those apart, which is why launching onto such a pool needs the privilege to
-     * be placed by a selector the platform did not set - {@code PipelineLauncher} enforces that.
+     * <p>A selector an administrator pinned (see {@link NodePoolValidator#validateLaunchConfigPolicy}) is kept as
+     * is instead; it may name one of the pool's own {@code kubeLabels} and so reach the pool's nodes as intended,
+     * or a label the pool does not add and place its runs outside it. Nothing here tells those apart, which is
+     * why launching onto such a pool needs the privilege to be placed by a selector the platform did not set
+     * itself - enforced by {@code PipelineLauncher}.
      */
     private RunContainerSpec withSelector(final RunContainerSpec requested, final Long poolId) {
         final RunContainerSpec spec = requested != null ? requested : defaultContainerSpec();
