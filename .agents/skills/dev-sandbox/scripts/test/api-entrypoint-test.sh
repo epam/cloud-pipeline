@@ -22,6 +22,8 @@ OUTPUT=$WORK/output
 NODE_KEY=$WORK/ssh/node-key.pem
 NODE_KEY_BODY=ZmFrZSBub2RlIGtleQ
 TOKEN=abcdef.0123456789abcdef
+# A search server's user:password, as services --search-url leaves it, a space and a quote in it.
+SEARCH_AUTH="cpadmin:pa ss\"word"
 FAILURES=0
 STATUS=
 
@@ -86,8 +88,8 @@ done'
   printf 'cwd=%s\n' "$PWD"
   printf 'args=%s\n' "$*"
   for name in CP_API_JWT_KEY_PRIVATE CP_API_JWT_KEY_PUBLIC CP_KUBE_KUBEADM_TOKEN CP_API_SSO_CONFIG \
-    CP_API_WORKDIR KUBECONFIG; do
-    printf '%s=%s\n' "$name" "${!name-}"
+    CP_API_WORKDIR KUBECONFIG ELASTICSEARCH_CLIENT_AUTH; do
+    printf '%s=%s\n' "$name" "${!name-<unset>}"
   done
 } >"$HANDED"
 EOF
@@ -132,6 +134,7 @@ test_entrypoint() {
     "$(base64 -d <<<"$private" | openssl pkey -inform DER -noout 2>&1 && echo private) $(handed CP_API_JWT_KEY_PUBLIC | base64 -d | openssl pkey -pubin -inform DER -noout 2>&1 && echo public)" \
     'private public'
   check "the join token goes to the API without its newline" "$(handed CP_KUBE_KUBEADM_TOKEN)" "$TOKEN"
+  check "without a search server's auth in the state, the API gets none" "$(handed ELASTICSEARCH_CLIENT_AUTH)" '<unset>'
   check "the API's settings find the keystore and the working directory, and the command runs from there" \
     "$(handed CP_API_SSO_CONFIG) $(handed CP_API_WORKDIR) $(handed cwd) $(called 'keytool -importkeystore' | grep -c -- '-destkeystore /var/lib/cp-sandbox-api/sso/store.jks -deststoretype JKS' || true)" \
     '/var/lib/cp-sandbox-api/sso /var/lib/cp-sandbox-api/work /var/lib/cp-sandbox-api/work 2'
@@ -176,7 +179,7 @@ test_sandbox_idp() {
   printf '%s\n' "$own" >"$SANDBOX/idp-metadata.xml"
   openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=api -addext "subjectAltName=DNS:localhost" \
     -keyout "$SANDBOX/api-sso-private-key.pem" -out "$SANDBOX/api-sso-public-cert.pem" 2>/dev/null
-  rm -f "$STUB_KEYSTORES"/*
+  rm -f "${STUB_KEYSTORES:?}"/*
   run java -jar api.jar
   check "the metadata is the sandbox's own, taken from its state" \
     "$STATUS $(cat "$meta") $(grep -c "through the sandbox's own identity provider" "$OUTPUT")" \
@@ -198,6 +201,22 @@ test_sandbox_idp() {
     "$(for name in $names; do sed -n "s/^$name=//p" "$ENTRYPOINT"; done | paste -sd ' ')"
 }
 
+# What services --search-url leaves in the sandbox's local state, the search server's
+# user:password, which the API reads elasticsearch.client.auth from.
+test_search_auth() {
+  local lib
+  printf '%s' "$SEARCH_AUTH" >"$SANDBOX/search-auth.secret"
+  run java -jar api.jar
+  check "the API gets the search server's auth as ELASTICSEARCH_CLIENT_AUTH, as it is, and prints none" \
+    "$STATUS $(handed ELASTICSEARCH_CLIENT_AUTH) $(grep -c 'pa ss' "$OUTPUT" || true)" "0 $SEARCH_AUTH 0"
+  rm -f "$SANDBOX/search-auth.secret"
+
+  lib=$(dirname "$(dirname "$ENTRYPOINT")")/scripts/lib/common.sh
+  check "the name of its file is the one the scripts write it under, in both entrypoints" \
+    "$(sed -n 's/^SEARCH_AUTH_NAME=//p' "$lib") $(sed -n 's/^SEARCH_AUTH_NAME=//p' "$ENTRYPOINT") $(sed -n 's#^SEARCH_AUTH_FILE=$SANDBOX_DIR/##p' "$(dirname "$ENTRYPOINT")/service-entrypoint.sh")" \
+    'search-auth.secret search-auth.secret search-auth.secret'
+}
+
 # docker/service-entrypoint.sh, which the optional services' containers start with, in the same
 # image: it hands the command over with the admin's token in the environment, and nothing else.
 test_service_entrypoint() {
@@ -206,7 +225,8 @@ test_service_entrypoint() {
   printf '%s\n' "$admin" >"$SANDBOX/admin-token.secret"
   cat >"$STUBS/service-handed-to" <<'EOF'
 #!/bin/bash
-printf 'args=%s\nCP_API_JWT_ADMIN=%s\n' "$*" "${CP_API_JWT_ADMIN-}" >"$HANDED"
+printf 'args=%s\nCP_API_JWT_ADMIN=%s\nELASTICSEARCH_CLIENT_AUTH=%s\n' "$*" "${CP_API_JWT_ADMIN-}" \
+  "${ELASTICSEARCH_CLIENT_AUTH-<unset>}" >"$HANDED"
 EOF
   chmod +x "$STUBS/service-handed-to"
   rm -f "$HANDED"
@@ -218,6 +238,18 @@ EOF
   check "the service's entrypoint hands the command over, with the admin's token, without its newline" \
     "$STATUS $(handed args) $(handed CP_API_JWT_ADMIN)" "0 -jar search.jar $admin"
   check "and prints nothing" "$(wc -c <"$OUTPUT" | tr -d ' ')" 0
+  check "and, without a search server's auth in the state, no auth" "$(handed ELASTICSEARCH_CLIENT_AUTH)" '<unset>'
+
+  printf '%s' "$SEARCH_AUTH" >"$SANDBOX/search-auth.secret"
+  rm -f "$HANDED"
+  if SANDBOX_DIR=$SANDBOX bash "$entrypoint" "$STUBS/service-handed-to" -jar search.jar >"$OUTPUT" 2>&1; then
+    STATUS=0
+  else
+    STATUS=$?
+  fi
+  check "with one, the service gets it as ELASTICSEARCH_CLIENT_AUTH, as it is, and prints nothing" \
+    "$STATUS $(handed ELASTICSEARCH_CLIENT_AUTH) $(wc -c <"$OUTPUT" | tr -d ' ')" "0 $SEARCH_AUTH 0"
+  rm -f "$SANDBOX/search-auth.secret"
 
   rm -f "$HANDED" "$SANDBOX/admin-token.secret"
   if SANDBOX_DIR=$SANDBOX bash "$entrypoint" "$STUBS/service-handed-to" >"$OUTPUT" 2>&1; then
@@ -266,6 +298,7 @@ EOF
 set_up
 test_entrypoint
 test_sandbox_idp
+test_search_auth
 test_service_entrypoint
 test_ui_entrypoint
 rm -rf "$WORK"

@@ -119,8 +119,15 @@ IDP_SP_CERT_NAME=api-sso-public-cert.pem
 IDP_METADATA_NAME=idp-metadata.xml
 API_SSO_KEY_NAME=api-sso-private-key.pem
 API_SSO_CERT_NAME=api-sso-public-cert.pem
+# The user:password of the search server services --search-url names, in the local state.
+# docker/api-entrypoint.sh and docker/service-entrypoint.sh carry this name too, and
+# api-entrypoint-test.sh checks that they agree.
+SEARCH_AUTH_NAME=search-auth.secret
 ELASTICSEARCH_HOST=elasticsearch
 ELASTICSEARCH_PORT=9200
+# The client the platform's services speak to it with: it is Elasticsearch 6, as the image the
+# platform's search starts FROM is, which services-test.sh checks.
+ELASTICSEARCH_CLIENT_VERSION=V6
 
 # service_module <service>: the Gradle module an optional service is built from. Its jar is
 # build/libs/<module>.jar there, and its settings src/main/resources/application.properties.
@@ -141,6 +148,16 @@ jar_services() {
       *" $service "*) printf '%s\n' "$service" ;;
     esac
   done | paste -sd ' ' -
+}
+
+# needs_elasticsearch <services> <search-url>: whether the optional services need the sandbox's own
+# Elasticsearch: monitoring always, as its Elasticsearch is not the platform's search; billing and
+# search where services --search-url names no search server for them.
+needs_elasticsearch() {
+  case " $1 " in
+    *" monitoring "*) return 0 ;;
+  esac
+  [ -z "$2" ] && [ -n "$(jar_services "$1")" ]
 }
 
 # optional_services <list>: the services a comma-separated list names, every one for all, as words

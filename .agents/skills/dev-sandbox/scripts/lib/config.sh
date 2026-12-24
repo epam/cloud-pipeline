@@ -62,6 +62,8 @@ Write KEY=value or KEY=\"value\", with no comment after it: a comment goes on a 
   CP_SANDBOX_ASYNC_TASKS_BUCKET=${CP_SANDBOX_ASYNC_TASKS_BUCKET:-}
   # The region's tempCredentialsRole, a name or an ARN; none by default.
   CP_SANDBOX_STORAGE_ROLE=${CP_SANDBOX_STORAGE_ROLE:-}
+  # user:password of the search server services --search-url names; none by default.
+  CP_SANDBOX_SEARCH_AUTH=${CP_SANDBOX_SEARCH_AUTH:-}
 
   # shellcheck disable=SC2034 # read by aws.sh and the commands
   SANDBOX_REGION=$AWS_REGION

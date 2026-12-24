@@ -431,6 +431,59 @@ CP_SANDBOX_ENV_FILE=other.env CP_SANDBOX_STATE_DIR=other-state config_paths "$WO
 [ "$STATE_ROOT" = "$PWD/other-state" ] || fail "override: STATE_ROOT=$STATE_ROOT"
 end_case
 
+start_case "--source builds and runs another checkout's code, with the config and the state of the scripts' own"
+OTHER=$CASE_DIR/other
+bare_git init -q -b main "$OTHER"
+OTHER=$(cd "$OTHER" && pwd -P)
+mkdir "$OTHER/api"
+# What services reads of a checkout, as fake_repo copies it; the API image's own files stay the
+# skill's.
+for file in $API_IMAGE_SOURCES "$DB_VERSION_FILE" "$ELASTICSEARCH_DOCKERFILE"; do
+  mkdir -p "$OTHER/$(dirname "$file")"
+  cp "$REAL_REPO_ROOT/$file" "$OTHER/$file"
+done
+# In subshells, as host_paths sets the paths every other case reads.
+PATHS=$(SANDBOX_SOURCE=$OTHER && host_paths && tools_options &&
+  printf '%s|%s| %s \n' "$REPO_ROOT" "$STATE_ROOT" "${TOOLS_OPTIONS[*]}")
+[ "${PATHS%%|*}" = "$OTHER" ] || fail "--source: REPO_ROOT, of $PATHS"
+case $PATHS in
+  *"|$(main_checkout "$REAL_REPO_ROOT")/.agents/sandboxes.local|"*) ;;
+  *) fail "--source: STATE_ROOT is not the scripts' main checkout's, of $PATHS" ;;
+esac
+case $PATHS in
+  *" --volume $OTHER:$OTHER:ro "*" --volume $SKILL_DIR:$SKILL_DIR:ro "*) ;;
+  *) fail "--source: the tools image does not get the checkout and the skill read-only, of $PATHS" ;;
+esac
+PATHS=$(host_paths && tools_options && printf ' %s \n' "${TOOLS_OPTIONS[*]}")
+case $PATHS in
+  *" --volume $SKILL_DIR:"*) fail "without --source, the skill is mounted again beside its checkout" ;;
+esac
+fake_services_state dev-abcd
+sandbox services --dry-run --source "$OTHER"
+expect_status 0
+expect_output "Building $API_JAR, $JWT_GENERATOR_JAR from $OTHER, with Gradle in Docker."
+expect_output "--volume $OTHER:$OTHER:ro --volume $STATE/dev-abcd:$STATE/dev-abcd:ro"
+SANDBOX_SOURCE=$OTHER sandbox services --dry-run
+expect_status 0
+expect_no_output "from $OTHER"
+sandbox services --dry-run --source "$OTHER/api"
+expect_status 1
+expect_output "--source $OTHER/api is inside the checkout $OTHER: name its top level"
+sandbox services --dry-run --source "$OTHER/none"
+expect_status 1
+expect_output "--source $OTHER/none: no such directory"
+sandbox services --dry-run --source
+expect_status 1
+expect_output "--source needs a value"
+sandbox services --source --dry-run
+expect_status 1
+expect_output "--source needs a value"
+expect_no_output "Building"
+sandbox services --help
+expect_status 0
+expect_output "Usage: sandbox.sh <command> [options]"
+end_case
+
 start_case "the tools image unsets the AWS variables the config leaves empty"
 # shellcheck disable=SC2016 # expanded by the shell in the tools image
 tools bash -c 'echo "profile:${AWS_PROFILE+set} token:${AWS_SESSION_TOKEN+set} key:${AWS_ACCESS_KEY_ID:+set}"'
@@ -1024,6 +1077,7 @@ FAKE_LOG=$(printf '%s\n' 'Scaling cluster up. Command: nodeup.py --run_id 1 --ku
   "session $(printf 'Zm9v%.0s' $(seq 1 30)) end" \
   '{"name": "CP_ACCOUNT_KEY_1", "value": "json/value+of+the+key"}, {"name": "RUN_ID", "value": "7"}' \
   "loose $(printf 'fAk/%.0s' $(seq 1 10)), and a commit c8004491d892254e8a73f17ba5056fde0b6bbf60." \
+  'CP_SANDBOX_SEARCH_AUTH=cpadmin:search-pass ELASTICSEARCH_CLIENT_AUTH=cpadmin:search-pass' \
   'Started Application in 203 seconds')
 host_stubbed cmd_services --name dev-abcd --log --tail 50
 expect_status 0
@@ -1036,7 +1090,9 @@ expect_output "key <key> end"
 expect_output "session <base64> end"
 expect_output '{"name": "CP_ACCOUNT_KEY_1", "value": "<blanked>"}, {"name": "RUN_ID", "value": "7"}'
 expect_output "loose <blanked>, and a commit <blanked>."
+expect_output "CP_SANDBOX_SEARCH_AUTH=<blanked> ELASTICSEARCH_CLIENT_AUTH=<blanked>"
 expect_output "Started Application in 203 seconds"
+expect_no_output "search-pass"
 expect_no_output "abcdef.0123456789abcdef"
 expect_no_output "eyJzdWIi"
 expect_no_output "MIIEvQIBADAN"
@@ -1222,8 +1278,14 @@ expect_output "The database container cp-sandbox-dev-abcd-db is running already.
 printf 'changed\n' >>"$STATE/dev-abcd/api.properties"
 FAKE_TUNNEL_STATE=running FAKE_NETWORK=1 FAKE_VOLUME=1 FAKE_DB_STATE=running FAKE_API_STATE=running FAKE_API_CONFIG=$CONFIG_LABEL
 host_stubbed cmd_services --name dev-abcd
-real_repo
 expect "settings that changed start the API again" \
+  "$(in_order 'docker rm --force cp-sandbox-dev-abcd-api' 'docker run --detach --init --name cp-sandbox-dev-abcd-api')" yes
+CONFIG_LABEL=$(calls 'docker run --detach --init' | sed -E 's/.*--label cp-sandbox-config=([0-9a-f]{12}) .*/\1/')
+printf 'cpadmin:search-pass\n' >"$STATE/dev-abcd/$SEARCH_AUTH_NAME"
+FAKE_TUNNEL_STATE=running FAKE_NETWORK=1 FAKE_VOLUME=1 FAKE_DB_STATE=running FAKE_API_STATE=running FAKE_API_CONFIG=$CONFIG_LABEL
+host_stubbed cmd_services --name dev-abcd
+real_repo
+expect "the search server's auth, once there, starts the API again" \
   "$(in_order 'docker rm --force cp-sandbox-dev-abcd-api' 'docker run --detach --init --name cp-sandbox-dev-abcd-api')" yes
 end_case
 
@@ -1341,6 +1403,44 @@ expect "only the monitoring service gets the kubeconfig" \
 expect "the Elasticsearch publishes nothing on the workstation" "$(calls 'cp-sandbox-dev-abcd-elasticsearch' | grep -c -e ' -p ' -e '--publish' || true)" 0
 expect_output "The billing service runs, in cp-sandbox-dev-abcd-billing."
 expect_output "The monitoring service runs, in cp-sandbox-dev-abcd-monitoring."
+end_case
+
+start_case "services --search-url runs billing and search against that server, with no Elasticsearch of the sandbox's but for monitoring"
+fake_services_state dev-abcd
+fake_service_settings dev-abcd
+fake_repo
+FAKE_TUNNEL_STATE=running FAKE_NETWORK=1
+host_stubbed cmd_services --name dev-abcd --with billing,search --search-url https://search-x.eu-west-1.es.amazonaws.com
+expect_status 0
+expect "services-prepare and services-configure hear of it" \
+  "$(counted 'services-prepare --name dev-abcd --docker-subnets  --with billing,search --search-url https://search-x.eu-west-1.es.amazonaws.com|') $(counted 'services-configure --name dev-abcd --with billing,search --search-url https://search-x.eu-west-1.es.amazonaws.com|sandbox=dev-abcd|')" \
+  '1 1'
+expect "no Elasticsearch is started or waited for, and both services run" \
+  "$(counted cp-sandbox-dev-abcd-elasticsearch) $(counted 'docker run --detach --init --name cp-sandbox-dev-abcd-billing') $(counted 'docker run --detach --init --name cp-sandbox-dev-abcd-search')" \
+  '0 1 1'
+FAKE_TUNNEL_STATE=running FAKE_NETWORK=1
+host_stubbed cmd_services --name dev-abcd --with monitoring,search --search-url https://search-x.eu-west-1.es.amazonaws.com
+real_repo
+expect "monitoring gets the sandbox's Elasticsearch all the same" \
+  "$STATUS $(counted 'docker run --detach --platform linux/amd64 --name cp-sandbox-dev-abcd-elasticsearch') $(counted 'docker exec cp-sandbox-dev-abcd-elasticsearch curl')" '0 1 1'
+end_case
+
+start_case "services starts the optional services again once the config changes, which holds the search server's auth"
+fake_services_state dev-abcd
+fake_service_settings dev-abcd
+fake_repo
+FAKE_TUNNEL_STATE=running FAKE_NETWORK=1
+host_stubbed cmd_services --name dev-abcd --with search --search-url https://search-x.eu-west-1.es.amazonaws.com
+CONFIG_LABEL=$(calls 'docker run --detach --init --name cp-sandbox-dev-abcd-search' | sed -E 's/.*--label cp-sandbox-config=([0-9a-f]{12}) .*/\1/')
+FAKE_TUNNEL_STATE=running FAKE_NETWORK=1 FAKE_VOLUME=1 FAKE_STATES='search=running' FAKE_CONFIGS="search=$CONFIG_LABEL"
+host_stubbed cmd_services --name dev-abcd --with search --search-url https://search-x.eu-west-1.es.amazonaws.com
+expect "the same config leaves the service" "$(counted 'docker rm')" 0
+touch -t 203001010000 "$CONFIG"
+FAKE_TUNNEL_STATE=running FAKE_NETWORK=1 FAKE_VOLUME=1 FAKE_STATES='search=running' FAKE_CONFIGS="search=$CONFIG_LABEL"
+host_stubbed cmd_services --name dev-abcd --with search --search-url https://search-x.eu-west-1.es.amazonaws.com
+real_repo
+expect "a changed one starts it again" \
+  "$(in_order 'docker rm --force cp-sandbox-dev-abcd-search' 'docker run --detach --init --name cp-sandbox-dev-abcd-search')" yes
 end_case
 
 start_case "services --with leaves the services that run on the same jar and settings, and starts one that changed again"

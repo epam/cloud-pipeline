@@ -100,6 +100,8 @@ $S connect               # open the tunnel to the master, for the containers on 
 $S connect --stop        # close it
 $S services              # run the API from this checkout, here, against the sandbox, and configure it
 $S services --with all   # and the billing, search, monitoring and storage async task services
+$S services --with billing,search --search-url https://<host>
+                         # with a search server of your own, an AWS OpenSearch domain say
 $S services --idp        # and an identity provider of the sandbox's own, to sign in through
 $S services --pipe-common-from-checkout
                          # and serve the runs this checkout's pipe-common, not the published build's
@@ -115,9 +117,18 @@ $S extend --hours 24     # move the expiry 24 hours later
 $S down                  # list what would be removed
 $S down --yes            # terminate the instances, delete the key pair and the archive bucket,
                          # remove the local state and the containers, network and volumes
+$S services --source ../other-checkout
+                         # build and run the code of another checkout, a release branch's say
 
 .agents/skills/dev-sandbox/scripts/tools.sh --sandbox <name> kubectl get nodes
 ```
+
+Every command takes `--source <dir>`: the top level of another checkout, whose code `services`
+and `ui` build and run, and whose deployment files `up` and `services` read, in place of the
+checkout these scripts are in. The config and the local state stay those of the scripts' checkout.
+It is how a branch without these scripts, a release branch say, is run against a sandbox: run the
+scripts of a checkout that has them, with `--source` naming the branch's worktree. The code there
+has to be one the scripts know how to run: `ui`, for one, runs `npm start`.
 
 - `--name <name>` picks a sandbox; without it, a command uses the only local one. A new sandbox is
   named `<owner>-<4 random characters>`; `up --new` starts another one next to it.
@@ -200,9 +211,9 @@ forwards:
 ## Local services
 
 `services` runs the platform's API on your workstation, built from the checkout you run it from,
-against the sandbox, with the tunnel open (`connect`). It runs two containers on the sandbox's
-network, both labelled `cp-sandbox=<name>`, and five more with `--with all` ("Billing, search and
-monitoring" and "Storage async tasks", below):
+or the one `--source` names, against the sandbox, with the tunnel open (`connect`). It runs two
+containers on the sandbox's network, both labelled `cp-sandbox=<name>`, and five more with
+`--with all` ("Billing, search and monitoring" and "Storage async tasks", below):
 
 | Container | On the network as | What |
 |---|---|---|
@@ -535,6 +546,37 @@ sandbox's network, labelled `cp-sandbox=<name>`:
 - Nothing of them is published on the workstation. Reach them from a container on the network:
   `tools.sh --sandbox <name> curl -s http://elasticsearch:9200/_cat/indices`.
 
+### A search server of your own
+
+`services --search-url http(s)://<host>[:<port>]` has the API, billing and search use that search
+server in place of the sandbox's Elasticsearch: an AWS OpenSearch domain, say. The URL takes no
+path; without a port, it is 443 for https and 80 for http. This workstation and its containers
+reach the server directly, not through the tunnel, so it needs a public endpoint: a domain with
+VPC access only does not answer, even in the sandbox's VPC.
+
+- `CP_SANDBOX_SEARCH_AUTH=user:password` in the config is the server's basic auth, for a domain
+  with fine-grained access control, its master user say; without it, `services` asks with none.
+  `services` writes it to `search-auth.secret` in the local state, and the containers' entrypoints
+  export it as `ELASTICSEARCH_CLIENT_AUTH`, which Spring reads `elasticsearch.client.auth` from: it
+  goes to no settings file and to no command line. The API's and async-tasks' containers get the
+  whole config, as they get the AWS keys, so `docker inspect` of either shows the password too.
+- `services` asks the server at `/` for its version first, from this workstation, and stops when
+  it does not answer: check the URL, the auth, and that the server's access policy lets your
+  address in. OpenSearch, and Elasticsearch 7, take the `V7` client, Elasticsearch 6 the `V6`:
+  `elasticsearch.client.version` of billing and search, and the API's `search.elastic.version`;
+  billing and search also create their indices from that version's templates. Any other version
+  stops it.
+- The API's `search.elastic.*` preferences point at the server, as with `--with billing` or
+  `search` above, with or without those services.
+- Monitoring keeps the sandbox's Elasticsearch, which `services` still runs for it: it is not the
+  platform's search.
+- A run without `--search-url` removes `search-auth.secret` and points the preferences at the
+  sandbox's Elasticsearch again. With none of billing, search or monitoring, that Elasticsearch
+  does not run, so the API's searches fail until a run with one of them.
+- A change to the config starts the services that run again, as it does the API, so a new
+  password takes effect.
+- What the services write stays on the server: `down` removes nothing of it.
+
 ### Storage access
 
 The GUI uploads to a storage and downloads from it with credentials the API makes by assuming the
@@ -839,6 +881,7 @@ holds Gradle's home and cache for the builds of `services`, and `.npm-cache` npm
 | `idp-metadata.xml` | for `services --idp`: that provider's metadata, which the API's container reads, with the sign-in URLs a browser reaches it by. No secret |
 | `api.jar` | the copy of the jar the API's container runs |
 | `<service>.properties`, `<service>.jar` | for `services --with`: the settings of the billing, search or monitoring service, which `services` writes again on every run that names the service in `--with`, and the copy of the jar its container runs; no secret |
+| `search-auth.secret` | for `services --search-url`: the search server's `user:password`, `CP_SANDBOX_SEARCH_AUTH`, which the API's and the services' containers read |
 
 `state.json` holds no secret. Every file that does ends in `.pem` or `.secret`, readable by you
 only, and those are among the files agents must not read.

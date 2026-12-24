@@ -65,6 +65,7 @@ cloud.pipeline.token=
 elasticsearch.client.url=localhost
 elasticsearch.client.port=9200
 elasticsearch.client.scheme=http
+sync.run.index.mapping=classpath:/templates/V6/pipeline_run.json
 database.url=
 sync.run.disable=true
 sync.storage.s3.disable=true
@@ -780,7 +781,7 @@ INSTALLER
   run_command search_preferences
   check "only the installer's search function is read, and a value from its config, but the address, is left and named" \
     "$RUN_STATUS $(grep '^\[' "$RUN_LOG" | jq -c 'map([.name, .value, .visible])') $(logged 'Left as the API has them, since the installer sets them from its config: search.elastic.hide.deleted.')" \
-    '0 [["search.elastic.scheme","http",true],["search.elastic.type.field","doc_type",false],["search.elastic.index.type.prefix","{\"TOOL\":\"cp-tool\"}",false]] 1'
+    '0 [["search.elastic.scheme","http",true],["search.elastic.type.field","doc_type",false],["search.elastic.index.type.prefix","{\"TOOL\":\"cp-tool\"}",false],["search.elastic.version","V6",false]] 1'
   printf 'function api_register_search {\n}\n' >"$installer"
   run_command search_preferences
   check "an installer whose search function sets nothing is refused" \
@@ -788,6 +789,188 @@ INSTALLER
   rm -f "$installer"
   run_command search_preferences
   check "and so is a checkout without the installer" "$RUN_STATUS $(logged "$INSTALLER_UTILS is not in")" '1 1'
+}
+
+# What curl is asked of the search server, and answers: its arguments and its stdin, recorded, and
+# SEARCH_ANSWER, or a failure, as --fail has it, when SEARCH_ANSWER is empty. SEARCH_SECRET is the
+# password of the auth, which no output may hold.
+SEARCH_ANSWER=
+SEARCH_SECRET=search-password-that-must-never-be-printed
+search_curl() {
+  printf '%s\n' "$*" >"$STUB_DIR/search-curl-args"
+  cat >"$STUB_DIR/search-curl-stdin"
+  [[ -n $SEARCH_ANSWER ]] || { echo 'curl: (22) The requested URL returned error: 401' >&2; return 22; }
+  printf '%s\n' "$SEARCH_ANSWER"
+}
+eval "listing_curl() $(declare -f curl | sed 1d)"
+
+# --search-url: the search server's address, the client its answer at / calls for, and the auth
+# curl asks with.
+test_search_url() {
+  local name=dev-svc case distribution number expected
+  services_options --name "$name"
+  check "without --search-url, the search is the sandbox's own Elasticsearch" \
+    "$SEARCH_SCHEME://$SEARCH_HOST:$SEARCH_PORT [$SERVICES_SEARCH_URL]" 'http://elasticsearch:9200 []'
+  services_options --name "$name" --search-url https://search-x.eu-west-1.es.amazonaws.com/
+  check "an https URL without a port is on 443, and is written again with it" \
+    "$SEARCH_SCHEME $SEARCH_HOST $SEARCH_PORT $SERVICES_SEARCH_URL" \
+    'https search-x.eu-west-1.es.amazonaws.com 443 https://search-x.eu-west-1.es.amazonaws.com:443'
+  services_options --name "$name" --search-url http://10.0.0.9:9200
+  check "an http URL keeps its port" "$SEARCH_SCHEME $SEARCH_PORT $SERVICES_SEARCH_URL" 'http 9200 http://10.0.0.9:9200'
+  services_options --name "$name" --search-url http://search-x
+  check "and is on 80 without one" "$SEARCH_PORT" 80
+  run_command services_options --name "$name" --search-url https://search-x/path
+  check "a URL with a path is refused" \
+    "$RUN_STATUS $(logged '--search-url https://search-x/path is not http://<host>[:<port>] or https://<host>[:<port>]')" '1 1'
+  run_command services_options --name "$name" --search-url search-x:443
+  check "and so is one without a scheme" "$RUN_STATUS $(logged '--search-url search-x:443 is not')" '1 1'
+
+  eval "curl() $(declare -f search_curl | sed 1d)"
+  services_options --name "$name" --search-url https://search-x.eu-west-1.es.amazonaws.com
+  # Elasticsearch names no distribution; OpenSearch does, in compatibility mode too.
+  for case in 'opensearch 7.10.2 V7' 'opensearch 2.19.0 V7' 'none 7.10.2 V7' 'none 6.8.23 V6'; do
+    read -r distribution number expected <<<"$case"
+    SEARCH_ANSWER=$(jq -cn --arg distribution "$distribution" --arg number "$number" \
+      '{version: ({number: $number} + if $distribution == "none" then {} else {distribution: $distribution} end)}')
+    run_command search_version
+    check "a server that answers version $number, distribution $distribution, takes the $expected client" \
+      "$RUN_STATUS $(cat "$RUN_LOG")" "0 $expected"
+  done
+  SEARCH_ANSWER='{"version": {"number": "8.11.0"}}'
+  run_command search_version
+  check "Elasticsearch 8 is refused, and named" \
+    "$RUN_STATUS $(logged "the search server at https://search-x.eu-west-1.es.amazonaws.com:443 is elasticsearch 8.11.0, which the platform's services do not speak: Elasticsearch 6 or 7, or OpenSearch")" '1 1'
+  SEARCH_ANSWER='<html>not a search server</html>'
+  run_command search_version
+  check "and so is an answer that is not a search server's" "$RUN_STATUS $(logged 'of no version')" '1 1'
+
+  SEARCH_ANSWER=
+  CP_SANDBOX_SEARCH_AUTH="cpadmin:pa\"ss\\$SEARCH_SECRET"
+  run_command search_version
+  check "a server that refuses the auth stops it, says what to check, and prints no password" \
+    "$RUN_STATUS $(logged "the search server at https://search-x.eu-west-1.es.amazonaws.com:443 does not answer, or refuses CP_SANDBOX_SEARCH_AUTH") $(logged "$SEARCH_SECRET")" \
+    '1 1 0'
+  check "curl reads the auth from a config on its stdin, its quote and backslash escaped" \
+    "$(cat "$STUB_DIR/search-curl-stdin")" "user = \"cpadmin:pa\\\"ss\\\\$SEARCH_SECRET\""
+  check "and has none of it on its command line, which asks for the server's root" \
+    "$(grep -c "$SEARCH_SECRET" "$STUB_DIR/search-curl-args" || true) $(cat "$STUB_DIR/search-curl-args")" \
+    '0 --silent --show-error --fail --max-time 30 --config - https://search-x.eu-west-1.es.amazonaws.com:443/'
+  CP_SANDBOX_SEARCH_AUTH=
+  SEARCH_ANSWER='{"version": {"number": "6.8.23"}}'
+  run_command search_version
+  check "without auth, curl's config is empty" "$RUN_STATUS [$(cat "$STUB_DIR/search-curl-stdin")]" '0 []'
+  eval "curl() $(declare -f listing_curl | sed 1d)"
+  SEARCH_ANSWER=
+  services_options --name "$name"
+}
+
+# services-prepare --search-url: the settings of billing and search, and the auth file, for the
+# search server; its own Elasticsearch for monitoring.
+test_search_url_settings() {
+  local name=dev-svc dir file
+  reset_stubs
+  fake_repo
+  up_state "$name"
+  dir=$(state_dir "$name")
+  file=$(search_auth_file "$name")
+  eval "curl() $(declare -f search_curl | sed 1d)"
+  SEARCH_ANSWER='{"version": {"distribution": "opensearch", "number": "7.10.2"}}'
+  CP_SANDBOX_SEARCH_AUTH="cpadmin:$SEARCH_SECRET"
+  CP_SANDBOX_DISTRIBUTION_URL=https://example.com/builds/cloud-pipeline.0.17.0.1.abc.tgz \
+    run_command cmd_services_prepare --name "$name" --docker-subnets "" --with all \
+    --search-url https://search-x.eu-west-1.es.amazonaws.com
+  check "services-prepare --search-url succeeds, and says which client the server takes" \
+    "$RUN_STATUS $(logged "Sandbox $name: the search server at https://search-x.eu-west-1.es.amazonaws.com:443 takes the V7 client.")" '0 1'
+  check "billing and search write to that server, with its client" \
+    "$(grep -hE '^elasticsearch.client.(url|port|scheme|version)=' "$dir/billing.properties" "$dir/search.properties" | sort -u | paste -sd '|' -)" \
+    'elasticsearch.client.port=443|elasticsearch.client.scheme=https|elasticsearch.client.url=search-x.eu-west-1.es.amazonaws.com|elasticsearch.client.version=V7'
+  check "and create their indices from that version's templates" \
+    "$(grep -h '\.index\.mapping=' "$dir/billing.properties" "$dir/search.properties" | sort -u)" \
+    'sync.run.index.mapping=classpath:/templates/V7/pipeline_run.json'
+  check "monitoring keeps the sandbox's Elasticsearch" \
+    "$(grep -E '^es.(host|port)=' "$dir/monitoring.properties" | paste -sd '|' -)" 'es.host=elasticsearch|es.port=9200'
+  # shellcheck disable=SC2012 # the mode, as ls shows it on Linux
+  check "the auth goes to its own file, for its owner only, and to no settings" \
+    "$(cat "$file") $(ls -l "$file" | cut -c1-10) $(grep -c "$SEARCH_SECRET" "$dir"/*.properties | cut -d: -f2 | paste -sd ' ' -)" \
+    "cpadmin:$SEARCH_SECRET -rw------- 0 0 0 0"
+
+  CP_SANDBOX_SEARCH_AUTH=
+  CP_SANDBOX_DISTRIBUTION_URL=https://example.com/builds/cloud-pipeline.0.17.0.1.abc.tgz \
+    run_command cmd_services_prepare --name "$name" --docker-subnets "" --with search \
+    --search-url https://search-x.eu-west-1.es.amazonaws.com
+  check "a config without auth leaves no auth file" "$RUN_STATUS $([[ -e $file ]] && echo kept)" '0 '
+
+  CP_SANDBOX_SEARCH_AUTH="cpadmin:$SEARCH_SECRET"
+  CP_SANDBOX_DISTRIBUTION_URL=https://example.com/builds/cloud-pipeline.0.17.0.1.abc.tgz \
+    run_command cmd_services_prepare --name "$name" --docker-subnets "" --with search \
+    --search-url https://search-x.eu-west-1.es.amazonaws.com
+  CP_SANDBOX_DISTRIBUTION_URL=https://example.com/builds/cloud-pipeline.0.17.0.1.abc.tgz \
+    run_command cmd_services_prepare --name "$name" --docker-subnets "" --with search
+  check "nor does a run without --search-url, which writes to the sandbox's Elasticsearch again, with the module's client and templates" \
+    "$RUN_STATUS $([[ -e $file ]] && echo kept) $(grep -E '^elasticsearch.client.(url|version)=|\.index\.mapping=' "$dir/search.properties" | paste -sd '|' -)" \
+    '0  elasticsearch.client.url=elasticsearch|sync.run.index.mapping=classpath:/templates/V6/pipeline_run.json'
+
+  CP_SANDBOX_SEARCH_AUTH=cpadmin
+  rm -f "$STUB_DIR/search-curl-args"
+  run_command search_version
+  check "an auth without a password is refused, before curl would ask for one" \
+    "$RUN_STATUS $(logged 'CP_SANDBOX_SEARCH_AUTH is not user:password') $([[ -e $STUB_DIR/search-curl-args ]] && echo asked)" '1 1 '
+  CP_SANDBOX_SEARCH_AUTH="cpadmin:$SEARCH_SECRET"
+
+  local service module mappings mapping count=0 missing=''
+  services_options --name "$name" --search-url https://search-x.eu-west-1.es.amazonaws.com
+  SANDBOX_REPO_ROOT=$REAL_REPO_ROOT SEARCH_VERSION=V7
+  for service in billing search; do
+    module=$(service_module "$service")
+    mappings=$(search_mappings "$service")
+    while IFS= read -r mapping; do
+      count=$((count + 1))
+      mapping=${mapping#*=classpath:}
+      [[ -f $REAL_REPO_ROOT/$module/src/main/resources$mapping ]] || missing+=" $module$mapping"
+    done <<<"$mappings"
+  done
+  SANDBOX_REPO_ROOT=$STUB_DIR/repo
+  check "every V7 template the modules' mappings then name is in the module, one for each V6 mapping" \
+    "[$missing] $count" \
+    "[] $(cat "$REAL_REPO_ROOT"/{billing-report-agent,elasticsearch-agent}/"$SERVICE_SETTINGS" | grep -c '\.index\.mapping=.*/templates/V6/')"
+  services_options --name "$name"
+
+  SEARCH_ANSWER=
+  CP_SANDBOX_DISTRIBUTION_URL=https://example.com/builds/cloud-pipeline.0.17.0.1.abc.tgz \
+    run_command cmd_services_prepare --name "$name" --docker-subnets "" --with search \
+    --search-url https://search-x.eu-west-1.es.amazonaws.com
+  check "a server that does not answer stops it before the API's settings" \
+    "$RUN_STATUS $(logged 'does not answer, or refuses CP_SANDBOX_SEARCH_AUTH') $(logged "wrote the API's settings")" '1 1 0'
+  eval "curl() $(declare -f listing_curl | sed 1d)"
+  CP_SANDBOX_SEARCH_AUTH=
+  state_remove "$name"
+  reset_stubs
+}
+
+# The installer's search preferences, pointed at the server --search-url names.
+test_search_url_preferences() {
+  local preferences
+  SANDBOX_REPO_ROOT=$REAL_REPO_ROOT
+  services_options --name dev-svc --search-url https://search-x.eu-west-1.es.amazonaws.com
+  SEARCH_VERSION=V7
+  run_command search_preferences
+  preferences=$(grep '^\[' "$RUN_LOG" || true)
+  SANDBOX_REPO_ROOT=$STUB_DIR/repo
+  check "the API's search is that server, with its client" \
+    "$RUN_STATUS $(jq -c '[.[] | select(.name | test("^search.elastic.(scheme|host|port|version)$")) | [.name, .value]] | sort' <<<"$preferences")" \
+    '0 [["search.elastic.host","search-x.eu-west-1.es.amazonaws.com"],["search.elastic.port","443"],["search.elastic.scheme","https"],["search.elastic.version","V7"]]'
+
+  SANDBOX_REPO_ROOT=$REAL_REPO_ROOT
+  services_options --name dev-svc
+  run_command search_preferences
+  preferences=$(grep '^\[' "$RUN_LOG" || true)
+  SANDBOX_REPO_ROOT=$STUB_DIR/repo
+  check "without it, the sandbox's Elasticsearch, with its client again, which a run with it may have changed" \
+    "$RUN_STATUS $(jq -c '[.[] | select(.name | test("^search.elastic.(host|version)$")) | .value] | sort' <<<"$preferences")" \
+    '0 ["V6","elasticsearch"]'
+  check "which is the client of the Elasticsearch the platform's search starts FROM" \
+    "$(sed -n 's/^FROM elasticsearch:\([0-9]*\)\..*/V\1/p' "$REAL_REPO_ROOT/deploy/docker/cp-search-elk/Dockerfile")" \
+    "$ELASTICSEARCH_CLIENT_VERSION"
 }
 
 test_services_sequences() {
@@ -1032,6 +1215,31 @@ test_services_configure_with() {
     "$RUN_STATUS $(api_called 'POST preferences' | wc -l | tr -d ' ') $(logged '  monitoring    the container')" '0 2 1'
 
   : >"$API_CALLS"
+  eval "curl() $(declare -f search_curl | sed 1d)"
+  SEARCH_ANSWER='{"version": {"distribution": "opensearch", "number": "7.10.2"}}'
+  run_command cmd_services_configure --name "$name" --search-url https://search-x.eu-west-1.es.amazonaws.com
+  lists=$(api_called 'POST preferences' | cut -d' ' -f3-)
+  check "--search-url alone points the API's search at that server, with its client" \
+    "$RUN_STATUS $(wc -l <<<"$lists" | tr -d ' ') $(sed -n 3p <<<"$lists" | jq -r '[.[] | select(.name | test("^search.elastic.(host|port|version)$")) | .value] | join(":")')" \
+    '0 3 search-x.eu-west-1.es.amazonaws.com:443:V7'
+  check "and names it, and no Elasticsearch of the sandbox's" \
+    "$(logged '  search        https://search-x.eu-west-1.es.amazonaws.com:443, with the V7 client, for the API, billing and search') $(logged '  elasticsearch')" \
+    '1 0'
+  : >"$API_CALLS"
+  run_command cmd_services_configure --name "$name" --with monitoring --search-url https://search-x.eu-west-1.es.amazonaws.com
+  check "monitoring keeps the sandbox's Elasticsearch beside it" \
+    "$RUN_STATUS $(logged '  elasticsearch http://elasticsearch:9200') $(logged '  search        https://search-x')" '0 1 1'
+  eval "curl() $(declare -f listing_curl | sed 1d)"
+  SEARCH_ANSWER=
+  check "the server is recorded" "$(state_get "$name" search_url)" https://search-x.eu-west-1.es.amazonaws.com:443
+  : >"$API_CALLS"
+  run_command cmd_services_configure --name "$name" --with monitoring
+  lists=$(api_called 'POST preferences' | cut -d' ' -f3-)
+  check "the run that drops it points the API's search back at the sandbox's Elasticsearch, and forgets the server" \
+    "$RUN_STATUS $(wc -l <<<"$lists" | tr -d ' ') $(sed -n 3p <<<"$lists" | jq -r '[.[] | select(.name | test("^search.elastic.(host|port|version)$")) | .value] | join(":")') [$(state_get "$name" search_url)]" \
+    '0 3 elasticsearch:9200:V6 []'
+
+  : >"$API_CALLS"
   API_ANSWERS+=(["POST datastorage/save?cloud=false&skipPolicy=true"]='{"id": 9}')
   run_command cmd_services_configure --name "$name" --with async-tasks
   check "async-tasks without a bucket registers the sandbox's own, names it where the archives go, and runs no Elasticsearch" \
@@ -1208,6 +1416,9 @@ test_service_settings
 test_async_tasks_bucket
 test_billing_schedule
 test_search_preferences
+test_search_url
+test_search_url_settings
+test_search_url_preferences
 test_services_sequences
 test_api_call
 test_services_wait

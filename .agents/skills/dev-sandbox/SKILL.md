@@ -23,14 +23,20 @@ them.
   it. `scripts/tools.sh --sandbox <name> kubectl ...` runs kubectl through it.
 - **`services` runs the platform's API from this checkout, here, against the sandbox**, once the
   tunnel is open, and configures it: region, preferences, the master's registry and its tools.
+  **To run another checkout's code, a worktree of a branch without these scripts say, pass
+  `--source <its top level>`** to `up`, `services` and `ui`, rather than copying the scripts
+  there; the config and the local state stay this checkout's (`README.md` → "Commands").
   A tool comes either from `scripts/host/dockers/<image>-<tag>.Dockerfile`, built on the master, or
   from `CP_SANDBOX_TOOLS_LIST`, pulled from the platform's published images — `README.md` → "The
   tools"; adding one is a Dockerfile in that directory or an entry in that list, never a push by
   hand.
   `--with billing,search,monitoring`, or `--with all`, runs those services too, with an
   Elasticsearch; billing bills a run only after the midnight, UTC, that follows it (`README.md` →
-  "Billing, search and monitoring"). `--with async-tasks` runs storage-async-task-service from the
-  checkout, **with the config's AWS credentials**, as the API has them; its archives go to the
+  "Billing, search and monitoring"). `--search-url https://<host>` has the API, billing and search
+  use that search server in place of it, an AWS OpenSearch domain with a public endpoint say,
+  with the basic auth `CP_SANDBOX_SEARCH_AUTH` gives (`README.md` → "A search server of your
+  own"); what they write there, `down` leaves. `--with async-tasks` runs
+  storage-async-task-service from the checkout, **with the config's AWS credentials**, as the API has them; its archives go to the
   bucket `CP_SANDBOX_ASYNC_TASKS_BUCKET` names, in the sandbox's region, or to the sandbox's own,
   `cp-sandbox-<name>-archives`, which `down` deletes with what is in it (`README.md` → "Storage
   async tasks"). The GUI uploads and downloads through the IAM role `CP_SANDBOX_STORAGE_ROLE` names,

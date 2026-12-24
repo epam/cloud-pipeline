@@ -57,23 +57,23 @@ SERVICE_ROLES="billing search monitoring async-tasks api elasticsearch db idp"
 # How long the identity provider has to serve its metadata once its container runs.
 IDP_WAIT_SECONDS=120
 # The words in the name of a variable whose value redact_secrets blanks out: CP_ACCOUNT_KEY_1,
-# AWS_SESSION_TOKEN, SSH_PASS and the like, and CP_ACCOUNT_ID_1, the AWS access key ID.
-SECRET_NAME_PATTERN='KEY|SECRET|TOKEN|PASS|CREDENTIAL|ACCOUNT_ID'
-# What the API's image is built from, relative to the repository root: its own files, and what it
-# installs the packages of the node scripts and of storage-async-task-service from.
-API_IMAGE_SOURCES=".agents/skills/dev-sandbox/docker/api.Dockerfile
-.agents/skills/dev-sandbox/docker/api-entrypoint.sh
-.agents/skills/dev-sandbox/docker/service-entrypoint.sh
-.agents/skills/dev-sandbox/docker/tools-entrypoint.sh
-scripts/autoscaling/requirements.txt
+# AWS_SESSION_TOKEN, SSH_PASS and the like, CP_ACCOUNT_ID_1, the AWS access key ID, and
+# CP_SANDBOX_SEARCH_AUTH and ELASTICSEARCH_CLIENT_AUTH, the search server's user:password.
+SECRET_NAME_PATTERN='KEY|SECRET|TOKEN|PASS|CREDENTIAL|ACCOUNT_ID|AUTH'
+# What the API's image is built from: its own files, in the skill's docker/, and what it installs
+# the packages of the node scripts and of storage-async-task-service from, relative to the
+# repository root.
+API_IMAGE_FILES="api.Dockerfile api-entrypoint.sh service-entrypoint.sh tools-entrypoint.sh"
+API_IMAGE_SOURCES="scripts/autoscaling/requirements.txt
 storage-async-task-service/requirements.txt
 workflows/pipe-common/setup.py"
 
 # api_image: sets API_IMAGE, building it when what it is built from has changed since.
 api_image() {
   local hash context
-  # shellcheck disable=SC2086 # API_IMAGE_SOURCES is a list of paths, none with a space
-  hash=$(cd "$REPO_ROOT" && cat $API_IMAGE_SOURCES | git hash-object --stdin | cut -c1-12)
+  # shellcheck disable=SC2086 # both are lists of paths, none with a space
+  hash=$({ (cd "$SKILL_DIR/docker" && cat $API_IMAGE_FILES) && (cd "$REPO_ROOT" && cat $API_IMAGE_SOURCES); } |
+    git hash-object --stdin | cut -c1-12)
   API_IMAGE=$API_IMAGE_REPOSITORY:$hash
   docker image inspect "$API_IMAGE" >/dev/null 2>&1 && return 0
   if [ "$HOST_DRY_RUN" = 1 ]; then
@@ -257,6 +257,9 @@ api_config_hash() {
     for file in "$IDP_METADATA_NAME" "$API_SSO_CERT_NAME"; do
       [ ! -f "$dir/$file" ] || cat "$dir/$file"
     done
+    # Whether it has the search server's auth, which its entrypoint exports only as it starts; the
+    # config's time covers a new password.
+    [ ! -f "$dir/$SEARCH_AUTH_NAME" ] || printf 'search auth\n'
   } | git hash-object --stdin | cut -c1-12
 }
 
@@ -484,11 +487,16 @@ sandbox.sh services --log elasticsearch"
 }
 
 # service_config_hash <name> <service>: what an optional service's container starts from — its
-# image, the jar and its settings — so that a container started from the same is left running.
+# image, the jar, its settings, whether it has the search server's auth, and when the config file
+# changed, which holds that auth — so that a container started from the same is left running.
 service_config_hash() {
   local dir=$STATE_ROOT/$1
   {
     printf '%s\n' "$API_IMAGE"
+    if [ -f "$ENV_FILE" ]; then
+      printf 'config %s\n' "$(file_mtime "$ENV_FILE")"
+    fi
+    [ ! -f "$dir/$SEARCH_AUTH_NAME" ] || printf 'search auth\n'
     cat "$dir/$2.jar" "$dir/$2.properties"
   } | git hash-object --stdin | cut -c1-12
 }
@@ -724,32 +732,37 @@ cmd_api() {
   } 3>&1 | redact_secrets
 }
 
-# start_optional_services <name> <services>: once the API is configured, the Elasticsearch, when a
-# jar is among them, then each optional service, waiting for each to start.
+# start_optional_services <name> <services> <search-url>: once the API is configured, the
+# Elasticsearch, where they need it, then each optional service, waiting for each to start.
 start_optional_services() {
   local name=$1 service
   [ -n "$2" ] || return 0
-  [ -z "$(jar_services "$2")" ] || wait_for_elasticsearch "$name"
+  ! needs_elasticsearch "$2" "$3" || wait_for_elasticsearch "$name"
   for service in $2; do
     start_service "$name" "$service"
     wait_for_service "$name" "$service"
   done
 }
 
-# cmd_services [--name <name>] [--with <services>] [--idp] [--pipe-common-from-checkout] [--build]
-# [--stop] [--log [<service>] [--tail <lines>]] [--dry-run]: runs the platform's API here, against
-# the sandbox, with the optional services named and an identity provider of the sandbox's own,
-# stops them, or shows the log of one.
+# cmd_services [--name <name>] [--with <services>] [--search-url <url>] [--idp]
+# [--pipe-common-from-checkout] [--build] [--stop] [--log [<service>] [--tail <lines>]] [--dry-run]:
+# runs the platform's API here, against the sandbox, with the optional services named, the search
+# server named, and an identity provider of the sandbox's own, stops them, or shows the log of one.
 cmd_services() {
   local name='' stop=0 build=0 show_log=0 log_service=api lines=$API_LOG_DEFAULT_LINES network subnets
-  local services='' service
-  local -a dry=() with=() pipe_common=() idp=()
+  local services='' service search_url=''
+  local -a dry=() with=() pipe_common=() idp=() search=()
   while [ $# -gt 0 ]; do
     case $1 in
       --name) name=$(option_value "$1" "${2-}"); shift 2 ;;
       --with)
         services=$(optional_services "$(option_value "$1" "${2-}")")
         [ -n "$services" ] || die "--with names no service; the services are $OPTIONAL_SERVICES, or all"
+        shift 2
+        ;;
+      --search-url)
+        search_url=$(option_value "$1" "${2-}")
+        search=(--search-url "$search_url")
         shift 2
         ;;
       --idp) idp=(--idp); shift ;;
@@ -801,7 +814,8 @@ cmd_services() {
   subnets=$(docker network inspect --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}' "$network" \
     2>/dev/null || true)
   run_in_tools bash "$SCRIPTS_DIR/in-tools.sh" services-prepare --name "$name" \
-    --docker-subnets "$subnets" ${with[@]+"${with[@]}"} ${idp[@]+"${idp[@]}"} ${dry[@]+"${dry[@]}"}
+    --docker-subnets "$subnets" ${with[@]+"${with[@]}"} ${search[@]+"${search[@]}"} \
+    ${idp[@]+"${idp[@]}"} ${dry[@]+"${dry[@]}"}
   mint_admin_token "$name"
   mint_registry_token "$name"
   run_in_tools bash "$SCRIPTS_DIR/in-tools.sh" services-master --name "$name" \
@@ -812,7 +826,7 @@ cmd_services() {
   fi
   start_db "$name"
   # Started early, as it starts slowly, and waited for once the API is configured.
-  if [ -n "$(jar_services "$services")" ]; then
+  if needs_elasticsearch "$services" "$search_url"; then
     start_elasticsearch "$name"
   fi
   start_api "$name"
@@ -822,8 +836,8 @@ cmd_services() {
     run_in_tools bash "$SCRIPTS_DIR/in-tools.sh" services-wait --name "$name" --dry-run
     restart_sequences "$name"
     run_in_tools bash "$SCRIPTS_DIR/in-tools.sh" services-configure --name "$name" \
-      ${with[@]+"${with[@]}"} ${idp[@]+"${idp[@]}"} --dry-run
-    start_optional_services "$name" "$services"
+      ${with[@]+"${with[@]}"} ${search[@]+"${search[@]}"} ${idp[@]+"${idp[@]}"} --dry-run
+    start_optional_services "$name" "$services" "$search_url"
     return 0
   fi
   if ! TOOLS_SANDBOX=$name run_in_tools bash "$SCRIPTS_DIR/in-tools.sh" services-wait --name "$name"; then
@@ -832,6 +846,6 @@ cmd_services() {
   fi
   restart_sequences "$name"
   TOOLS_SANDBOX=$name run_in_tools bash "$SCRIPTS_DIR/in-tools.sh" services-configure --name "$name" \
-    ${with[@]+"${with[@]}"} ${idp[@]+"${idp[@]}"}
-  start_optional_services "$name" "$services"
+    ${with[@]+"${with[@]}"} ${search[@]+"${search[@]}"} ${idp[@]+"${idp[@]}"}
+  start_optional_services "$name" "$services" "$search_url"
 }
