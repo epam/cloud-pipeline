@@ -110,7 +110,8 @@ $S services --stop       # remove the containers services runs
 $S services --log        # the API's log, its tokens and credentials blanked out
 $S services --log search # the log of another: db, elasticsearch, billing, search, monitoring, async-tasks
 $S api GET whoami        # one call to the API's REST API, as its admin ("A run", below)
-$S ui                    # run this checkout's GUI against the API, at http://localhost:3100/
+$S ui                    # run this checkout's GUI against the API, at http://localhost:3100/ say
+$S ui --port 3200        # on that port
 $S ui --stop             # remove its container
 $S status                # local sandboxes, their containers and networks, and your instances
 $S extend --hours 24     # move the expiry 24 hours later
@@ -495,6 +496,9 @@ In order, `services --idp`:
   `services` does not start an API that waits for a provider no longer there — `services --idp`
   sets it up again; `down --yes` removes its volume too.
 - Its container gets none of the config, and so none of the developer's credentials.
+- **One sandbox at a time runs `--idp` here**: its ports, 9999 for the API and 8443 for the
+  provider, are fixed, as the dev profile's `server.ssl.endpoint.id` names the first. Stop the
+  other sandbox's services first.
 
 ### Billing, search and monitoring
 
@@ -583,7 +587,8 @@ The GUI uploads to a storage and downloads from it with credentials the API make
 region's `tempCredentialsRole`, and the API gives every bucket it creates the region's CORS rules,
 which let a browser upload. `services` sets the region's `tempCredentialsRole` to the IAM role
 `CP_SANDBOX_STORAGE_ROLE` names, a name in the config's account or an ARN, and its CORS rules to
-the GUI's origins, `https://localhost:9999` (`--idp`) and `http://localhost:3100` (`ui`).
+the GUI's origins: `https://localhost:*` (`--idp`) and `http://localhost:*` (`ui`), any port, as
+`ui` takes a free one.
 
 - **The role is one that exists**, shared by the account's sandboxes: `services` neither makes it
   nor changes it, and `down` leaves it. The API assumes it with the config's credentials, so its
@@ -633,19 +638,23 @@ storages' download and extract tasks: `cp-sandbox-<name>-async-tasks`, on the ne
 `sandbox.sh ui` runs the GUI of the checkout you run it from, `client/`, against the API that
 `services` runs: `npm start` in Node's image of the version `client/.nvmrc` names, in the container
 `cp-sandbox-<name>-ui` on the sandbox's network, labelled `cp-sandbox=<name>`. It waits for the
-first compile, which takes several minutes, and prints where the GUI is: `http://localhost:3100/`.
-`ui --stop` removes the container; `down --yes` does too.
+first compile, which takes several minutes, and prints where the GUI is: `http://localhost:3100/`,
+or the next free port. `ui --stop` removes the container; `down --yes` does too.
+
+- **The ports.** The GUI's is the one `--port` names, or the one the sandbox's GUI has already, or
+  the first free from 3100; the proxy's, the one it has, or the first free from 9199. So the GUIs
+  of several sandboxes run side by side, and each keeps its address while it runs.
 
 - The GUI's requests go to its dev proxy, `client/scripts/dev-proxy.js`, at
-  `http://localhost:9199/pipeline/`, which forwards them to the API at
+  `http://localhost:9199/pipeline/` say, which forwards them to the API at
   `https://api:9999/pipeline/` on the network, with its certificate unchecked, and the admin's
   token on each (`client/scripts/dev-proxy.md`). There is no sign-in: **everyone who reaches
-  the proxy acts as the platform's admin.** Both ports are published on `127.0.0.1` only, the
-  ports of the `verify-client-live` skill, so a developer's own `npm start` keeps its own, and the
-  proxy answers the GUI's origin alone, `http://localhost:3100` (`PROXY_CORS_ORIGIN`), so that a
-  page of another site in your browser cannot read what it answers. It does not check the `Host`
-  a request names, so a site whose name it makes resolve to `127.0.0.1` could still reach it from
-  your browser: stop the GUI (`ui --stop`) once you are done with it.
+  the proxy acts as the platform's admin.** Both ports are published on `127.0.0.1` only, from
+  the ports of the `verify-client-live` skill, so a developer's own `npm start` keeps its own, and
+  the proxy answers the GUI's origin alone, `http://localhost:3100` say (`PROXY_CORS_ORIGIN`), so
+  that a page of another site in your browser cannot read what it answers. It does not check the
+  `Host` a request names, so a site whose name it makes resolve to `127.0.0.1` could still reach
+  it from your browser: stop the GUI (`ui --stop`) once you are done with it.
 - `ui` sets every setting of the proxy, an empty one where unset (`PROXY_TARGET`, `PROXY_PORT`,
   `PROXY_DISABLED` among them): `client/.env` and the other `.env` files of the checkout, which
   the client reads too, set only what the environment does not, so none of them sends the token

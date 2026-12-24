@@ -233,7 +233,7 @@ test_archive_bucket() {
     "[\"dev-svc\",\"$ME\",\"archives\"]"
   check "with the CORS rules the GUI uploads by, from its origins alone" \
     "$(called "s3api put-bucket-cors --bucket $bucket" | sed -E 's/.*--cors-configuration //' | jq -c '.CORSRules[0] | [.AllowedOrigins, .AllowedMethods]')" \
-    '[["https://localhost:9999","http://localhost:3100"],["HEAD","GET","DELETE","PUT","POST"]]'
+    '[["https://localhost:*","http://localhost:*"],["HEAD","GET","DELETE","PUT","POST"]]'
 
   : >"$CALLS"
   SANDBOX_REGION=us-east-1
@@ -1365,7 +1365,7 @@ test_region_storage_access() {
   run_command ensure_region_storage_access dev-reg 4
   check "the region gets the storage role and the GUI's CORS rules, and keeps the rest as the API has it" \
     "$RUN_STATUS $(api_called 'PUT cloud/region/4' | cut -d' ' -f3- | jq -c '[.tempCredentialsRole, .sshKeyName, .provider, (.corsRules | fromjson | .[0].AllowedOrigins)]')" \
-    "0 [\"$role\",\"cp-sandbox-dev-reg\",\"AWS\",[\"https://localhost:9999\",\"http://localhost:3100\"]]"
+    "0 [\"$role\",\"cp-sandbox-dev-reg\",\"AWS\",[\"https://localhost:*\",\"http://localhost:*\"]]"
   API_ANSWERS["GET cloud/region/4"]=$(api_called 'PUT cloud/region/4' | cut -d' ' -f3-)
   : >"$API_CALLS"
   run_command ensure_region_storage_access dev-reg 4

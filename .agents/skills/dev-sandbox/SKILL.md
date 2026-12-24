@@ -59,7 +59,8 @@ them.
   `elasticsearch`, `billing`, `search`, `monitoring`, `async-tasks` — which blanks out the tokens and credentials
   it holds, never with `docker logs`.
 - **`ui` runs this checkout's GUI against the API `services` runs**, at `http://localhost:3100/`,
-  and waits for its first compile, several minutes; run it in the background. Every request it
+  or the next free port, or the one `--port` names: it prints which. It waits for its first
+  compile, several minutes; run it in the background. Every request it
   makes goes as the platform's admin, so its ports are on `127.0.0.1` only: run `ui --stop` once
   the check is over. Its log holds no secret: `docker logs cp-sandbox-<name>-ui` is safe.
 - **A run's pod holds the developer's AWS credentials**, in its spec and its environment: never

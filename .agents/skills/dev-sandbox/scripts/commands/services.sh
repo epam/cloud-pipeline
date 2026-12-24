@@ -107,8 +107,8 @@ BILLING_DEPLOY_SETTINGS=deploy/docker/cp-billing-srv/config/application.properti
 # names none, cp-sandbox-<name>-archives, which down deletes with what is in it.
 ARCHIVE_BUCKET_SUFFIX=archives
 # The origins the GUI is served from, which a browser uploads to a bucket from: the API's own, as
-# services --idp publishes it, and sandbox.sh ui's, UI_PORT in lib/ui.sh.
-GUI_ORIGINS='["https://localhost:9999", "http://localhost:3100"]'
+# services --idp publishes it, and sandbox.sh ui's, on whichever port ui finds free.
+GUI_ORIGINS='["https://localhost:*", "http://localhost:*"]'
 
 # services_options --name <name> [--docker-subnets <subnets>] [--with <services>]
 # [--search-url <url>] [--idp] [--pipe-common-from-checkout]: sets SERVICES_NAME,

@@ -185,6 +185,7 @@ host_stubbed() {
   FAKE_SUBNETS=${FAKE_SUBNETS-} FAKE_NO_API_IMAGE=${FAKE_NO_API_IMAGE-0} FAKE_LOG=${FAKE_LOG-}
   FAKE_API_ANSWER=${FAKE_API_ANSWER-} FAKE_API_ERROR=${FAKE_API_ERROR-} FAKE_STATES=${FAKE_STATES-}
   FAKE_CONFIGS=${FAKE_CONFIGS-} FAKE_ES_FAILS=${FAKE_ES_FAILS-0}
+  FAKE_PORTS=${FAKE_PORTS-} FAKE_BUSY_PORTS=${FAKE_BUSY_PORTS-} FAKE_PUBLISHED=${FAKE_PUBLISHED-}
   FAKE_IDP_FAILS=${FAKE_IDP_FAILS-0} FAKE_IDP_REGISTER_FAILS=${FAKE_IDP_REGISTER_FAILS-0}
   FAKE_IDP_METADATA=${FAKE_IDP_METADATA-'<EntityDescriptor entityID="urn:cp-sandbox:idp"><IDPSSODescriptor/></EntityDescriptor>'}
   FAKE_SERVICE_LOG=${FAKE_SERVICE_LOG-'[INFO ] Started FakeApplication in 12.5 seconds (JVM running for 14.0)'}
@@ -209,10 +210,12 @@ host_stubbed() {
             *" label=cp-sandbox-role=api "*) [ -z "$FAKE_API_STATE" ] || printf '%s\n' "$FAKE_API_STATE" ;;
             *" label=cp-sandbox-role=db "*) [ -z "$FAKE_DB_STATE" ] || printf '%s\n' "$FAKE_DB_STATE" ;;
             *" label=cp-sandbox-role="*cp-sandbox-config*) fake_lookup "$(role_filter "$@")" "$FAKE_CONFIGS" ;;
+            *" label=cp-sandbox-role="*cp-sandbox-ports*) fake_lookup "$(role_filter "$@")" "$FAKE_PORTS" ;;
             *" label=cp-sandbox-role="*) fake_lookup "$(role_filter "$@")" "$FAKE_STATES" ;;
             *) printf '%s' "$FAKE_OBJECTS" | grep ' container ' || true ;;
           esac
           ;;
+        "ps --format") printf '%s\n' "$FAKE_PUBLISHED" ;;
         "network ls") printf '%s' "$FAKE_OBJECTS" | grep ' network ' || true ;;
         "volume ls") printf '%s' "$FAKE_OBJECTS" | grep ' volume ' || true ;;
         "network inspect")
@@ -247,6 +250,12 @@ host_stubbed() {
           ;;
       esac
     }
+    # The ports FAKE_BUSY_PORTS names are taken, and no other is: the workstation's own are not
+    # asked.
+    port_in_use() {
+      case " $FAKE_BUSY_PORTS " in *" $1 "*) return 0 ;; esac
+      return 1
+    }
     run_in_tools() {
       printf 'tools %s|sandbox=%s|objects=%s\n' "$*" "$TOOLS_SANDBOX" \
         "$(printf '%s' "$TOOLS_DOCKER_OBJECTS" | tr '\n' ';')" >>"$CASE_DIR/calls"
@@ -274,7 +283,7 @@ host_stubbed() {
     FAKE_NETWORK_RM_FAILS FAKE_API_STATE FAKE_DB_STATE FAKE_API_CONFIG FAKE_VOLUME FAKE_SUBNETS \
     FAKE_NO_API_IMAGE FAKE_LOG FAKE_API_ANSWER FAKE_API_ERROR FAKE_STATES FAKE_CONFIGS \
     FAKE_IDP_FAILS FAKE_IDP_REGISTER_FAILS FAKE_IDP_METADATA \
-    FAKE_ES_FAILS FAKE_SERVICE_LOG
+    FAKE_ES_FAILS FAKE_SERVICE_LOG FAKE_PORTS FAKE_BUSY_PORTS FAKE_PUBLISHED
 }
 
 # lambda_test_image: sets LAMBDA_TEST_IMAGE, building it when its Dockerfile has changed since the
@@ -1152,7 +1161,7 @@ FAKE_API_STATE=running FAKE_SERVICE_LOG=$(printf '%s\n' 'Starting the developmen
 host_stubbed cmd_ui --name dev-abcd
 expect_status 0
 expect "the container is labelled, with what it started from, on the network, its two ports published on 127.0.0.1 only" \
-  "$(calls 'docker run --detach --init' | grep -cE -- "^docker run --detach --init --name cp-sandbox-dev-abcd-ui --label cp-sandbox=dev-abcd --label cp-sandbox-role=ui --label cp-sandbox-config=[0-9a-f]{12} --network cp-sandbox-dev-abcd --publish 127.0.0.1:3100:3100 --publish 127.0.0.1:9199:9199 " || true)" 1
+  "$(calls 'docker run --detach --init' | grep -cE -- "^docker run --detach --init --name cp-sandbox-dev-abcd-ui --label cp-sandbox=dev-abcd --label cp-sandbox-role=ui --label cp-sandbox-config=[0-9a-f]{12} --label cp-sandbox-ports=3100,9199 --network cp-sandbox-dev-abcd --publish 127.0.0.1:3100:3100 --publish 127.0.0.1:9199:9199 " || true)" 1
 expect "it runs npm start as the calling user, in client/, mounted from the checkout, in the Node image of client/.nvmrc, through the entrypoint" \
   "$(calls 'docker run --detach --init' | grep -cF -- "--user $(id -u):$(id -g) --env HOME=/tmp --workdir $FAKE_REPO/client --volume $FAKE_REPO/client:$FAKE_REPO/client " || true) $(calls 'docker run --detach --init' | grep -cF -- "--volume $SKILL_DIR/docker/ui-entrypoint.sh:/usr/local/bin/ui-entrypoint.sh:ro" || true) $(calls 'docker run --detach --init' | grep -cE -- "--entrypoint bash $NODE_IMAGE /usr/local/bin/ui-entrypoint.sh npm start\$" || true)" \
   '1 1 1'
@@ -1168,6 +1177,62 @@ expect "node_modules is there, so npm ci does not run; the log tells of the comp
   "$(counted 'npm ci') $(counted 'docker logs cp-sandbox-dev-abcd-ui')" '0 1'
 expect_output "  gui    http://localhost:3100/, on 127.0.0.1 only: every request goes to the API as its admin"
 expect_output "  stop   sandbox.sh ui --stop"
+end_case
+
+start_case "ui takes the first free ports, keeps those of the sandbox's GUI, and takes the one --port names"
+fake_state dev-abcd
+printf 'header.payload.signature\n' >"$STATE/dev-abcd/admin-token.secret"
+fake_repo
+fake_client node_modules
+FAKE_API_STATE=running FAKE_SERVICE_LOG='Compiled successfully!' FAKE_BUSY_PORTS='3100 3101 9199'
+host_stubbed cmd_ui --name dev-abcd
+expect_status 0
+expect "the first free ones are published, to the container's own, and named to the proxy and in the label" \
+  "$(calls 'docker run --detach --init' | grep -cF -- ' --label cp-sandbox-ports=3102,9200 --network cp-sandbox-dev-abcd --publish 127.0.0.1:3102:3100 --publish 127.0.0.1:9200:9199 ' || true) $(calls 'docker run --detach --init' | grep -cF -- ' --env PROXY_SERVER=http://localhost:9200/pipeline/ --env PROXY_HOST=0.0.0.0 --env PROXY_PORT=9199 --env PROXY_CORS_ORIGIN=http://localhost:3102 ' || true) $(calls 'docker run --detach --init' | grep -cF -- ' --env PORT=3100 ' || true)" \
+  '1 1 1'
+expect_output "  gui    http://localhost:3102/, on 127.0.0.1 only"
+expect_output "  proxy  http://localhost:9200/pipeline/, to https://api:9999/pipeline/ on the network"
+FAKE_API_STATE=running FAKE_SERVICE_LOG='Compiled successfully!'
+FAKE_PUBLISHED=$(printf '%s\n' '0.0.0.0:5432->5432/tcp' '127.0.0.1:3100->3100/tcp, 127.0.0.1:9199->9199/tcp')
+host_stubbed cmd_ui --name dev-abcd
+expect "ports another container publishes are taken, though nothing answers on them yet" \
+  "$(calls 'docker run --detach --init' | grep -cF -- ' --publish 127.0.0.1:3101:3100 --publish 127.0.0.1:9200:9199 ' || true)" 1
+FAKE_API_STATE=running FAKE_SERVICE_LOG='Compiled successfully!' FAKE_STATES='ui=running' FAKE_PORTS='ui=3105,9205' FAKE_BUSY_PORTS='3105 9205'
+host_stubbed cmd_ui --name dev-abcd
+expect "a GUI that runs keeps its ports" "$(calls 'docker run --detach --init' | grep -cF -- ' --publish 127.0.0.1:3105:3100 --publish 127.0.0.1:9205:9199 ' || true)" 1
+FAKE_API_STATE=running FAKE_SERVICE_LOG='Compiled successfully!' FAKE_STATES='ui=exited' FAKE_PORTS='ui=3105,9205' FAKE_BUSY_PORTS='9205'
+host_stubbed cmd_ui --name dev-abcd
+expect "a stopped one whose ports another has taken since gets free ones" \
+  "$(calls 'docker run --detach --init' | grep -cF -- ' --publish 127.0.0.1:3100:3100 --publish 127.0.0.1:9199:9199 ' || true)" 1
+FAKE_API_STATE=running FAKE_SERVICE_LOG='Compiled successfully!' FAKE_STATES='ui=running' FAKE_PORTS='ui=3105,9205'
+host_stubbed cmd_ui --name dev-abcd --port 4000
+expect "--port moves the GUI, and its proxy stays" \
+  "$(calls 'docker run --detach --init' | grep -cF -- ' --publish 127.0.0.1:4000:3100 --publish 127.0.0.1:9205:9199 ' || true)" 1
+FAKE_API_STATE=running FAKE_SERVICE_LOG='Compiled successfully!' FAKE_STATES='ui=running'
+FAKE_PUBLISHED='127.0.0.1:3100->3100/tcp, 127.0.0.1:9199->9199/tcp'
+host_stubbed cmd_ui --name dev-abcd
+expect "a GUI that runs without the label keeps the first ports, which it publishes" \
+  "$(calls 'docker run --detach --init' | grep -cF -- ' --publish 127.0.0.1:3100:3100 --publish 127.0.0.1:9199:9199 ' || true)" 1
+FAKE_API_STATE=running FAKE_STATES='ui=running' FAKE_PORTS='ui=3101,9200'
+FAKE_PUBLISHED='127.0.0.1:3100->3100/tcp, 127.0.0.1:3101->3100/tcp, 127.0.0.1:9200->9199/tcp'
+host_stubbed cmd_ui --name dev-abcd --port 3100
+expect "--port that another container publishes is refused, before the GUI that runs is removed" \
+  "$STATUS $(printf '%s\n' "$OUTPUT" | grep -c -- '--port 3100 is taken: something answers on it, or a container publishes it' || true) $(counted 'docker rm')$(counted 'docker run')" \
+  '1 1 00'
+FAKE_API_STATE=running FAKE_SERVICE_LOG='Compiled successfully!' FAKE_STATES='ui=running' FAKE_PORTS='ui=3101,9200'
+FAKE_PUBLISHED='127.0.0.1:3101->3100/tcp, 127.0.0.1:9200->9199/tcp'
+host_stubbed cmd_ui --name dev-abcd --port 3101
+expect "and the GUI's own port is taken as it is" "$STATUS $(counted 'docker run --detach --init')" '0 1'
+FAKE_API_STATE=running FAKE_BUSY_PORTS=$(seq 3100 3149 | paste -sd ' ' -)
+host_stubbed cmd_ui --name dev-abcd
+expect_status 1
+expect_output "no port is free on 127.0.0.1 from 3100 to 3149: free one, or name one with ui --port"
+expect "nothing is started" "$(counted 'docker run --detach')" 0
+for port in 80x 0123 1023 65536; do
+  host_stubbed cmd_ui --name dev-abcd --port "$port"
+  expect "--port $port is refused" "$STATUS $(printf '%s\n' "$OUTPUT" | grep -c -- "--port $port is not" || true)" '1 1'
+done
+real_repo
 end_case
 
 start_case "ui installs client/node_modules with npm ci first, when it is missing"
