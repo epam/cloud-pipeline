@@ -43,38 +43,51 @@ Commands:
                                and the VPC through the SOCKS proxy at
                                cp-sandbox-<name>-master:1080; the master's <private IP>:9999
                                reaches api:9999 there. --stop closes it.
-  services [--name <name>] [--with <services>] [--idp] [--pipe-common-from-checkout] [--build]
-           [--stop] [--log [<container>] [--tail <lines>]]
+  services [--name <name>] [--with <services>] [--search-url <url>] [--idp]
+           [--pipe-common-from-checkout] [--build] [--stop] [--log [<container>] [--tail <lines>]]
                                Run the platform's API here, built from this checkout, with its
                                database, on the sandbox's network, and configure it for the
                                sandbox: region, preferences, the master's registry and a tool.
-                               Needs the tunnel. --with billing,search,monitoring, or all, runs
-                               those services too, with an Elasticsearch. --idp runs an identity
-                               provider of the sandbox's own, registers the API with it and
-                               publishes the API's port, to sign in through it in a browser.
+                               Needs the tunnel. --with billing,search,monitoring,async-tasks, or
+                               all, runs those services too, the first three with an
+                               Elasticsearch; async-tasks is storage-async-task-service, with the
+                               config's AWS credentials. --search-url http(s)://<host>[:<port>]
+                               has the API, billing and search use that search server, with the
+                               basic auth CP_SANDBOX_SEARCH_AUTH gives, in place of the
+                               Elasticsearch. --idp runs an identity provider of the
+                               sandbox's own, registers the API with it and publishes the API's
+                               port, to sign in through it in a browser.
                                --pipe-common-from-checkout serves the runs this checkout's
                                workflows/pipe-common in place of the published build's; without
                                it, the build's is served again. --build builds the jars again;
                                --stop removes the containers and keeps the volumes; --log shows
                                the log of the API, or of db, elasticsearch, billing, search,
-                               monitoring or idp, its tokens and credentials blanked out.
+                               monitoring, async-tasks or idp, its tokens and credentials blanked
+                               out.
   api [--name <name>] [--jq <filter>] <GET|POST|PUT|DELETE> <path> [<json body>]
                                One call to the REST API of the API services runs, as its admin, at
                                <path> under https://api:9999/pipeline/restapi/. Writes the payload,
                                its secrets blanked out, through the jq filter.
-  ui [--name <name>] [--stop]  Run the GUI of this checkout's client/ (npm start, in Node's image)
-                               on the sandbox's network, against the API services runs, as its
-                               admin, and wait for it to compile: http://localhost:3100/, on
-                               127.0.0.1 only. --stop removes its container.
+  ui [--name <name>] [--port <port>] [--stop]
+                               Run the GUI of this checkout's client/ (npm start, in Node's image,
+                               or npm run serve where it has no start script) on the sandbox's
+                               network, against the API services runs, as its admin, and wait for
+                               it to compile, on 127.0.0.1 only: at
+                               http://localhost:<port>/, with --port's, the one the sandbox's GUI
+                               has already, or the first free from 3100. --stop removes its
+                               container.
   status                       Local sandboxes, their containers and networks on Docker, and the
                                instances tagged with this owner.
   extend --hours <n> [--name <name>]
                                Move the sandbox's expiry n hours later.
-  down [--name <name>] [--yes] List the sandbox's instances, key pair, local state, and its
-                               containers, network and volumes on Docker; with --yes, terminate the
-                               instances and remove the rest.
+  down [--name <name>] [--yes] List the sandbox's instances, key pair, archive bucket,
+                               local state, and its containers, network and volumes on
+                               Docker; with --yes, terminate the instances and remove the rest.
 
 Every command takes --dry-run: print the AWS calls instead of making them, and change nothing.
+Every command takes --source <dir>: build and run the platform's code of the checkout at <dir>,
+another worktree say, in place of the one these scripts are in; the config and the local state
+stay as below.
 
 Config: .env.sandbox.local in the repository root (see sandbox.env.example); in a worktree that
 has none, the main checkout's. Local state: .agents/sandboxes.local/<name>/ in the main checkout.
@@ -105,7 +118,8 @@ create_state_root() {
 }
 
 main() {
-  local command dry_run=0 arg
+  local command dry_run=0 arg source
+  local -a args=()
   if [ $# -eq 0 ]; then
     usage >&2
     exit 1
@@ -119,6 +133,20 @@ main() {
     esac
   done
 
+  shift
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --source)
+        # Two steps: the status of the inner of two nested $(...) is lost.
+        source=$(option_value "$1" "${2-}")
+        SANDBOX_SOURCE=$(source_checkout "$source")
+        shift 2
+        ;;
+      *) args+=("$1"); shift ;;
+    esac
+  done
+  set -- ${args[@]+"${args[@]}"}
+
   case $command in
     check | ami | up | connect | services | api | ui | status | extend | down)
       require_docker
@@ -127,7 +155,6 @@ main() {
       if [ "$dry_run" = 0 ]; then
         create_state_root
       fi
-      shift
       case $command in
         connect) cmd_connect "$@" ;;
         services) cmd_services "$@" ;;

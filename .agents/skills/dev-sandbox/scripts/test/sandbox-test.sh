@@ -105,8 +105,9 @@ fake_services_state() {
 }
 
 # fake_repo: a checkout holding what the API's image is built from, the Elasticsearch's
-# Dockerfile, and the jars of the API, jwt-generator and the optional services built, as REPO_ROOT
-# for services; real_repo puts the real one back.
+# Dockerfile, the jars of the API, jwt-generator and the optional services built, and the code of
+# storage-async-task-service and pipe-common, as REPO_ROOT for services; real_repo puts the real
+# one back.
 fake_repo() {
   local file service
   FAKE_REPO=$CASE_DIR/repo
@@ -114,7 +115,8 @@ fake_repo() {
     mkdir -p "$FAKE_REPO/$(dirname "$file")"
     cp "$REAL_REPO_ROOT/$file" "$FAKE_REPO/$file"
   done
-  for file in "$API_JAR" "$JWT_GENERATOR_JAR" $(for service in $OPTIONAL_SERVICES; do service_jar "$service"; done); do
+  for file in "$API_JAR" "$JWT_GENERATOR_JAR" $(for service in $JAR_SERVICES; do service_jar "$service"; done) \
+    storage-async-task-service/sats/app.py workflows/pipe-common/pipeline/__init__.py; do
     mkdir -p "$FAKE_REPO/$(dirname "$file")"
     printf 'fake %s\n' "$file" >"$FAKE_REPO/$file"
   done
@@ -125,7 +127,7 @@ fake_repo() {
 # writes them, in the sandbox's local state.
 fake_service_settings() {
   local service
-  for service in $OPTIONAL_SERVICES; do
+  for service in $JAR_SERVICES; do
     printf 'fake %s settings\n' "$service" >"$STATE/$1/$service.properties"
   done
 }
@@ -154,14 +156,27 @@ real_repo() {
   REPO_ROOT=$REAL_REPO_ROOT
 }
 
-# fake_client [<node_modules>]: the fake checkout's client/, with client/.nvmrc as the real one
-# has it, and with node_modules installed when asked. After fake_repo.
+# fake_client [node_modules] [old]: the fake checkout's client/, with client/.nvmrc as the real one
+# has it, a package.json with a dev server, or without one for old, and with node_modules installed
+# when asked. After fake_repo.
 fake_client() {
   mkdir -p "$FAKE_REPO/client"
   cp "$REAL_REPO_ROOT/$UI_NVMRC" "$FAKE_REPO/$UI_NVMRC"
-  if [ "${1-}" = node_modules ]; then
-    mkdir -p "$FAKE_REPO/client/node_modules"
-  fi
+  case " $* " in
+    # An older checkout's: no dev server, and no lock file.
+    *" old "*)
+      printf '{"scripts": {"build": "node scripts/build.js", "serve": "node scripts/serve.js"}}\n' \
+        >"$FAKE_REPO/client/package.json"
+      ;;
+    *)
+      printf '{"scripts": {"start": "node scripts/start.js", "serve-build": "serve"}}\n' \
+        >"$FAKE_REPO/client/package.json"
+      : >"$FAKE_REPO/client/package-lock.json"
+      ;;
+  esac
+  case " $* " in
+    *" node_modules "*) mkdir -p "$FAKE_REPO/client/node_modules" ;;
+  esac
 }
 
 # host_stubbed <function> [args...]: runs a host function from lib/tunnel.sh or lib/services.sh
@@ -183,6 +198,7 @@ host_stubbed() {
   FAKE_SUBNETS=${FAKE_SUBNETS-} FAKE_NO_API_IMAGE=${FAKE_NO_API_IMAGE-0} FAKE_LOG=${FAKE_LOG-}
   FAKE_API_ANSWER=${FAKE_API_ANSWER-} FAKE_API_ERROR=${FAKE_API_ERROR-} FAKE_STATES=${FAKE_STATES-}
   FAKE_CONFIGS=${FAKE_CONFIGS-} FAKE_ES_FAILS=${FAKE_ES_FAILS-0}
+  FAKE_PORTS=${FAKE_PORTS-} FAKE_BUSY_PORTS=${FAKE_BUSY_PORTS-} FAKE_PUBLISHED=${FAKE_PUBLISHED-}
   FAKE_IDP_FAILS=${FAKE_IDP_FAILS-0} FAKE_IDP_REGISTER_FAILS=${FAKE_IDP_REGISTER_FAILS-0}
   FAKE_IDP_METADATA=${FAKE_IDP_METADATA-'<EntityDescriptor entityID="urn:cp-sandbox:idp"><IDPSSODescriptor/></EntityDescriptor>'}
   FAKE_SERVICE_LOG=${FAKE_SERVICE_LOG-'[INFO ] Started FakeApplication in 12.5 seconds (JVM running for 14.0)'}
@@ -207,10 +223,12 @@ host_stubbed() {
             *" label=cp-sandbox-role=api "*) [ -z "$FAKE_API_STATE" ] || printf '%s\n' "$FAKE_API_STATE" ;;
             *" label=cp-sandbox-role=db "*) [ -z "$FAKE_DB_STATE" ] || printf '%s\n' "$FAKE_DB_STATE" ;;
             *" label=cp-sandbox-role="*cp-sandbox-config*) fake_lookup "$(role_filter "$@")" "$FAKE_CONFIGS" ;;
+            *" label=cp-sandbox-role="*cp-sandbox-ports*) fake_lookup "$(role_filter "$@")" "$FAKE_PORTS" ;;
             *" label=cp-sandbox-role="*) fake_lookup "$(role_filter "$@")" "$FAKE_STATES" ;;
             *) printf '%s' "$FAKE_OBJECTS" | grep ' container ' || true ;;
           esac
           ;;
+        "ps --format") printf '%s\n' "$FAKE_PUBLISHED" ;;
         "network ls") printf '%s' "$FAKE_OBJECTS" | grep ' network ' || true ;;
         "volume ls") printf '%s' "$FAKE_OBJECTS" | grep ' volume ' || true ;;
         "network inspect")
@@ -245,6 +263,12 @@ host_stubbed() {
           ;;
       esac
     }
+    # The ports FAKE_BUSY_PORTS names are taken, and no other is: the workstation's own are not
+    # asked.
+    port_in_use() {
+      case " $FAKE_BUSY_PORTS " in *" $1 "*) return 0 ;; esac
+      return 1
+    }
     run_in_tools() {
       printf 'tools %s|sandbox=%s|objects=%s\n' "$*" "$TOOLS_SANDBOX" \
         "$(printf '%s' "$TOOLS_DOCKER_OBJECTS" | tr '\n' ';')" >>"$CASE_DIR/calls"
@@ -272,7 +296,7 @@ host_stubbed() {
     FAKE_NETWORK_RM_FAILS FAKE_API_STATE FAKE_DB_STATE FAKE_API_CONFIG FAKE_VOLUME FAKE_SUBNETS \
     FAKE_NO_API_IMAGE FAKE_LOG FAKE_API_ANSWER FAKE_API_ERROR FAKE_STATES FAKE_CONFIGS \
     FAKE_IDP_FAILS FAKE_IDP_REGISTER_FAILS FAKE_IDP_METADATA \
-    FAKE_ES_FAILS FAKE_SERVICE_LOG
+    FAKE_ES_FAILS FAKE_SERVICE_LOG FAKE_PORTS FAKE_BUSY_PORTS FAKE_PUBLISHED
 }
 
 # lambda_test_image: sets LAMBDA_TEST_IMAGE, building it when its Dockerfile has changed since the
@@ -427,6 +451,59 @@ config_paths "$MAIN"
 CP_SANDBOX_ENV_FILE=other.env CP_SANDBOX_STATE_DIR=other-state config_paths "$WORKTREE"
 [ "$ENV_FILE" = "$PWD/other.env" ] || fail "override: ENV_FILE=$ENV_FILE"
 [ "$STATE_ROOT" = "$PWD/other-state" ] || fail "override: STATE_ROOT=$STATE_ROOT"
+end_case
+
+start_case "--source builds and runs another checkout's code, with the config and the state of the scripts' own"
+OTHER=$CASE_DIR/other
+bare_git init -q -b main "$OTHER"
+OTHER=$(cd "$OTHER" && pwd -P)
+mkdir "$OTHER/api"
+# What services reads of a checkout, as fake_repo copies it; the API image's own files stay the
+# skill's.
+for file in $API_IMAGE_SOURCES "$DB_VERSION_FILE" "$ELASTICSEARCH_DOCKERFILE"; do
+  mkdir -p "$OTHER/$(dirname "$file")"
+  cp "$REAL_REPO_ROOT/$file" "$OTHER/$file"
+done
+# In subshells, as host_paths sets the paths every other case reads.
+PATHS=$(SANDBOX_SOURCE=$OTHER && host_paths && tools_options &&
+  printf '%s|%s| %s \n' "$REPO_ROOT" "$STATE_ROOT" "${TOOLS_OPTIONS[*]}")
+[ "${PATHS%%|*}" = "$OTHER" ] || fail "--source: REPO_ROOT, of $PATHS"
+case $PATHS in
+  *"|$(main_checkout "$REAL_REPO_ROOT")/.agents/sandboxes.local|"*) ;;
+  *) fail "--source: STATE_ROOT is not the scripts' main checkout's, of $PATHS" ;;
+esac
+case $PATHS in
+  *" --volume $OTHER:$OTHER:ro "*" --volume $SKILL_DIR:$SKILL_DIR:ro "*) ;;
+  *) fail "--source: the tools image does not get the checkout and the skill read-only, of $PATHS" ;;
+esac
+PATHS=$(host_paths && tools_options && printf ' %s \n' "${TOOLS_OPTIONS[*]}")
+case $PATHS in
+  *" --volume $SKILL_DIR:"*) fail "without --source, the skill is mounted again beside its checkout" ;;
+esac
+fake_services_state dev-abcd
+sandbox services --dry-run --source "$OTHER"
+expect_status 0
+expect_output "Building $API_JAR, $JWT_GENERATOR_JAR from $OTHER, with Gradle in Docker."
+expect_output "--volume $OTHER:$OTHER:ro --volume $STATE/dev-abcd:$STATE/dev-abcd:ro"
+SANDBOX_SOURCE=$OTHER sandbox services --dry-run
+expect_status 0
+expect_no_output "from $OTHER"
+sandbox services --dry-run --source "$OTHER/api"
+expect_status 1
+expect_output "--source $OTHER/api is inside the checkout $OTHER: name its top level"
+sandbox services --dry-run --source "$OTHER/none"
+expect_status 1
+expect_output "--source $OTHER/none: no such directory"
+sandbox services --dry-run --source
+expect_status 1
+expect_output "--source needs a value"
+sandbox services --source --dry-run
+expect_status 1
+expect_output "--source needs a value"
+expect_no_output "Building"
+sandbox services --help
+expect_status 0
+expect_output "Usage: sandbox.sh <command> [options]"
 end_case
 
 start_case "the tools image unsets the AWS variables the config leaves empty"
@@ -909,6 +986,8 @@ expect "it runs on the platform's own image, on the network, published on the lo
 expect "with its keys read-only, its users in a volume of its own, and nothing of the config" \
   "$(calls 'docker run --detach --init --name cp-sandbox-dev-abcd-idp' | grep -cF -- "--volume $STATE/dev-abcd/idp-pki:/opt/idp/pki:ro --volume cp-sandbox-dev-abcd-idp:/opt/idp/pdb quay.io/lifescience/cloud-pipeline:idp-0.25" || true) $(calls 'docker run --detach --init --name cp-sandbox-dev-abcd-idp' | grep -c -e --env-file -e "$CONFIG" || true)" \
   '1 0'
+expect "it runs the image for amd64, the one platform it is built for" \
+  "$(calls 'docker run --detach --init --name cp-sandbox-dev-abcd-idp' | grep -cF -- '--publish 127.0.0.1:8443:8080 --platform linux/amd64 --volume' || true)" 1
 expect "the API's issuer is registered with it, with the certificate of the key the API signs with" \
   "$(calls 'docker exec cp-sandbox-dev-abcd-idp saml-idp')" \
   "docker exec cp-sandbox-dev-abcd-idp saml-idp add-connection https://localhost:9999/pipeline/ --certificate /opt/idp/pki/api-sso-public-cert.pem --profileDatabase /opt/idp/pdb/saml-idp-profiles.json"
@@ -1020,6 +1099,7 @@ FAKE_LOG=$(printf '%s\n' 'Scaling cluster up. Command: nodeup.py --run_id 1 --ku
   "session $(printf 'Zm9v%.0s' $(seq 1 30)) end" \
   '{"name": "CP_ACCOUNT_KEY_1", "value": "json/value+of+the+key"}, {"name": "RUN_ID", "value": "7"}' \
   "loose $(printf 'fAk/%.0s' $(seq 1 10)), and a commit c8004491d892254e8a73f17ba5056fde0b6bbf60." \
+  'CP_SANDBOX_SEARCH_AUTH=cpadmin:search-pass ELASTICSEARCH_CLIENT_AUTH=cpadmin:search-pass' \
   'Started Application in 203 seconds')
 host_stubbed cmd_services --name dev-abcd --log --tail 50
 expect_status 0
@@ -1032,7 +1112,9 @@ expect_output "key <key> end"
 expect_output "session <base64> end"
 expect_output '{"name": "CP_ACCOUNT_KEY_1", "value": "<blanked>"}, {"name": "RUN_ID", "value": "7"}'
 expect_output "loose <blanked>, and a commit <blanked>."
+expect_output "CP_SANDBOX_SEARCH_AUTH=<blanked> ELASTICSEARCH_CLIENT_AUTH=<blanked>"
 expect_output "Started Application in 203 seconds"
+expect_no_output "search-pass"
 expect_no_output "abcdef.0123456789abcdef"
 expect_no_output "eyJzdWIi"
 expect_no_output "MIIEvQIBADAN"
@@ -1092,7 +1174,7 @@ FAKE_API_STATE=running FAKE_SERVICE_LOG=$(printf '%s\n' 'Starting the developmen
 host_stubbed cmd_ui --name dev-abcd
 expect_status 0
 expect "the container is labelled, with what it started from, on the network, its two ports published on 127.0.0.1 only" \
-  "$(calls 'docker run --detach --init' | grep -cE -- "^docker run --detach --init --name cp-sandbox-dev-abcd-ui --label cp-sandbox=dev-abcd --label cp-sandbox-role=ui --label cp-sandbox-config=[0-9a-f]{12} --network cp-sandbox-dev-abcd --publish 127.0.0.1:3100:3100 --publish 127.0.0.1:9199:9199 " || true)" 1
+  "$(calls 'docker run --detach --init' | grep -cE -- "^docker run --detach --init --name cp-sandbox-dev-abcd-ui --label cp-sandbox=dev-abcd --label cp-sandbox-role=ui --label cp-sandbox-config=[0-9a-f]{12} --label cp-sandbox-ports=3100,9199 --network cp-sandbox-dev-abcd --publish 127.0.0.1:3100:3100 --publish 127.0.0.1:9199:9199 " || true)" 1
 expect "it runs npm start as the calling user, in client/, mounted from the checkout, in the Node image of client/.nvmrc, through the entrypoint" \
   "$(calls 'docker run --detach --init' | grep -cF -- "--user $(id -u):$(id -g) --env HOME=/tmp --workdir $FAKE_REPO/client --volume $FAKE_REPO/client:$FAKE_REPO/client " || true) $(calls 'docker run --detach --init' | grep -cF -- "--volume $SKILL_DIR/docker/ui-entrypoint.sh:/usr/local/bin/ui-entrypoint.sh:ro" || true) $(calls 'docker run --detach --init' | grep -cE -- "--entrypoint bash $NODE_IMAGE /usr/local/bin/ui-entrypoint.sh npm start\$" || true)" \
   '1 1 1'
@@ -1108,6 +1190,106 @@ expect "node_modules is there, so npm ci does not run; the log tells of the comp
   "$(counted 'npm ci') $(counted 'docker logs cp-sandbox-dev-abcd-ui')" '0 1'
 expect_output "  gui    http://localhost:3100/, on 127.0.0.1 only: every request goes to the API as its admin"
 expect_output "  stop   sandbox.sh ui --stop"
+end_case
+
+start_case "ui takes the first free ports, keeps those of the sandbox's GUI, and takes the one --port names"
+fake_state dev-abcd
+printf 'header.payload.signature\n' >"$STATE/dev-abcd/admin-token.secret"
+fake_repo
+fake_client node_modules
+FAKE_API_STATE=running FAKE_SERVICE_LOG='Compiled successfully!' FAKE_BUSY_PORTS='3100 3101 9199'
+host_stubbed cmd_ui --name dev-abcd
+expect_status 0
+expect "the first free ones are published, to the container's own, and named to the proxy and in the label" \
+  "$(calls 'docker run --detach --init' | grep -cF -- ' --label cp-sandbox-ports=3102,9200 --network cp-sandbox-dev-abcd --publish 127.0.0.1:3102:3100 --publish 127.0.0.1:9200:9199 ' || true) $(calls 'docker run --detach --init' | grep -cF -- ' --env PROXY_SERVER=http://localhost:9200/pipeline/ --env PROXY_HOST=0.0.0.0 --env PROXY_PORT=9199 --env PROXY_CORS_ORIGIN=http://localhost:3102 ' || true) $(calls 'docker run --detach --init' | grep -cF -- ' --env PORT=3100 ' || true)" \
+  '1 1 1'
+expect_output "  gui    http://localhost:3102/, on 127.0.0.1 only"
+expect_output "  proxy  http://localhost:9200/pipeline/, to https://api:9999/pipeline/ on the network"
+FAKE_API_STATE=running FAKE_SERVICE_LOG='Compiled successfully!'
+FAKE_PUBLISHED=$(printf '%s\n' '0.0.0.0:5432->5432/tcp' '127.0.0.1:3100->3100/tcp, 127.0.0.1:9199->9199/tcp')
+host_stubbed cmd_ui --name dev-abcd
+expect "ports another container publishes are taken, though nothing answers on them yet" \
+  "$(calls 'docker run --detach --init' | grep -cF -- ' --publish 127.0.0.1:3101:3100 --publish 127.0.0.1:9200:9199 ' || true)" 1
+FAKE_API_STATE=running FAKE_SERVICE_LOG='Compiled successfully!' FAKE_STATES='ui=running' FAKE_PORTS='ui=3105,9205' FAKE_BUSY_PORTS='3105 9205'
+host_stubbed cmd_ui --name dev-abcd
+expect "a GUI that runs keeps its ports" "$(calls 'docker run --detach --init' | grep -cF -- ' --publish 127.0.0.1:3105:3100 --publish 127.0.0.1:9205:9199 ' || true)" 1
+FAKE_API_STATE=running FAKE_SERVICE_LOG='Compiled successfully!' FAKE_STATES='ui=exited' FAKE_PORTS='ui=3105,9205' FAKE_BUSY_PORTS='9205'
+host_stubbed cmd_ui --name dev-abcd
+expect "a stopped one whose ports another has taken since gets free ones" \
+  "$(calls 'docker run --detach --init' | grep -cF -- ' --publish 127.0.0.1:3100:3100 --publish 127.0.0.1:9199:9199 ' || true)" 1
+FAKE_API_STATE=running FAKE_SERVICE_LOG='Compiled successfully!' FAKE_STATES='ui=running' FAKE_PORTS='ui=3105,9205'
+host_stubbed cmd_ui --name dev-abcd --port 4000
+expect "--port moves the GUI, and its proxy stays" \
+  "$(calls 'docker run --detach --init' | grep -cF -- ' --publish 127.0.0.1:4000:3100 --publish 127.0.0.1:9205:9199 ' || true)" 1
+FAKE_API_STATE=running FAKE_SERVICE_LOG='Compiled successfully!' FAKE_STATES='ui=running'
+FAKE_PUBLISHED='127.0.0.1:3100->3100/tcp, 127.0.0.1:9199->9199/tcp'
+host_stubbed cmd_ui --name dev-abcd
+expect "a GUI that runs without the label keeps the first ports, which it publishes" \
+  "$(calls 'docker run --detach --init' | grep -cF -- ' --publish 127.0.0.1:3100:3100 --publish 127.0.0.1:9199:9199 ' || true)" 1
+FAKE_API_STATE=running FAKE_STATES='ui=running' FAKE_PORTS='ui=3101,9200'
+FAKE_PUBLISHED='127.0.0.1:3100->3100/tcp, 127.0.0.1:3101->3100/tcp, 127.0.0.1:9200->9199/tcp'
+host_stubbed cmd_ui --name dev-abcd --port 3100
+expect "--port that another container publishes is refused, before the GUI that runs is removed" \
+  "$STATUS $(printf '%s\n' "$OUTPUT" | grep -c -- '--port 3100 is taken: something answers on it, or a container publishes it' || true) $(counted 'docker rm')$(counted 'docker run')" \
+  '1 1 00'
+FAKE_API_STATE=running FAKE_SERVICE_LOG='Compiled successfully!' FAKE_STATES='ui=running' FAKE_PORTS='ui=3101,9200'
+FAKE_PUBLISHED='127.0.0.1:3101->3100/tcp, 127.0.0.1:9200->9199/tcp'
+host_stubbed cmd_ui --name dev-abcd --port 3101
+expect "and the GUI's own port is taken as it is" "$STATUS $(counted 'docker run --detach --init')" '0 1'
+FAKE_API_STATE=running FAKE_BUSY_PORTS=$(seq 3100 3149 | paste -sd ' ' -)
+host_stubbed cmd_ui --name dev-abcd
+expect_status 1
+expect_output "no port is free on 127.0.0.1 from 3100 to 3149: free one, or name one with ui --port"
+expect "nothing is started" "$(counted 'docker run --detach')" 0
+for port in 80x 0123 1023 65536; do
+  host_stubbed cmd_ui --name dev-abcd --port "$port"
+  expect "--port $port is refused" "$STATUS $(printf '%s\n' "$OUTPUT" | grep -c -- "--port $port is not" || true)" '1 1'
+done
+real_repo
+end_case
+
+start_case "ui builds and serves an older checkout's client/, which has no dev server, on one port"
+fake_state dev-abcd
+printf 'header.payload.signature\n' >"$STATE/dev-abcd/admin-token.secret"
+fake_repo
+fake_client old
+NODE_IMAGE=node:$(tr -d '[:space:]' <"$REAL_REPO_ROOT/$UI_NVMRC")
+FAKE_API_STATE=running FAKE_SERVICE_LOG=$(printf '%s\n' \
+  'Creating an optimized production build...' 'Compiled successfully.' \
+  '[serve] http://localhost:3101/pipeline/ -> https://api:9999')
+host_stubbed cmd_ui --name dev-abcd
+expect_status 0
+expect "without a lock file, npm install installs client/node_modules, and writes none" \
+  "$(counted "--workdir $FAKE_REPO/client $NODE_IMAGE npm install --no-package-lock") $(counted 'npm ci')" '1 0'
+expect "the GUI's port alone is published, where the entrypoint forwards to npm run serve" \
+  "$(calls 'docker run --detach --init' | grep -cF -- ' --label cp-sandbox-ports=3100,9199 --network cp-sandbox-dev-abcd --publish 127.0.0.1:3100:3100 --user ' || true) $(calls 'docker run --detach --init' | grep -cF -- ' --env PORT=3101 --env SANDBOX_FORWARD=3100:3101 ' || true)" \
+  '1 1'
+expect "it builds as npm run serve would, with a heap Docker holds, then serves the build, forwarding the rest to the API with the admin's token, for the GUI's origin alone" \
+  "$(calls 'docker run --detach --init' | grep -cF -- " --env SERVER=https://api:9999/pipeline/ --env PROXY_INSECURE=1 --volume $SKILL_DIR/docker/ui-forward.js:/usr/local/bin/ui-forward.js:ro --env PORT=3101 --env SANDBOX_FORWARD=3100:3101 --env SANDBOX_ORIGIN=http://localhost:3100 --env PUBLIC_URL=/pipeline --entrypoint bash $NODE_IMAGE /usr/local/bin/ui-entrypoint.sh bash -c node --max-old-space-size=4096 scripts/build.js && exec npm run serve -- --skip-build" || true) $(calls 'docker run --detach --init' | grep -c -e PROXY_SERVER -e 'npm start' || true)" \
+  '1 0'
+expect_output "  gui    http://localhost:3100/pipeline/, on 127.0.0.1 only: every request goes to the"
+expect_output "Its client/ has no dev server, so it does not build again when a file changes: ui --stop, then ui."
+FAKE_API_STATE=running FAKE_SERVICE_LOG='Failed to compile.'
+host_stubbed cmd_ui --name dev-abcd
+expect_status 1
+expect_output "the GUI did not compile; its container cp-sandbox-dev-abcd-ui stays, for its log. Once it is fixed, sandbox.sh ui --stop, then ui, builds it again"
+FAKE_API_STATE=running FAKE_STATES='ui=exited' \
+  FAKE_SERVICE_LOG='Creating an optimized production build...'
+host_stubbed cmd_ui --name dev-abcd
+expect_status 1
+expect_output "A build that stops with no error is one killed for memory: give Docker more, or lower UI_BUILD_HEAP_MB in lib/ui.sh."
+FAKE_API_STATE=running FAKE_STATES='ui=exited' FAKE_SERVICE_LOG='Compiled successfully.'
+host_stubbed cmd_ui --name dev-abcd
+expect_status 1
+expect "a server that stops once the build is done fails it, with no word of memory" \
+  "$(grep -c 'killed for memory' "$CASE_DIR/output" || true)" 0
+printf '%s\n' '{' '  "scripts": {' '    "build": "node scripts/build.js"' '  },' \
+  '  "dependencies": {' '    "serve": "^12.0.0"' '  }' '}' >"$FAKE_REPO/client/package.json"
+FAKE_API_STATE=running
+host_stubbed cmd_ui --name dev-abcd
+expect_status 1
+expect_output "client/package.json in $FAKE_REPO has neither a start nor a serve script"
+real_repo
 end_case
 
 start_case "ui installs client/node_modules with npm ci first, when it is missing"
@@ -1218,8 +1400,14 @@ expect_output "The database container cp-sandbox-dev-abcd-db is running already.
 printf 'changed\n' >>"$STATE/dev-abcd/api.properties"
 FAKE_TUNNEL_STATE=running FAKE_NETWORK=1 FAKE_VOLUME=1 FAKE_DB_STATE=running FAKE_API_STATE=running FAKE_API_CONFIG=$CONFIG_LABEL
 host_stubbed cmd_services --name dev-abcd
-real_repo
 expect "settings that changed start the API again" \
+  "$(in_order 'docker rm --force cp-sandbox-dev-abcd-api' 'docker run --detach --init --name cp-sandbox-dev-abcd-api')" yes
+CONFIG_LABEL=$(calls 'docker run --detach --init' | sed -E 's/.*--label cp-sandbox-config=([0-9a-f]{12}) .*/\1/')
+printf 'cpadmin:search-pass\n' >"$STATE/dev-abcd/$SEARCH_AUTH_NAME"
+FAKE_TUNNEL_STATE=running FAKE_NETWORK=1 FAKE_VOLUME=1 FAKE_DB_STATE=running FAKE_API_STATE=running FAKE_API_CONFIG=$CONFIG_LABEL
+host_stubbed cmd_services --name dev-abcd
+real_repo
+expect "the search server's auth, once there, starts the API again" \
   "$(in_order 'docker rm --force cp-sandbox-dev-abcd-api' 'docker run --detach --init --name cp-sandbox-dev-abcd-api')" yes
 end_case
 
@@ -1234,7 +1422,7 @@ expect "Gradle builds both jars from the checkout, as the calling user, with its
   "$(counted "docker run --rm --user $(id -u):$(id -g) --volume $FAKE_REPO:$FAKE_REPO --volume $STATE/.gradle-home:$STATE/.gradle-home --env HOME=$STATE/.gradle-home --env GRADLE_USER_HOME=$STATE/.gradle-home --env GRADLE_OPTS=-Duser.home=$STATE/.gradle-home --workdir $FAKE_REPO ${GRADLE_IMAGE:?} ./gradlew --no-daemon --quiet ${GRADLE_TASKS:?}") $([ -d "$STATE/.gradle-home" ] && echo made)" \
   '1 made'
 expect "the image's context holds its Dockerfile, the entrypoints, the node scripts' requirements and pipe-common" \
-  "$(calls 'context: ')" 'context: api-entrypoint.sh api.Dockerfile pipe-common requirements.txt service-entrypoint.sh tools-entrypoint.sh'
+  "$(calls 'context: ')" 'context: api-entrypoint.sh api.Dockerfile pipe-common requirements.txt sats-requirements.txt service-entrypoint.sh tools-entrypoint.sh'
 expect "and its tag is the hash of what it is built from" \
   "$(calls 'docker build -f' | grep -cE -- '-t cp-sandbox-api:[0-9a-f]{12} ' || true)" 1
 expect "the image installs OpenSSH's client, which the API logs in to a run's node with" \
@@ -1275,11 +1463,11 @@ end_case
 
 start_case "services --stop removes the optional services too, each before what it uses"
 FAKE_API_STATE=running FAKE_DB_STATE=running
-FAKE_STATES='billing=running search=exited monitoring=running elasticsearch=running'
+FAKE_STATES='billing=running search=exited monitoring=running async-tasks=running elasticsearch=running'
 host_stubbed cmd_services --name dev-abcd --stop
 expect_status 0
 expect "the services, then the API, then the Elasticsearch and the database" "$(calls 'docker rm' | paste -sd '|' -)" \
-  'docker rm --force cp-sandbox-dev-abcd-billing|docker rm --force cp-sandbox-dev-abcd-search|docker rm --force cp-sandbox-dev-abcd-monitoring|docker rm --force cp-sandbox-dev-abcd-api|docker rm --force cp-sandbox-dev-abcd-elasticsearch|docker rm --force cp-sandbox-dev-abcd-db'
+  'docker rm --force cp-sandbox-dev-abcd-billing|docker rm --force cp-sandbox-dev-abcd-search|docker rm --force cp-sandbox-dev-abcd-monitoring|docker rm --force cp-sandbox-dev-abcd-async-tasks|docker rm --force cp-sandbox-dev-abcd-api|docker rm --force cp-sandbox-dev-abcd-elasticsearch|docker rm --force cp-sandbox-dev-abcd-db'
 expect "and no volume" "$(counted 'docker volume rm')" 0
 end_case
 
@@ -1298,6 +1486,8 @@ for service in billing search monitoring; do
   expect_output "--entrypoint /usr/local/bin/service-entrypoint.sh cp-sandbox-api:"
   expect_output "java -Xmx512m -jar $STATE/dev-abcd/$service.jar --spring.config.location=file:$STATE/dev-abcd/$service.properties"
 done
+expect_output "[dry-run] docker run --detach --init --name cp-sandbox-dev-abcd-async-tasks --label cp-sandbox=dev-abcd --label cp-sandbox-role=async-tasks --label cp-sandbox-config=dry-run --network cp-sandbox-dev-abcd --network-alias async-tasks --volume $REPO_ROOT:$REPO_ROOT:ro --volume $STATE/dev-abcd:$STATE/dev-abcd:ro"
+expect_output "/usr/local/bin/tools-entrypoint.sh /opt/sats-venv/bin/python3 -m sats.app"
 expect_no_output "$SECRET"
 [ -z "$(docker ps --all --quiet --filter label=cp-sandbox=dev-abcd)" ] || fail "a container was started"
 if docker volume inspect cp-sandbox-dev-abcd-elasticsearch >/dev/null 2>&1; then fail "the Elasticsearch volume was created"; fi
@@ -1337,6 +1527,44 @@ expect_output "The billing service runs, in cp-sandbox-dev-abcd-billing."
 expect_output "The monitoring service runs, in cp-sandbox-dev-abcd-monitoring."
 end_case
 
+start_case "services --search-url runs billing and search against that server, with no Elasticsearch of the sandbox's but for monitoring"
+fake_services_state dev-abcd
+fake_service_settings dev-abcd
+fake_repo
+FAKE_TUNNEL_STATE=running FAKE_NETWORK=1
+host_stubbed cmd_services --name dev-abcd --with billing,search --search-url https://search-x.eu-west-1.es.amazonaws.com
+expect_status 0
+expect "services-prepare and services-configure hear of it" \
+  "$(counted 'services-prepare --name dev-abcd --docker-subnets  --with billing,search --search-url https://search-x.eu-west-1.es.amazonaws.com|') $(counted 'services-configure --name dev-abcd --with billing,search --search-url https://search-x.eu-west-1.es.amazonaws.com|sandbox=dev-abcd|')" \
+  '1 1'
+expect "no Elasticsearch is started or waited for, and both services run" \
+  "$(counted cp-sandbox-dev-abcd-elasticsearch) $(counted 'docker run --detach --init --name cp-sandbox-dev-abcd-billing') $(counted 'docker run --detach --init --name cp-sandbox-dev-abcd-search')" \
+  '0 1 1'
+FAKE_TUNNEL_STATE=running FAKE_NETWORK=1
+host_stubbed cmd_services --name dev-abcd --with monitoring,search --search-url https://search-x.eu-west-1.es.amazonaws.com
+real_repo
+expect "monitoring gets the sandbox's Elasticsearch all the same" \
+  "$STATUS $(counted 'docker run --detach --platform linux/amd64 --name cp-sandbox-dev-abcd-elasticsearch') $(counted 'docker exec cp-sandbox-dev-abcd-elasticsearch curl')" '0 1 1'
+end_case
+
+start_case "services starts the optional services again once the config changes, which holds the search server's auth"
+fake_services_state dev-abcd
+fake_service_settings dev-abcd
+fake_repo
+FAKE_TUNNEL_STATE=running FAKE_NETWORK=1
+host_stubbed cmd_services --name dev-abcd --with search --search-url https://search-x.eu-west-1.es.amazonaws.com
+CONFIG_LABEL=$(calls 'docker run --detach --init --name cp-sandbox-dev-abcd-search' | sed -E 's/.*--label cp-sandbox-config=([0-9a-f]{12}) .*/\1/')
+FAKE_TUNNEL_STATE=running FAKE_NETWORK=1 FAKE_VOLUME=1 FAKE_STATES='search=running' FAKE_CONFIGS="search=$CONFIG_LABEL"
+host_stubbed cmd_services --name dev-abcd --with search --search-url https://search-x.eu-west-1.es.amazonaws.com
+expect "the same config leaves the service" "$(counted 'docker rm')" 0
+touch -t 203001010000 "$CONFIG"
+FAKE_TUNNEL_STATE=running FAKE_NETWORK=1 FAKE_VOLUME=1 FAKE_STATES='search=running' FAKE_CONFIGS="search=$CONFIG_LABEL"
+host_stubbed cmd_services --name dev-abcd --with search --search-url https://search-x.eu-west-1.es.amazonaws.com
+real_repo
+expect "a changed one starts it again" \
+  "$(in_order 'docker rm --force cp-sandbox-dev-abcd-search' 'docker run --detach --init --name cp-sandbox-dev-abcd-search')" yes
+end_case
+
 start_case "services --with leaves the services that run on the same jar and settings, and starts one that changed again"
 fake_services_state dev-abcd
 fake_service_settings dev-abcd
@@ -1350,7 +1578,7 @@ host_stubbed cmd_services --name dev-abcd --with search
 expect_status 0
 expect "the Elasticsearch and the search service stay" \
   "$(counted 'docker run --detach --platform')$(counted 'docker run --detach --init --name cp-sandbox-dev-abcd-search')$(counted 'docker rm')" '000'
-expect_output "The search container cp-sandbox-dev-abcd-search is running already, on the same jar and settings."
+expect_output "The search container cp-sandbox-dev-abcd-search is running already, on the same code and settings."
 expect_output "The Elasticsearch container cp-sandbox-dev-abcd-elasticsearch is running already."
 printf 'changed\n' >>"$STATE/dev-abcd/search.properties"
 FAKE_TUNNEL_STATE=running FAKE_NETWORK=1 FAKE_VOLUME=1 FAKE_STATES='search=running elasticsearch=running'
@@ -1434,12 +1662,75 @@ expect "its log is shown, and no service is started" \
 expect_output "Elasticsearch did not start in cp-sandbox-dev-abcd-elasticsearch"
 end_case
 
+start_case "services --with async-tasks runs storage-async-task-service from the checkout, with the config's credentials, and no Elasticsearch"
+fake_services_state dev-abcd
+fake_repo
+FAKE_TUNNEL_STATE=running FAKE_NETWORK=1
+FAKE_SERVICE_LOG='2026-12-22 10:00:00 [MainThread] INFO sats.orchestrator - Starting with 2 slot(s), polling every 20 s, work directory /tmp/sats'
+host_stubbed cmd_services --name dev-abcd --with async-tasks
+real_repo
+expect_status 0
+expect "it starts once the API is configured, and is waited for" \
+  "$(in_order "in-tools.sh services-configure --name dev-abcd --with async-tasks|sandbox=dev-abcd|" \
+    "docker run --detach --init --name cp-sandbox-dev-abcd-async-tasks" "docker logs cp-sandbox-dev-abcd-async-tasks")" yes
+expect "no Elasticsearch, and no jar built for it" \
+  "$(counted cp-sandbox-dev-abcd-elasticsearch) $(counted ./gradlew)" '0 0'
+RUN_LINE=$(calls 'docker run --detach --init --name cp-sandbox-dev-abcd-async-tasks')
+expect "labelled with what it started from" \
+  "$(grep -cE -- '--label cp-sandbox-role=async-tasks --label cp-sandbox-config=[0-9a-f]{12} ' <<<"$RUN_LINE")" 1
+expect "it gets the checkout and the local state read-only, and the config, as the API does" \
+  "$(grep -cF -- "--volume $FAKE_REPO:$FAKE_REPO:ro --volume $STATE/dev-abcd:$STATE/dev-abcd:ro" <<<"$RUN_LINE") $(grep -cF -- "--env-file $CONFIG" <<<"$RUN_LINE")" '1 1'
+expect "it reaches the API on the network, and runs the checkout's code" \
+  "$(grep -oE -- '--env (API|PYTHONPATH|SANDBOX_DIR)=[^ ]+' <<<"$RUN_LINE" | paste -sd '|' -)" \
+  "--env SANDBOX_DIR=$STATE/dev-abcd|--env API=https://api:9999/pipeline/restapi/|--env PYTHONPATH=$FAKE_REPO/storage-async-task-service:$FAKE_REPO/workflows/pipe-common"
+expect "the token's entrypoint hands it to the credentials', which runs the service" \
+  "$(sed -E 's/.*--entrypoint ([^ ]+) cp-sandbox-api:[0-9a-f]+ (.*)/\1 \2/' <<<"$RUN_LINE")" \
+  '/usr/local/bin/service-entrypoint.sh /usr/local/bin/tools-entrypoint.sh /opt/sats-venv/bin/python3 -m sats.app'
+expect_output "The async-tasks service runs, in cp-sandbox-dev-abcd-async-tasks."
+end_case
+
+start_case "services --with async-tasks leaves the service that runs on the same code, and starts it again when the code changes"
+fake_services_state dev-abcd
+fake_repo
+FAKE_TUNNEL_STATE=running FAKE_NETWORK=1
+SATS_LOG='[MainThread] INFO sats.orchestrator - Starting with 2 slot(s), polling every 20 s, work directory /tmp/sats'
+FAKE_SERVICE_LOG=$SATS_LOG
+host_stubbed cmd_services --name dev-abcd --with async-tasks
+CONFIG_LABEL=$(calls 'docker run --detach --init --name cp-sandbox-dev-abcd-async-tasks' | sed -E 's/.*--label cp-sandbox-config=([0-9a-f]{12}) .*/\1/')
+FAKE_TUNNEL_STATE=running FAKE_NETWORK=1 FAKE_STATES='async-tasks=running' FAKE_CONFIGS="async-tasks=$CONFIG_LABEL"
+FAKE_SERVICE_LOG=$SATS_LOG
+host_stubbed cmd_services --name dev-abcd --with async-tasks
+expect "it stays" "$(counted 'docker run --detach --init --name cp-sandbox-dev-abcd-async-tasks')$(counted 'docker rm')" '00'
+expect_output "The async-tasks container cp-sandbox-dev-abcd-async-tasks is running already, on the same code and settings."
+printf 'changed\n' >>"$FAKE_REPO/workflows/pipe-common/pipeline/__init__.py"
+FAKE_TUNNEL_STATE=running FAKE_NETWORK=1 FAKE_STATES='async-tasks=running' FAKE_CONFIGS="async-tasks=$CONFIG_LABEL"
+FAKE_SERVICE_LOG=$SATS_LOG
+host_stubbed cmd_services --name dev-abcd --with async-tasks
+real_repo
+expect "pipe-common's code that changed starts it again" \
+  "$(in_order 'docker rm --force cp-sandbox-dev-abcd-async-tasks' 'docker run --detach --init --name cp-sandbox-dev-abcd-async-tasks')" yes
+expect_output "Starting the async-tasks container cp-sandbox-dev-abcd-async-tasks again: what it starts from changed."
+end_case
+
+start_case "services --with async-tasks stops, with the log, when the service exits before its loop starts"
+fake_services_state dev-abcd
+fake_repo
+FAKE_TUNNEL_STATE=running FAKE_NETWORK=1 FAKE_STATES='async-tasks=exited'
+FAKE_SERVICE_LOG='INFO __main__ - Storage archive service 0.1.0 against https://api:9999/pipeline/restapi/'
+FAKE_LOG='the end of the async-tasks log'
+host_stubbed cmd_services --name dev-abcd --with async-tasks
+real_repo
+expect_status 1
+expect_output "  | the end of the async-tasks log"
+expect_output "the async-tasks service did not start; its container stays, for its log: sandbox.sh services --log async-tasks"
+end_case
+
 start_case "services --with refuses what is not a service, and does nothing"
 fake_services_state dev-abcd
 FAKE_TUNNEL_STATE=running FAKE_NETWORK=1
 host_stubbed cmd_services --name dev-abcd --with search,mail
 expect_status 1
-expect_output "--with: no service mail; the services are billing search monitoring, or all"
+expect_output "--with: no service mail; the services are billing search monitoring async-tasks, or all"
 expect "no tools call, no change on Docker" "$(calls tools)$(calls 'docker run')" ''
 host_stubbed cmd_services --name dev-abcd --with ,
 expect_status 1
@@ -1594,6 +1885,18 @@ if OUTPUT=$(docker run --rm --user 0:0 --entrypoint bash --volume "$SKILL_DIR:$S
   printf '%s\n' "$OUTPUT" | sed 's/^/  /'
 else
   fail "api-entrypoint-test.sh failed"
+fi
+end_case
+
+start_case "ui-forward-test.js: the GUI's serve-mode forwarder, in the Node image of client/.nvmrc"
+OUTPUT=
+if OUTPUT=$(docker run --rm --network none --user "$(id -u):$(id -g)" \
+  --volume "$SKILL_DIR:$SKILL_DIR:ro" "node:$(tr -d '[:space:]' <"$REAL_REPO_ROOT/$UI_NVMRC")" \
+  node "$TEST_DIR/ui-forward-test.js" 2>&1); then
+  printf '%s\n' "$OUTPUT" | sed 's/^/  /'
+else
+  printf '%s\n' "$OUTPUT" | sed 's/^/  /'
+  fail "ui-forward-test.js failed"
 fi
 end_case
 

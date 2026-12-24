@@ -50,7 +50,14 @@ reaper", below). Without it, an expired sandbox runs, and costs, until `down` re
     - `services` and `down`, for the key pair the platform's nodes start with:
       `ec2:DescribeKeyPairs`, `ec2:ImportKeyPair`, `ec2:CreateTags` on key pairs, and
       `ec2:DeleteKeyPair`. The API that `services` runs makes its own calls with the same
-      credentials: it starts and stops the platform's nodes.
+      credentials: it starts and stops the platform's nodes;
+    - `services`, for the storage role ("Storage access", below): `sts:AssumeRole` on the role
+      `CP_SANDBOX_STORAGE_ROLE` names, whose trust names the principal of these credentials.
+      Without it, `services` warns, and the GUI cannot upload to a storage or download from one;
+    - `services --with async-tasks` and `down`, for the sandbox's own archive bucket:
+      `s3:ListAllMyBuckets`, which takes `Resource: "*"`, and `s3:CreateBucket`,
+      `s3:GetBucketTagging`, `s3:PutBucketTagging`, `s3:PutBucketCORS`, `s3:ListBucket`,
+      `s3:DeleteObject` and `s3:DeleteBucket` on `cp-sandbox-*` buckets.
 
     Prefer a profile with short-lived credentials, such as SSO or a role it assumes, or the keys
     of an IAM user of their own with only these permissions. The API that `services` runs hands
@@ -92,25 +99,37 @@ $S up                    # launch the master and install Kubernetes on it
 $S connect               # open the tunnel to the master, for the containers on your workstation
 $S connect --stop        # close it
 $S services              # run the API from this checkout, here, against the sandbox, and configure it
-$S services --with all   # and the billing, search and monitoring services, with an Elasticsearch
+$S services --with all   # and the billing, search, monitoring and storage async task services
+$S services --with billing,search --search-url https://<host>
+                         # with a search server of your own, an AWS OpenSearch domain say
 $S services --idp        # and an identity provider of the sandbox's own, to sign in through
 $S services --pipe-common-from-checkout
                          # and serve the runs this checkout's pipe-common, not the published build's
 $S services --build      # build the jars again first
 $S services --stop       # remove the containers services runs
 $S services --log        # the API's log, its tokens and credentials blanked out
-$S services --log search # the log of another of them: db, elasticsearch, billing, search, monitoring
+$S services --log search # the log of another: db, elasticsearch, billing, search, monitoring, async-tasks
 $S api GET whoami        # one call to the API's REST API, as its admin ("A run", below)
-$S ui                    # run this checkout's GUI against the API, at http://localhost:3100/
+$S ui                    # run this checkout's GUI against the API, at http://localhost:3100/ say
+$S ui --port 3200        # on that port
 $S ui --stop             # remove its container
 $S status                # local sandboxes, their containers and networks, and your instances
 $S extend --hours 24     # move the expiry 24 hours later
 $S down                  # list what would be removed
-$S down --yes            # terminate the instances, delete the key pair, remove the local state and
-                         # the containers, network and volumes
+$S down --yes            # terminate the instances, delete the key pair and the archive bucket,
+                         # remove the local state and the containers, network and volumes
+$S services --source ../other-checkout
+                         # build and run the code of another checkout, a release branch's say
 
 .agents/skills/dev-sandbox/scripts/tools.sh --sandbox <name> kubectl get nodes
 ```
+
+Every command takes `--source <dir>`: the top level of another checkout, whose code `services`
+and `ui` build and run, and whose deployment files `up` and `services` read, in place of the
+checkout these scripts are in. The config and the local state stay those of the scripts' checkout.
+It is how a branch without these scripts, a release branch say, is run against a sandbox: run the
+scripts of a checkout that has them, with `--source` naming the branch's worktree. The code there
+has to be one the scripts know how to run: `ui`, for one, runs `npm start`.
 
 - `--name <name>` picks a sandbox; without it, a command uses the only local one. A new sandbox is
   named `<owner>-<4 random characters>`; `up --new` starts another one next to it.
@@ -193,9 +212,9 @@ forwards:
 ## Local services
 
 `services` runs the platform's API on your workstation, built from the checkout you run it from,
-against the sandbox, with the tunnel open (`connect`). It runs two containers on the sandbox's
-network, both labelled `cp-sandbox=<name>`, and four more with `--with all` ("Billing, search and
-monitoring", below):
+or the one `--source` names, against the sandbox, with the tunnel open (`connect`). It runs two
+containers on the sandbox's network, both labelled `cp-sandbox=<name>`, and five more with
+`--with all` ("Billing, search and monitoring" and "Storage async tasks", below):
 
 | Container | On the network as | What |
 |---|---|---|
@@ -477,6 +496,9 @@ In order, `services --idp`:
   `services` does not start an API that waits for a provider no longer there — `services --idp`
   sets it up again; `down --yes` removes its volume too.
 - Its container gets none of the config, and so none of the developer's credentials.
+- **One sandbox at a time runs `--idp` here**: its ports, 9999 for the API and 8443 for the
+  provider, are fixed, as the dev profile's `server.ssl.endpoint.id` names the first. Stop the
+  other sandbox's services first.
 
 ### Billing, search and monitoring
 
@@ -528,25 +550,112 @@ sandbox's network, labelled `cp-sandbox=<name>`:
 - Nothing of them is published on the workstation. Reach them from a container on the network:
   `tools.sh --sandbox <name> curl -s http://elasticsearch:9200/_cat/indices`.
 
+### A search server of your own
+
+`services --search-url http(s)://<host>[:<port>]` has the API, billing and search use that search
+server in place of the sandbox's Elasticsearch: an AWS OpenSearch domain, say. The URL takes no
+path; without a port, it is 443 for https and 80 for http. This workstation and its containers
+reach the server directly, not through the tunnel, so it needs a public endpoint: a domain with
+VPC access only does not answer, even in the sandbox's VPC.
+
+- `CP_SANDBOX_SEARCH_AUTH=user:password` in the config is the server's basic auth, for a domain
+  with fine-grained access control, its master user say; without it, `services` asks with none.
+  `services` writes it to `search-auth.secret` in the local state, and the containers' entrypoints
+  export it as `ELASTICSEARCH_CLIENT_AUTH`, which Spring reads `elasticsearch.client.auth` from: it
+  goes to no settings file and to no command line. The API's and async-tasks' containers get the
+  whole config, as they get the AWS keys, so `docker inspect` of either shows the password too.
+- `services` asks the server at `/` for its version first, from this workstation, and stops when
+  it does not answer: check the URL, the auth, and that the server's access policy lets your
+  address in. OpenSearch, and Elasticsearch 7, take the `V7` client, Elasticsearch 6 the `V6`:
+  `elasticsearch.client.version` of billing and search, and the API's `search.elastic.version`;
+  billing and search also create their indices from that version's templates. Any other version
+  stops it.
+- The API's `search.elastic.*` preferences point at the server, as with `--with billing` or
+  `search` above, with or without those services.
+- Monitoring keeps the sandbox's Elasticsearch, which `services` still runs for it: it is not the
+  platform's search.
+- A run without `--search-url` removes `search-auth.secret` and points the preferences at the
+  sandbox's Elasticsearch again. With none of billing, search or monitoring, that Elasticsearch
+  does not run, so the API's searches fail until a run with one of them.
+- A change to the config starts the services that run again, as it does the API, so a new
+  password takes effect.
+- What the services write stays on the server: `down` removes nothing of it.
+
+### Storage access
+
+The GUI uploads to a storage and downloads from it with credentials the API makes by assuming the
+region's `tempCredentialsRole`, and the API gives every bucket it creates the region's CORS rules,
+which let a browser upload. `services` sets the region's `tempCredentialsRole` to the IAM role
+`CP_SANDBOX_STORAGE_ROLE` names, a name in the config's account or an ARN, and its CORS rules to
+the GUI's origins: `https://localhost:*` (`--idp`) and `http://localhost:*` (`ui`), any port, as
+`ui` takes a free one.
+
+- **The role is one that exists**, shared by the account's sandboxes: `services` neither makes it
+  nor changes it, and `down` leaves it. The API assumes it with the config's credentials, so its
+  trust names their principal, and it needs to list, read, write and delete objects in the
+  buckets the GUI reaches. `services` assumes it once, and warns where it cannot.
+- Without `CP_SANDBOX_STORAGE_ROLE`, `services` warns and goes on, and the GUI cannot upload to a
+  storage or download from one.
+- **Name a storage you create in the GUI so that the role reaches it**, `cp-sandbox-<name>-<anything>`
+  being the usual. A bucket the platform did not create has no CORS rules from the region.
+- **Delete the storages you create in the GUI, in the GUI**, before `down`: they are real buckets,
+  and `down` leaves them, and what is in them.
+- storage-async-task-service assumes the role too. A `CP_SANDBOX_ASYNC_TASKS_BUCKET` encrypted with a
+  customer-managed KMS key is out of its reach unless the role may use the key.
+
+### Storage async tasks
+
+`services --with async-tasks`, or `--with all`, runs storage-async-task-service too, which runs the
+storages' download and extract tasks: `cp-sandbox-<name>-async-tasks`, on the network as
+`async-tasks`, labelled `cp-sandbox=<name>`.
+
+- It runs in the API's image: `python -m sats.app` from the checkout's `storage-async-task-service`
+  and `workflows/pipe-common`, mounted read-only, in a virtual environment of its own with the
+  packages of `storage-async-task-service/requirements.txt`, against
+  `https://api:9999/pipeline/restapi/`.
+- It takes the admin's token as the other services do, and, unlike them, **gets the developer's AWS
+  credentials**, the config and `~/.aws`, as the API does, to assume the storage role with
+  ("Storage access", above), or to reach the buckets with when there is none. Its container holds
+  the config in its environment.
+- The archives of "download as archive" go to the bucket `CP_SANDBOX_ASYNC_TASKS_BUCKET` names,
+  one that exists, in the sandbox's region, since a link to an archive is signed for the region of
+  its storage: `services` refuses a bucket of another region, and `down` leaves it and what is in
+  it. Without it, `services` makes the sandbox's own, `cp-sandbox-<name>-archives`, tagged as the
+  sandbox's, with the GUI's CORS rules, and `down` deletes it with what is in it. `services`
+  registers the bucket as an S3 storage once, creating nothing in the cloud and applying no
+  storage policy, which would change the bucket's versioning and lifecycle rules, and names it as
+  `tasks.storageDownloadAsArchive.destinationStorageId` in `system.async.tasks.config`, keeping the
+  rest of the preference.
+- `services` waits up to 5 minutes for its log to say `Starting with <n> slot(s)`, which it logs
+  once it has its API client and starts its loop, and stops when it exits first. A run leaves
+  one that runs on the same image, config and code, and starts it again otherwise; started again,
+  it queues again the tasks it was running.
+- NFS storages are not supported: the service mounts a share itself, which takes a privileged
+  container.
+
 ## The GUI
 
 `sandbox.sh ui` runs the GUI of the checkout you run it from, `client/`, against the API that
-`services` runs: `npm start` in Node's image of the version `client/.nvmrc` names, in the container
-`cp-sandbox-<name>-ui` on the sandbox's network, labelled `cp-sandbox=<name>`. It waits for the
-first compile, which takes several minutes, and prints where the GUI is: `http://localhost:3100/`.
+`services` runs: `npm start` in Node's image of the version `client/.nvmrc` names, or `npm run
+serve` for an older checkout (the last item below), in the container `cp-sandbox-<name>-ui` on the
+sandbox's network, labelled `cp-sandbox=<name>`. It waits for the first compile, which takes
+several minutes, and prints where the GUI is: `http://localhost:3100/`, or the next free port.
 `ui --stop` removes the container; `down --yes` does too.
 
+- **The ports.** The GUI's is the one `--port` names, or the one the sandbox's GUI has already, or
+  the first free from 3100; the proxy's, the one it has, or the first free from 9199. So the GUIs
+  of several sandboxes run side by side, and each keeps its address while it runs.
 - The GUI's requests go to its dev proxy, `client/scripts/dev-proxy.js`, at
-  `http://localhost:9199/pipeline/`, which forwards them to the API at
+  `http://localhost:9199/pipeline/` say, which forwards them to the API at
   `https://api:9999/pipeline/` on the network, with its certificate unchecked, and the admin's
   token on each (`client/scripts/dev-proxy.md`). There is no sign-in: **everyone who reaches
-  the proxy acts as the platform's admin.** Both ports are published on `127.0.0.1` only, the
-  ports of the `verify-client-live` skill, so a developer's own `npm start` keeps its own, and the
-  proxy answers the GUI's origin alone, `http://localhost:3100` (`PROXY_CORS_ORIGIN`), so that a
-  page of another site in your browser cannot read what it answers. It does not check the `Host`
-  a request names, so a site whose name it makes resolve to `127.0.0.1` could still reach it from
-  your browser: stop the GUI (`ui --stop`) once you are done with it.
-- `ui` sets every setting of the proxy, an empty one where unset (`PROXY_TARGET`, `PROXY_PORT`,
+  the proxy acts as the platform's admin.** Both ports are published on `127.0.0.1` only, from
+  the ports of the `verify-client-live` skill, so a developer's own `npm start` keeps its own, and
+  the proxy answers the GUI's origin alone, `http://localhost:3100` say (`PROXY_CORS_ORIGIN`), so
+  that a page of another site in your browser cannot read what it answers. It does not check the
+  `Host` a request names, so a site whose name it makes resolve to `127.0.0.1` could still reach
+  it from your browser: stop the GUI (`ui --stop`) once you are done with it.
+- `ui` sets every setting of the dev proxy, an empty one where unset (`PROXY_TARGET`, `PROXY_PORT`,
   `PROXY_DISABLED` among them): `client/.env` and the other `.env` files of the checkout, which
   the client reads too, set only what the environment does not, so none of them sends the token
   anywhere else. The rest of what they set takes effect, as in a developer's own `npm start`.
@@ -566,6 +675,17 @@ first compile, which takes several minutes, and prints where the GUI is: `http:/
 - `ui` leaves a GUI that runs on the same checkout and settings, and starts one that does not
   again, as one started from another worktree. Like the tunnel, it runs what the checkout holds:
   removing the checkout breaks it.
+- **An older checkout**, whose `client/package.json` has a `serve` script and no `start`, as
+  release/0.16's, has no dev server: `ui` builds the GUI with a 4 GB heap (`UI_BUILD_HEAP_MB` in
+  `lib/ui.sh`), not the 6 GB its `npm run build` asks for, then runs `npm run serve`. That serves
+  the GUI at `http://localhost:3100/pipeline/` say, and forwards its requests to the API with
+  the admin's token, on one port. It listens on `127.0.0.1` in the container and answers any
+  page, so `docker/ui-forward.js` forwards the published port to it for the GUI alone: it
+  answers 403 to a request whose `Host` or `Origin` is not `localhost` or `127.0.0.1` on that
+  port, or that the browser marks as from another site, and drops the CORS headers of the
+  answers. A change to a file is not built again: `ui --stop`, then `ui`. A build that stops
+  with no error was killed for memory: give Docker more, or lower the heap. With no
+  `package-lock.json`, `node_modules` comes from `npm install --no-package-lock`.
 
 ## A run
 
@@ -677,22 +797,23 @@ by hand once nothing uses it.
 
 ## Tags
 
-Every instance, volume and network interface the scripts create carries, and so does the key pair
-`services` imports; `cluster.networks.config` gives the same to the nodes the platform starts:
+Every instance, volume and network interface the scripts create carries, and so do the key pair
+`services` imports and the archive bucket it makes; `cluster.networks.config`
+gives the same to the nodes the platform starts:
 
 | Tag | Value |
 |---|---|
 | `cp-sandbox` | the sandbox name, or `ami-<version>` for an image builder |
 | `cp-sandbox-owner` | `CP_SANDBOX_OWNER` |
-| `cp-sandbox-role` | `master`, `worker` (the platform's nodes, and the key pair they start with), or `ami-builder` |
+| `cp-sandbox-role` | `master`, `worker` (the platform's nodes, and the key pair they start with), `archives` (the archive bucket), or `ami-builder` |
 | `cp-sandbox-expires` | UTC, ISO-8601: creation plus `CP_SANDBOX_TTL_HOURS` (48 by default), or plus 3 hours for a builder |
 
 A host image and its snapshot carry `cp-sandbox-ami=<version>`, and `cp-sandbox-ami-built-by` with
 the owner who built it.
 
 `extend` and `down` act only on instances that carry both the sandbox's own `cp-sandbox` value and
-your `cp-sandbox-owner`, and `down` deletes only a key pair that carries both; it lists any others
-with the same name as left alone. `extend` moves the expiry tag on the instances only, not on
+your `cp-sandbox-owner`, and `down` deletes only a key pair and an archive bucket
+that carry both; it lists any others with the same name as left alone. `extend` moves the expiry tag on the instances only, not on
 their volumes and network interfaces, nor on the key pair.
 
 ## The reaper
@@ -780,6 +901,7 @@ holds Gradle's home and cache for the builds of `services`, and `.npm-cache` npm
 | `idp-metadata.xml` | for `services --idp`: that provider's metadata, which the API's container reads, with the sign-in URLs a browser reaches it by. No secret |
 | `api.jar` | the copy of the jar the API's container runs |
 | `<service>.properties`, `<service>.jar` | for `services --with`: the settings of the billing, search or monitoring service, which `services` writes again on every run that names the service in `--with`, and the copy of the jar its container runs; no secret |
+| `search-auth.secret` | for `services --search-url`: the search server's `user:password`, `CP_SANDBOX_SEARCH_AUTH`, which the API's and the services' containers read |
 
 `state.json` holds no secret. Every file that does ends in `.pem` or `.secret`, readable by you
 only, and those are among the files agents must not read.

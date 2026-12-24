@@ -55,7 +55,7 @@ kube.node.token=
 kube.cluster.name=
 server.ssl.endpoint.id=https://localhost:9999/pipeline/
 EOF
-  for service in $OPTIONAL_SERVICES; do
+  for service in $JAR_SERVICES; do
     module=$(service_module "$service")
     mkdir -p "$SANDBOX_REPO_ROOT/$module/$(dirname "$SERVICE_SETTINGS")"
     cat >"$SANDBOX_REPO_ROOT/$module/$SERVICE_SETTINGS" <<EOF
@@ -65,6 +65,7 @@ cloud.pipeline.token=
 elasticsearch.client.url=localhost
 elasticsearch.client.port=9200
 elasticsearch.client.scheme=http
+sync.run.index.mapping=classpath:/templates/V6/pipeline_run.json
 database.url=
 sync.run.disable=true
 sync.storage.s3.disable=true
@@ -186,6 +187,78 @@ test_key_pair() {
   run_command ensure_key_pair dev-svc
   check "a key pair of the name that is not the sandbox's own is refused" \
     "$RUN_STATUS $(logged 'the EC2 key pair cp-sandbox-dev-svc is there, but not tagged') $(called 'ec2 import-key-pair')" '1 1 '
+  state_remove dev-svc
+  reset_stubs
+}
+
+test_storage_role() {
+  local arn=arn:aws:iam::123456789012:role/cp-storage
+  reset_stubs
+  up_state dev-svc
+  CP_SANDBOX_STORAGE_ROLE=cp-storage
+  run_command ensure_storage_role dev-svc
+  check "a role name is taken as one of the config's account, and recorded" \
+    "$RUN_STATUS $(state_get dev-svc storage_role) $(logged warning)" "0 $arn 0"
+  check "the config's credentials assume it once, asking for nothing but the session's ARN" \
+    "$(called 'sts assume-role')" \
+    "sts assume-role --role-arn $arn --role-session-name cp-sandbox-dev-svc-check --duration-seconds 900 --query AssumedRoleUser.Arn --output text"
+
+  : >"$CALLS"
+  CP_SANDBOX_STORAGE_ROLE=arn:aws:iam::123456789012:role/team/cp-storage
+  STUB_ERROR["sts assume-role"]=AccessDenied
+  run_command ensure_storage_role dev-svc
+  check "an ARN is taken as it is, and one the credentials cannot assume is recorded, with a warning" \
+    "$RUN_STATUS $(state_get dev-svc storage_role) $(called 'sts get-caller-identity' | wc -l | tr -d ' ') $(logged "warning: the config's credentials cannot assume $CP_SANDBOX_STORAGE_ROLE")" \
+    '0 arn:aws:iam::123456789012:role/team/cp-storage 0 1'
+  unset "STUB_ERROR[sts assume-role]"
+
+  : >"$CALLS"
+  CP_SANDBOX_STORAGE_ROLE=
+  run_command ensure_storage_role dev-svc
+  check "without one, it warns, records none, and calls nothing" \
+    "$RUN_STATUS $(logged 'warning: CP_SANDBOX_STORAGE_ROLE names no role') $(wc -l <"$CALLS" | tr -d ' ') $(state_get dev-svc storage_role)" '0 1 0 '
+  state_remove dev-svc
+  reset_stubs
+}
+
+test_archive_bucket() {
+  local bucket=cp-sandbox-dev-svc-archives
+  reset_stubs
+  up_state dev-svc
+  run_command ensure_archive_bucket dev-svc
+  check "a sandbox without its archive bucket gets one, in its region" \
+    "$RUN_STATUS $(called "s3api create-bucket --bucket $bucket --create-bucket-configuration LocationConstraint=eu-west-1" | wc -l | tr -d ' ')" '0 1'
+  check "tagged as the sandbox's, role archives" \
+    "$(called "s3api put-bucket-tagging --bucket $bucket" | sed -E 's/.*--tagging //' | jq -c '.TagSet | from_entries | [.["cp-sandbox"], .["cp-sandbox-owner"], .["cp-sandbox-role"]]')" \
+    "[\"dev-svc\",\"$ME\",\"archives\"]"
+  check "with the CORS rules the GUI uploads by, from its origins alone" \
+    "$(called "s3api put-bucket-cors --bucket $bucket" | sed -E 's/.*--cors-configuration //' | jq -c '.CORSRules[0] | [.AllowedOrigins, .AllowedMethods]')" \
+    '[["https://localhost:*","http://localhost:*"],["HEAD","GET","DELETE","PUT","POST"]]'
+
+  : >"$CALLS"
+  SANDBOX_REGION=us-east-1
+  run_command ensure_archive_bucket dev-svc
+  check "in us-east-1, with no location constraint, which that region refuses" \
+    "$RUN_STATUS $(called 's3api create-bucket')" "0 s3api create-bucket --bucket $bucket"
+  SANDBOX_REGION=eu-west-1
+
+  : >"$CALLS"
+  STUB_ERROR["s3api put-bucket-tagging"]=AccessDenied
+  run_command ensure_archive_bucket dev-svc
+  check "a bucket it cannot tag is deleted again, and it stops" \
+    "$RUN_STATUS $(called "s3api delete-bucket --bucket $bucket" | wc -l | tr -d ' ') $(called 's3api put-bucket-cors' | wc -l | tr -d ' ') $(logged "could not tag the bucket $bucket")" '1 1 0 1'
+  unset "STUB_ERROR[s3api put-bucket-tagging]"
+
+  : >"$CALLS"
+  STUB_OUTPUT["s3api list-buckets"]=1
+  STUB_OUTPUT["s3api get-bucket-tagging"]=$(jq -cn --arg me "$ME" '[{Key: "cp-sandbox", Value: "dev-svc"}, {Key: "cp-sandbox-owner", Value: $me}]')
+  run_command ensure_archive_bucket dev-svc
+  check "the sandbox's own bucket is kept as it is" \
+    "$RUN_STATUS $(grep -c -e create-bucket -e put-bucket "$CALLS" || true)" '0 0'
+  STUB_OUTPUT["s3api get-bucket-tagging"]='[]'
+  run_command ensure_archive_bucket dev-svc
+  check "a bucket of the name that is not the sandbox's own is refused" \
+    "$RUN_STATUS $(logged "the bucket $bucket is there, but not tagged")" '1 1'
   state_remove dev-svc
   reset_stubs
 }
@@ -506,10 +579,13 @@ test_pipe_common_from_checkout() {
 test_optional_services() {
   check "--with takes the services in any order, and lists them in their own" \
     "$(optional_services monitoring,billing) | $(optional_services search,search) | $(optional_services all) | $(optional_services all,search)" \
-    'billing monitoring | search | billing search monitoring | billing search monitoring'
+    'billing monitoring | search | billing search monitoring async-tasks | billing search monitoring async-tasks'
   run_command optional_services billing,mail
   check "and refuses a word that is not a service" \
-    "$RUN_STATUS $(logged '--with: no service mail; the services are billing search monitoring, or all')" '1 1'
+    "$RUN_STATUS $(logged '--with: no service mail; the services are billing search monitoring async-tasks, or all')" '1 1'
+  check "jar_services keeps the jars among them, in their order" \
+    "$(jar_services 'billing async-tasks search') | [$(jar_services async-tasks)] | [$(jar_services '')]" \
+    'billing search | [] | []'
   run_command services_options --name dev-svc --with search,billing
   check "services_options sets them" "$RUN_STATUS" 0
   services_options --name dev-svc --with search,billing
@@ -530,6 +606,8 @@ test_service_settings() {
   CP_SANDBOX_DISTRIBUTION_URL=https://example.com/builds/cloud-pipeline.0.17.0.1.abc.tgz \
     run_command cmd_services_prepare --name "$name" --docker-subnets "" --with all
   check "services-prepare --with all succeeds" "$RUN_STATUS" 0
+  check "and writes no settings for async-tasks, which has none, and reads no bucket without one" \
+    "$([[ -e $dir/async-tasks.properties ]] && echo written) $(called 's3api get-bucket-location')" ' '
   # shellcheck disable=SC2016 # the placeholder is the services' settings', not this shell's
   for service in billing search monitoring; do
     check "the $service service reaches the API on the network, with the token its container exports" \
@@ -591,6 +669,44 @@ test_service_settings() {
 }
 
 # The billing image's schedule, read from the checkout's own settings, and from made-up ones.
+test_async_tasks_bucket() {
+  local name=dev-svc
+  reset_stubs
+  CP_SANDBOX_ASYNC_TASKS_BUCKET=cp-sandbox-archives
+  STUB_OUTPUT["s3api get-bucket-location"]=eu-west-1
+  run_command check_async_tasks_bucket
+  check "a bucket in the sandbox's region passes" \
+    "$RUN_STATUS $(called 's3api get-bucket-location' | grep -c -- '--bucket cp-sandbox-archives --query LocationConstraint' || true)" '0 1'
+  STUB_OUTPUT["s3api get-bucket-location"]=EU
+  run_command check_async_tasks_bucket
+  check "a bucket of the old EU constraint is in eu-west-1" "$RUN_STATUS" 0
+  STUB_OUTPUT["s3api get-bucket-location"]=None
+  run_command check_async_tasks_bucket
+  check "a bucket with no location constraint is in us-east-1, and refused in another region" \
+    "$RUN_STATUS $(logged 'is in us-east-1, and the sandbox in eu-west-1: name a bucket in eu-west-1')" '1 1'
+  SANDBOX_REGION=us-east-1
+  run_command check_async_tasks_bucket
+  check "and passes in us-east-1" "$RUN_STATUS" 0
+  SANDBOX_REGION=eu-west-1
+  STUB_ERROR["s3api get-bucket-location"]=NoSuchBucket
+  run_command check_async_tasks_bucket
+  check "a bucket that cannot be read fails" \
+    "$RUN_STATUS $(logged 'could not read the region of the bucket cp-sandbox-archives')" '1 1'
+
+  reset_stubs
+  CP_SANDBOX_ASYNC_TASKS_BUCKET=cp-sandbox-archives
+  STUB_OUTPUT["s3api get-bucket-location"]=us-west-2
+  fake_repo
+  up_state "$name"
+  CP_SANDBOX_DISTRIBUTION_URL=https://example.com/builds/cloud-pipeline.0.17.0.1.abc.tgz \
+    run_command cmd_services_prepare --name "$name" --docker-subnets "" --with async-tasks
+  check "services-prepare --with async-tasks checks the bucket's region" \
+    "$RUN_STATUS $(logged 'is in us-west-2, and the sandbox in eu-west-1')" '1 1'
+  CP_SANDBOX_ASYNC_TASKS_BUCKET=
+  state_remove "$name"
+  reset_stubs
+}
+
 test_billing_schedule() {
   local file=$STUB_DIR/repo/$BILLING_DEPLOY_SETTINGS
   SANDBOX_REPO_ROOT=$REAL_REPO_ROOT
@@ -665,7 +781,7 @@ INSTALLER
   run_command search_preferences
   check "only the installer's search function is read, and a value from its config, but the address, is left and named" \
     "$RUN_STATUS $(grep '^\[' "$RUN_LOG" | jq -c 'map([.name, .value, .visible])') $(logged 'Left as the API has them, since the installer sets them from its config: search.elastic.hide.deleted.')" \
-    '0 [["search.elastic.scheme","http",true],["search.elastic.type.field","doc_type",false],["search.elastic.index.type.prefix","{\"TOOL\":\"cp-tool\"}",false]] 1'
+    '0 [["search.elastic.scheme","http",true],["search.elastic.type.field","doc_type",false],["search.elastic.index.type.prefix","{\"TOOL\":\"cp-tool\"}",false],["search.elastic.version","V6",false]] 1'
   printf 'function api_register_search {\n}\n' >"$installer"
   run_command search_preferences
   check "an installer whose search function sets nothing is refused" \
@@ -673,6 +789,188 @@ INSTALLER
   rm -f "$installer"
   run_command search_preferences
   check "and so is a checkout without the installer" "$RUN_STATUS $(logged "$INSTALLER_UTILS is not in")" '1 1'
+}
+
+# What curl is asked of the search server, and answers: its arguments and its stdin, recorded, and
+# SEARCH_ANSWER, or a failure, as --fail has it, when SEARCH_ANSWER is empty. SEARCH_SECRET is the
+# password of the auth, which no output may hold.
+SEARCH_ANSWER=
+SEARCH_SECRET=search-password-that-must-never-be-printed
+search_curl() {
+  printf '%s\n' "$*" >"$STUB_DIR/search-curl-args"
+  cat >"$STUB_DIR/search-curl-stdin"
+  [[ -n $SEARCH_ANSWER ]] || { echo 'curl: (22) The requested URL returned error: 401' >&2; return 22; }
+  printf '%s\n' "$SEARCH_ANSWER"
+}
+eval "listing_curl() $(declare -f curl | sed 1d)"
+
+# --search-url: the search server's address, the client its answer at / calls for, and the auth
+# curl asks with.
+test_search_url() {
+  local name=dev-svc case distribution number expected
+  services_options --name "$name"
+  check "without --search-url, the search is the sandbox's own Elasticsearch" \
+    "$SEARCH_SCHEME://$SEARCH_HOST:$SEARCH_PORT [$SERVICES_SEARCH_URL]" 'http://elasticsearch:9200 []'
+  services_options --name "$name" --search-url https://search-x.eu-west-1.es.amazonaws.com/
+  check "an https URL without a port is on 443, and is written again with it" \
+    "$SEARCH_SCHEME $SEARCH_HOST $SEARCH_PORT $SERVICES_SEARCH_URL" \
+    'https search-x.eu-west-1.es.amazonaws.com 443 https://search-x.eu-west-1.es.amazonaws.com:443'
+  services_options --name "$name" --search-url http://10.0.0.9:9200
+  check "an http URL keeps its port" "$SEARCH_SCHEME $SEARCH_PORT $SERVICES_SEARCH_URL" 'http 9200 http://10.0.0.9:9200'
+  services_options --name "$name" --search-url http://search-x
+  check "and is on 80 without one" "$SEARCH_PORT" 80
+  run_command services_options --name "$name" --search-url https://search-x/path
+  check "a URL with a path is refused" \
+    "$RUN_STATUS $(logged '--search-url https://search-x/path is not http://<host>[:<port>] or https://<host>[:<port>]')" '1 1'
+  run_command services_options --name "$name" --search-url search-x:443
+  check "and so is one without a scheme" "$RUN_STATUS $(logged '--search-url search-x:443 is not')" '1 1'
+
+  eval "curl() $(declare -f search_curl | sed 1d)"
+  services_options --name "$name" --search-url https://search-x.eu-west-1.es.amazonaws.com
+  # Elasticsearch names no distribution; OpenSearch does, in compatibility mode too.
+  for case in 'opensearch 7.10.2 V7' 'opensearch 2.19.0 V7' 'none 7.10.2 V7' 'none 6.8.23 V6'; do
+    read -r distribution number expected <<<"$case"
+    SEARCH_ANSWER=$(jq -cn --arg distribution "$distribution" --arg number "$number" \
+      '{version: ({number: $number} + if $distribution == "none" then {} else {distribution: $distribution} end)}')
+    run_command search_version
+    check "a server that answers version $number, distribution $distribution, takes the $expected client" \
+      "$RUN_STATUS $(cat "$RUN_LOG")" "0 $expected"
+  done
+  SEARCH_ANSWER='{"version": {"number": "8.11.0"}}'
+  run_command search_version
+  check "Elasticsearch 8 is refused, and named" \
+    "$RUN_STATUS $(logged "the search server at https://search-x.eu-west-1.es.amazonaws.com:443 is elasticsearch 8.11.0, which the platform's services do not speak: Elasticsearch 6 or 7, or OpenSearch")" '1 1'
+  SEARCH_ANSWER='<html>not a search server</html>'
+  run_command search_version
+  check "and so is an answer that is not a search server's" "$RUN_STATUS $(logged 'of no version')" '1 1'
+
+  SEARCH_ANSWER=
+  CP_SANDBOX_SEARCH_AUTH="cpadmin:pa\"ss\\$SEARCH_SECRET"
+  run_command search_version
+  check "a server that refuses the auth stops it, says what to check, and prints no password" \
+    "$RUN_STATUS $(logged "the search server at https://search-x.eu-west-1.es.amazonaws.com:443 does not answer, or refuses CP_SANDBOX_SEARCH_AUTH") $(logged "$SEARCH_SECRET")" \
+    '1 1 0'
+  check "curl reads the auth from a config on its stdin, its quote and backslash escaped" \
+    "$(cat "$STUB_DIR/search-curl-stdin")" "user = \"cpadmin:pa\\\"ss\\\\$SEARCH_SECRET\""
+  check "and has none of it on its command line, which asks for the server's root" \
+    "$(grep -c "$SEARCH_SECRET" "$STUB_DIR/search-curl-args" || true) $(cat "$STUB_DIR/search-curl-args")" \
+    '0 --silent --show-error --fail --max-time 30 --config - https://search-x.eu-west-1.es.amazonaws.com:443/'
+  CP_SANDBOX_SEARCH_AUTH=
+  SEARCH_ANSWER='{"version": {"number": "6.8.23"}}'
+  run_command search_version
+  check "without auth, curl's config is empty" "$RUN_STATUS [$(cat "$STUB_DIR/search-curl-stdin")]" '0 []'
+  eval "curl() $(declare -f listing_curl | sed 1d)"
+  SEARCH_ANSWER=
+  services_options --name "$name"
+}
+
+# services-prepare --search-url: the settings of billing and search, and the auth file, for the
+# search server; its own Elasticsearch for monitoring.
+test_search_url_settings() {
+  local name=dev-svc dir file
+  reset_stubs
+  fake_repo
+  up_state "$name"
+  dir=$(state_dir "$name")
+  file=$(search_auth_file "$name")
+  eval "curl() $(declare -f search_curl | sed 1d)"
+  SEARCH_ANSWER='{"version": {"distribution": "opensearch", "number": "7.10.2"}}'
+  CP_SANDBOX_SEARCH_AUTH="cpadmin:$SEARCH_SECRET"
+  CP_SANDBOX_DISTRIBUTION_URL=https://example.com/builds/cloud-pipeline.0.17.0.1.abc.tgz \
+    run_command cmd_services_prepare --name "$name" --docker-subnets "" --with all \
+    --search-url https://search-x.eu-west-1.es.amazonaws.com
+  check "services-prepare --search-url succeeds, and says which client the server takes" \
+    "$RUN_STATUS $(logged "Sandbox $name: the search server at https://search-x.eu-west-1.es.amazonaws.com:443 takes the V7 client.")" '0 1'
+  check "billing and search write to that server, with its client" \
+    "$(grep -hE '^elasticsearch.client.(url|port|scheme|version)=' "$dir/billing.properties" "$dir/search.properties" | sort -u | paste -sd '|' -)" \
+    'elasticsearch.client.port=443|elasticsearch.client.scheme=https|elasticsearch.client.url=search-x.eu-west-1.es.amazonaws.com|elasticsearch.client.version=V7'
+  check "and create their indices from that version's templates" \
+    "$(grep -h '\.index\.mapping=' "$dir/billing.properties" "$dir/search.properties" | sort -u)" \
+    'sync.run.index.mapping=classpath:/templates/V7/pipeline_run.json'
+  check "monitoring keeps the sandbox's Elasticsearch" \
+    "$(grep -E '^es.(host|port)=' "$dir/monitoring.properties" | paste -sd '|' -)" 'es.host=elasticsearch|es.port=9200'
+  # shellcheck disable=SC2012 # the mode, as ls shows it on Linux
+  check "the auth goes to its own file, for its owner only, and to no settings" \
+    "$(cat "$file") $(ls -l "$file" | cut -c1-10) $(grep -c "$SEARCH_SECRET" "$dir"/*.properties | cut -d: -f2 | paste -sd ' ' -)" \
+    "cpadmin:$SEARCH_SECRET -rw------- 0 0 0 0"
+
+  CP_SANDBOX_SEARCH_AUTH=
+  CP_SANDBOX_DISTRIBUTION_URL=https://example.com/builds/cloud-pipeline.0.17.0.1.abc.tgz \
+    run_command cmd_services_prepare --name "$name" --docker-subnets "" --with search \
+    --search-url https://search-x.eu-west-1.es.amazonaws.com
+  check "a config without auth leaves no auth file" "$RUN_STATUS $([[ -e $file ]] && echo kept)" '0 '
+
+  CP_SANDBOX_SEARCH_AUTH="cpadmin:$SEARCH_SECRET"
+  CP_SANDBOX_DISTRIBUTION_URL=https://example.com/builds/cloud-pipeline.0.17.0.1.abc.tgz \
+    run_command cmd_services_prepare --name "$name" --docker-subnets "" --with search \
+    --search-url https://search-x.eu-west-1.es.amazonaws.com
+  CP_SANDBOX_DISTRIBUTION_URL=https://example.com/builds/cloud-pipeline.0.17.0.1.abc.tgz \
+    run_command cmd_services_prepare --name "$name" --docker-subnets "" --with search
+  check "nor does a run without --search-url, which writes to the sandbox's Elasticsearch again, with the module's client and templates" \
+    "$RUN_STATUS $([[ -e $file ]] && echo kept) $(grep -E '^elasticsearch.client.(url|version)=|\.index\.mapping=' "$dir/search.properties" | paste -sd '|' -)" \
+    '0  elasticsearch.client.url=elasticsearch|sync.run.index.mapping=classpath:/templates/V6/pipeline_run.json'
+
+  CP_SANDBOX_SEARCH_AUTH=cpadmin
+  rm -f "$STUB_DIR/search-curl-args"
+  run_command search_version
+  check "an auth without a password is refused, before curl would ask for one" \
+    "$RUN_STATUS $(logged 'CP_SANDBOX_SEARCH_AUTH is not user:password') $([[ -e $STUB_DIR/search-curl-args ]] && echo asked)" '1 1 '
+  CP_SANDBOX_SEARCH_AUTH="cpadmin:$SEARCH_SECRET"
+
+  local service module mappings mapping count=0 missing=''
+  services_options --name "$name" --search-url https://search-x.eu-west-1.es.amazonaws.com
+  SANDBOX_REPO_ROOT=$REAL_REPO_ROOT SEARCH_VERSION=V7
+  for service in billing search; do
+    module=$(service_module "$service")
+    mappings=$(search_mappings "$service")
+    while IFS= read -r mapping; do
+      count=$((count + 1))
+      mapping=${mapping#*=classpath:}
+      [[ -f $REAL_REPO_ROOT/$module/src/main/resources$mapping ]] || missing+=" $module$mapping"
+    done <<<"$mappings"
+  done
+  SANDBOX_REPO_ROOT=$STUB_DIR/repo
+  check "every V7 template the modules' mappings then name is in the module, one for each V6 mapping" \
+    "[$missing] $count" \
+    "[] $(cat "$REAL_REPO_ROOT"/{billing-report-agent,elasticsearch-agent}/"$SERVICE_SETTINGS" | grep -c '\.index\.mapping=.*/templates/V6/')"
+  services_options --name "$name"
+
+  SEARCH_ANSWER=
+  CP_SANDBOX_DISTRIBUTION_URL=https://example.com/builds/cloud-pipeline.0.17.0.1.abc.tgz \
+    run_command cmd_services_prepare --name "$name" --docker-subnets "" --with search \
+    --search-url https://search-x.eu-west-1.es.amazonaws.com
+  check "a server that does not answer stops it before the API's settings" \
+    "$RUN_STATUS $(logged 'does not answer, or refuses CP_SANDBOX_SEARCH_AUTH') $(logged "wrote the API's settings")" '1 1 0'
+  eval "curl() $(declare -f listing_curl | sed 1d)"
+  CP_SANDBOX_SEARCH_AUTH=
+  state_remove "$name"
+  reset_stubs
+}
+
+# The installer's search preferences, pointed at the server --search-url names.
+test_search_url_preferences() {
+  local preferences
+  SANDBOX_REPO_ROOT=$REAL_REPO_ROOT
+  services_options --name dev-svc --search-url https://search-x.eu-west-1.es.amazonaws.com
+  SEARCH_VERSION=V7
+  run_command search_preferences
+  preferences=$(grep '^\[' "$RUN_LOG" || true)
+  SANDBOX_REPO_ROOT=$STUB_DIR/repo
+  check "the API's search is that server, with its client" \
+    "$RUN_STATUS $(jq -c '[.[] | select(.name | test("^search.elastic.(scheme|host|port|version)$")) | [.name, .value]] | sort' <<<"$preferences")" \
+    '0 [["search.elastic.host","search-x.eu-west-1.es.amazonaws.com"],["search.elastic.port","443"],["search.elastic.scheme","https"],["search.elastic.version","V7"]]'
+
+  SANDBOX_REPO_ROOT=$REAL_REPO_ROOT
+  services_options --name dev-svc
+  run_command search_preferences
+  preferences=$(grep '^\[' "$RUN_LOG" || true)
+  SANDBOX_REPO_ROOT=$STUB_DIR/repo
+  check "without it, the sandbox's Elasticsearch, with its client again, which a run with it may have changed" \
+    "$RUN_STATUS $(jq -c '[.[] | select(.name | test("^search.elastic.(host|version)$")) | .value] | sort' <<<"$preferences")" \
+    '0 ["V6","elasticsearch"]'
+  check "which is the client of the Elasticsearch the platform's search starts FROM" \
+    "$(sed -n 's/^FROM elasticsearch:\([0-9]*\)\..*/V\1/p' "$REAL_REPO_ROOT/deploy/docker/cp-search-elk/Dockerfile")" \
+    "$ELASTICSEARCH_CLIENT_VERSION"
 }
 
 test_services_sequences() {
@@ -857,6 +1155,7 @@ test_services_configure() {
 
   : >"$API_CALLS"
   API_ANSWERS=(["GET cloud/region"]='[{"id": 4, "regionId": "eu-west-1"}]'
+    ["GET cloud/region/4"]=$(jq -cn --arg cors "$(gui_cors_rules)" '{id: 4, regionId: "eu-west-1", tempCredentialsRole: null, corsRules: $cors}')
     ["GET dockerRegistry/loadTree"]='{"registries": [{"id": 5, "path": "10.0.0.7:5000", "groups": [{"id": 6, "name": "library", "tools": [{"id": 7, "image": "library/centos"}, {"id": 8, "image": "library/rockylinux"}]}]}]}')
   run_command cmd_services_configure --name "$name"
   check "a second services-configure sets the preferences and the registry's login again, and creates nothing" \
@@ -914,6 +1213,66 @@ test_services_configure_with() {
   run_command cmd_services_configure --name "$name" --with monitoring
   check "the monitoring service alone needs no search preference" \
     "$RUN_STATUS $(api_called 'POST preferences' | wc -l | tr -d ' ') $(logged '  monitoring    the container')" '0 2 1'
+
+  : >"$API_CALLS"
+  eval "curl() $(declare -f search_curl | sed 1d)"
+  SEARCH_ANSWER='{"version": {"distribution": "opensearch", "number": "7.10.2"}}'
+  run_command cmd_services_configure --name "$name" --search-url https://search-x.eu-west-1.es.amazonaws.com
+  lists=$(api_called 'POST preferences' | cut -d' ' -f3-)
+  check "--search-url alone points the API's search at that server, with its client" \
+    "$RUN_STATUS $(wc -l <<<"$lists" | tr -d ' ') $(sed -n 3p <<<"$lists" | jq -r '[.[] | select(.name | test("^search.elastic.(host|port|version)$")) | .value] | join(":")')" \
+    '0 3 search-x.eu-west-1.es.amazonaws.com:443:V7'
+  check "and names it, and no Elasticsearch of the sandbox's" \
+    "$(logged '  search        https://search-x.eu-west-1.es.amazonaws.com:443, with the V7 client, for the API, billing and search') $(logged '  elasticsearch')" \
+    '1 0'
+  : >"$API_CALLS"
+  run_command cmd_services_configure --name "$name" --with monitoring --search-url https://search-x.eu-west-1.es.amazonaws.com
+  check "monitoring keeps the sandbox's Elasticsearch beside it" \
+    "$RUN_STATUS $(logged '  elasticsearch http://elasticsearch:9200') $(logged '  search        https://search-x')" '0 1 1'
+  eval "curl() $(declare -f listing_curl | sed 1d)"
+  SEARCH_ANSWER=
+  check "the server is recorded" "$(state_get "$name" search_url)" https://search-x.eu-west-1.es.amazonaws.com:443
+  : >"$API_CALLS"
+  run_command cmd_services_configure --name "$name" --with monitoring
+  lists=$(api_called 'POST preferences' | cut -d' ' -f3-)
+  check "the run that drops it points the API's search back at the sandbox's Elasticsearch, and forgets the server" \
+    "$RUN_STATUS $(wc -l <<<"$lists" | tr -d ' ') $(sed -n 3p <<<"$lists" | jq -r '[.[] | select(.name | test("^search.elastic.(host|port|version)$")) | .value] | join(":")') [$(state_get "$name" search_url)]" \
+    '0 3 elasticsearch:9200:V6 []'
+
+  : >"$API_CALLS"
+  API_ANSWERS+=(["POST datastorage/save?cloud=false&skipPolicy=true"]='{"id": 9}')
+  run_command cmd_services_configure --name "$name" --with async-tasks
+  check "async-tasks without a bucket registers the sandbox's own, names it where the archives go, and runs no Elasticsearch" \
+    "$RUN_STATUS $(api_called 'POST datastorage/save' | cut -d' ' -f3- | jq -r .path) $(api_called 'POST preferences' | wc -l | tr -d ' ') $(logged "  async-tasks   the container cp-sandbox-$name-async-tasks, from the checkout; log: sandbox.sh services --log async-tasks") $(logged "                archives in s3://cp-sandbox-$name-archives, the storage ID 9") $(logged '  elasticsearch')" \
+    "0 cp-sandbox-$name-archives 3 1 1 0"
+
+  : >"$API_CALLS"
+  CP_SANDBOX_ASYNC_TASKS_BUCKET=cp-sandbox-archives
+  API_ANSWERS+=(["GET datastorage/loadAll"]='[{"id": 3, "type": "NFS", "path": "cp-sandbox-archives"}]'
+    ["POST datastorage/save?cloud=false&skipPolicy=true"]='{"id": 9, "path": "cp-sandbox-archives", "mask": 15}'
+    ["GET preferences/system.async.tasks.config"]='{"name": "system.async.tasks.config", "visible": true, "value": "{\"maxUserTasks\": 3, \"tasks\": {\"storageDownloadAsArchive\": {\"destinationPrefix\": \"archives/\"}, \"storageUnpackArchive\": {\"maxFilesCount\": 100000}}}"}')
+  run_command cmd_services_configure --name "$name" --with async-tasks
+  check "with a bucket, it registers the bucket's S3 storage in the sandbox's region, creating nothing in the cloud" \
+    "$RUN_STATUS $(api_called 'POST datastorage/save?cloud=false&skipPolicy=true' | cut -d' ' -f3- | jq -c '[.name, .path, .type, .regionId]')" \
+    '0 ["cp-sandbox-archives","cp-sandbox-archives","S3",4]'
+  check "and names it where the archives go, keeping the rest of the preference as the API has it" \
+    "$(api_called 'POST preferences' | sed -n 3p | cut -d' ' -f3- | jq -c '.[0] | [.name, .visible, (.value | fromjson | [.tasks.storageDownloadAsArchive.destinationStorageId, .tasks.storageDownloadAsArchive.destinationPrefix, .maxUserTasks, .tasks.storageUnpackArchive.maxFilesCount])]')" \
+    '["system.async.tasks.config",true,[9,"archives/",3,100000]]'
+  check "and says so" "$(logged '                archives in s3://cp-sandbox-archives, the storage ID 9')" 1
+
+  : >"$API_CALLS"
+  API_ANSWERS+=(["POST datastorage/save?cloud=false&skipPolicy=true"]='{"entity": {"id": 9}}')
+  run_command cmd_services_configure --name "$name" --with async-tasks
+  check "an answer with no storage ID stops it before the preferences" \
+    "$RUN_STATUS $(api_called 'POST preferences' | wc -l | tr -d ' ') $(logged 'its answer holds no storage ID')" '1 0 1'
+
+  : >"$API_CALLS"
+  API_ANSWERS+=(["GET datastorage/loadAll"]='[{"id": 3, "type": "NFS", "path": "cp-sandbox-archives"}, {"id": 12, "type": "S3", "path": "cp-sandbox-archives"}]')
+  run_command cmd_services_configure --name "$name" --with async-tasks
+  check "a storage of the bucket registered already is the one used" \
+    "$RUN_STATUS $(api_called 'POST datastorage/save' | wc -l | tr -d ' ') $(api_called 'POST preferences' | sed -n 3p | cut -d' ' -f3- | jq '.[0].value | fromjson | .tasks.storageDownloadAsArchive.destinationStorageId')" \
+    '0 0 12'
+  CP_SANDBOX_ASYNC_TASKS_BUCKET=
   SANDBOX_REPO_ROOT=$STUB_DIR/repo
   API_ANSWERS=()
   state_remove "$name"
@@ -997,10 +1356,55 @@ test_down_deletes_the_key_pair() {
   reset_stubs
 }
 
+test_region_storage_access() {
+  local role=arn:aws:iam::123456789012:role/cp-storage
+  reset_stubs
+  : >"$API_CALLS"
+  state_set dev-reg name dev-reg storage_role "$role"
+  API_ANSWERS=(["GET cloud/region/4"]='{"id": 4, "regionId": "eu-west-1", "provider": "AWS", "sshKeyName": "cp-sandbox-dev-reg", "tempCredentialsRole": null, "corsRules": null}')
+  run_command ensure_region_storage_access dev-reg 4
+  check "the region gets the storage role and the GUI's CORS rules, and keeps the rest as the API has it" \
+    "$RUN_STATUS $(api_called 'PUT cloud/region/4' | cut -d' ' -f3- | jq -c '[.tempCredentialsRole, .sshKeyName, .provider, (.corsRules | fromjson | .[0].AllowedOrigins)]')" \
+    "0 [\"$role\",\"cp-sandbox-dev-reg\",\"AWS\",[\"https://localhost:*\",\"http://localhost:*\"]]"
+  API_ANSWERS["GET cloud/region/4"]=$(api_called 'PUT cloud/region/4' | cut -d' ' -f3-)
+  : >"$API_CALLS"
+  run_command ensure_region_storage_access dev-reg 4
+  check "a region that has them already is left as it is" "$RUN_STATUS $(api_called PUT | wc -l | tr -d ' ')" '0 0'
+  API_ANSWERS=()
+  state_remove dev-reg
+  reset_stubs
+}
+
+test_down_deletes_the_archive_bucket() {
+  local mine
+  reset_stubs
+  state_set dev-rb name dev-rb region eu-west-1
+  mine=$(jq -cn --arg me "$ME" '[{Key: "cp-sandbox", Value: "dev-rb"}, {Key: "cp-sandbox-owner", Value: $me}]')
+  STUB_OUTPUT["s3api get-bucket-tagging"]=$mine
+  run_command cmd_down --name dev-rb
+  check "down lists the sandbox's archive bucket to delete, and deletes nothing" \
+    "$(logged '  delete    bucket cp-sandbox-dev-rb-archives, and everything in it') $(grep -c 's3 rb' "$CALLS" || true)" \
+    '1 0'
+  run_command cmd_down --name dev-rb --yes
+  check "down --yes deletes the bucket with what is in it" \
+    "$RUN_STATUS $(called 's3 rb')" '0 s3 rb s3://cp-sandbox-dev-rb-archives --force'
+
+  : >"$CALLS"
+  state_set dev-rb name dev-rb region eu-west-1
+  STUB_OUTPUT["s3api get-bucket-tagging"]='[{"Key": "cp-sandbox", "Value": "dev-rb"}, {"Key": "cp-sandbox-owner", "Value": "someone@example.com"}]'
+  run_command cmd_down --name dev-rb --yes
+  check "another owner's bucket stays" \
+    "$RUN_STATUS $(logged '  leave     cp-sandbox-dev-rb-archives, tagged cp-sandbox-owner=someone@example.com') $(grep -c 's3 rb' "$CALLS" || true)" \
+    '0 1 0'
+  reset_stubs
+}
+
 test_render_properties
 test_cidrs_overlap
 test_newest_distribution
 test_key_pair
+test_storage_role
+test_archive_bucket
 test_services_prepare
 test_sp_endpoint
 test_sandbox_idp
@@ -1009,14 +1413,20 @@ test_services_tools_list
 test_pipe_common_from_checkout
 test_optional_services
 test_service_settings
+test_async_tasks_bucket
 test_billing_schedule
 test_search_preferences
+test_search_url
+test_search_url_settings
+test_search_url_preferences
 test_services_sequences
 test_api_call
 test_services_wait
 test_services_configure
 test_services_configure_with
+test_region_storage_access
 test_services_api
 test_commit_envs_are_the_apis
 test_down_deletes_the_key_pair
+test_down_deletes_the_archive_bucket
 finish

@@ -315,7 +315,7 @@ test_down_lists_the_docker_objects() {
   SANDBOX_DOCKER_OBJECTS=
   run_command cmd_down --name dev-dock --yes
   check "down says when there is nothing anywhere" \
-    "$(logged 'nothing: no instance or key pair tagged cp-sandbox=dev-dock with this owner, no local state, and nothing on Docker')" 1
+    "$(logged 'nothing: no instance, key pair or bucket tagged cp-sandbox=dev-dock with this owner, no local state, and nothing on Docker')" 1
   reset_stubs
 }
 

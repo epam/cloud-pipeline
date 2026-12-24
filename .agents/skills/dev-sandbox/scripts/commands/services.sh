@@ -12,13 +12,16 @@
 #   services-configure  the cloud region, the preferences, the registry, with its login, and its
 #                       tools, through the API's REST API, and what the API reads back of them
 # With --with, services-prepare also writes the settings of the optional services, and
-# services-configure points the API's search at their Elasticsearch. With
+# services-configure points the API's search at their Elasticsearch. With --search-url, both ask
+# that search server for its version first, services-prepare writes the user and password the
+# config gives for it, and the API, billing and search use it in place of the Elasticsearch. With
 # --pipe-common-from-checkout, services-master has the master serve the runs the checkout's
 # pipe-common.
 #
 # Nothing in api.properties, api.env, the services' settings or state.json is secret: the API's
 # container reads the keys and the join token from their own files (docker/api-entrypoint.sh), and
-# the services read the admin's token from its file (docker/service-entrypoint.sh).
+# the services read the admin's token from its file (docker/service-entrypoint.sh); both read the
+# search server's user and password from theirs.
 
 SERVICES_API_HOST=api
 SERVICES_API_PORT=$TUNNEL_API_PORT
@@ -100,15 +103,23 @@ SERVICE_SETTINGS=src/main/resources/application.properties
 # a day. The module's own schedule, every few minutes, never bills the last day of a run: a sync
 # bills the days that have ended, of the runs active since the sync before it.
 BILLING_DEPLOY_SETTINGS=deploy/docker/cp-billing-srv/config/application.properties
+# The bucket services --with async-tasks makes for the archives when CP_SANDBOX_ASYNC_TASKS_BUCKET
+# names none, cp-sandbox-<name>-archives, which down deletes with what is in it.
+ARCHIVE_BUCKET_SUFFIX=archives
+# The origins the GUI is served from, which a browser uploads to a bucket from: the API's own, as
+# services --idp publishes it, and sandbox.sh ui's, on whichever port ui finds free.
+GUI_ORIGINS='["https://localhost:*", "http://localhost:*"]'
 
-# services_options --name <name> [--docker-subnets <subnets>] [--with <services>] [--idp]
-# [--pipe-common-from-checkout]: sets SERVICES_NAME, SERVICES_DOCKER_SUBNETS, SERVICES_WITH, the
-# optional services as words, SERVICES_IDP, 1 when the sandbox runs its own identity provider, and
-# SERVICES_PIPE_COMMON, 1 when the runs get the checkout's pipe-common.
+# services_options --name <name> [--docker-subnets <subnets>] [--with <services>]
+# [--search-url <url>] [--idp] [--pipe-common-from-checkout]: sets SERVICES_NAME,
+# SERVICES_DOCKER_SUBNETS, SERVICES_WITH, the optional services as words, SERVICES_SEARCH_URL and
+# the SEARCH_* address search_address sets, SERVICES_IDP, 1 when the sandbox runs its own identity
+# provider, and SERVICES_PIPE_COMMON, 1 when the runs get the checkout's pipe-common.
 services_options() {
   SERVICES_NAME=''
   SERVICES_DOCKER_SUBNETS=''
   SERVICES_WITH=''
+  SERVICES_SEARCH_URL=''
   SERVICES_IDP=0
   SERVICES_PIPE_COMMON=0
   while (($#)); do
@@ -116,6 +127,7 @@ services_options() {
       --name) SERVICES_NAME=$(option_value "$1" "${2-}"); shift 2 ;;
       --docker-subnets) SERVICES_DOCKER_SUBNETS=${2-}; shift 2 ;;
       --with) SERVICES_WITH=$(optional_services "$(option_value "$1" "${2-}")"); shift 2 ;;
+      --search-url) SERVICES_SEARCH_URL=$(option_value "$1" "${2-}"); shift 2 ;;
       --idp) SERVICES_IDP=1; shift ;;
       --pipe-common-from-checkout) SERVICES_PIPE_COMMON=1; shift ;;
       *) die "unknown option $1" ;;
@@ -123,6 +135,87 @@ services_options() {
   done
   [[ -n $SERVICES_NAME ]] || die "--name <name> is required"
   validate_name "$SERVICES_NAME"
+  search_address
+}
+
+# search_address: sets SEARCH_SCHEME, SEARCH_HOST and SEARCH_PORT, where the API, billing and search
+# reach the platform's search: the server SERVICES_SEARCH_URL names, http(s)://<host>[:<port>], its
+# port by its scheme where it names none, or else the sandbox's own Elasticsearch. Writes
+# SERVICES_SEARCH_URL again with the port.
+search_address() {
+  SEARCH_SCHEME=http SEARCH_HOST=$ELASTICSEARCH_HOST SEARCH_PORT=$ELASTICSEARCH_PORT
+  # What search_version answers, where the steps that need it ask.
+  SEARCH_VERSION=''
+  [[ -n $SERVICES_SEARCH_URL ]] || return 0
+  [[ $SERVICES_SEARCH_URL =~ ^(https?)://([A-Za-z0-9.-]+)(:([0-9]+))?/?$ ]] ||
+    die "--search-url $SERVICES_SEARCH_URL is not http://<host>[:<port>] or https://<host>[:<port>]"
+  SEARCH_SCHEME=${BASH_REMATCH[1]} SEARCH_HOST=${BASH_REMATCH[2]} SEARCH_PORT=${BASH_REMATCH[4]}
+  if [[ -z $SEARCH_PORT ]]; then
+    SEARCH_PORT=80
+    [[ $SEARCH_SCHEME == http ]] || SEARCH_PORT=443
+  fi
+  SERVICES_SEARCH_URL=$SEARCH_SCHEME://$SEARCH_HOST:$SEARCH_PORT
+}
+
+# search_version: V6 or V7, the client the platform's services and the API speak to the search
+# server SERVICES_SEARCH_URL names with, as its answer at / says: V7 for OpenSearch and for
+# Elasticsearch 7, V6 for Elasticsearch 6. Fails, and says what to check, when the server does
+# not answer, or refuses CP_SANDBOX_SEARCH_AUTH.
+search_version() {
+  local answer distribution number
+  # Without a password, curl would ask for one on the terminal.
+  [[ -z $CP_SANDBOX_SEARCH_AUTH || $CP_SANDBOX_SEARCH_AUTH == *:* ]] ||
+    die "CP_SANDBOX_SEARCH_AUTH is not user:password"
+  if dry_run; then
+    dry_run_note "ask $SERVICES_SEARCH_URL/ for its version, with CP_SANDBOX_SEARCH_AUTH"
+    printf '<V6 or V7, as it answers>\n'
+    return 0
+  fi
+  answer=$(search_answer) || die "the search server at $SERVICES_SEARCH_URL does not answer, or \
+refuses CP_SANDBOX_SEARCH_AUTH: check the address, the user and the password, and that the \
+server's access policy lets this workstation in"
+  distribution=$(jq -r '.version.distribution // "elasticsearch"' <<<"$answer" 2>/dev/null || true)
+  number=$(jq -r '.version.number // ""' <<<"$answer" 2>/dev/null || true)
+  case $distribution:$number in
+    opensearch:* | elasticsearch:7.*) printf 'V7\n' ;;
+    elasticsearch:6.*) printf 'V6\n' ;;
+    *) die "the search server at $SERVICES_SEARCH_URL is ${distribution:-unknown} ${number:-of no \
+version}, which the platform's services do not speak: Elasticsearch 6 or 7, or OpenSearch" ;;
+  esac
+}
+
+# search_answer: what the search server answers at /, with CP_SANDBOX_SEARCH_AUTH as its basic
+# auth, which curl reads from a config on its stdin rather than its command line.
+search_answer() {
+  local auth=${CP_SANDBOX_SEARCH_AUTH//\\/\\\\}
+  auth=${auth//\"/\\\"}
+  if [[ -n $auth ]]; then
+    printf 'user = "%s"\n' "$auth"
+  fi | curl --silent --show-error --fail --max-time 30 --config - "$SERVICES_SEARCH_URL/"
+}
+
+# write_search_auth <name>: the search server's user:password, CP_SANDBOX_SEARCH_AUTH, in the
+# sandbox's local state, for its owner only, where the API's and the services' containers export
+# it as ELASTICSEARCH_CLIENT_AUTH, elasticsearch.client.auth to Spring; removed where
+# --search-url names no server, or the config names no auth.
+write_search_auth() {
+  local file
+  file=$(search_auth_file "$1")
+  if [[ -z $SERVICES_SEARCH_URL || -z $CP_SANDBOX_SEARCH_AUTH ]]; then
+    if [[ -e $file ]]; then
+      if dry_run; then
+        dry_run_note "remove $file"
+      else
+        rm -f "$file"
+      fi
+    fi
+    return 0
+  fi
+  if dry_run; then
+    dry_run_note "write $file: CP_SANDBOX_SEARCH_AUTH"
+    return 0
+  fi
+  (umask 077 && printf '%s' "$CP_SANDBOX_SEARCH_AUTH" >"$file")
 }
 
 # with_service <service>...: one of the services is among the optional ones asked for.
@@ -152,6 +245,9 @@ api_sso_key_file() { printf '%s/%s\n' "$(state_dir "$1")" "$API_SSO_KEY_NAME"; }
 api_sso_cert_file() { printf '%s/%s\n' "$(state_dir "$1")" "$API_SSO_CERT_NAME"; }
 # service_properties_file <name> <service>: the settings of an optional service.
 service_properties_file() { printf '%s/%s.properties\n' "$(state_dir "$1")" "$2"; }
+# The user:password of the search server services --search-url names, as the containers' entrypoints
+# read it.
+search_auth_file() { printf '%s/%s\n' "$(state_dir "$1")" "$SEARCH_AUTH_NAME"; }
 
 # services_master <name>: the sandbox's master and what up and connect recorded of it, or an error
 # saying what is missing. Sets MASTER_ID and MASTER_IP, as connect_master does.
@@ -263,6 +359,90 @@ $TAG_OWNER=$CP_SANDBOX_OWNER: pick another sandbox name"
       ;;
   esac
   state_set "$name" key_pair "$key"
+}
+
+own_archive_bucket() { printf 'cp-sandbox-%s-%s\n' "$1" "$ARCHIVE_BUCKET_SUFFIX"; }
+
+# archive_bucket <name>: where the download tasks put their archives: CP_SANDBOX_ASYNC_TASKS_BUCKET,
+# or the sandbox's own bucket.
+archive_bucket() {
+  if [[ -n $CP_SANDBOX_ASYNC_TASKS_BUCKET ]]; then
+    printf '%s\n' "$CP_SANDBOX_ASYNC_TASKS_BUCKET"
+  else
+    own_archive_bucket "$1"
+  fi
+}
+
+# gui_cors_rules: the CORS rules a bucket needs for the GUI to upload to it, as the platform's
+# installer sets them (deploy/contents/install/cloud-configs/aws/other/storage.cors.policy.json),
+# for the GUI's origins alone.
+gui_cors_rules() {
+  jq -cn --argjson origins "$GUI_ORIGINS" '[{AllowedOrigins: $origins,
+    AllowedMethods: ["HEAD", "GET", "DELETE", "PUT", "POST"], AllowedHeaders: ["*"],
+    ExposeHeaders: ["ETag", "x-amz-meta-custom-header"]}]'
+}
+
+# tagged_for <name>: whether the tags it reads, [{Key, Value}], are the sandbox's and its owner's.
+tagged_for() {
+  jq -e --arg tag_sandbox "$TAG_SANDBOX" --arg tag_owner "$TAG_OWNER" --arg name "$1" \
+    --arg owner "$CP_SANDBOX_OWNER" \
+    '(. // []) | from_entries | .[$tag_sandbox] == $name and .[$tag_owner] == $owner' >/dev/null
+}
+
+# ensure_storage_role <name>: records CP_SANDBOX_STORAGE_ROLE, a role name taken as one of the
+# config's account, as the ARN the region's tempCredentialsRole is set to: the API mints the GUI's
+# credentials for a storage with it, and storage-async-task-service assumes it, both with the
+# config's credentials. Warns where there is none, or where those credentials cannot assume it.
+ensure_storage_role() {
+  local name=$1 role=$CP_SANDBOX_STORAGE_ROLE caller partition account
+  if [[ -z $role ]]; then
+    log "warning: CP_SANDBOX_STORAGE_ROLE names no role: the GUI cannot upload to a storage or \
+download from one."
+  else
+    if [[ $role != arn:* ]]; then
+      caller=$(aws_call arn:aws:iam::000000000000:user/dry-run sts get-caller-identity --query Arn \
+        --output text)
+      IFS=: read -r _ partition _ _ account _ <<<"$caller"
+      role="arn:$partition:iam::$account:role/$role"
+    fi
+    # The answer holds the session's credentials: only its ARN is asked for, and thrown away.
+    aws_call '' sts assume-role --role-arn "$role" --role-session-name "cp-sandbox-$name-check" \
+      --duration-seconds 900 --query AssumedRoleUser.Arn --output text >/dev/null ||
+      log "warning: the config's credentials cannot assume $role, CP_SANDBOX_STORAGE_ROLE: its \
+trust must name their principal, or the GUI cannot upload to a storage or download from one."
+  fi
+  state_set "$name" storage_role "$role"
+}
+
+# ensure_archive_bucket <name>: the sandbox's own bucket for the archives, created once, in its
+# region, tagged for it, with the CORS rules the GUI uploads by. Refuses a bucket of that name
+# that is not tagged for the sandbox.
+ensure_archive_bucket() {
+  local name=$1 bucket owned tags
+  local -a location=()
+  bucket=$(archive_bucket "$name")
+  owned=$(aws_call 0 s3api list-buckets --query "length(Buckets[?Name=='$bucket'])" --output text)
+  if [[ ${owned:-0} != 0 ]]; then
+    tags=$(aws_call '[]' s3api get-bucket-tagging --bucket "$bucket" --query TagSet --output json 2>/dev/null) ||
+      tags='[]'
+    tagged_for "$name" <<<"$tags" || die "the bucket $bucket is there, but not tagged \
+$TAG_SANDBOX=$name and $TAG_OWNER=$CP_SANDBOX_OWNER: name one in CP_SANDBOX_ASYNC_TASKS_BUCKET"
+    return 0
+  fi
+  [[ $SANDBOX_REGION == us-east-1 ]] ||
+    location=(--create-bucket-configuration "LocationConstraint=$SANDBOX_REGION")
+  aws_call '' s3api create-bucket --bucket "$bucket" ${location[@]+"${location[@]}"} >/dev/null
+  if ! aws_call '' s3api put-bucket-tagging --bucket "$bucket" --tagging "$(jq -cn \
+    --argjson tags "$(sandbox_tags "$name" "$ARCHIVE_BUCKET_SUFFIX" "$(state_get "$name" expires)")" \
+    '{TagSet: $tags}')"; then
+    # Untagged, the bucket would stop every later run, and down would leave it.
+    aws_call '' s3api delete-bucket --bucket "$bucket" ||
+      log "warning: could not delete the untagged bucket $bucket again: delete it by hand"
+    die "could not tag the bucket $bucket for the sandbox"
+  fi
+  aws_call '' s3api put-bucket-cors --bucket "$bucket" \
+    --cors-configuration "$(jq -cn --argjson rules "$(gui_cors_rules)" '{CORSRules: $rules}')"
+  log "Created the bucket $bucket, for the archives of the download tasks."
 }
 
 # distribution_source: the published build of the platform whose pipe-common, pipe and the rest
@@ -667,7 +847,8 @@ leave --idp off"
 
 # service_settings <service>: what the sandbox changes in an optional service's settings, a
 # key=value a line: the API on the sandbox's network, with the admin's token, which the service's
-# container exports; the Elasticsearch there; and the database, for the search service, which
+# container exports; the Elasticsearch there, or the search server --search-url names, with the
+# client and the index mappings of SEARCH_VERSION; and the database, for the search service, which
 # reads the API's. Billing runs on the schedule of the platform's image. The search service's NFS
 # events synchronizer is off, as the platform's search deployment has it
 # (deploy/contents/k8s/cp-search/cp-search-srv-dpl.yaml): on, it needs a bucket of events, and the
@@ -677,20 +858,36 @@ service_settings() {
   api=$(services_api_url "$SERVICES_API_HOST")
   # shellcheck disable=SC2016 # a placeholder of the service's settings, not this shell's
   printf '%s\n' "cloud.pipeline.host=$api" 'cloud.pipeline.token=${CP_API_JWT_ADMIN}'
-  elasticsearch=("elasticsearch.client.url=$ELASTICSEARCH_HOST" "elasticsearch.client.port=$ELASTICSEARCH_PORT"
-    elasticsearch.client.scheme=http)
+  elasticsearch=("elasticsearch.client.url=$SEARCH_HOST" "elasticsearch.client.port=$SEARCH_PORT"
+    "elasticsearch.client.scheme=$SEARCH_SCHEME")
+  if [[ -n $SERVICES_SEARCH_URL ]]; then
+    elasticsearch+=("elasticsearch.client.version=$SEARCH_VERSION")
+  fi
   case $1 in
     # Run billing, which the module's settings leave off; storage billing stays off, as there.
     billing)
       schedule=$(billing_schedule)
       printf '%s\n' "${elasticsearch[@]}" sync.run.disable=false "sync.billing.schedule=$schedule"
+      search_mappings billing
       ;;
-    search) printf '%s\n' "${elasticsearch[@]}" "database.url=$DB_URL" sync.nfs-file.observer.sync.disable=true ;;
+    search)
+      printf '%s\n' "${elasticsearch[@]}" "database.url=$DB_URL" sync.nfs-file.observer.sync.disable=true
+      search_mappings search
+      ;;
     monitoring)
       printf '%s\n' "es.host=$ELASTICSEARCH_HOST" "es.port=$ELASTICSEARCH_PORT" \
         "platform.usage.credits.monitor.execution.timestamp.file=$MONITORING_CREDITS_FILE"
       ;;
   esac
+}
+
+# search_mappings <service>: with --search-url, the index mappings of the service's module, from
+# the templates of SEARCH_VERSION in place of the V6 ones it names, as the platform's deployment
+# settings pick them by the version.
+search_mappings() {
+  [[ -n $SERVICES_SEARCH_URL ]] || return 0
+  sed -n "s#^\([A-Za-z0-9_.-]*\.index\.mapping=.*/templates/\)V6/#\1$SEARCH_VERSION/#p" \
+    "$SANDBOX_REPO_ROOT/$(service_module "$1")/$SERVICE_SETTINGS"
 }
 
 # billing_schedule: sync.billing.schedule in the billing service's image, the default of a
@@ -734,6 +931,21 @@ write_service_settings() {
   } >"$file"
 }
 
+# check_async_tasks_bucket: the bucket CP_SANDBOX_ASYNC_TASKS_BUCKET names is in the sandbox's
+# region, where services registers its storage: a link to an archive is signed for the region of
+# its storage, and S3 refuses one signed for another.
+check_async_tasks_bucket() {
+  local bucket=$CP_SANDBOX_ASYNC_TASKS_BUCKET region
+  region=$(aws_call "$SANDBOX_REGION" s3api get-bucket-location --bucket "$bucket" \
+    --query LocationConstraint --output text) ||
+    die "could not read the region of the bucket $bucket, CP_SANDBOX_ASYNC_TASKS_BUCKET"
+  # A bucket in us-east-1 has no location constraint, and an old one in eu-west-1 has EU.
+  [[ -n $region && $region != None ]] || region=us-east-1
+  [[ $region != EU ]] || region=eu-west-1
+  [[ $region == "$SANDBOX_REGION" ]] || die "the bucket $bucket, CP_SANDBOX_ASYNC_TASKS_BUCKET, is \
+in $region, and the sandbox in $SANDBOX_REGION: name a bucket in $SANDBOX_REGION"
+}
+
 cmd_services_prepare() {
   local name cidrs zone source base service
   services_options "$@"
@@ -743,6 +955,12 @@ cmd_services_prepare() {
   cidrs=$(vpc_cidrs)
   [[ -n $cidrs ]] || die "$CP_SANDBOX_VPC_ID has no IPv4 address range"
   check_docker_subnets "$cidrs" "$SERVICES_DOCKER_SUBNETS"
+  # First, as the search server may refuse the address or the auth.
+  if [[ -n $SERVICES_SEARCH_URL ]]; then
+    SEARCH_VERSION=$(search_version)
+    log "Sandbox $name: the search server at $SERVICES_SEARCH_URL takes the $SEARCH_VERSION client."
+  fi
+  write_search_auth "$name"
   if [[ $SERVICES_IDP = 1 ]]; then
     check_sp_endpoint
     ensure_idp_keys "$name"
@@ -758,7 +976,15 @@ cmd_services_prepare() {
     api_url "$(services_api_url "$MASTER_IP")" run_id_base "$base"
   write_api_settings "$name" "$MASTER_IP"
   log "Sandbox $name: wrote the API's settings, $(api_properties_file "$name")."
-  for service in $SERVICES_WITH; do
+  ensure_storage_role "$name"
+  if with_service async-tasks; then
+    if [[ -n $CP_SANDBOX_ASYNC_TASKS_BUCKET ]]; then
+      check_async_tasks_bucket
+    else
+      ensure_archive_bucket "$name"
+    fi
+  fi
+  for service in $(jar_services "$SERVICES_WITH"); do
     write_service_settings "$name" "$service"
     log "Sandbox $name: wrote the settings of the $service service, $(service_properties_file "$name" "$service")."
   done
@@ -971,22 +1197,26 @@ installer_search_lines() {
 }
 
 # search_preferences: the API's search preferences, as the platform's installer sets them, in the
-# form the API's POST /preferences takes: the installer's values, and the sandbox's Elasticsearch
-# where the installer takes the scheme, the host or the port from its config. Of the rest the
-# installer takes from its config, each is left as the API has it, and named.
+# form the API's POST /preferences takes: the installer's values, and the sandbox's Elasticsearch,
+# or the search server --search-url names, where the installer takes the scheme, the host or the
+# port from its config; and search.elastic.version, the client the API speaks to it with, so that
+# one a run with --search-url left goes with the server. Of the rest
+# the installer takes from its config, each is left as the API has it, and named.
 search_preferences() {
   local file=$SANDBOX_REPO_ROOT/$INSTALLER_UTILS lines preferences left
   [[ -f $file ]] || die "$INSTALLER_UTILS is not in $SANDBOX_REPO_ROOT"
   lines=$(installer_search_lines "$file")
   [[ $lines == *$'pref\t'* ]] || die "$INSTALLER_SEARCH_FUNCTION in $INSTALLER_UTILS sets no search preference"
-  preferences=$(jq -cRs --arg host "$ELASTICSEARCH_HOST" --arg port "$ELASTICSEARCH_PORT" '
+  preferences=$(jq -cRs --arg scheme "$SEARCH_SCHEME" --arg host "$SEARCH_HOST" --arg port "$SEARCH_PORT" \
+    --arg version "${SEARCH_VERSION:-$ELASTICSEARCH_CLIENT_VERSION}" '
     split("\n") | map(select(length > 0) | split("\t")) as $rows
     | ($rows | map(select(.[0] == "doc")) | group_by(.[1])
        | map({key: ("$" + .[0][1]), value: (map(.[2]) | join("\n") | fromjson | tojson)})
        | from_entries) as $documents
-    | {"search.elastic.scheme": "http", "search.elastic.host": $host, "search.elastic.port": $port} as $own
+    | {"search.elastic.scheme": $scheme, "search.elastic.host": $host, "search.elastic.port": $port} as $own
     | $rows | map(select(.[0] == "pref") | {name: .[1], value: ($documents[.[2]] // .[2]), visible: (.[3] == "true")})
     | map(if (.value | contains("$")) and $own[.name] then .value = $own[.name] else . end)
+    | . + [{name: "search.elastic.version", value: $version, visible: false}]
     | reduce .[] as $preference ({}; .[$preference.name] = $preference) | [.[]]' <<<"$lines") ||
     die "could not read the search preferences of $INSTALLER_SEARCH_FUNCTION in $INSTALLER_UTILS"
   left=$(jq -r 'map(select(.value | contains("$")) | .name) | join(", ")' <<<"$preferences")
@@ -1008,6 +1238,49 @@ ensure_region() {
     log "Created the cloud region $SANDBOX_REGION, ID $id."
   fi
   printf '%s\n' "$id"
+}
+
+# ensure_region_storage_access <name> <region-id>: the region with the storage role as its
+# tempCredentialsRole, and the GUI's CORS rules, which the API puts on every bucket it creates. The
+# API replaces the whole region on an update, so the update is the region as the API has it, with
+# those two changed, and is made only when they differ.
+ensure_region_storage_access() {
+  local role region updated
+  role=$(state_get "$1" storage_role)
+  region=$(api_call "{\"id\": $2, \"provider\": \"AWS\"}" GET "cloud/region/$2")
+  updated=$(jq -c --arg role "$role" --arg cors "$(gui_cors_rules)" \
+    '.tempCredentialsRole = (if $role == "" then null else $role end) | .corsRules = $cors' <<<"$region")
+  if [[ $updated != "$(jq -c . <<<"$region")" ]]; then
+    api_call '{}' PUT "cloud/region/$2" "$updated" >/dev/null
+    log "Set the region's tempCredentialsRole to ${role:-none} and its CORS rules to the GUI's origins."
+  fi
+}
+
+# ensure_archive_storage <name> <region-id>: the storage of the archive bucket, in the sandbox's
+# region, registered once, with nothing created in the cloud and no storage policy applied, which
+# would set the bucket's versioning and replace its lifecycle rules. Writes its ID.
+ensure_archive_storage() {
+  local bucket storages id
+  bucket=$(archive_bucket "$1")
+  shift
+  storages=$(api_call '[]' GET datastorage/loadAll)
+  id=$(jq -r --arg bucket "$bucket" '[.[]? | select(.type == "S3" and .path == $bucket)][0].id // empty' <<<"$storages")
+  if [[ -z $id ]]; then
+    id=$(api_call '{"id": 1}' POST 'datastorage/save?cloud=false&skipPolicy=true' "$(jq -cn --arg bucket "$bucket" \
+      --argjson region "$1" '{name: $bucket, path: $bucket, type: "S3", regionId: $region,
+        description: "Where the dev sandbox'"'"'s download tasks put their archives"}')" | jq -r '.id // empty')
+    [[ -n $id ]] || die "the API registered the bucket $bucket, but its answer holds no storage ID"
+    log "Registered the bucket $bucket as the storage $bucket, ID $id, for the archives of the download tasks."
+  fi
+  printf '%s\n' "$id"
+}
+
+# archive_destination_preference <storage-id>: system.async.tasks.config as the API has it, with the
+# storage as the one the download tasks put their archives in, as the API's POST /preferences takes it.
+archive_destination_preference() {
+  api_call '{"name": "system.async.tasks.config", "value": "{}", "visible": true}' GET \
+    preferences/system.async.tasks.config | jq -c --argjson id "$1" '[{name, visible,
+      value: ((.value // "{}") | fromjson | .tasks.storageDownloadAsArchive.destinationStorageId = $id | tojson)}]'
 }
 
 # registry_tree: the registries, their tool groups and tools, as the API lists them. Under
@@ -1096,23 +1369,43 @@ ensure_registry() {
 }
 
 # services-configure: the region, the preferences, the registry and its tools, once the API answers;
-# then what the API reads back of them. With the search or the billing service, the API's search
-# preferences too, which its searches and its billing reports read the Elasticsearch by.
+# then what the API reads back of them. With the search or the billing service, or --search-url,
+# the API's search preferences too, which its searches and its billing reports read the search
+# server by; and once more on the run that drops --search-url, which points them back at the
+# sandbox's Elasticsearch. With the
+# storage async task service and CP_SANDBOX_ASYNC_TASKS_BUCKET, that bucket's storage, and
+# system.async.tasks.config naming it as where the archives go.
 cmd_services_configure() {
-  local name region lists list names preference value tree service
+  local name region lists list names preference value tree service storage='' searched
   services_options "$@"
   name=$SERVICES_NAME
   use_sandbox_region "$name"
   region=$(ensure_region "$name")
+  ensure_region_storage_access "$name" "$region"
   # Made first, so that a failure stops the command rather than the loop.
   lists=$(preferences "$name" "$region")
-  if with_service search billing; then
+  if [[ -n $SERVICES_SEARCH_URL ]]; then
+    SEARCH_VERSION=$(search_version)
+  fi
+  searched=$(state_get "$name" search_url)
+  if with_service search billing || [[ -n $SERVICES_SEARCH_URL || -n $searched ]]; then
     lists+=$'\n'$(search_preferences)
   fi
+  if with_service async-tasks; then
+    storage=$(ensure_archive_storage "$name" "$region")
+    lists+=$'\n'$(archive_destination_preference "$storage")
+  fi
   names=$(jq -r '.[].name' <<<"$lists")
+  # Recorded first: a later list that fails would leave the API's search on the server unrecorded.
+  if [[ -n $SERVICES_SEARCH_URL ]]; then
+    state_set "$name" search_url "$SERVICES_SEARCH_URL"
+  fi
   while IFS= read -r list; do
     api_call '[]' POST preferences "$list" >/dev/null
   done <<<"$lists"
+  if [[ -z $SERVICES_SEARCH_URL && -n $searched ]]; then
+    state_unset "$name" search_url
+  fi
   ensure_registry "$name"
 
   if dry_run; then
@@ -1141,14 +1434,30 @@ EOF
     printf '  %-13s sign in at %s, published on 127.0.0.1 only; everyone who reaches it signs in\n' \
       '' "$(sp_endpoint_id)"
   fi
-  if [[ -n $SERVICES_WITH ]]; then
+  if needs_elasticsearch "$SERVICES_WITH" "$SERVICES_SEARCH_URL"; then
     printf '  %-13s http://%s:%s on the network, in the container %s\n' elasticsearch \
       "$ELASTICSEARCH_HOST" "$ELASTICSEARCH_PORT" "$(service_container "$name" elasticsearch)"
   fi
-  for service in $SERVICES_WITH; do
+  if [[ -n $SERVICES_SEARCH_URL ]]; then
+    printf '  %-13s %s, with the %s client, for the API, billing and search%s\n' search \
+      "$SERVICES_SEARCH_URL" "$SEARCH_VERSION" \
+      "$([[ -z $CP_SANDBOX_SEARCH_AUTH ]] || printf ', as the user CP_SANDBOX_SEARCH_AUTH names')"
+  fi
+  for service in $(jar_services "$SERVICES_WITH"); do
     printf '  %-13s the container %s, with %s; log: sandbox.sh services --log %s\n' "$service" \
       "$(service_container "$name" "$service")" "$(service_properties_file "$name" "$service")" "$service"
   done
+  if with_service async-tasks; then
+    printf '  %-13s the container %s, from the checkout; log: sandbox.sh services --log async-tasks\n' \
+      async-tasks "$(service_container "$name" async-tasks)"
+    printf '  %-13s archives in s3://%s, the storage ID %s\n' '' "$(archive_bucket "$name")" "$storage"
+  fi
+  if [[ -n $(state_get "$name" storage_role) ]]; then
+    printf '  %-13s %s, the region'\''s tempCredentialsRole\n' 'storage role' \
+      "$(state_get "$name" storage_role)"
+  else
+    printf '  %-13s none: the GUI cannot upload to a storage or download from one\n' 'storage role'
+  fi
   printf 'Preferences, as the API reads them back:\n'
   while IFS= read -r preference; do
     value=$(api_call "{\"name\": \"$preference\", \"value\": \"<dry-run>\"}" GET "preferences/$preference" | jq -r '.value // ""')
