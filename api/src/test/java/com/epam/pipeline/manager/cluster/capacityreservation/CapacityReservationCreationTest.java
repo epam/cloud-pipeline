@@ -690,6 +690,23 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
     }
 
     /**
+     * The same refusal applies when it is tolerations rather than the selector that would be dropped - either
+     * alone narrows who may launch onto the pool, so either alone must survive the type flip.
+     */
+    @Test
+    @WithMockUser(username = OWNER)
+    public void shouldRefuseANonAdminDroppingPoolTolerationsByChangingThePoolType() {
+        final NodePool created = createPoolWithTolerations();
+
+        final NodePoolVO toStandard = editOf(created.getId());
+        toStandard.setPoolType(NodePoolType.STANDARD);
+        toStandard.setLaunchConfig(null);
+
+        assertThatThrownBy(() -> poolManager.update(created.getId(), toStandard))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /**
      * The same type change on a pool that never had a selector pinned costs nothing - the default
      * {@code pool_id} is written again the moment it turns shareable once more - so it must stay open to anyone
      * who may edit the pool.
@@ -774,6 +791,20 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
     @Test
     @WithMockUser(username = OWNER)
     public void shouldRefuseANonAdminRemovingThePoolsTolerations() {
+        final NodePool created = createPoolWithTolerations();
+
+        final NodePoolVO edit = editOf(created.getId());
+        edit.getLaunchConfig().getKubeAssignPolicy().setTolerances(null);
+
+        assertThatThrownBy(() -> poolManager.update(created.getId(), edit))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /**
+     * A pool already carrying tolerations, written straight through the DAO so they are in place whichever
+     * identity the test itself runs as - only an administrator could have put them there through the manager.
+     */
+    private NodePool createPoolWithTolerations() {
         final NodePoolVO vo = basePoolVO();
         vo.setPoolType(NodePoolType.SHAREABLE_NODE);
         final NodePool created = poolManager.create(vo);
@@ -782,12 +813,7 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
                 Collections.singletonList(RunContainerSpec.PodAssignTolerance.builder()
                         .label(CUSTOM_SELECTOR_LABEL).value(CUSTOM_SELECTOR_VALUE).build()));
         poolDao.update(withTolerations);
-
-        final NodePoolVO edit = editOf(created.getId());
-        edit.getLaunchConfig().getKubeAssignPolicy().setTolerances(null);
-
-        assertThatThrownBy(() -> poolManager.update(created.getId(), edit))
-                .isInstanceOf(IllegalArgumentException.class);
+        return created;
     }
 
     /**
