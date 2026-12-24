@@ -98,6 +98,8 @@
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#4999-kubelet-log-collection-on-kubernetes-137">#4999 Kubelet log collection on Kubernetes 1.37+</a>
     </li>
+    <li class="toctree-l2"><a class="reference internal" href="#5010-the-run-policy-manager-python-312-and-a-current-kubernetes-client">#5010 The run policy manager: Python 3.12 and a current Kubernetes client</a>
+    </li>
     <li class="toctree-l2"><a class="reference internal" href="#5143-apptainer-run-capability">#5143 Apptainer run capability</a>
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#5158-role_library_admin-an-administrator-of-the-whole-library">#5158 ROLE_LIBRARY_ADMIN: an administrator of the whole Library</a>
@@ -528,6 +530,7 @@
 <li><a href="#tool-version-deletion-the-tag-only-or-the-whole-image">Tool version deletion: the tag only or the whole image</a></li>
 <li><a href="#5001-a-node-bootstrap-template-that-joins-a-137-cluster">#5001 A node bootstrap template that joins a 1.37 cluster</a></li>
 <li><a href="#4999-kubelet-log-collection-on-kubernetes-137">#4999 Kubelet log collection on Kubernetes 1.37+</a></li>
+<li><a href="#5010-the-run-policy-manager-python-312-and-a-current-kubernetes-client">#5010 The run policy manager: Python 3.12 and a current Kubernetes client</a></li>
 <li><a href="#5143-apptainer-run-capability">#5143 Apptainer run capability</a></li>
 <li><a href="#5158-role_library_admin-an-administrator-of-the-whole-library">#5158 ROLE_LIBRARY_ADMIN: an administrator of the whole Library</a></li>
 <li><a href="#notable-bug-fixes">Notable Bug fixes</a><ul>
@@ -651,6 +654,12 @@ On such a node the kubelet logs to the systemd journal rather than to a file, an
 <h2 id="4999-kubelet-log-collection-on-kubernetes-137">#4999 Kubelet log collection on Kubernetes 1.37+</h2>
 <p><a href="https://github.com/epam/cloud-pipeline/issues/4999">#4999</a></p>
 <p>On a Kubernetes 1.37+ node (see <a href="#5001-a-node-bootstrap-template-that-joins-a-137-cluster">#5001</a>) kubelet logs to the systemd journal instead of a file, so <code>cp-node-logger</code> could not collect them. It now reads the journal with <code>journalctl</code> when <code>CP_LOGGER_LOG_PATH</code> is set to <code>journalctl</code>, instead of the default <code>kubelet.log</code> filename-based collection pre-1.26 nodes still use. The DaemonSet mounts <code>/var/log/journal</code> and <code>/run/log/journal</code> read-only and passes the node name through <code>NODE_NAME</code>.</p>
+<hr />
+<h2 id="5010-the-run-policy-manager-python-312-and-a-current-kubernetes-client">#5010 The run policy manager: Python 3.12 and a current Kubernetes client</h2>
+<p><a href="https://github.com/epam/cloud-pipeline/issues/5010">#5010</a></p>
+<p><code>cp-run-policy-manager</code>, which keeps the Calico network policies that isolate the runs of different owners, now runs on Rocky Linux 9.8 with Python 3.12 and the Kubernetes Python client 37.0.3, in place of CentOS 7 with Python 3.6 and client 12.0.1. It writes the same <code>crd.projectcalico.org/v1</code> policies, which Calico 3.14 and Calico 3.33 both register, so its templates are unchanged.</p>
+<p>Calico 3.33 adds <code>tier: default</code> to every stored policy. Before, the manager saw that as a changed policy and patched it on every poll, every 5 seconds by default. It now compares only the fields its template sets.</p>
+<p>It still reads the node's kubeconfig, mounted from <code>/root/.kube</code>. Where none is mounted, as in the aws-native deployment, it now uses the pod's service account. Before, it read only a kubeconfig.</p>
 <hr />
 <h2 id="5143-apptainer-run-capability">#5143 Apptainer run capability</h2>
 <p><a href="https://github.com/epam/cloud-pipeline/issues/5143">#5143</a></p>
