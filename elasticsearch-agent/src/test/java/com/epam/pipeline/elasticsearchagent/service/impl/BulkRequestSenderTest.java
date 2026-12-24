@@ -15,20 +15,22 @@
  */
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
+import com.epam.pipeline.elasticsearch.ElasticStackVersion;
+import com.epam.pipeline.elasticsearch.ElasticsearchException;
+import com.epam.pipeline.elasticsearch.client.ElasticsearchServiceClient;
+import com.epam.pipeline.elasticsearch.model.DocWriteRequest;
+import com.epam.pipeline.elasticsearch.model.IndexRequest;
+import com.epam.pipeline.elasticsearch.model.v6.action.bulk.BulkResponseV6;
 import com.epam.pipeline.elasticsearchagent.model.PipelineEvent;
 import com.epam.pipeline.elasticsearchagent.service.BulkResponsePostProcessor;
-import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
 import com.epam.pipeline.elasticsearchagent.service.ResponseIdConverter;
 import com.epam.pipeline.elasticsearchagent.service.impl.converter.configuration.ConfigurationIdConverter;
 import org.apache.commons.lang3.StringUtils;
-import org.elasticsearch.ElasticsearchException;
 import org.elasticsearch.ElasticsearchStatusException;
-import org.elasticsearch.action.DocWriteRequest;
+import org.elasticsearch.action.DocWriteRequest.OpType;
 import org.elasticsearch.action.bulk.BulkItemResponse;
 import org.elasticsearch.action.bulk.BulkResponse;
-import org.elasticsearch.action.index.IndexRequest;
 import org.elasticsearch.action.index.IndexResponse;
-import org.elasticsearch.common.xcontent.XContentType;
 import org.elasticsearch.index.Index;
 import org.elasticsearch.index.shard.ShardId;
 import org.elasticsearch.rest.RestStatus;
@@ -162,9 +164,9 @@ class BulkRequestSenderTest {
     void shouldCountFailedItems() {
         final IndexRequest succeeded = document(1, SMALL_DOCUMENT);
         final IndexRequest failedDocument = document(2, SMALL_DOCUMENT);
-        doReturn(new BulkResponse(new BulkItemResponse[]{successItem(succeeded),
-            new BulkItemResponse(1, DocWriteRequest.OpType.INDEX,
-                    new BulkItemResponse.Failure(INDEX, TYPE, "2", new IllegalArgumentException("mapping")))}, 1))
+        doReturn(new BulkResponseV6(new BulkResponse(new BulkItemResponse[]{successItem(succeeded),
+            new BulkItemResponse(1, OpType.INDEX,
+                    new BulkItemResponse.Failure(INDEX, TYPE, "2", new IllegalArgumentException("mapping")))}, 1)))
                 .when(client).sendRequests(anyString(), anyList());
 
         final int failed = sender.indexDocuments(INDEX, OBJECT_TYPES, Arrays.asList(succeeded, failedDocument),
@@ -275,30 +277,29 @@ class BulkRequestSenderTest {
     }
 
     private static IndexRequest document(final String id) {
-        return new IndexRequest(INDEX, TYPE, id).source("{}", XContentType.JSON);
+        return new IndexRequest(INDEX, TYPE, id, ElasticStackVersion.V6).source(Collections.emptyMap());
     }
 
     private static IndexRequest document(final String id, final int sourceSize) {
         // {"f":""} takes 8 bytes
-        return new IndexRequest(INDEX, TYPE, id)
-                .source("{\"f\":\"" + StringUtils.repeat('a', sourceSize - 8) + "\"}", XContentType.JSON);
+        return new IndexRequest(INDEX, TYPE, id, ElasticStackVersion.V6)
+                .source(Collections.singletonMap("f", StringUtils.repeat('a', sourceSize - 8)));
     }
 
     private static ElasticsearchException brokenPipe() {
-        // as ElasticsearchServiceClientImpl wraps an I/O error of a request
+        // as the V6 and V7 clients wrap an I/O error of a request
         return new ElasticsearchException("Failed to insert Elasticsearch documents: Broken pipe",
                 new IOException("Broken pipe"));
     }
 
-    private static BulkResponse success(final List<DocWriteRequest> docs) {
-        return new BulkResponse(docs.stream()
+    private static BulkResponseV6 success(final List<DocWriteRequest> docs) {
+        return new BulkResponseV6(new BulkResponse(docs.stream()
                 .map(BulkRequestSenderTest::successItem)
-                .toArray(BulkItemResponse[]::new), 1);
+                .toArray(BulkItemResponse[]::new), 1));
     }
 
     private static BulkItemResponse successItem(final DocWriteRequest doc) {
         final ShardId shardId = new ShardId(new Index(INDEX, "uuid"), 1);
-        return new BulkItemResponse(1, DocWriteRequest.OpType.INDEX,
-                new IndexResponse(shardId, TYPE, doc.id(), 1, 1, 1, true));
+        return new BulkItemResponse(1, OpType.INDEX, new IndexResponse(shardId, TYPE, doc.id(), 1, 1, 1, true));
     }
 }

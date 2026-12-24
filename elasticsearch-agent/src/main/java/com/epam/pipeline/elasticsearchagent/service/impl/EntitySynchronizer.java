@@ -28,7 +28,7 @@ import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
-import org.elasticsearch.action.DocWriteRequest;
+import com.epam.pipeline.elasticsearch.model.DocWriteRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.time.LocalDateTime;

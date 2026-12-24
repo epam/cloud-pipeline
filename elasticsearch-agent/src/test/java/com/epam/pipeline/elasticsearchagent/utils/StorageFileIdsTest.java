@@ -22,9 +22,6 @@ import com.epam.pipeline.entity.datastorage.DataStorageFile;
 import com.epam.pipeline.entity.datastorage.S3bucketDataStorage;
 import com.epam.pipeline.entity.datastorage.StoragePolicy;
 import com.epam.pipeline.entity.search.SearchDocumentType;
-import org.elasticsearch.common.bytes.BytesReference;
-import org.elasticsearch.common.xcontent.XContentHelper;
-import org.elasticsearch.common.xcontent.XContentType;
 import org.junit.jupiter.api.Test;
 
 import java.util.Collections;
@@ -68,10 +65,9 @@ class StorageFileIdsTest {
     @Test
     void shouldStampTheDocumentWithWhenItWasIndexed() {
         final long before = System.currentTimeMillis();
-        final Map<String, Object> document = XContentHelper.convertToMap(BytesReference.bytes(
-                new StorageFileMapper().fileToDocument(file("STANDARD"),
-                        new S3bucketDataStorage(STORAGE_ID, "bucket", "bucket", new StoragePolicy(), null), "us-east-1",
-                        new PermissionsContainer(), SearchDocumentType.S3_FILE)), false, XContentType.JSON).v2();
+        final Map<String, ?> document = new StorageFileMapper().fileToDocument(file("STANDARD"),
+                new S3bucketDataStorage(STORAGE_ID, "bucket", "bucket", new StoragePolicy(), null), "us-east-1",
+                new PermissionsContainer(), SearchDocumentType.S3_FILE);
 
         assertTrue(((Number) document.get(StorageFileIds.INDEXED_AT_FIELD)).longValue() >= before);
     }

@@ -34,13 +34,19 @@ import com.epam.pipeline.entity.pipeline.run.RunStatus;
 import com.epam.pipeline.entity.user.PipelineUser;
 import com.epam.pipeline.vo.EntityVO;
 import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.mchange.util.AssertException;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.collections4.MapUtils;
 import org.elasticsearch.common.Strings;
 import org.elasticsearch.common.xcontent.NamedXContentRegistry;
-import org.elasticsearch.common.xcontent.XContentBuilder;
+import org.elasticsearch.common.xcontent.XContentFactory;
 import org.elasticsearch.common.xcontent.json.JsonXContentParser;
+import org.opensearch.client.json.jackson.JacksonJsonpMapper;
 
 import java.io.IOException;
 import java.text.SimpleDateFormat;
@@ -68,7 +74,7 @@ public final class MapperVerificationUtils {
 
     private static final SimpleDateFormat SIMPLE_DATE_FORMAT = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS");
 
-    public static void verifyFolder(final Folder expected, final XContentBuilder content) throws IOException {
+    public static void verifyFolder(final Folder expected, final Map<String, ?> content) throws IOException {
         Map<String, Object> puttedObjects = getPuttedObject(content);
 
         assertEquals("FOLDER", puttedObjects.get(DOC_TYPE));
@@ -77,7 +83,7 @@ public final class MapperVerificationUtils {
         assertEquals(expected.getParentId().intValue(), puttedObjects.get(PARENT_ID));
     }
 
-    public static void verifyPipeline(final Pipeline expected, final XContentBuilder content) throws IOException {
+    public static void verifyPipeline(final Pipeline expected, final Map<String, ?> content) throws IOException {
         Map<String, Object> puttedObjects = getPuttedObject(content);
 
         assertEquals("PIPELINE", puttedObjects.get(DOC_TYPE));
@@ -94,7 +100,7 @@ public final class MapperVerificationUtils {
                                           final String pipelineVersion,
                                           final String path,
                                           final String fileContent,
-                                          final XContentBuilder content) throws IOException {
+                                          final Map<String, ?> content) throws IOException {
         Map<String, Object> puttedObjects = getPuttedObject(content);
 
         assertEquals("PIPELINE_CODE", puttedObjects.get(DOC_TYPE));
@@ -106,7 +112,7 @@ public final class MapperVerificationUtils {
     }
 
     public static void verifyDockerRegistry(final DockerRegistry expected,
-                                            final XContentBuilder content) throws IOException {
+                                            final Map<String, ?> content) throws IOException {
         Map<String, Object> puttedObjects = getPuttedObject(content);
 
         assertEquals("DOCKER_REGISTRY", puttedObjects.get(DOC_TYPE));
@@ -117,7 +123,7 @@ public final class MapperVerificationUtils {
         assertEquals(expected.getUserName(), puttedObjects.get("userName"));
     }
 
-    public static void verifyToolGroup(final ToolGroup expected, final XContentBuilder content) throws IOException {
+    public static void verifyToolGroup(final ToolGroup expected, final Map<String, ?> content) throws IOException {
         Map<String, Object> puttedObjects = getPuttedObject(content);
 
         assertEquals("TOOL_GROUP", puttedObjects.get(DOC_TYPE));
@@ -127,7 +133,7 @@ public final class MapperVerificationUtils {
         assertEquals(expected.getDescription(), puttedObjects.get(DESCRIPTION));
     }
 
-    public static void verifyTool(final Tool expected, final XContentBuilder content) throws IOException {
+    public static void verifyTool(final Tool expected, final Map<String, ?> content) throws IOException {
         Map<String, Object> puttedObjects = getPuttedObject(content);
 
         assertEquals("TOOL", puttedObjects.get(DOC_TYPE));
@@ -141,7 +147,7 @@ public final class MapperVerificationUtils {
         assertEquals(toInt(expected.getToolGroupId()), puttedObjects.get("toolGroupId"));
     }
 
-    public static void verifyIssue(final Issue expected, final XContentBuilder content) throws IOException {
+    public static void verifyIssue(final Issue expected, final Map<String, ?> content) throws IOException {
         Map<String, Object> puttedObjects = getPuttedObject(content);
 
         assertEquals("ISSUE", puttedObjects.get(DOC_TYPE));
@@ -154,7 +160,7 @@ public final class MapperVerificationUtils {
     }
 
     public static void verifyMetadataEntity(final MetadataEntity expected, final List<String> expectedData,
-                                            final XContentBuilder content) throws IOException {
+                                            final Map<String, ?> content) throws IOException {
         Map<String, Object> puttedObjects = getPuttedObject(content);
 
         assertEquals("METADATA_ENTITY", puttedObjects.get(DOC_TYPE));
@@ -168,7 +174,7 @@ public final class MapperVerificationUtils {
     }
 
     public static void verifyPipelineRun(final PipelineRun expected, final String description,
-                                         final XContentBuilder content) throws IOException {
+                                         final Map<String, ?> content) throws IOException {
         Map<String, Object> puttedObjects = getPuttedObject(content);
 
         assertEquals("PIPELINE_RUN", puttedObjects.get(DOC_TYPE));
@@ -193,7 +199,7 @@ public final class MapperVerificationUtils {
     }
 
     public static void verifyRunConfiguration(final RunConfiguration expected, final String description,
-                                              final XContentBuilder content) throws IOException {
+                                              final Map<String, ?> content) throws IOException {
         Map<String, Object> puttedObjects = getPuttedObject(content);
 
         assertEquals("CONFIGURATION", puttedObjects.get(DOC_TYPE));
@@ -203,7 +209,7 @@ public final class MapperVerificationUtils {
     }
 
     public static void verifyRunConfigurationEntry(final RunConfigurationEntry expected, final Pipeline pipeline,
-                                                   final XContentBuilder content) throws IOException {
+                                                   final Map<String, ?> content) throws IOException {
         Map<String, Object> puttedObjects = getPuttedObject(content);
 
         assertEquals(expected.getExecutionEnvironment().name(), puttedObjects.get("environment"));
@@ -223,7 +229,7 @@ public final class MapperVerificationUtils {
     }
 
     public static void verifyS3Storage(final S3bucketDataStorage expected, final String region,
-                                       final XContentBuilder content) throws IOException {
+                                       final Map<String, ?> content) throws IOException {
         Map<String, Object> puttedObjects = getPuttedObject(content);
 
         assertEquals("S3_STORAGE", puttedObjects.get(DOC_TYPE));
@@ -239,7 +245,7 @@ public final class MapperVerificationUtils {
     }
 
     public static void verifyNFSStorage(final NFSDataStorage expected,
-                                        final XContentBuilder content) throws IOException {
+                                        final Map<String, ?> content) throws IOException {
         Map<String, Object> puttedObjects = getPuttedObject(content);
 
         assertEquals("NFS_STORAGE", puttedObjects.get(DOC_TYPE));
@@ -269,16 +275,16 @@ public final class MapperVerificationUtils {
     }
 
     public static void verifyRunParameters(final List<String> expected,
-                                           final XContentBuilder content) throws IOException {
+                                           final Map<String, ?> content) throws IOException {
         verifyArrays(expected, content, "parameters");
     }
 
-    public static void verifyRunLogs(final List<String> expected, final XContentBuilder content) throws IOException {
+    public static void verifyRunLogs(final List<String> expected, final Map<String, ?> content) throws IOException {
         verifyArrays(expected, content, "logs");
     }
 
     public static void verifyPipelineUser(final PipelineUser expected,
-                                          final XContentBuilder content) throws IOException {
+                                          final Map<String, ?> content) throws IOException {
         Map<String, Object> puttedObjects = getPuttedObject(content);
 
         assertEquals(expected.getId().intValue(), puttedObjects.get("ownerUserId"));
@@ -289,7 +295,7 @@ public final class MapperVerificationUtils {
     }
 
     public static void verifyPermissions(final PermissionsContainer expected,
-                                         final XContentBuilder content) throws IOException {
+                                         final Map<String, ?> content) throws IOException {
         Map<String, Object> puttedObjects = getPuttedObject(content);
 
         verifyStringArray(expected.getAllowedUsers(), puttedObjects.get("allowed_users"));
@@ -298,16 +304,16 @@ public final class MapperVerificationUtils {
         verifyStringArray(expected.getDeniedGroups(), puttedObjects.get("denied_groups"));
     }
 
-    public static void verifyMetadata(final List<String> expected, final XContentBuilder content) throws IOException {
+    public static void verifyMetadata(final List<String> expected, final Map<String, ?> content) throws IOException {
         verifyArrays(expected, content, "metadata");
     }
 
     public static void verifyAttachments(final List<String> expected,
-                                         final XContentBuilder content) throws IOException {
+                                         final Map<String, ?> content) throws IOException {
         verifyArrays(expected, content, "attachments");
     }
 
-    public static void verifyComments(final List<String> expected, final XContentBuilder content) throws IOException {
+    public static void verifyComments(final List<String> expected, final Map<String, ?> content) throws IOException {
         verifyArrays(expected, content, "comments");
     }
 
@@ -325,7 +331,7 @@ public final class MapperVerificationUtils {
         assertEquals(expectedRunStatus.getStatus().name(), actualRunStatus.get("status"));
     }
 
-    private static void verifyArrays(final List<String> expected, final XContentBuilder content,
+    private static void verifyArrays(final List<String> expected, final Map<String, ?> content,
                                      final String fieldName) throws IOException {
         Map<String, Object> puttedObjects = getPuttedObject(content);
 
@@ -343,11 +349,36 @@ public final class MapperVerificationUtils {
         assertEquals(toInt(runInstance.getCloudRegionId()), content.get("cloudRegionId"));
     }
 
-    private static Map<String, Object> getPuttedObject(final XContentBuilder contentBuilder) throws IOException {
-        JsonFactory factory = new JsonFactory();
-        JsonXContentParser parser = new JsonXContentParser(NamedXContentRegistry.EMPTY, null,
-                factory.createParser(Strings.toString(contentBuilder)));
+    /**
+     * Writes the document as each client sends it: V6 with the XContent of Elasticsearch, V7 with the Jackson mapper
+     * of the OpenSearch client. Checks that both carry the same values, nulls aside, and returns the V6 one.
+     */
+    private static Map<String, Object> getPuttedObject(final Map<String, ?> content) throws IOException {
+        final String v6 = Strings.toString(XContentFactory.jsonBuilder().map(content));
+        final String v7 = new JacksonJsonpMapper().objectMapper().writeValueAsString(content);
+        final ObjectMapper json = new ObjectMapper();
+        assertEquals(withoutNulls(json.readTree(v6)), withoutNulls(json.readTree(v7)));
+        final JsonXContentParser parser = new JsonXContentParser(NamedXContentRegistry.EMPTY, null,
+                new JsonFactory().createParser(v6));
         return parser.map();
+    }
+
+    private static JsonNode withoutNulls(final JsonNode node) {
+        if (node.isObject()) {
+            final ObjectNode copy = JsonNodeFactory.instance.objectNode();
+            node.fields().forEachRemaining(field -> {
+                if (!field.getValue().isNull()) {
+                    copy.set(field.getKey(), withoutNulls(field.getValue()));
+                }
+            });
+            return copy;
+        }
+        if (node.isArray()) {
+            final ArrayNode copy = JsonNodeFactory.instance.arrayNode();
+            node.forEach(item -> copy.add(withoutNulls(item)));
+            return copy;
+        }
+        return node;
     }
 
     private static void verifyEntityVO(final EntityVO expected, final Map<String, Object> puttedObjects) {

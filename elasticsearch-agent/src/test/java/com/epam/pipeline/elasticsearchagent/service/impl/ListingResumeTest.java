@@ -29,7 +29,8 @@ import com.microsoft.azure.storage.blob.ContainerURL;
 import com.microsoft.azure.storage.blob.models.ContainerListBlobFlatSegmentResponse;
 import com.microsoft.azure.storage.blob.models.ListBlobsFlatSegmentResponse;
 import io.reactivex.Single;
-import org.elasticsearch.action.index.IndexRequest;
+import com.epam.pipeline.elasticsearch.model.IndexRequest;
+import com.epam.pipeline.elasticsearch.ElasticStackVersion;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -131,10 +132,10 @@ class ListingResumeTest {
             saved.add(position);
         }, 3);
 
-        container.add(new IndexRequest("index", "_doc", "1"));
+        container.add(new IndexRequest("index", "_doc", "1", ElasticStackVersion.V6));
         checkpoint.onPage("p1");
-        container.add(new IndexRequest("index", "_doc", "2"));
-        container.add(new IndexRequest("index", "_doc", "3"));
+        container.add(new IndexRequest("index", "_doc", "2", ElasticStackVersion.V6));
+        container.add(new IndexRequest("index", "_doc", "3", ElasticStackVersion.V6));
         checkpoint.onPage("p2");
         checkpoint.onPage(null);
 

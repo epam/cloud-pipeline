@@ -20,7 +20,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.autoconfigure.elasticsearch.ElasticsearchRestClientAutoConfiguration;
 import org.springframework.boot.autoconfigure.web.servlet.WebMvcAutoConfiguration;
 
-// The Elasticsearch 6 clients are configured in ElasticsearchConfig
+// The Elasticsearch client is configured in ElasticsearchConfigurationV6 or ElasticsearchConfigurationV7
 @SpringBootApplication(exclude = {WebMvcAutoConfiguration.class, ElasticsearchRestClientAutoConfiguration.class})
 @SuppressWarnings("checkstyle:HideUtilityClassConstructor")
 public class ElasticsearchAgentApplication {

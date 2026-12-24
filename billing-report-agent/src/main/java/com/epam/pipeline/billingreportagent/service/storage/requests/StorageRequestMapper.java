@@ -17,30 +17,43 @@
 package com.epam.pipeline.billingreportagent.service.storage.requests;
 
 import com.epam.pipeline.billingreportagent.model.storage.requests.StorageRequest;
-import org.elasticsearch.common.xcontent.XContentBuilder;
-import org.elasticsearch.common.xcontent.XContentFactory;
 import org.springframework.stereotype.Component;
 
-import java.io.IOException;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeFormatterBuilder;
+import java.time.temporal.ChronoField;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
 
 @Component
 public class StorageRequestMapper {
 
-    public XContentBuilder map(final StorageRequest requests) {
-        try (XContentBuilder jsonBuilder = XContentFactory.jsonBuilder()) {
-            return jsonBuilder.startObject()
-                    .field("created_date", requests.getCreatedDate())
-                    .field("user", requests.getUser().getUserName())
-                    .field("user_id", requests.getUser().getId())
-                    .field("storage_id", requests.getStorageId())
-                    .field("storage_name", requests.getStorageName())
-                    .field("read_requests", requests.getReadRequests())
-                    .field("write_requests", requests.getWriteRequests())
-                    .field("total_requests", requests.getTotalRequests())
-                    .field("period", requests.getPeriod())
-                    .endObject();
-        } catch (IOException e) {
-            throw new IllegalArgumentException("Failed to create elasticsearch document for storage requests: ", e);
-        }
+    // the format the Elasticsearch 6.4 client wrote these dates in: seconds always, 3 to 9 fraction digits
+    private static final DateTimeFormatter DATE_TIME_FORMATTER = new DateTimeFormatterBuilder()
+            .append(DateTimeFormatter.ISO_LOCAL_DATE)
+            .appendLiteral('T')
+            .appendPattern("HH:mm:ss")
+            .appendFraction(ChronoField.NANO_OF_SECOND, 3, 9, true)
+            .toFormatter(Locale.ROOT);
+
+    public Map<String, ?> map(final StorageRequest requests) {
+        final Map<String, Object> jsonMap = new HashMap<>();
+        jsonMap.put("created_date", asString(requests.getCreatedDate()));
+        jsonMap.put("user", requests.getUser().getUserName());
+        jsonMap.put("user_id", requests.getUser().getId());
+        jsonMap.put("storage_id", requests.getStorageId());
+        jsonMap.put("storage_name", requests.getStorageName());
+        jsonMap.put("read_requests", requests.getReadRequests());
+        jsonMap.put("write_requests", requests.getWriteRequests());
+        jsonMap.put("total_requests", requests.getTotalRequests());
+        jsonMap.put("period", asString(requests.getPeriod()));
+        return jsonMap;
+    }
+
+    private String asString(final LocalDateTime dateTime) {
+        return Optional.ofNullable(dateTime).map(DATE_TIME_FORMATTER::format).orElse(null);
     }
 }

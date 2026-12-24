@@ -18,7 +18,7 @@ package com.epam.pipeline.billingreportagent.app;
 
 import com.epam.pipeline.billingreportagent.model.StorageType;
 import com.epam.pipeline.billingreportagent.model.pricing.AwsService;
-import com.epam.pipeline.billingreportagent.service.ElasticsearchServiceClient;
+import com.epam.pipeline.elasticsearch.client.ElasticsearchServiceClient;
 import com.epam.pipeline.billingreportagent.service.ElasticsearchSynchronizer;
 import com.epam.pipeline.billingreportagent.service.impl.BulkRequestSender;
 import com.epam.pipeline.billingreportagent.service.impl.CloudPipelineAPIClient;
@@ -138,7 +138,8 @@ public class CommonSyncConfiguration {
                         StorageType.OBJECT_STORAGE,
                         pricingService,
                         apiClient,
-                        enableStorageHistoricalBillingGeneration),
+                        enableStorageHistoricalBillingGeneration,
+                        elasticsearchClient.getVersion()),
                 DataStorageType.S3);
     }
 
@@ -172,7 +173,8 @@ public class CommonSyncConfiguration {
                         apiClient,
                         fileShareMountsService,
                         MountType.NFS,
-                        enableStorageHistoricalBillingGeneration),
+                        enableStorageHistoricalBillingGeneration,
+                        elasticsearchClient.getVersion()),
                 DataStorageType.NFS);
     }
 
@@ -205,7 +207,8 @@ public class CommonSyncConfiguration {
                         pricingService,
                         apiClient,
                         fileShareMountsService,
-                        enableStorageHistoricalBillingGeneration),
+                        enableStorageHistoricalBillingGeneration,
+                        elasticsearchClient.getVersion()),
                 DataStorageType.NFS);
     }
 
@@ -230,7 +233,8 @@ public class CommonSyncConfiguration {
                         StorageType.OBJECT_STORAGE,
                         pricingService,
                         apiClient,
-                        enableStorageHistoricalBillingGeneration),
+                        enableStorageHistoricalBillingGeneration,
+                        elasticsearchClient.getVersion()),
                 DataStorageType.GS);
     }
 
@@ -258,7 +262,8 @@ public class CommonSyncConfiguration {
                         StorageType.OBJECT_STORAGE,
                         pricingService,
                         apiClient,
-                        enableStorageHistoricalBillingGeneration),
+                        enableStorageHistoricalBillingGeneration,
+                        elasticsearchClient.getVersion()),
                 DataStorageType.AZ);
     }
 

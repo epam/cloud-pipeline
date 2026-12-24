@@ -22,10 +22,11 @@ import com.epam.pipeline.entity.configuration.PipelineConfiguration;
 import com.epam.pipeline.entity.configuration.RunConfiguration;
 import com.epam.pipeline.entity.configuration.RunConfigurationEntry;
 import com.epam.pipeline.entity.pipeline.Pipeline;
-import org.elasticsearch.common.xcontent.XContentBuilder;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+
+import java.util.Map;
 
 import static com.epam.pipeline.elasticsearchagent.MapperVerificationUtils.verifyMetadata;
 import static com.epam.pipeline.elasticsearchagent.MapperVerificationUtils.verifyPermissions;
@@ -60,7 +61,7 @@ class ConfigurationMapperTest {
 
         ConfigurationEntryDoc configuration = buildDoc(pipeline, runConfiguration, entry);
 
-        XContentBuilder contentBuilder = mapper.map(buildContainer(configuration));
+        Map<String, ?> contentBuilder = mapper.map(buildContainer(configuration));
 
         verifyRunConfiguration(runConfiguration, TEST_NAME + " ", contentBuilder);
         verifyRunConfigurationEntry(entry, pipeline, contentBuilder);

@@ -16,7 +16,7 @@
 
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
-import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
+import com.epam.pipeline.elasticsearch.client.ElasticsearchServiceClient;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorage;
 import com.epam.pipeline.entity.datastorage.DataStorageFile;
 import com.epam.pipeline.entity.datastorage.NFSDataStorage;
@@ -24,8 +24,10 @@ import com.epam.pipeline.entity.datastorage.S3bucketDataStorage;
 import com.epam.pipeline.entity.security.acl.AclClass;
 import com.epam.pipeline.vo.EntityVO;
 import org.apache.commons.io.FileUtils;
-import org.elasticsearch.action.search.MultiSearchRequest;
-import org.elasticsearch.action.search.MultiSearchResponse;
+import com.epam.pipeline.elasticsearch.ElasticStackVersion;
+import com.epam.pipeline.elasticsearch.model.MultiSearchRequest;
+import com.epam.pipeline.elasticsearch.model.MultiSearchResponse;
+import com.epam.pipeline.elasticsearch.model.MultiSearchResponseInner;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -98,6 +100,7 @@ public class NFSObserverEventSynchronizerTest {
 
     @Test
     public void shouldSkipEventsOfStoragesExcludedByMetadata() {
+        when(elasticsearchServiceClient.getVersion()).thenReturn(ElasticStackVersion.V6);
         when(cloudPipelineAPIClient.loadAllDataStorages()).thenReturn(Arrays.asList(
                 new S3bucketDataStorage(EVENTS_STORAGE_ID, EVENTS_BUCKET, EVENTS_BUCKET),
                 nfsStorage(INCLUDED_STORAGE_ID, INCLUDED_STORAGE_PATH, INCLUDED_SHARE_MOUNT_ID),
@@ -113,7 +116,7 @@ public class NFSObserverEventSynchronizerTest {
         when(eventsFileManager.readFileContent(eq(EVENTS_BUCKET), eq(EVENTS_FILE), any()))
                 .thenReturn(new ByteArrayInputStream(events.getBytes(StandardCharsets.UTF_8)));
         final MultiSearchResponse searchResponse = mock(MultiSearchResponse.class);
-        when(searchResponse.getResponses()).thenReturn(new MultiSearchResponse.Item[0]);
+        when(searchResponse.getResponses()).thenReturn(new MultiSearchResponseInner.Item[0]);
         when(elasticsearchServiceClient.search(any(MultiSearchRequest.class))).thenReturn(searchResponse);
 
         synchronizer.synchronize(null, null);

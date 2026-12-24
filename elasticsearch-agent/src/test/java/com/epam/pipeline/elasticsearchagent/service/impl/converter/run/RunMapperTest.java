@@ -24,13 +24,13 @@ import com.epam.pipeline.entity.pipeline.RunLog;
 import com.epam.pipeline.entity.pipeline.TaskStatus;
 import com.epam.pipeline.entity.pipeline.run.RunStatus;
 import com.epam.pipeline.entity.pipeline.run.parameter.PipelineRunParameter;
-import org.elasticsearch.common.xcontent.XContentBuilder;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.Map;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
@@ -107,7 +107,7 @@ class RunMapperTest {
                 .owner(USER)
                 .permissions(PERMISSIONS_CONTAINER)
                 .build();
-        XContentBuilder contentBuilder = mapper.map(container);
+        Map<String, ?> contentBuilder = mapper.map(container);
 
         verifyPipelineRun(run, TEST_NAME + " " + TEST_VERSION, contentBuilder);
         verifyRunParameters(Collections.singletonList(TEST_NAME + " " + TEST_VALUE), contentBuilder);
@@ -121,7 +121,7 @@ class RunMapperTest {
         // "task " and 5 characters make 10 bytes a line
         final PipelineRunMapper mapper = new PipelineRunMapper(MAX_LOG_LINES, 26);
 
-        final XContentBuilder contentBuilder = mapper.map(runContainer(
+        final Map<String, ?> contentBuilder = mapper.map(runContainer(
                 runLog("old-1", 1), runLog("new-3", 3), runLog("mid-2", 2)));
 
         verifyRunLogs(Arrays.asList(TASK + " new-3", TASK + " mid-2", TASK + " o"), contentBuilder);
@@ -131,7 +131,7 @@ class RunMapperTest {
     void shouldCutLogLineLongerThanLogSize() throws IOException {
         final PipelineRunMapper mapper = new PipelineRunMapper(MAX_LOG_LINES, 8);
 
-        final XContentBuilder contentBuilder = mapper.map(runContainer(
+        final Map<String, ?> contentBuilder = mapper.map(runContainer(
                 runLog("a very long line", 2), runLog("older", 1)));
 
         verifyRunLogs(Collections.singletonList(TASK + " a v"), contentBuilder);
@@ -142,7 +142,7 @@ class RunMapperTest {
         // "task " is 5 bytes, each "\u00e9" is 2 bytes in UTF-8
         final PipelineRunMapper mapper = new PipelineRunMapper(MAX_LOG_LINES, 8);
 
-        final XContentBuilder contentBuilder = mapper.map(runContainer(runLog("\u00e9\u00e9\u00e9", 1)));
+        final Map<String, ?> contentBuilder = mapper.map(runContainer(runLog("\u00e9\u00e9\u00e9", 1)));
 
         verifyRunLogs(Collections.singletonList(TASK + " \u00e9"), contentBuilder);
     }
@@ -151,7 +151,7 @@ class RunMapperTest {
     void shouldNotLimitLogSizeIfLogSizeIsNotPositive() throws IOException {
         final PipelineRunMapper mapper = new PipelineRunMapper(MAX_LOG_LINES, 0);
 
-        final XContentBuilder contentBuilder = mapper.map(runContainer(
+        final Map<String, ?> contentBuilder = mapper.map(runContainer(
                 runLog("a very long line", 2), runLog("older", 1)));
 
         verifyRunLogs(Arrays.asList(TASK + " a very long line", TASK + " older"), contentBuilder);
