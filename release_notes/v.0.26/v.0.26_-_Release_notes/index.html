@@ -100,6 +100,8 @@
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#5010-the-run-policy-manager-python-312-and-a-current-kubernetes-client">#5010 The run policy manager: Python 3.12 and a current Kubernetes client</a>
     </li>
+    <li class="toctree-l2"><a class="reference internal" href="#5009-the-deployment-autoscaler-on-kubernetes-137">#5009 The deployment autoscaler on Kubernetes 1.37</a>
+    </li>
     <li class="toctree-l2"><a class="reference internal" href="#5143-apptainer-run-capability">#5143 Apptainer run capability</a>
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#5158-role_library_admin-an-administrator-of-the-whole-library">#5158 ROLE_LIBRARY_ADMIN: an administrator of the whole Library</a>
@@ -531,6 +533,7 @@
 <li><a href="#5001-a-node-bootstrap-template-that-joins-a-137-cluster">#5001 A node bootstrap template that joins a 1.37 cluster</a></li>
 <li><a href="#4999-kubelet-log-collection-on-kubernetes-137">#4999 Kubelet log collection on Kubernetes 1.37+</a></li>
 <li><a href="#5010-the-run-policy-manager-python-312-and-a-current-kubernetes-client">#5010 The run policy manager: Python 3.12 and a current Kubernetes client</a></li>
+<li><a href="#5009-the-deployment-autoscaler-on-kubernetes-137">#5009 The deployment autoscaler on Kubernetes 1.37</a></li>
 <li><a href="#5143-apptainer-run-capability">#5143 Apptainer run capability</a></li>
 <li><a href="#5158-role_library_admin-an-administrator-of-the-whole-library">#5158 ROLE_LIBRARY_ADMIN: an administrator of the whole Library</a></li>
 <li><a href="#notable-bug-fixes">Notable Bug fixes</a><ul>
@@ -660,6 +663,16 @@ On such a node the kubelet logs to the systemd journal rather than to a file, an
 <p><code>cp-run-policy-manager</code>, which keeps the Calico network policies that isolate the runs of different owners, now runs on Rocky Linux 9.8 with Python 3.12 and the Kubernetes Python client 37.0.3, in place of CentOS 7 with Python 3.6 and client 12.0.1. It writes the same <code>crd.projectcalico.org/v1</code> policies, which Calico 3.14 and Calico 3.33 both register, so its templates are unchanged.</p>
 <p>Calico 3.33 adds <code>tier: default</code> to every stored policy. Before, the manager saw that as a changed policy and patched it on every poll, every 5 seconds by default. It now compares only the fields its template sets.</p>
 <p>It still reads the node's kubeconfig, mounted from <code>/root/.kube</code>. Where none is mounted, as in the aws-native deployment, it now uses the pod's service account. Before, it read only a kubeconfig.</p>
+<hr />
+<h2 id="5009-the-deployment-autoscaler-on-kubernetes-137">#5009 The deployment autoscaler on Kubernetes 1.37</h2>
+<p><a href="https://github.com/epam/cloud-pipeline/issues/5009">#5009</a></p>
+<p><code>cp-deployment-autoscaler</code>, which scales the platform's own deployments (e.g. <code>cp-api-srv</code>) and adds nodes for them, now runs on Rocky Linux 9.8 with Python 3.12 and pykube-ng 23.6.0, in place of Alpine with Python 3.8 and pykube 0.15.0. pykube 0.15.0 read deployments and replica sets from <code>extensions/v1beta1</code>, which Kubernetes 1.16 and later no longer serve. pykube-ng reads them from <code>apps/v1</code>, which Kubernetes 1.15 also serves, so the same image works on both versions. Its CPU and memory triggers still read the <code>heapster-YYYY.MM.DD</code> indices, which the metrics collector of <a href="https://github.com/epam/cloud-pipeline/issues/4906">#4906</a> writes in the same shape.</p>
+<p>The image now has two node templates. <code>instance.instance_init_script</code> in the autoscaler's <code>config.json</code> chooses one:</p>
+<ul>
+<li><code>/opt/deployment-autoscaler/init_multicloud.sh</code> is for a 1.15 cluster. It is the default, and it is unchanged.</li>
+<li><code>/opt/deployment-autoscaler/init_multicloud_v1.37.4.sh</code> is for a 1.37 cluster, on an Amazon Linux 2023 image. When a node starts, the template installs docker, kube 1.37.4 and cri-dockerd, and then joins the cluster through cri-dockerd. It downloads them from the new optional <code>node.distribution_url</code> (by default, the public <code>cloud-pipeline-oss-builds</code> bucket).</li>
+</ul>
+<p>A new node's disk size now applies to the image's own root device, which the autoscaler reads from the image. Before, the size always went to <code>/dev/sda1</code>. On an image whose root device is <code>/dev/xvda</code>, as on Amazon Linux 2023, that added a second, empty disk and left the root disk small. If the image cannot be described, the autoscaler still uses <code>/dev/sda1</code>.</p>
 <hr />
 <h2 id="5143-apptainer-run-capability">#5143 Apptainer run capability</h2>
 <p><a href="https://github.com/epam/cloud-pipeline/issues/5143">#5143</a></p>
