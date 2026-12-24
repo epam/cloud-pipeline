@@ -377,10 +377,13 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Docker_commit</b> (20 tests, 14 automated)</summary>
+<summary><b>Docker_commit</b> (23 tests, 14 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
+| [**5132_1**](Docker_commit/5132/5132_1.md) | [NEGATIVE] COMMIT is not available for the runs of a static cluster |  |
+| [**5132_2**](Docker_commit/5132/5132_2.md) | [NEGATIVE] COMMIT is not available for the master run of an auto-scaled cluster |  |
+| [**5132_3**](Docker_commit/5132/5132_3.md) | [MANUAL] A commit removes the Grid Engine, which the run installed at its startup |  |
 | [**EPMCMBIBPC-1350**](Docker_commit/EPMCMBIBPC-1350.md) | Check list of groups in the registry | :white_check_mark: |
 | [**EPMCMBIBPC-1352**](Docker_commit/EPMCMBIBPC-1352.md) | Commit docker validation in personal group | :white_check_mark: |
 | [**EPMCMBIBPC-1353**](Docker_commit/EPMCMBIBPC-1353.md) | Validation of commited docker | :white_check_mark: |
