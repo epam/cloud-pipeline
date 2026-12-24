@@ -198,14 +198,32 @@ public class NodePoolValidator {
      *                that turns a pool into a shareable one
      */
     public void validateLaunchConfigSelector(final NodePoolVO vo, final NodePoolLaunchConfig current) {
-        final PodAssignSelector requested = effectiveSelector(vo.getLaunchConfig(), vo.getId());
-        final PodAssignSelector existing = effectiveSelector(current, vo.getId());
-        if (Objects.equals(requested, existing)) {
+        validateSelectorChange(effectiveSelector(vo.getLaunchConfig(), vo.getId()), current, vo.getId());
+    }
+
+    /**
+     * Refuses a request that drops a pool's launch configuration altogether, taking a pinned selector with it,
+     * unless an administrator is making it.
+     *
+     * <p>A pool leaving {@code SHAREABLE_NODE} loses its launch configuration - no other type has one - so the
+     * selector goes too. For a pool on the default that costs nothing, the same {@code pool_id} being written
+     * again the moment it turns shareable once more; for a pinned one it is a removal like any other, and must
+     * not become a way around {@link #validateLaunchConfigSelector} by turning a pool standard and straight back.
+     *
+     * @param poolId of the pool being changed, which the selector it falls back to carries
+     */
+    public void validateLaunchConfigDropped(final NodePoolLaunchConfig current, final Long poolId) {
+        validateSelectorChange(effectiveSelector(null, poolId), current, poolId);
+    }
+
+    private void validateSelectorChange(final PodAssignSelector requested, final NodePoolLaunchConfig current,
+                                        final Long poolId) {
+        if (Objects.equals(requested, effectiveSelector(current, poolId))) {
             return;
         }
         Assert.isTrue(authManager.isAdmin(),
                 messageHelper.getMessage(MessageConstants.ERROR_NODE_POOL_SELECTOR_NOT_ALLOWED));
-        validateNoForeignPoolId(requested, vo.getId());
+        validateNoForeignPoolId(requested, poolId);
     }
 
     /**
@@ -240,7 +258,6 @@ public class NodePoolValidator {
                 MessageConstants.ERROR_NODE_POOL_SELECTOR_FOREIGN_POOL,
                 KubernetesConstants.NODE_POOL_ID_LABEL, requested.getValue(), poolId));
     }
-
 
     /**
      * The selector a launch configuration will actually be stored with, or {@code null} where it names none.

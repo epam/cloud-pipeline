@@ -301,6 +301,7 @@ public class NodePoolManager implements SecuredEntityManager {
                                                      final NodePoolType poolType,
                                                      final NodePoolLaunchConfig current) {
         if (NodePoolType.SHAREABLE_NODE != poolType) {
+            validator.validateLaunchConfigDropped(current, vo.getId());
             return null;
         }
         if (vo.getLaunchConfig() == null && current != null) {

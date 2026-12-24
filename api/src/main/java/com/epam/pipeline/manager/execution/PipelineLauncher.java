@@ -273,10 +273,15 @@ public class PipelineLauncher {
      * <p><b>Tolerances are deliberately not examined.</b> Requiring the privilege for a policy carrying any would
      * refuse every run on the platform: {@code PipelineRunManager}'s own default policy pairs a {@code runid}
      * selector with tolerations of an unreachable and a not-ready node, and that policy reaches this method for
-     * every launch. A pool's {@code kubeAssignPolicy} may carry tolerances an administrator configured on the
-     * pool, which a plain user launching onto that pool must not be refused for either. Since no policy a user
-     * supplied reaches this point any more, what is left here was built by the platform or configured by an
-     * administrator, and its tolerations are theirs rather than the caller's.
+     * every launch. A pool's {@code kubeAssignPolicy} may carry tolerances too, which a plain user launching onto
+     * that pool must not be refused for either.
+     *
+     * <p>Note what that does <b>not</b> say: those tolerances are not necessarily an administrator's.
+     * {@code NodePoolValidator} guards a pool's node selector and nothing else in its launch configuration, so
+     * anyone who may edit the pool may put tolerances, and a security context, into its
+     * {@code kubeAssignPolicy}. Placement still cannot escape the pool - the selector is what this method
+     * validates, and the pool's own nodes are where it points - but do not read this guard as proof that
+     * everything reaching it was configured by an administrator.
      *
      * <p>{@code getSelector()} is non-null only because {@link #validateRunAssignPolicy} runs first and refuses a
      * policy without one. <b>Keep that order</b> - reversing it turns this into an NPE.

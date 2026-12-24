@@ -32,7 +32,6 @@ import org.springframework.stereotype.Service;
 
 import java.util.Optional;
 
-
 /**
  * Builds the launch configuration of a node pool: how a run's container is placed on the pool's nodes, and how much
  * of each node is kept for the system.

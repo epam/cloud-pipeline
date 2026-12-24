@@ -671,6 +671,44 @@ public class CapacityReservationCreationTest extends AbstractManagerTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    /**
+     * The way round the one-step refusal: a pool leaving {@code SHAREABLE_NODE} loses its launch configuration,
+     * so turning the pool standard and straight back would drop a pinned selector without ever asking. Both
+     * halves must refuse, since either alone is enough to erase the pin.
+     */
+    @Test
+    @WithMockUser(username = OWNER)
+    public void shouldRefuseANonAdminDroppingAPinnedSelectorByChangingThePoolType() {
+        final NodePool created = createPoolWithPinnedSelector();
+
+        final NodePoolVO toStandard = editOf(created.getId());
+        toStandard.setPoolType(NodePoolType.STANDARD);
+        toStandard.setLaunchConfig(null);
+
+        assertThatThrownBy(() -> poolManager.update(created.getId(), toStandard))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /**
+     * The same type change on a pool that never had a selector pinned costs nothing - the default
+     * {@code pool_id} is written again the moment it turns shareable once more - so it must stay open to anyone
+     * who may edit the pool.
+     */
+    @Test
+    @WithMockUser(username = OWNER)
+    public void shouldLetANonAdminChangeThePoolTypeWhenNoSelectorWasPinned() {
+        final NodePoolVO vo = basePoolVO();
+        vo.setPoolType(NodePoolType.SHAREABLE_NODE);
+        final NodePool created = poolManager.create(vo);
+
+        final NodePoolVO toStandard = editOf(created.getId());
+        toStandard.setPoolType(NodePoolType.STANDARD);
+        toStandard.setLaunchConfig(null);
+        poolManager.update(created.getId(), toStandard);
+
+        assertThat(poolDao.find(created.getId()).orElseThrow(AssertionError::new).getLaunchConfig()).isNull();
+    }
+
     @Test
     @WithMockUser(username = OWNER, roles = ADMIN)
     public void shouldLetAnAdminRemoveAPinnedSelector() {
