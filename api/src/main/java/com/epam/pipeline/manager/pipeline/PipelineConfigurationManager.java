@@ -32,6 +32,9 @@ import com.epam.pipeline.entity.pipeline.Tool;
 import com.epam.pipeline.entity.pipeline.run.PipelineStart;
 import com.epam.pipeline.entity.pipeline.run.container.RunContainerSpec;
 import com.epam.pipeline.entity.region.AbstractCloudRegion;
+import com.epam.pipeline.entity.user.DefaultRoles;
+import com.epam.pipeline.entity.user.PipelineUser;
+import com.epam.pipeline.entity.user.Role;
 import com.epam.pipeline.entity.utils.DefaultSystemParameter;
 import com.epam.pipeline.exception.git.GitClientException;
 import com.epam.pipeline.manager.cluster.KubernetesConstants;
@@ -40,6 +43,7 @@ import com.epam.pipeline.manager.git.GitManager;
 import com.epam.pipeline.manager.preference.PreferenceManager;
 import com.epam.pipeline.manager.preference.SystemPreferences;
 import com.epam.pipeline.manager.region.CloudRegionManager;
+import com.epam.pipeline.manager.security.AuthManager;
 import com.epam.pipeline.manager.utils.RegExpUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
@@ -100,6 +104,9 @@ public class PipelineConfigurationManager {
 
     @Autowired
     private PipelineConfigurationLaunchCapabilitiesProcessor launchCapabilitiesProcessor;
+
+    @Autowired
+    private AuthManager authManager;
 
     public PipelineConfiguration getPipelineConfigurationForPipeline(final Pipeline pipeline,
                                                                      final PipelineStart runVO) {
@@ -243,7 +250,7 @@ public class PipelineConfigurationManager {
 
         // TODO: merging parentNodeId together with runAssignPolicy,
         //  in a future we can delete it if we get rid of parentNodeId in favor of runAssignPolicy
-        configuration.setPodAssignPolicy(mergeAssignPolicy(runVO, defaultConfig));
+        configuration.setPodAssignPolicy(mergeAssignPolicy(runVO, defaultConfig, configuration.getParameters()));
 
         if (!StringUtils.isEmpty(runVO.getKubeServiceAccount())) {
             configuration.setKubeServiceAccount(runVO.getKubeServiceAccount());
@@ -275,7 +282,73 @@ public class PipelineConfigurationManager {
         return configuration;
     }
 
-    private RunContainerSpec mergeAssignPolicy(final PipelineStart runVO, final PipelineConfiguration defaultConfig) {
+    /**
+     * Refuses a run whose pod assign policy was supplied - by the request itself, or by a pipeline's
+     * {@code config.json} or tool version settings - rather than built by the platform, unless the user is an
+     * administrator or holds {@link DefaultRoles#ROLE_ADVANCED_RUN_POLICY_MANAGER}.
+     *
+     * <p>A supplied policy bypasses the pool validation and filters a {@link PipelineRun#CP_CAP_POOL_ID} launch
+     * goes through, so this runs from the two {@link #mergeAssignPolicy} points that adopt one, checking both the
+     * requester and, on a run-as launch, the user the run is made for.
+     */
+    private void validateAssignPolicyPrivilege() {
+        final PipelineUser user = authManager.getCurrentUser();
+        if (user != null && (user.isAdmin() || hasAdvancedRunPolicyRole(user))) {
+            return;
+        }
+        throw new IllegalStateException(messageHelper.getMessage(
+                MessageConstants.ERROR_RUN_ASSIGN_POLICY_FORBIDDEN, authManager.getAuthorizedUser()));
+    }
+
+    /**
+     * Refuses a pod assign policy that comes together with a node pool named by the same author, for everyone -
+     * an administrator included - since the two place the run by irreconcilable rules and asking for both says
+     * nothing about which was meant; refused as malformed, not as {@link #validateAssignPolicyPrivilege}'s
+     * unauthorized.
+     *
+     * <p>Which parameters to pass differs per call site, since the conflict is one author asking for two
+     * placements:
+     *
+     * <ul>
+     *     <li>for a policy the request sent, pass the <b>merged</b> parameters - a pool named by either the
+     *     request or the configuration it launches contradicts it</li>
+     *     <li>for a policy the configuration stored, pass <b>that configuration's own</b> parameters - the
+     *     merged ones would wrongly refuse a plain {@code CP_CAP_POOL_ID} launch, where the pool's selector is
+     *     meant to win</li>
+     * </ul>
+     *
+     * @param parameters the parameters of the author whose policy is being adopted, per the rule above
+     */
+    private void validateNoPoolIdConflict(final Map<String, PipeConfValueVO> parameters) {
+        Assert.isTrue(!hasPoolId(parameters), messageHelper.getMessage(
+                MessageConstants.ERROR_RUN_ASSIGN_POLICY_WITH_POOL_ID, PipelineRun.CP_CAP_POOL_ID));
+    }
+
+    private static boolean hasPoolId(final Map<String, PipeConfValueVO> parameters) {
+        return Optional.ofNullable(MapUtils.emptyIfNull(parameters).get(PipelineRun.CP_CAP_POOL_ID))
+                .map(PipeConfValueVO::getValue)
+                .filter(StringUtils::hasText)
+                .isPresent();
+    }
+
+    private static boolean hasAdvancedRunPolicyRole(final PipelineUser user) {
+        return ListUtils.emptyIfNull(user.getRoles()).stream()
+                .map(Role::getName)
+                .anyMatch(DefaultRoles.ROLE_ADVANCED_RUN_POLICY_MANAGER.getName()::equals);
+    }
+
+    /**
+     * The pod assign policy of the run: the request's own, the {@code runid} selector built from
+     * {@code parentNodeId}/{@code useRunId}, the default configuration's, or an empty one that
+     * {@code PipelineRunManager} replaces with a selector of the run's own id.
+     *
+     * <p>A supplied policy is validated where it is adopted - see {@link #validateAssignPolicyPrivilege} - and an
+     * invalid one is replaced here by an empty policy instead, dropping any tolerances and security context it
+     * carried.
+     */
+    private RunContainerSpec mergeAssignPolicy(final PipelineStart runVO,
+                                               final PipelineConfiguration defaultConfig,
+                                               final Map<String, PipeConfValueVO> parameters) {
         final Long useRunId = runVO.getParentNodeId() != null ? runVO.getParentNodeId() : runVO.getUseRunId();
         final RunContainerSpec assignPolicy = runVO.getPodAssignPolicy();
 
@@ -287,6 +360,8 @@ public class PipelineConfigurationManager {
         }
 
         if (assignPolicy != null && assignPolicy.isValid()) {
+            validateNoPoolIdConflict(parameters);
+            validateAssignPolicyPrivilege();
             log.debug("RunAssignPolicy is provided and valid, will proceed with it.");
             return assignPolicy;
         } else {
@@ -304,6 +379,8 @@ public class PipelineConfigurationManager {
                         .build();
             } else {
                 if (defaultConfig.getPodAssignPolicy() != null && defaultConfig.getPodAssignPolicy().isValid()) {
+                    validateNoPoolIdConflict(defaultConfig.getParameters());
+                    validateAssignPolicyPrivilege();
                     return defaultConfig.getPodAssignPolicy();
                 }
                 return RunContainerSpec.builder().build();
