@@ -42,7 +42,7 @@ Create an Amazon OpenSearch Service domain:
 - **Compatibility mode**: on (**Enable compatibility mode**, or `--advanced-options override_main_response_version=true` of `aws opensearch create-domain`). The domain then reports version 7.10.2, which the curator and Filebeat need. For a domain that exists already: `PUT _cluster/settings` with `{"persistent": {"compatibility.override_main_response_version": true}}`.
 - **Deployment**: without **Multi-AZ with Standby**. The platform creates its indices without replicas, as on `cp-search-elk`. Storage: at least 1.5 times the size of `/opt/search-elk/data`.
 - **Network**: **VPC access**, in the VPC of the cluster. Its security group allows TCP `443` from the cluster nodes.
-- **Fine-grained access control**: on, with a master user of the internal user database. The platform logs in as this user. Its name and password may hold only letters, digits and `-_.@%+`: the installer reads the install config with a shell.
+- **Fine-grained access control**: on, with a master user of the internal user database. The platform logs in as this user. Its name and password may hold only letters, digits and `-_.@%+`: the installer reads the install config with a shell, and stops otherwise.
 - **Access policy**: **Only use fine-grained access control**.
 
 **Snapshots of the security logs** (optional). Without them, the curator does not back up the security logs, and still deletes the indices older than `CP_SECURITY_LOGS_ROLLOVER_DAYS`. To have them:
