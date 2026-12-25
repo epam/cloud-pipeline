@@ -38,6 +38,12 @@ describe('canPauseRun', () => {
 
     expect(canPauseRun(run, preferences)).toBeFalsy();
   });
+
+  it('does not allow to pause a master run of an auto-scaled cluster', () => {
+    const pipelineRunParameters = [{name: 'CP_CAP_AUTOSCALE', value: 'true', type: 'boolean'}];
+
+    expect(canPauseRun(pipelineRun({pipelineRunParameters}), preferences)).toBeFalsy();
+  });
 });
 
 describe('canCommitRun', () => {
@@ -47,6 +53,20 @@ describe('canCommitRun', () => {
 
   it('does not allow to commit a run whose node is unavailable', () => {
     expect(canCommitRun(pipelineRun({tags: unavailableNodeTags}))).toBeFalsy();
+  });
+
+  it('does not allow to commit a master run of a static cluster', () => {
+    expect(canCommitRun(pipelineRun({nodeCount: 1}))).toBeFalsy();
+  });
+
+  it('does not allow to commit a master run of an auto-scaled cluster set by TRUE', () => {
+    const pipelineRunParameters = [{name: 'CP_CAP_AUTOSCALE', value: 'TRUE', type: 'boolean'}];
+
+    expect(canCommitRun(pipelineRun({pipelineRunParameters}))).toBeFalsy();
+  });
+
+  it('does not allow to commit a worker run of a cluster', () => {
+    expect(canCommitRun(pipelineRun({parentRunId: 1}))).toBeFalsy();
   });
 });
 

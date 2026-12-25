@@ -166,4 +166,13 @@ public class CategoricalAttributeApiServiceTest extends AbstractAclTest {
     private List<CategoricalAttribute> listOf(final CategoricalAttribute... attributes) {
         return Stream.of(attributes).collect(Collectors.toList());
     }
+
+    @Test
+    @WithMockUser(roles = LIBRARY_ADMIN_ROLE)
+    public void shouldDenyCreateAttributesForLibraryAdmin() {
+        // system dictionaries are platform-wide, not Library objects
+        doReturn(attribute).when(mockAttributeManager).create(attribute);
+
+        assertThrows(AccessDeniedException.class, () -> attributeApiService.updateCategoricalAttribute(attribute));
+    }
 }

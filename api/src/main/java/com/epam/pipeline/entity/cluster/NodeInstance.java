@@ -106,7 +106,6 @@ public class NodeInstance extends AbstractSecuredEntity {
                 }
             }
             this.setCreationTimestamp(metadata.getCreationTimestamp());
-            this.setClusterName(metadata.getClusterName());
         }
         NodeStatus status = node.getStatus();
         if (status != null) {

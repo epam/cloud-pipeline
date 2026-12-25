@@ -95,6 +95,19 @@ tbody[class*="ant-table-tbody"] .tree-item-name {
   cursor: pointer;
 }
 
+.tree-item-type-icon {
+  position: relative;
+  display: inline-block;
+}
+
+.favourite {
+  position: absolute;
+  right: -6px;
+  bottom: -3px;
+  font-size: 9px;
+  color: orangered;
+}
+
 .tree-item-selection {
   width: 20px;
   cursor: pointer;

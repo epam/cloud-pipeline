@@ -93,7 +93,9 @@ NEXTFLOW_CONFIG="$NXF_HOME/config"
 mkdir -p $(dirname "$NEXTFLOW_CONFIG")
 rm -f "$NEXTFLOW_CONFIG"
 
-if [ "$CP_CAP_SINGULARITY" == "true" ]; then
+if [ "$CP_CAP_APPTAINER" == "true" ]; then
+    echo "apptainer.enabled = true" >> $NEXTFLOW_CONFIG
+elif [ "$CP_CAP_SINGULARITY" == "true" ]; then
     echo "singularity.enabled = true" >> $NEXTFLOW_CONFIG
 elif [ "$CP_CAP_DIND_CONTAINER" == "true" ]; then
     echo "docker.enabled = true" >> $NEXTFLOW_CONFIG

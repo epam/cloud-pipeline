@@ -72,6 +72,15 @@ public class NodePoolLaunchConfigBuilder {
         return config;
     }
 
+    /**
+     * Fills in the pool's node selector where the configuration names none, defaulting to {@code pool_id} with
+     * the pool's own id; a selector an administrator pinned (see
+     * {@link NodePoolValidator#validateLaunchConfigPolicy}) is kept as is instead.
+     *
+     * <p>That pinned selector may equally name one of the pool's own {@code kubeLabels} or a label the pool does
+     * not add at all, placing its runs outside the pool - nothing here tells those apart, which is why
+     * {@code PipelineLauncher} requires the placement privilege to launch onto such a pool.
+     */
     private RunContainerSpec withSelector(final RunContainerSpec requested, final Long poolId) {
         final RunContainerSpec spec = requested != null ? requested : defaultContainerSpec();
         if (!hasSelectorValue(spec)) {

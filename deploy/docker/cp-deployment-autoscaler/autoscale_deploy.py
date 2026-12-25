@@ -1,4 +1,4 @@
-# Copyright 2017-2022 EPAM Systems, Inc. (https://www.epam.com/)
+# Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -188,6 +188,19 @@ class Autoscaler:
             logging.info('Skipping replicas scaling...')
 
 
+def create_kube_client():
+    try:
+        config = pykube.KubeConfig.from_service_account()
+    except Exception:
+        config = pykube.KubeConfig.from_file(os.path.join(os.path.expanduser('~'), '.kube', 'config'))
+    # the api server certificate is not checked: pykube-ng checks it against a cluster's certificate-authority
+    for cluster in config.doc['clusters']:
+        cluster['cluster'].pop('certificate-authority', None)
+        cluster['cluster'].pop('certificate-authority-data', None)
+        cluster['cluster']['insecure-skip-tls-verify'] = True
+    return pykube.HTTPClient(config)
+
+
 if __name__ == '__main__':
     logging_format = os.getenv('CP_LOGGING_FORMAT', default='%(asctime)s [%(threadName)s] [%(levelname)s] %(message)s')
     logging_level = os.getenv('CP_LOGGING_LEVEL', default='DEBUG')
@@ -225,13 +238,7 @@ if __name__ == '__main__':
                             configuration.instance.cloud)
             raise UnsupportedCloudProviderConfigurationError(configuration.instance.cloud)
 
-        try:
-            kube_client = pykube.HTTPClient(pykube.KubeConfig.from_service_account())
-        except Exception:
-            kube_config_path = os.path.join(os.path.expanduser('~'), '.kube', 'config')
-            kube_client = pykube.HTTPClient(pykube.KubeConfig.from_file(kube_config_path))
-        kube_client.session.verify = False
-        node_provider = KubeProvider(kube=kube_client, configuration=configuration)
+        node_provider = KubeProvider(kube=create_kube_client(), configuration=configuration)
         pod_provider = node_provider
         deployment_provider = node_provider
 

@@ -19,7 +19,7 @@ public class ContainerResources {
     private final Map<String, Quantity> requests;
 
     public ResourceRequirements toContainerRequirements() {
-        return new ResourceRequirements(limits, requests);
+        return new ResourceRequirements(Collections.emptyList(), limits, requests);
     }
 
     public static ContainerResources empty() {

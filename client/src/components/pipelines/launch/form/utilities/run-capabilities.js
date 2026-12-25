@@ -38,6 +38,7 @@ const PLATFORM_SPECIFIC_CAPABILITIES = {
   default: [
     RUN_CAPABILITIES.dinD,
     RUN_CAPABILITIES.singularity,
+    RUN_CAPABILITIES.apptainer,
     RUN_CAPABILITIES.systemD,
     RUN_CAPABILITIES.dcv,
     RUN_CAPABILITIES.noMachine,
@@ -57,6 +58,13 @@ const CAPABILITIES_OS_FILTERS = {
   ]
 };
 
+// Capabilities that cannot be selected together: selecting one of a group switches the others off
+const EXCLUSIVE_CAPABILITIES = [
+  [RUN_CAPABILITIES.dcv, RUN_CAPABILITIES.noMachine],
+  // Both provide the "singularity" command
+  [RUN_CAPABILITIES.apptainer, RUN_CAPABILITIES.singularity]
+];
+
 const CAPABILITIES_CLOUD_FILTERS = {
   [RUN_CAPABILITIES.dcv]: ['aws']
 };
@@ -65,6 +73,7 @@ const CAPABILITIES_CLOUD_FILTERS = {
 const PREDEFINED_CAPABILITIES_DISCLAIMERS = {
   [RUN_CAPABILITIES.dinD]: undefined,
   [RUN_CAPABILITIES.singularity]: undefined,
+  [RUN_CAPABILITIES.apptainer]: undefined,
   [RUN_CAPABILITIES.systemD]: undefined,
   [RUN_CAPABILITIES.noMachine]: undefined,
   [RUN_CAPABILITIES.module]: undefined,
@@ -192,6 +201,26 @@ function getPlatformSpecificCapabilities (preferences, platformInfo = {}) {
     getAllPlatformCapabilities(preferences, platformInfo)
       .filter(capability => !capability.disabled)
   );
+}
+
+/**
+ * Removes the capabilities that cannot be selected together with the one being selected,
+ * e.g. NoMachine for NICE DCV, or Singularity for Apptainer
+ * @param {string[]} selection
+ * @param {string} value - the capability being selected
+ * @returns {string[]}
+ */
+export function removeExclusiveCapabilities (selection = [], value) {
+  const exclusive = EXCLUSIVE_CAPABILITIES
+    .filter(group => group.includes(value))
+    .reduce((result, group) => result.concat(group.filter(item => item !== value)), []);
+  return selection.filter(item => {
+    if (exclusive.includes(item)) {
+      console.warn(`cannot enable both ${value} and ${item} - switching off ${item} capability`);
+      return false;
+    }
+    return true;
+  });
 }
 
 export function isEnabledByReservationConfig (capability, reservationConfig) {
@@ -437,6 +466,14 @@ class RunCapabilities extends React.Component {
       );
       filtered = filtered.filter((o) => o !== dcv);
     }
+    const apptainer = RUN_CAPABILITIES.apptainer;
+    const singularity = RUN_CAPABILITIES.singularity;
+    if (filtered.includes(apptainer) && filtered.includes(singularity)) {
+      console.warn(
+        'cannot enable both Apptainer and Singularity - switching off Singularity capability'
+      );
+      filtered = filtered.filter((o) => o !== singularity);
+    }
     onChange && onChange(filtered);
   };
 
@@ -502,22 +539,8 @@ class RunCapabilities extends React.Component {
       .filter((existing) => existing !== value);
     if (isSelected) {
       // add capability
+      newSelection = removeExclusiveCapabilities(newSelection, value);
       newSelection.push(value);
-      // check - DinD and NoMachine could not be selected together
-      const niceDcbIndex = newSelection.indexOf(RUN_CAPABILITIES.dcv);
-      const noMachineIndex = newSelection.indexOf(RUN_CAPABILITIES.noMachine);
-      let capabilityToRemove = -1;
-      if (value === RUN_CAPABILITIES.dcv && noMachineIndex >= 0) {
-        capabilityToRemove = noMachineIndex;
-      } else if (value === RUN_CAPABILITIES.noMachine && niceDcbIndex >= 0) {
-        capabilityToRemove = niceDcbIndex;
-      }
-      if (capabilityToRemove >= 0) {
-        console.warn(
-          'cannot enable both NICE DCV and NoMachine - switching off',
-          `${newSelection[capabilityToRemove]} capability`);
-        newSelection.splice(capabilityToRemove, 1);
-      }
     }
     // If it is "parent" / "child", we need to handle special cases:
     // a) if we select parent capability (isRequired & isSelected)
@@ -944,6 +967,20 @@ export function normalizeCapabilities (parameters) {
   ) {
     console.warn('cannot enable both NICE DCV and NoMachine - switching off NICE DCV capability');
     disable(RUN_CAPABILITIES_PARAMETERS[RUN_CAPABILITIES.dcv]);
+  }
+  // One of Apptainer and Singularity sends the other explicitly set to false, so that it is not
+  // overridden by tool defaults. Apptainer wins, if both are enabled
+  const apptainerParameter = RUN_CAPABILITIES_PARAMETERS[RUN_CAPABILITIES.apptainer];
+  const singularityParameter = RUN_CAPABILITIES_PARAMETERS[RUN_CAPABILITIES.singularity];
+  if (isEnabled(apptainerParameter)) {
+    if (isEnabled(singularityParameter)) {
+      console.warn(
+        'cannot enable both Apptainer and Singularity - switching off Singularity capability'
+      );
+    }
+    disable(singularityParameter);
+  } else if (isEnabled(singularityParameter)) {
+    disable(apptainerParameter);
   }
   const disableParameterIfNotEnabled = (param) => {
     if (!isEnabled(param)) {

@@ -171,6 +171,7 @@ public final class MessageConstants {
     public static final String ERROR_RUN_CANNOT_BE_PAUSED = "error.run.cannot.be.paused";
     public static final String ERROR_RUN_CANNOT_BE_PAUSED_RESERVED_NODE =
             "error.run.cannot.be.paused.reserved.node";
+    public static final String ERROR_CLUSTER_RUN_CANNOT_BE_COMMITTED = "error.cluster.run.cannot.be.committed";
     public static final String ERROR_INSTANCE_IP_NOT_FOUND = "error.instance.ip.not.found";
     public static final String ERROR_ACTUAL_CMD_NOT_FOUND = "error.actual.cmd.not.found";
     public static final String ERROR_PIPELINE_RUN_NOT_INITIALIZED = "error.pipeline.run.not.initialized";
@@ -880,6 +881,8 @@ public final class MessageConstants {
     public static final String ERROR_NODE_POOL_WIN_TOOLS_ARE_NOT_ALLOWED = "error.node.pool.win.tools.not.allowed";
     public static final String ERROR_NODE_POOL_WIN_INSTANCES_ARE_NOT_ALLOWED =
         "error.node.pool.win.instance.not.allowed";
+    public static final String ERROR_NODE_POOL_SHAREABLE_AUTOSCALING_NOT_SUPPORTED =
+        "error.node.pool.shareable.autoscaling.not.supported";
     public static final String ERROR_NODE_POOL_ZONE_NOT_CONFIGURED = "error.node.pool.zone.not.configured";
     public static final String ERROR_NODE_POOL_SUBNET_NOT_CONFIGURED = "error.node.pool.subnet.not.configured";
     public static final String ERROR_NODE_POOL_SUBNET_NOT_IN_NETWORKS = "error.node.pool.subnet.not.in.networks";
@@ -890,6 +893,8 @@ public final class MessageConstants {
     public static final String ERROR_CAPACITY_POOL_ID_INVALID = "error.capacity.pool.id.invalid";
     public static final String ERROR_NODE_POOL_RESERVATION_EXPIRED = "error.node.pool.reservation.expired";
     public static final String ERROR_NODE_POOL_FILTER_MISMATCH = "error.node.pool.filter.mismatch";
+    public static final String ERROR_NODE_POOL_ASSIGN_POLICY_NOT_ALLOWED = "error.node.pool.assign.policy.not.allowed";
+    public static final String ERROR_NODE_POOL_SELECTOR_FOREIGN_POOL = "error.node.pool.selector.foreign.pool";
     public static final String ERROR_NODE_POOL_ID_NO_LONGER_ACTIVE = "error.node.pool.id.no.longer.active";
     public static final String INFO_NODE_POOL_ID_WAITING = "info.node.pool.id.waiting";
     public static final String ERROR_NODE_POOL_ID_BUSY_WAIT_TIMEOUT = "error.node.pool.id.busy.wait.timeout";
@@ -1000,6 +1005,9 @@ public final class MessageConstants {
     public static final String ERROR_RUN_LAUNCH_USER_LIMIT_EXCEEDED = "error.run.launch.user.limit.exceeded";
     public static final String ERROR_RUN_ASSIGN_POLICY_MALFORMED = "error.run.assign.policy.malformed";
     public static final String ERROR_RUN_ASSIGN_POLICY_FORBIDDEN = "error.run.assign.policy.forbidden";
+    public static final String ERROR_RUN_ASSIGN_POLICY_WITH_POOL_ID = "error.run.assign.policy.with.pool.id";
+    public static final String ERROR_RUN_ASSIGN_POLICY_SELECTOR_FORBIDDEN =
+            "error.run.assign.policy.selector.forbidden";
     public static final String ERROR_RUN_WITH_SERVICE_ACCOUNT_FORBIDDEN = "error.run.with.service.account.forbidden";
 
 

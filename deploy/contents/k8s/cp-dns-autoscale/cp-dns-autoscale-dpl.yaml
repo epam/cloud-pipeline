@@ -14,10 +14,23 @@ spec:
       labels:
         k8s-app: dns-autoscaler
     spec:
-      nodeSelector:
-        node-role.kubernetes.io/master: ""
+      # kubeadm labels the master "master" up to 1.23 and "control-plane" since 1.20
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: node-role.kubernetes.io/master
+                operator: Exists
+            - matchExpressions:
+              - key: node-role.kubernetes.io/control-plane
+                operator: Exists
       tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
       - key: node-role.kubernetes.io/master
+        operator: Exists
         effect: NoSchedule
       serviceAccountName: default
       containers:

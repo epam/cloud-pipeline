@@ -95,7 +95,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Cluster_nodes</b> (49 tests, 15 automated)</summary>
+<summary><b>Cluster_nodes</b> (66 tests, 15 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
@@ -131,6 +131,12 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**4591_10**](Cluster_nodes/Hot_node_pools/4591/4591_10.md) | [MANUAL] A new ML Block pool hides its own-config fields; an existing one shows them read-only | |
 | [**4591_11**](Cluster_nodes/Hot_node_pools/4591/4591_11.md) | [MANUAL] ML Block candidate limits: 64 nodes per row, and the row limit preference | |
 | [**4591_12**](Cluster_nodes/Hot_node_pools/4591/4591_12.md) | [MANUAL] ML Block offers only the instance types the user is allowed to launch | |
+| [**4591_13**](Cluster_nodes/Hot_node_pools/4591/4591_13.md) | Selecting a node pool shows the parameters it overrides | |
+| [**4591_14**](Cluster_nodes/Hot_node_pools/4591/4591_14.md) | Cancelling the node pool overrides keeps the launch form as it was | |
+| [**4591_15**](Cluster_nodes/Hot_node_pools/4591/4591_15.md) | A node pool that matches the launch form locks its parameters without a pop-up | |
+| [**4591_16**](Cluster_nodes/Hot_node_pools/4591/4591_16.md) | A run on a shareable node pool requests its RAM in bytes | |
+| [**4591_17**](Cluster_nodes/Hot_node_pools/4591/4591_17.md) | The launch pop-up does not offer a larger disk for a run on a node pool | |
+| [**4591_18**](Cluster_nodes/Hot_node_pools/4591/4591_18.md) | A node pool turns off rescheduling to a different region | |
 | [**4960_1**](Cluster_nodes/Hot_node_pools/4960_pools_on_launch_form/4960_1.md) | "Pools" group in the Node type list of the launch form | |
 | [**4960_2**](Cluster_nodes/Hot_node_pools/4960_pools_on_launch_form/4960_2.md) | A run on a standard pool gets CP_CAP_POOL_ID, a run on a plain instance type does not | |
 | [**4960_3**](Cluster_nodes/Hot_node_pools/4960_pools_on_launch_form/4960_3.md) | A run on a shareable pool gets the CPU/RAM/GPU requests set on the launch form | |
@@ -141,13 +147,24 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**5137_2**](Cluster_nodes/Hot_node_pools/5137/5137_2.md) | A pool's own owner launches on it whatever its Run owner filter says | |
 | [**5137_3**](Cluster_nodes/Hot_node_pools/5137/5137_3.md) | [Negative] A Docker image filter refuses the pool's own owner too | |
 | [**5137_4**](Cluster_nodes/Hot_node_pools/5137/5137_4.md) | [Negative] A standard pool refuses a rejected run at launch, not on a later cycle | |
+| [**5153**](Cluster_nodes/Hot_node_pools/5153.md) | [MANUAL] Pools usage shows the jobs and resources of a shareable node pool | |
 | [**841_1_pool_creation**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_1_pool_creation.md) | Hot node pool creation | |
 | [**841_2_pool_usage**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_2_pool_usage.md) | Checking hot node pool usage | |
 | [**841_3_pool_disk_delta**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_3_pool_disk_delta.md) | Checking disk delta for a node from the pool | |
 | [**841_4_pool_filters**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_4_pool_filters.md) | Checking filters for hot node pool | |
 | [**841_5_pool_usage_non_admin**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_5_pool_usage_non_admin.md) | Checking hot node pool usage by non-admin user | |
 | [**841_6_pool_autoscaled**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_6_pool_autoscaled.md) | Checking the autoscaling of the hot node pool | |
+| [**4723_1_ml_block_non_admin**](Cluster_nodes/Hot_node_pools/4723_ml_block/4723_1_ml_block_non_admin.md) | [MANUAL] ML Block mode available to a node pool manager | |
+| [**4723_2_ml_block_candidates**](Cluster_nodes/Hot_node_pools/4723_ml_block/4723_2_ml_block_candidates.md) | [MANUAL] Instance type candidates for an ML Block pool | |
+| [**4723_3_ml_block_offering_search**](Cluster_nodes/Hot_node_pools/4723_ml_block/4723_3_ml_block_offering_search.md) | [MANUAL] ML Block pool offering search and selection | |
+| [**4723_4_ml_block_create_refused**](Cluster_nodes/Hot_node_pools/4723_ml_block/4723_4_ml_block_create_refused.md) | [MANUAL] [Negative] ML Block pool cannot be created without a chosen offering | |
+| [**4723_5_ml_block_region_reset**](Cluster_nodes/Hot_node_pools/4723_ml_block/4723_5_ml_block_region_reset.md) | [MANUAL] Changing the search region resets an ML Block pool's candidates | |
+| [**4723_6_ml_block_hints**](Cluster_nodes/Hot_node_pools/4723_ml_block/4723_6_ml_block_hints.md) | [MANUAL] ML Block window hints | |
+| [**4723_7_ml_block_backend_errors**](Cluster_nodes/Hot_node_pools/4723_ml_block/4723_7_ml_block_backend_errors.md) | [MANUAL] [Negative] Server-side limits are shown on an ML Block candidate row | |
 | [**1489**](Cluster_nodes/Lustre_mount/1489.md) | Check the Lustre FS mount options | :white_check_mark: |
+| [**5024_1**](Cluster_nodes/Hot_node_pools/5024/5024_1.md) | "Fallback node types" are not offered for a node type from a pool |  |
+| [**5024_2**](Cluster_nodes/Hot_node_pools/5024/5024_2.md) | Resuming a run launched on a pool offers no "Fallback node types" |  |
+| [**5024_3**](Cluster_nodes/Hot_node_pools/5024/5024_3.md)| Run assigned to Capacity reservation pool node can't be paused|
 
 </details>
 
@@ -176,7 +193,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Data_storages</b> (180 tests, 86 automated)</summary>
+<summary><b>Data_storages</b> (183 tests, 86 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
@@ -266,6 +283,9 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**4570_17**](Data_storages/4570/4570_17.md) | Restore is not offered for a selected folder the user may only read | |
 | [**4865_1**](Data_storages/4865/4865_1.md) | Controls row and column header stay visible while scrolling the storage content |  |
 | [**4865_2**](Data_storages/4865/4865_2.md) | [MANUAL] An item focused by keyboard is not hidden under the sticky rows |  |
+| [**5171_1**](Data_storages/5171_favourite_folders/5171_1.md) | Add a storage folder to the favourites |  |
+| [**5171_2**](Data_storages/5171_favourite_folders/5171_2.md) | Favourite folders in the Dashboard DATA widget |  |
+| [**5171_3**](Data_storages/5171_favourite_folders/5171_3.md) | Favourites on top of the "All storages" page |  |
 | [**EPMCMBIBPC-2274**](Data_storages/NFS_mount/EPMCMBIBPC-2274.md) | Validation of NFS storage creation | :white_check_mark: |
 | [**EPMCMBIBPC-2275**](Data_storages/NFS_mount/EPMCMBIBPC-2275.md) | Create existing NFS mount (negative), validation | :white_check_mark: |
 | [**EPMCMBIBPC-2276**](Data_storages/NFS_mount/EPMCMBIBPC-2276.md) | Create folder/file in NFS mount, validation | :white_check_mark: |
@@ -364,10 +384,13 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Docker_commit</b> (20 tests, 14 automated)</summary>
+<summary><b>Docker_commit</b> (23 tests, 14 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
+| [**5132_1**](Docker_commit/5132/5132_1.md) | [NEGATIVE] COMMIT is not available for the runs of a static cluster |  |
+| [**5132_2**](Docker_commit/5132/5132_2.md) | [NEGATIVE] COMMIT is not available for the master run of an auto-scaled cluster |  |
+| [**5132_3**](Docker_commit/5132/5132_3.md) | [MANUAL] A commit removes the Grid Engine, which the run installed at its startup |  |
 | [**EPMCMBIBPC-1350**](Docker_commit/EPMCMBIBPC-1350.md) | Check list of groups in the registry | :white_check_mark: |
 | [**EPMCMBIBPC-1352**](Docker_commit/EPMCMBIBPC-1352.md) | Commit docker validation in personal group | :white_check_mark: |
 | [**EPMCMBIBPC-1353**](Docker_commit/EPMCMBIBPC-1353.md) | Validation of commited docker | :white_check_mark: |
@@ -910,7 +933,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Run_tools_in_sandbox</b> (150 tests, 75 automated)</summary>
+<summary><b>Run_tools_in_sandbox</b> (155 tests, 75 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
@@ -985,6 +1008,10 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**4656_5**](Run_tools_in_sandbox/4656_digest_pinning/4656_5.md) | A run launched before the digest pinning is enabled keeps working with the tag |  |
 | [**4656_6**](Run_tools_in_sandbox/4656_digest_pinning/4656_6.md) | Disabling the digest pinning does not affect the runs that are already pinned |  |
 | [**4656_7**](Run_tools_in_sandbox/4656_digest_pinning/4656_7.md) | A rerun of a pinned run is pinned to the digest its tag points to at the rerun |  |
+| [**5143_1**](Run_tools_in_sandbox/5143_apptainer/5143_1.md) | Validation of Apptainer launch |  |
+| [**5143_2**](Run_tools_in_sandbox/5143_apptainer/5143_2.md) | Validation of Apptainer functionality |  |
+| [**5143_3**](Run_tools_in_sandbox/5143_apptainer/5143_3.md) | Apptainer and Singularity cannot be selected together |  |
+| [**5143_4**](Run_tools_in_sandbox/5143_apptainer/5143_4.md) | [MANUAL] Apptainer on the workers of a cluster run |  |
 | [**223**](Run_tools_in_sandbox/Launch_parameters/223.md) | Check the launch system parameters preference (CP_FSBROWSER_ENABLED) | :white_check_mark: |
 | [**2234**](Run_tools_in_sandbox/Launch_parameters/2234.md) | "Custom" capabilities implementation | :white_check_mark: |
 | [**2295**](Run_tools_in_sandbox/Launch_parameters/2295.md) | "Custom" capabilities with configured job parameters | :white_check_mark: |
