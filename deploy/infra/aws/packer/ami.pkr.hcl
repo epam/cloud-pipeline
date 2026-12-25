@@ -13,10 +13,10 @@ packer {
 
 data "git-commit" "cwd-head" { }
 
-# Latest Amazon Linux 2023 AMI with the 6.1 kernel, used when "source_ami" is not set explicitly
+# Latest Amazon Linux 2023 AMI with the "kernel_version" kernel, used when "source_ami" is not set explicitly
 data "amazon-ami" "amzn2023" {
   filters = {
-    name                = "al2023-ami-2023.*-kernel-6.1-${var.source_ami_architecture}"
+    name                = "al2023-ami-2023.*-kernel-${var.kernel_version}-${var.source_ami_architecture}"
     architecture        = "${var.source_ami_architecture}"
     root-device-type    = "ebs"
     virtualization-type = "hvm"
