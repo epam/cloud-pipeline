@@ -18,7 +18,7 @@ Test verifies creation hot node pool with filters
 | 5 | Click the **Select property** dropdown list and select `Pipeline` item in the list | |
 | 6 | Click the **Select pipeline** dropdown list and select the name of the pipeline created at step 4 of the preparations | |
 | 7 | Click the **SAVE** button | |
-| 8 | Repeat steps 2-16 of [_841\_2_](841_2_pool_usage.md) case, selecting the _Node type_ at step 7 from its **family** group rather than from the **Pools** group - this run names no pool, so the pool's filters are applied to it by the autoscaler rather than at launch | <li> disk size (displayed in **Instance** section) does not equal the value specified at step 12 of [_841\_1_](841_1_pool_creation.md) case <li> the node name (near the **IP** label) doesn't equal to any from saved names at step 22 of [_841\_1_](841_1_pool_creation.md) case |
+| 8 | Repeat steps 2-16 of [_841\_2_](841_2_pool_usage.md) case, selecting the _Node type_ at step 7 from its **family** group not from the **Pools** group | <li> disk size (displayed in **Instance** section) does not equal the value specified at step 12 of [_841\_1_](841_1_pool_creation.md) case <li> the node name (near the **IP** label) doesn't equal to any from saved names at step 22 of [_841\_1_](841_1_pool_creation.md) case |
 | 9 | Stop the run launched at step 8 | |
 | 10 | Open the **Library** page | |
 | 11 | Open the pipeline created at step 4 of the preparations | |
