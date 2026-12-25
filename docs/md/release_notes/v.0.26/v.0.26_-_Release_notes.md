@@ -28,6 +28,7 @@
 - [#5009 The deployment autoscaler on Kubernetes 1.37](#5009-the-deployment-autoscaler-on-kubernetes-137)
 - [#5143 Apptainer run capability](#5143-apptainer-run-capability)
 - [#5158 ROLE_LIBRARY_ADMIN: an administrator of the whole Library](#5158-role_library_admin-an-administrator-of-the-whole-library)
+- [#5216 AL2023 nodes: the kernel preemption mode](#5216-al2023-nodes-the-kernel-preemption-mode)
 - [Notable Bug fixes](#notable-bug-fixes)
     - [#5025 A node pool's permission mask was always "all permissions"](#5025-a-node-pools-permission-mask-was-always-all-permissions)
     - [SSH to a run accepts a key from a group-writable home folder](#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder)
@@ -336,6 +337,18 @@ Outside the API:
 - the Git synchronization (`syncgit.py`) gives the **ROLE_PIPELINE_ADMIN** and **ROLE_LIBRARY_ADMIN** groups maintainer access, and the **ROLE_PIPELINE_READER** group reporter access, to every pipeline repository. The group names are set with `--pipeline-admins-group`, `--library-admins-group` and `--pipeline-readers-group` of `syncgit.py configure`
 
 See details in [13. Permissions](../../manual/13_Permissions/13._Permissions.md#library-admin-role).
+
+***
+
+## #5216 AL2023 nodes: the kernel preemption mode
+
+[#5216](https://github.com/epam/cloud-pipeline/issues/5216)
+
+On the Amazon Linux 2023 nodes, a task that loops inside the kernel could take the whole node down, as the kernel never took the CPU from it. For example, a killed process that released a file lock on a busy `FSx for Lustre` file system could fill the memory of the node, and the node became unavailable.
+
+Now an administrator can set the preemption mode of the kernel for the new `AWS` nodes of a region that start with the `init_multicloud_v1.15.4_al2023.sh` init script: add the `{ "name": "kernel_preempt", "path": "full" }` item to the `proxies` list of the region in the **`cluster.networks.config`** preference. In the `full` mode, such a task no longer stops the rest of the node. If the item is not set, nothing changes.
+
+See details in [12.11. Advanced features via System Preferences](../../manual/12_Manage_Settings/12.11._Advanced_features.md#kernel-preemption-mode-of-the-aws-nodes).
 
 ***
 
