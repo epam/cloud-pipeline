@@ -14,14 +14,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-python3 /elector/election.py &> /elector/elector.log &
-ELECTOR_PID="$!"
-python3 /elector/endpoint.py &> /elector/endpoint.log
-ENDPOINT_PID="$!"
-
 function stop_pid {
     local pid="$1"
-    if [ $pid -ne 0 ]; then
+    if [ -n "$pid" ] && kill -0 "$pid" 2> /dev/null; then
         kill -SIGTERM "$pid"
         wait "$pid"
     fi
@@ -29,10 +24,19 @@ function stop_pid {
 
 function sigterm_handler {
     echo "Got SIGTERM, stopping elector-service($ELECTOR_PID)"
-    stop_pid ELECTOR_PID
+    stop_pid "$ELECTOR_PID"
     echo "Stopping endpoint($ENDPOINT_PID)"
-    stop_pid $ENDPOINT_PID
+    stop_pid "$ENDPOINT_PID"
     exit 143
 }
 
-trap 'kill $! ; sigterm_handler' SIGTERM
+trap sigterm_handler SIGTERM
+
+python3 -u /elector/election.py &> /elector/elector.log &
+ELECTOR_PID="$!"
+python3 -u /elector/endpoint.py &> /elector/endpoint.log &
+ENDPOINT_PID="$!"
+
+# Whichever of the two dies takes the container with it and kubernetes restarts it.
+wait -n
+exit $?
