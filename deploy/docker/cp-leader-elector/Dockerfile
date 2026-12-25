@@ -15,12 +15,8 @@
 
 FROM rockylinux/rockylinux:9.8
 
-# The platform's own Python 3.12, as cp-edge and cp-metrics-collector install it: the pypi3 mirror the
-# platform installs its packages from is built with this very distribution
 ARG CP_PYTHON3_DIST_URL="https://s3.amazonaws.com/cloud-pipeline-oss-builds/tools/python/3/python3.12.tar.gz"
 
-# procps-ng is in the centos:7 base but not in this one. Nothing here runs ps: it is kept so that the two
-# processes can be looked at by hand, since their output goes to files rather than to the container's log
 RUN dnf install -y procps-ng && \
     dnf clean all && \
     curl -sSfL "$CP_PYTHON3_DIST_URL" -o /tmp/python3.tgz && \

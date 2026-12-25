@@ -30,19 +30,13 @@ function sigterm_handler {
     exit 143
 }
 
-# The handler is installed before the processes start, and both of them run in the background: the
-# endpoint used to hold the foreground, so this trap was never reached and the container had to be
-# killed at the end of its grace period on every restart of the api next to it
 trap sigterm_handler SIGTERM
 
-# -u keeps the logs readable: both write to a file rather than a terminal, so python would otherwise
-# buffer them and a healthy process would look silent for a long while
 python3 -u /elector/election.py &> /elector/elector.log &
 ELECTOR_PID="$!"
 python3 -u /elector/endpoint.py &> /elector/endpoint.log &
 ENDPOINT_PID="$!"
 
-# Whichever of the two dies takes the container with it, so kubernetes restarts it. A container left
-# running without its endpoint answers nothing, and every api replica then takes itself for the leader
+# Whichever of the two dies takes the container with it and kubernetes restarts it.
 wait -n
 exit $?
