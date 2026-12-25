@@ -13,7 +13,7 @@ Perform [_841\_1_](841_1_pool_creation.md) case
 | Steps | Actions | Expected results |
 | :---: | --- | --- |
 | 1 | Login as non-admin user from the prerequisites | |
-| 2 | Repeat steps 2-16 of [_841\_2_](841_2_pool_usage.md) case | <li> disk size (displayed in **Instance** section) does not equal the value specified at step 12 of [_841\_1_](841_1_pool_creation.md) case <li> the node name (near the **IP** label) doesn't equal to any from saved names at step 22 of [_841\_1_](841_1_pool_creation.md) case |
+| 2 | Repeat steps 2-16 of [_841\_2_](841_2_pool_usage.md) case, selecting the _Node type_ at step 7 from its **family** group rather than from the **Pools** group | <li> disk size (displayed in **Instance** section) does not equal the value specified at step 12 of [_841\_1_](841_1_pool_creation.md) case <li> the node name (near the **IP** label) doesn't equal to any from saved names at step 22 of [_841\_1_](841_1_pool_creation.md) case |
 | 3 | Stop the run launched at step 2 | |
 | 4 | Logout | |
 | 5 | Login as admin user from the prerequisites of [_841\_1_](841_1_pool_creation.md) case | |
@@ -27,7 +27,7 @@ Perform [_841\_1_](841_1_pool_creation.md) case
 | 13 | Click the **SAVE** button | |
 | 14 | Logout | |
 | 15 | Login as non-admin user from the prerequisites | |
-| 16 | Repeat steps 2-16 of [_841\_2_](841_2_pool_usage.md) case | <li> disk size (displayed in **Instance** section) equals the value specified at step 12 of [_841\_1_](841_1_pool_creation.md) case <li> the node name (near the **IP** label) is one from saved names at step 22 of [_841\_1_](841_1_pool_creation.md) case |
+| 16 | Repeat steps 2-16 of [_841\_2_](841_2_pool_usage.md) case, selecting the _Node type_ at step 7 from its **family** group rather than from the **Pools** group | <li> disk size (displayed in **Instance** section) equals the value specified at step 12 of [_841\_1_](841_1_pool_creation.md) case <li> the node name (near the **IP** label) is one from saved names at step 22 of [_841\_1_](841_1_pool_creation.md) case |
 | 17 | Stop the run launched at step 16 | |
 
 **After**:
