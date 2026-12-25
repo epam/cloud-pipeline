@@ -893,6 +893,8 @@ public final class MessageConstants {
     public static final String ERROR_CAPACITY_POOL_ID_INVALID = "error.capacity.pool.id.invalid";
     public static final String ERROR_NODE_POOL_RESERVATION_EXPIRED = "error.node.pool.reservation.expired";
     public static final String ERROR_NODE_POOL_FILTER_MISMATCH = "error.node.pool.filter.mismatch";
+    public static final String ERROR_NODE_POOL_ASSIGN_POLICY_NOT_ALLOWED = "error.node.pool.assign.policy.not.allowed";
+    public static final String ERROR_NODE_POOL_SELECTOR_FOREIGN_POOL = "error.node.pool.selector.foreign.pool";
     public static final String ERROR_NODE_POOL_ID_NO_LONGER_ACTIVE = "error.node.pool.id.no.longer.active";
     public static final String INFO_NODE_POOL_ID_WAITING = "info.node.pool.id.waiting";
     public static final String ERROR_NODE_POOL_ID_BUSY_WAIT_TIMEOUT = "error.node.pool.id.busy.wait.timeout";
@@ -1003,6 +1005,9 @@ public final class MessageConstants {
     public static final String ERROR_RUN_LAUNCH_USER_LIMIT_EXCEEDED = "error.run.launch.user.limit.exceeded";
     public static final String ERROR_RUN_ASSIGN_POLICY_MALFORMED = "error.run.assign.policy.malformed";
     public static final String ERROR_RUN_ASSIGN_POLICY_FORBIDDEN = "error.run.assign.policy.forbidden";
+    public static final String ERROR_RUN_ASSIGN_POLICY_WITH_POOL_ID = "error.run.assign.policy.with.pool.id";
+    public static final String ERROR_RUN_ASSIGN_POLICY_SELECTOR_FORBIDDEN =
+            "error.run.assign.policy.selector.forbidden";
     public static final String ERROR_RUN_WITH_SERVICE_ACCOUNT_FORBIDDEN = "error.run.with.service.account.forbidden";
 
 

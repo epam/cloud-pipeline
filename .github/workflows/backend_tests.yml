@@ -1,4 +1,4 @@
-name: Java Tests
+name: Backend Tests
 
 on:
   pull_request:
@@ -19,6 +19,8 @@ on:
       - 'scripts/autoscaling/**'
       - 'deploy/docker/cp-metrics-collector/**'
       - 'deploy/docker/cp-dns-hosts-sync/**'
+      - 'deploy/docker/cp-run-policy-manager/**'
+      - 'deploy/docker/cp-deployment-autoscaler/**'
       - 'deploy/docker/cp-leader-elector/**'
 
 jobs:
@@ -33,7 +35,13 @@ jobs:
       docker-scan:   ${{ steps.detect.outputs.docker-scan }}
       elasticsearch: ${{ steps.detect.outputs.elasticsearch }}
       monitoring:    ${{ steps.detect.outputs.monitoring }}
-      python:        ${{ steps.detect.outputs.python }}
+      pipe-common:   ${{ steps.detect.outputs.pipe-common }}
+      autoscaling:   ${{ steps.detect.outputs.autoscaling }}
+      metrics-collector:  ${{ steps.detect.outputs.metrics-collector }}
+      dns-hosts-sync:     ${{ steps.detect.outputs.dns-hosts-sync }}
+      run-policy-manager: ${{ steps.detect.outputs.run-policy-manager }}
+      deployment-autoscaler: ${{ steps.detect.outputs.deployment-autoscaler }}
+      leader-elector:     ${{ steps.detect.outputs.leader-elector }}
     steps:
       - uses: actions/checkout@v3
         with:
@@ -54,7 +62,13 @@ jobs:
           echo "docker-scan=$(detect   '^docker-comp-scan/')"                                       >> $GITHUB_OUTPUT
           echo "elasticsearch=$(detect '^(elasticsearch-agent|elasticsearch-common|cloud-pipeline-common)/')" >> $GITHUB_OUTPUT
           echo "monitoring=$(detect    '^(vm-monitor|billing-report-agent|monitoring-service)/')"   >> $GITHUB_OUTPUT
-          echo "python=$(detect        '^(workflows/pipe-common|scripts/autoscaling|deploy/docker/cp-metrics-collector|deploy/docker/cp-dns-hosts-sync|deploy/docker/cp-leader-elector)/')" >> $GITHUB_OUTPUT
+          echo "pipe-common=$(detect   '^workflows/pipe-common/')"                                  >> $GITHUB_OUTPUT
+          echo "autoscaling=$(detect   '^scripts/autoscaling/')"                                    >> $GITHUB_OUTPUT
+          echo "metrics-collector=$(detect  '^deploy/docker/cp-metrics-collector/')"                >> $GITHUB_OUTPUT
+          echo "dns-hosts-sync=$(detect     '^deploy/docker/cp-dns-hosts-sync/')"                   >> $GITHUB_OUTPUT
+          echo "run-policy-manager=$(detect '^deploy/docker/cp-run-policy-manager/')"               >> $GITHUB_OUTPUT
+          echo "deployment-autoscaler=$(detect '^deploy/docker/cp-deployment-autoscaler/')"         >> $GITHUB_OUTPUT
+          echo "leader-elector=$(detect     '^deploy/docker/cp-leader-elector/')"                   >> $GITHUB_OUTPUT
 
   api-tests:
     needs: CalculateCodeChanges
@@ -275,10 +289,10 @@ jobs:
             monitoring-service/build/reports/tests/test/
           retention-days: 7
 
-  python-tests:
+  pipe-common-tests:
     needs: CalculateCodeChanges
-    name: pipe-common and autoscaling scripts test suite
-    if: needs.CalculateCodeChanges.outputs.python == 'true'
+    name: pipe-common test suite
+    if: needs.CalculateCodeChanges.outputs.pipe-common == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v3
@@ -293,35 +307,164 @@ jobs:
       - name: Run pipe-common tests
         working-directory: workflows/pipe-common
         run: python -m pytest test --junitxml="$GITHUB_WORKSPACE/python-test-results/pipe-common.xml"
-      - name: Run autoscaling script tests
-        if: success() || failure()
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-results-pipe-common
+          path: python-test-results/
+          retention-days: 7
+
+  autoscaling-tests:
+    needs: CalculateCodeChanges
+    name: Autoscaling scripts test suite
+    if: needs.CalculateCodeChanges.outputs.autoscaling == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          # only for the third-party packages nodeup.py imports (pytz etc.); conftest mocks `pipeline` itself
+          python -m pip install -e ./workflows/pipe-common
+          python -m pip install boto3 pytest mock
+      - name: Run AWS autoscaling script tests
         working-directory: scripts/autoscaling/aws/test
         run: python -m pytest . --junitxml="$GITHUB_WORKSPACE/python-test-results/autoscaling.xml"
       - name: Run Azure autoscaling script tests
         if: success() || failure()
         working-directory: scripts/autoscaling/azure/test
         run: python -m pytest . --junitxml="$GITHUB_WORKSPACE/python-test-results/autoscaling-azure.xml"
-      - name: Run metrics collector tests
-        if: success() || failure()
-        working-directory: deploy/docker/cp-metrics-collector
-        run: |
-          python -m pip install -r requirements.txt
-          python -m pytest tests --junitxml="$GITHUB_WORKSPACE/python-test-results/metrics-collector.xml"
-      - name: Run dns hosts sync tests
-        if: success() || failure()
-        working-directory: deploy/docker/cp-dns-hosts-sync
-        run: |
-          python -m pip install -r requirements.txt
-          python -m pytest tests --junitxml="$GITHUB_WORKSPACE/python-test-results/dns-hosts-sync.xml"
-      - name: Run leader elector tests
-        if: success() || failure()
-        working-directory: deploy/docker/cp-leader-elector
-        run: |
-          python -m pip install -r requirements.txt
-          python -m pytest tests --junitxml="$GITHUB_WORKSPACE/python-test-results/leader-elector.xml"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: test-results-python
+          name: test-results-autoscaling
+          path: python-test-results/
+          retention-days: 7
+
+  metrics-collector-tests:
+    needs: CalculateCodeChanges
+    name: Metrics collector test suite
+    if: needs.CalculateCodeChanges.outputs.metrics-collector == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r deploy/docker/cp-metrics-collector/requirements.txt
+          python -m pip install pytest
+      - name: Run metrics collector tests
+        working-directory: deploy/docker/cp-metrics-collector
+        run: python -m pytest tests --junitxml="$GITHUB_WORKSPACE/python-test-results/metrics-collector.xml"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-results-metrics-collector
+          path: python-test-results/
+          retention-days: 7
+
+  dns-hosts-sync-tests:
+    needs: CalculateCodeChanges
+    name: DNS hosts sync test suite
+    if: needs.CalculateCodeChanges.outputs.dns-hosts-sync == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r deploy/docker/cp-dns-hosts-sync/requirements.txt
+          python -m pip install pytest
+      - name: Run dns hosts sync tests
+        working-directory: deploy/docker/cp-dns-hosts-sync
+        run: python -m pytest tests --junitxml="$GITHUB_WORKSPACE/python-test-results/dns-hosts-sync.xml"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-results-dns-hosts-sync
+          path: python-test-results/
+          retention-days: 7
+
+  run-policy-manager-tests:
+    needs: CalculateCodeChanges
+    name: Run policy manager test suite
+    if: needs.CalculateCodeChanges.outputs.run-policy-manager == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r deploy/docker/cp-run-policy-manager/requirements.txt
+          python -m pip install pytest
+      - name: Run run policy manager tests
+        working-directory: deploy/docker/cp-run-policy-manager
+        run: python -m pytest tests --junitxml="$GITHUB_WORKSPACE/python-test-results/run-policy-manager.xml"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-results-run-policy-manager
+          path: python-test-results/
+          retention-days: 7
+
+  deployment-autoscaler-tests:
+    needs: CalculateCodeChanges
+    name: Deployment autoscaler test suite
+    if: needs.CalculateCodeChanges.outputs.deployment-autoscaler == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r deploy/docker/cp-deployment-autoscaler/requirements.txt
+          python -m pip install pytest
+      - name: Run deployment autoscaler tests
+        working-directory: deploy/docker/cp-deployment-autoscaler
+        run: python -m pytest tests --junitxml="$GITHUB_WORKSPACE/python-test-results/deployment-autoscaler.xml"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-results-deployment-autoscaler
+          path: python-test-results/
+          retention-days: 7
+
+  leader-elector-tests:
+    needs: CalculateCodeChanges
+    name: Leader elector test suite
+    if: needs.CalculateCodeChanges.outputs.leader-elector == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r deploy/docker/cp-leader-elector/requirements.txt
+          python -m pip install pytest
+      - name: Run leader elector tests
+        working-directory: deploy/docker/cp-leader-elector
+        run: python -m pytest tests --junitxml="$GITHUB_WORKSPACE/python-test-results/leader-elector.xml"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-results-leader-elector
           path: python-test-results/
           retention-days: 7

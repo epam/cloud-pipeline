@@ -1,5 +1,6 @@
 # Cloud Pipeline v.0.26 - Release notes
 
+- [#5166 Placing a run by its own node selector is a privilege](#5166-placing-a-run-by-its-own-node-selector-is-a-privilege)
 - [#5171 Favourite storage folders](#5171-favourite-storage-folders)
 - [Fallback node types are not offered for a node pool](#fallback-node-types-are-not-offered-for-a-node-pool)
 - [A node pool sets the launch parameters it needs](#a-node-pool-sets-the-launch-parameters-it-needs)
@@ -23,6 +24,8 @@
 - [#5001 A node bootstrap template that joins a 1.37 cluster](#5001-a-node-bootstrap-template-that-joins-a-137-cluster)
 - [#4999 Kubelet log collection on Kubernetes 1.37+](#4999-kubelet-log-collection-on-kubernetes-137)
 - [#5011 The leader elector on Rocky Linux 9, reaching the Deployment API of Kubernetes 1.37](#5011-the-leader-elector-on-rocky-linux-9-reaching-the-deployment-api-of-kubernetes-137)
+- [#5010 The run policy manager: Python 3.12 and a current Kubernetes client](#5010-the-run-policy-manager-python-312-and-a-current-kubernetes-client)
+- [#5009 The deployment autoscaler on Kubernetes 1.37](#5009-the-deployment-autoscaler-on-kubernetes-137)
 - [#5143 Apptainer run capability](#5143-apptainer-run-capability)
 - [#5158 ROLE_LIBRARY_ADMIN: an administrator of the whole Library](#5158-role_library_admin-an-administrator-of-the-whole-library)
 - [Notable Bug fixes](#notable-bug-fixes)
@@ -119,6 +122,41 @@ The API, `monitoring-service` and `vm-monitor` talked to Kubernetes through two 
 The API now sends all its Kubernetes calls through that client, including the two it made by its own HTTP client before: the update of the NFS network policy (`networking.k8s.io/v1`) and the restart of a deployment (`apps/v1`). Both API versions are served by Kubernetes **1.15** and by current releases. As a result, the `kube.deployment.api.url.prefix` property of the API, set by the `CP_API_KUBE_DEPLOYMENT_API_URL_PREFIX` variable, is removed: a deployment is always restarted through `apps/v1`, which was the property's default.
 
 ***
+
+## #5166 Placing a run by its own node selector is a privilege
+
+[#5166](https://github.com/epam/cloud-pipeline/issues/5166)
+
+A launch request may carry a `podAssignPolicy`, which places the run's pod by a node selector of its own and so
+goes through none of the validation a run bound to a node pool with `CP_CAP_POOL_ID` passes - neither the pool's
+instance type, region, disk and image checks, nor its **Filters**. Sending one now requires `ROLE_ADMIN` or the
+`ROLE_ADVANCED_RUN_POLICY_MANAGER` role. Until now the privilege was needed only for a policy that both named a
+selector other than `runid` **and** carried tolerations, so a policy on the `runid` selector was accepted from
+anyone, whatever else it carried.
+
+**Behaviour changes to expect on upgrade.** Each of these succeeds today and will start being refused:
+
+- a user holding neither role sending a `podAssignPolicy` - directly, through a detached configuration, or
+  stored in the `config.json` of a pipeline or the settings of a tool version
+- a run carrying a toleration other than the two the platform adds itself
+  (`node.kubernetes.io/unreachable` and `node.kubernetes.io/not-ready`) **alongside the platform's own `runid`
+  selector**. Such a toleration was already refused alongside any other selector, a node pool's included, so a
+  pool whose **Launch configuration** carries one is privileged to launch onto as it was before
+- a request carrying both `CP_CAP_POOL_ID` and a `podAssignPolicy`, which until now was resolved silently: in
+  favour of the pool for a shareable one, and in favour of the policy for every other pool type, which has no
+  launch configuration to override it. This is refused for administrators too, as a malformed request, and so is
+  a request whose policy comes with it while the pool is named by the configuration being launched. The reverse
+  case, a request naming only a pool against a configuration that stores a policy, is still accepted
+- an administrator launching on behalf of another user, unless that user also holds the privilege - the launch
+  is validated in both identities
+- a non-administrator setting, changing or removing the node selector **or the tolerations** in a shareable
+  pool's **Launch configuration**; pool **WRITE** permission no longer carries either, since both decide where
+  every run on the pool is placed. Pointing a pool's `pool_id` selector at another pool's ID is now refused
+  outright, for administrators as well
+
+Pinning a pool's selector, or giving it a toleration outside the platform's own two, remains possible for an
+administrator, and makes launching onto that pool a privilege too, whatever the pool's own permissions grant. A
+pool meant for ordinary users should be left on its default `pool_id` selector with no tolerations. See [Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#choosing-the-node-a-run-lands-on).
 
 ## #5171 Favourite storage folders
 
@@ -238,6 +276,32 @@ It now uses `pykube-ng` 23.6.0, whose `Deployment` is `apps/v1` — a group both
 A leader label left without its election time label no longer stops the elector either. Reading the missing label raised a `TypeError` that the election round swallowed, so the recovery that takes the leadership over never ran, and the elector retried the same broken state every 5 seconds.
 
 The container also shuts down on SIGTERM now. Its entrypoint ran the endpoint in the foreground, so the handler that stops both processes was never installed, and each restart of an API pod waited out the whole `terminationGracePeriodSeconds` before the sidecar was killed. Both processes now run in the background, and the entrypoint exits when either of them does, so Kubernetes restarts a container that has lost its endpoint instead of leaving it running and answering nothing.
+***
+
+## #5010 The run policy manager: Python 3.12 and a current Kubernetes client
+
+[#5010](https://github.com/epam/cloud-pipeline/issues/5010)
+
+`cp-run-policy-manager`, which keeps the Calico network policies that isolate the runs of different owners, now runs on Rocky Linux 9.8 with Python 3.12 and the Kubernetes Python client 37.0.3, in place of CentOS 7 with Python 3.6 and client 12.0.1. It writes the same `crd.projectcalico.org/v1` policies, which Calico 3.14 and Calico 3.33 both register, so its templates are unchanged.
+
+Calico 3.33 adds `tier: default` to every stored policy. Before, the manager saw that as a changed policy and patched it on every poll, every 5 seconds by default. It now compares only the fields its template sets.
+
+It still reads the node's kubeconfig, mounted from `/root/.kube`. Where none is mounted, as in the aws-native deployment, it now uses the pod's service account. Before, it read only a kubeconfig.
+
+***
+
+## #5009 The deployment autoscaler on Kubernetes 1.37
+
+[#5009](https://github.com/epam/cloud-pipeline/issues/5009)
+
+`cp-deployment-autoscaler`, which scales the platform's own deployments (e.g. `cp-api-srv`) and adds nodes for them, now runs on Rocky Linux 9.8 with Python 3.12 and pykube-ng 23.6.0, in place of Alpine with Python 3.8 and pykube 0.15.0. pykube 0.15.0 read deployments and replica sets from `extensions/v1beta1`, which Kubernetes 1.16 and later no longer serve. pykube-ng reads them from `apps/v1`, which Kubernetes 1.15 also serves, so the same image works on both versions. Its CPU and memory triggers still read the `heapster-YYYY.MM.DD` indices, which the metrics collector of [#4906](https://github.com/epam/cloud-pipeline/issues/4906) writes in the same shape.
+
+The image now has two node templates. `instance.instance_init_script` in the autoscaler's `config.json` chooses one:
+
+- `/opt/deployment-autoscaler/init_multicloud.sh` is for a 1.15 cluster. It is the default, and it is unchanged.
+- `/opt/deployment-autoscaler/init_multicloud_v1.37.4.sh` is for a 1.37 cluster, on an Amazon Linux 2023 image. When a node starts, the template installs docker, kube 1.37.4 and cri-dockerd, and then joins the cluster through cri-dockerd. It downloads them from the new optional `node.distribution_url` (by default, the public `cloud-pipeline-oss-builds` bucket).
+
+A new node's disk size now applies to the image's own root device, which the autoscaler reads from the image. Before, the size always went to `/dev/sda1`. On an image whose root device is `/dev/xvda`, as on Amazon Linux 2023, that added a second, empty disk and left the root disk small. If the image cannot be described, the autoscaler still uses `/dev/sda1`.
 
 ***
 
