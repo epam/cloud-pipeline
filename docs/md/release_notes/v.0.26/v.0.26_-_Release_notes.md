@@ -22,6 +22,7 @@
 - [Tool version deletion: the tag only or the whole image](#tool-version-deletion-the-tag-only-or-the-whole-image)
 - [#5001 A node bootstrap template that joins a 1.37 cluster](#5001-a-node-bootstrap-template-that-joins-a-137-cluster)
 - [#4999 Kubelet log collection on Kubernetes 1.37+](#4999-kubelet-log-collection-on-kubernetes-137)
+- [#5011 The leader elector on Rocky Linux 9, reaching the Deployment API of Kubernetes 1.37](#5011-the-leader-elector-on-rocky-linux-9-reaching-the-deployment-api-of-kubernetes-137)
 - [#5143 Apptainer run capability](#5143-apptainer-run-capability)
 - [#5158 ROLE_LIBRARY_ADMIN: an administrator of the whole Library](#5158-role_library_admin-an-administrator-of-the-whole-library)
 - [Notable Bug fixes](#notable-bug-fixes)
@@ -223,6 +224,20 @@ The node Ready condition is now read by its `type` field on every cloud, rather 
 [#4999](https://github.com/epam/cloud-pipeline/issues/4999)
 
 On a Kubernetes 1.37+ node (see [#5001](#5001-a-node-bootstrap-template-that-joins-a-137-cluster)) kubelet logs to the systemd journal instead of a file, so `cp-node-logger` could not collect them. It now reads the journal with `journalctl` when `CP_LOGGER_LOG_PATH` is set to `journalctl`, instead of the default `kubelet.log` filename-based collection pre-1.26 nodes still use. The DaemonSet mounts `/var/log/journal` and `/run/log/journal` read-only and passes the node name through `NODE_NAME`.
+
+***
+
+## #5011 The leader elector on Rocky Linux 9, reaching the Deployment API of Kubernetes 1.37
+
+[#5011](https://github.com/epam/cloud-pipeline/issues/5011)
+
+`cp-leader-elector` is the sidecar of every API replica that elects the one replica running the scheduled tasks and the autoscaler. It wrote the election to two labels of the `cp-api-srv` deployment through `pykube` 0.15.0, whose `Deployment` is served by `extensions/v1beta1` — the group Kubernetes stopped serving Deployments from in 1.16. On a 1.37 cluster it could neither read nor write those labels, its endpoint on port 4040 answered 500, and `isMasterHost()` treats an unanswered endpoint as "no leader found, so this host is the leader": **every** API replica then ran every scheduled task and the autoscaler.
+
+It now uses `pykube-ng` 23.6.0, whose `Deployment` is `apps/v1` — a group both 1.15 and 1.37 serve, so the elector works before and after a cluster upgrade. That client needs Python 3.8 or newer, so the image moved from CentOS 7 with Python 3.6 to **Rocky Linux 9 with Python 3.12**, and Flask went from 1.1.2 to 3.1.3 with it. Both pins match the ones the rest of the platform already uses, and the image unpacks the platform's own Python 3.12 distribution, as `cp-edge` and `cp-metrics-collector` do.
+
+A leader label left without its election time label no longer stops the elector either. Reading the missing label raised a `TypeError` that the election round swallowed, so the recovery that takes the leadership over never ran, and the elector retried the same broken state every 5 seconds.
+
+The container also shuts down on SIGTERM now. Its entrypoint ran the endpoint in the foreground, so the handler that stops both processes was never installed, and each restart of an API pod waited out the whole `terminationGracePeriodSeconds` before the sidecar was killed. Both processes now run in the background, and the entrypoint exits when either of them does, so Kubernetes restarts a container that has lost its endpoint instead of leaving it running and answering nothing.
 
 ***
 

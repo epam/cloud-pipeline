@@ -19,6 +19,7 @@ on:
       - 'scripts/autoscaling/**'
       - 'deploy/docker/cp-metrics-collector/**'
       - 'deploy/docker/cp-dns-hosts-sync/**'
+      - 'deploy/docker/cp-leader-elector/**'
 
 jobs:
   CalculateCodeChanges:
@@ -53,7 +54,7 @@ jobs:
           echo "docker-scan=$(detect   '^docker-comp-scan/')"                                       >> $GITHUB_OUTPUT
           echo "elasticsearch=$(detect '^(elasticsearch-agent|elasticsearch-common|cloud-pipeline-common)/')" >> $GITHUB_OUTPUT
           echo "monitoring=$(detect    '^(vm-monitor|billing-report-agent|monitoring-service)/')"   >> $GITHUB_OUTPUT
-          echo "python=$(detect        '^(workflows/pipe-common|scripts/autoscaling|deploy/docker/cp-metrics-collector|deploy/docker/cp-dns-hosts-sync)/')" >> $GITHUB_OUTPUT
+          echo "python=$(detect        '^(workflows/pipe-common|scripts/autoscaling|deploy/docker/cp-metrics-collector|deploy/docker/cp-dns-hosts-sync|deploy/docker/cp-leader-elector)/')" >> $GITHUB_OUTPUT
 
   api-tests:
     needs: CalculateCodeChanges
@@ -312,6 +313,12 @@ jobs:
         run: |
           python -m pip install -r requirements.txt
           python -m pytest tests --junitxml="$GITHUB_WORKSPACE/python-test-results/dns-hosts-sync.xml"
+      - name: Run leader elector tests
+        if: success() || failure()
+        working-directory: deploy/docker/cp-leader-elector
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pytest tests --junitxml="$GITHUB_WORKSPACE/python-test-results/leader-elector.xml"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

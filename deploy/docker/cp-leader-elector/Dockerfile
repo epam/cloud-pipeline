@@ -13,23 +13,25 @@
 # limitations under the License.
 
 
-FROM centos:7
+FROM rockylinux/rockylinux:9.8
 
-RUN sed -i 's/^#baseurl=/baseurl=/g' /etc/yum.repos.d/*.repo && \
-    sed -i 's/^metalink=/#metalink=/g' /etc/yum.repos.d/*.repo && \
-    sed -i 's/^mirrorlist=/#mirrorlist=/g' /etc/yum.repos.d/*.repo && \
-    sed -i 's/mirror.centos.org/vault.centos.org/g' /etc/yum.repos.d/*.repo
+# The platform's own Python 3.12, as cp-edge and cp-metrics-collector install it: the pypi3 mirror the
+# platform installs its packages from is built with this very distribution
+ARG CP_PYTHON3_DIST_URL="https://s3.amazonaws.com/cloud-pipeline-oss-builds/tools/python/3/python3.12.tar.gz"
 
-RUN yum update -y && \
-    yum install -y \
-                python3 \
-                curl
+# procps-ng is in the centos:7 base but not in this one. Nothing here runs ps: it is kept so that the two
+# processes can be looked at by hand, since their output goes to files rather than to the container's log
+RUN dnf install -y procps-ng && \
+    dnf clean all && \
+    curl -sSfL "$CP_PYTHON3_DIST_URL" -o /tmp/python3.tgz && \
+    tar -xzf /tmp/python3.tgz -C /usr/local/ && \
+    rm -f /tmp/python3.tgz && \
+    ln -sf /usr/local/python3.12/bin/python3.12 /usr/local/bin/python3 && \
+    ln -sf /usr/local/python3.12/bin/pip3.12 /usr/local/bin/pip3
 
-RUN  curl -s https://cloud-pipeline-oss-builds.s3.amazonaws.com/tools/pip/2.7/get-pip.py | python3 - && \
-     pip3 install -I  \
-                rsa==4.0 \
-                pykube==0.15.0 \
-                flask==1.1.2
+ADD requirements.txt /requirements.txt
+
+RUN pip3 install --no-cache-dir -r /requirements.txt
 
 RUN mkdir /elector
 
@@ -38,5 +40,7 @@ ADD endpoint.py /elector/endpoint.py
 ADD init /elector/init
 
 RUN chmod +x /elector/init
+
+EXPOSE 4040
 
 CMD ["/elector/init"]
