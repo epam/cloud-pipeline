@@ -317,6 +317,12 @@
         </classes>
     </test>
 
+    <test name="NodeMonitorTest">
+        <classes>
+            <class name="com.epam.pipeline.autotests.NodeMonitorTest"/>
+        </classes>
+    </test>
+
     <test name="Launch_PipelineRunTimeoutTest" >
         <classes>
             <class name="com.epam.pipeline.autotests.Launch_PipelineRunTimeoutTest" />

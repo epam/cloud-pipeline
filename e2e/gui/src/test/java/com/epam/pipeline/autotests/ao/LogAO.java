@@ -116,6 +116,45 @@ public class LogAO implements AccessObject<LogAO> {
         return this;
     }
 
+    /**
+     * Clicks the SSH link, which opens the terminal in a new browser tab, and switches into that tab.
+     * Fails if no new tab is opened.
+     */
+    public ShellAO clickSshLinkInNewTab() {
+        get(SSH_LINK).shouldBe(visible).click();
+        switchTo().window(1);
+        switchTo().frame(0);
+        return new ShellAO().waitForFirstPrompt();
+    }
+
+    /**
+     * Performs the action in the terminal opened by a click on the SSH link, then closes that tab
+     * and returns to the run page.
+     */
+    public LogAO sshInNewTab(final Consumer<ShellAO> shell) {
+        final ShellAO terminal = clickSshLinkInNewTab();
+        try {
+            shell.accept(terminal);
+        } finally {
+            terminal.closeTab();
+        }
+        return this;
+    }
+
+    /**
+     * The MONITOR link of the run page. It appears once the run has a node, and passes the start of the run, and the
+     * end of a finished run, as the from/to of the monitor (client/src/components/runs/logs/Log.js
+     * renderMonitoringLink).
+     */
+    public SelenideElement monitorLink() {
+        return $$(tagName("a")).findBy(exactText("MONITOR")).shouldBe(visible, ofMillis(SSH_LINK_APPEARING_TIMEOUT));
+    }
+
+    public NodeMonitorAO openMonitor() {
+        monitorLink().click();
+        return new NodeMonitorAO().waitForCharts();
+    }
+
     public LogAO waitForCommitButton() {
         get(COMMIT).shouldBe(visible, ofMillis(COMMIT_BUTTON_APPEARING_TIMEOUT));
         return this;

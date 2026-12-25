@@ -15,8 +15,10 @@
  */
 package com.epam.pipeline.autotests.ao;
 
+import com.codeborne.selenide.ElementsCollection;
 import com.codeborne.selenide.Selenide;
 import com.codeborne.selenide.SelenideElement;
+import com.codeborne.selenide.ex.UIAssertionError;
 import com.epam.pipeline.autotests.utils.C;
 import com.epam.pipeline.autotests.utils.Utils;
 
@@ -34,6 +36,8 @@ import org.apache.commons.lang3.StringUtils;
 import org.openqa.selenium.Keys;
 
 import static com.epam.pipeline.autotests.utils.C.DEFAULT_TIMEOUT;
+import static com.codeborne.selenide.CollectionCondition.size;
+import static com.codeborne.selenide.CollectionCondition.sizeGreaterThan;
 import static com.codeborne.selenide.Condition.matchText;
 import static com.codeborne.selenide.Condition.text;
 import static com.codeborne.selenide.Condition.visible;
@@ -90,6 +94,87 @@ public class ShellAO implements AccessObject<ShellAO> {
 
     public ShellAO execute(String command) {
         return execute(command, Keys.ENTER);
+    }
+
+    /**
+     * Waits until the terminal shows a prompt, a row that ends with "#" or "$", before anything is typed. Keys typed
+     * while the web terminal is still connecting are lost, and only an Enter that comes after the connection
+     * reaches the shell: an empty second prompt, and the command never runs. The wait fails nothing: a terminal
+     * that does not connect is left to the callers ({@link #waitUntilTextAppears}).
+     */
+    ShellAO waitForFirstPrompt() {
+        try {
+            $$("x-row").filterBy(matchText("[#$]\\s*$")).shouldHave(sizeGreaterThan(0), ofMillis(DEFAULT_TIMEOUT));
+        } catch (UIAssertionError e) {
+            System.out.printf("[WARN] The terminal shows no prompt after %d ms%n", DEFAULT_TIMEOUT);
+        }
+        return this;
+    }
+
+    /**
+     * Clears the terminal and waits until only the prompt is shown. The terminal keeps only the rows on the
+     * screen in the page, so a command typed next is the first row, and stays on the screen with all its
+     * output as long as the output fits on the screen.
+     * <p>
+     * {@code clear -x} keeps the scrollback. A plain {@code clear} of ncurses 6 (Rocky 8 images) also erases
+     * the scrollback (ESC[3J), and the web terminal can then stay scrolled by part of a row: it does not draw the
+     * prompt row in the page, and the prompt is never found.
+     */
+    public ShellAO clearScreen(final String prompt) {
+        execute("clear -x");
+        final ElementsCollection shownRows = $$("x-row").filterBy(matchText("\\S"));
+        shownRows.shouldHave(size(1), ofMillis(DEFAULT_TIMEOUT));
+        shownRows.first()
+                .shouldHave(text(prompt), ofMillis(DEFAULT_TIMEOUT))
+                .shouldNotHave(text("clear"), ofMillis(DEFAULT_TIMEOUT));
+        return this;
+    }
+
+    /**
+     * Clears the screen, types the command and waits until the prompt is shown again after it. The output of
+     * the command must fit on the screen, and must not contain the prompt text.
+     */
+    public ShellAO executeAndWaitForPrompt(final String command, final String prompt) {
+        return executeAndWaitForPrompt(command, prompt, DEFAULT_TIMEOUT);
+    }
+
+    public ShellAO executeAndWaitForPrompt(final String command, final String prompt, final long timeoutMs) {
+        clearScreen(prompt);
+        execute(command);
+        return waitForPromptAfterLastCommand(command, prompt, timeoutMs);
+    }
+
+    /**
+     * Waits until the prompt is shown again after the last line that holds the command. Type the command
+     * after {@link #clearScreen}, so that no earlier copy of it is on the screen.
+     */
+    public ShellAO waitForPromptAfterLastCommand(final String command, final String prompt, final long timeoutMs) {
+        $$(withText(command)).last()
+                .$(byXpath(format("following::x-row[contains(., '%s')]", prompt)))
+                .shouldBe(visible, ofMillis(timeoutMs));
+        return this;
+    }
+
+    /**
+     * Returns the text shown after the last occurrence of the command, without line breaks. Earlier runs of
+     * the same command and the typed command itself are not part of it. Read it only after the prompt is
+     * back, see {@link #executeAndWaitForPrompt}. While the command line is on the screen, all its output is on
+     * the screen too.
+     */
+    public String outputOfLastCommand(final String command) {
+        final String page = context().text();
+        final int commandIndex = page.lastIndexOf(command);
+        assertTrue(commandIndex >= 0, format("Command '%s' is not shown in the terminal: "
+                + "its output may be longer than the screen", command));
+        return page.substring(commandIndex + command.length()).replace("\n", "");
+    }
+
+    public ShellAO assertOutputOfLastCommandContains(final String command, final String... messages) {
+        final String output = outputOfLastCommand(command);
+        Arrays.stream(messages)
+                .forEach(message -> assertTrue(output.contains(message),
+                        format("The output of '%s' does not contain '%s': %s", command, message, output)));
+        return this;
     }
 
     public ShellAO inputTextToTextEditor(String command) {
