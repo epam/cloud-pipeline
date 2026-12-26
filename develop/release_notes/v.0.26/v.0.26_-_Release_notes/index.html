@@ -110,6 +110,8 @@
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#5158-role_library_admin-an-administrator-of-the-whole-library">#5158 ROLE_LIBRARY_ADMIN: an administrator of the whole Library</a>
     </li>
+    <li class="toctree-l2"><a class="reference internal" href="#5217-packer-node-images-the-kernel-version">#5217 Packer node images: the kernel version</a>
+    </li>
     <li class="toctree-l2"><a class="reference internal" href="#notable-bug-fixes">Notable Bug fixes</a>
         <ul>
     <li class="toctree-l3"><a class="reference internal" href="#5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</a>
@@ -548,6 +550,7 @@
 <li><a href="#5009-the-deployment-autoscaler-on-kubernetes-137">#5009 The deployment autoscaler on Kubernetes 1.37</a></li>
 <li><a href="#5143-apptainer-run-capability">#5143 Apptainer run capability</a></li>
 <li><a href="#5158-role_library_admin-an-administrator-of-the-whole-library">#5158 ROLE_LIBRARY_ADMIN: an administrator of the whole Library</a></li>
+<li><a href="#5217-packer-node-images-the-kernel-version">#5217 Packer node images: the kernel version</a></li>
 <li><a href="#notable-bug-fixes">Notable Bug fixes</a><ul>
 <li><a href="#5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</a></li>
 <li><a href="#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder">SSH to a run accepts a key from a group-writable home folder</a></li>
@@ -743,6 +746,12 @@ On such a node the kubelet logs to the systemd journal rather than to a file, an
 <li>the Git synchronization (<code>syncgit.py</code>) gives the <strong>ROLE_PIPELINE_ADMIN</strong> and <strong>ROLE_LIBRARY_ADMIN</strong> groups maintainer access, and the <strong>ROLE_PIPELINE_READER</strong> group reporter access, to every pipeline repository. The group names are set with <code>--pipeline-admins-group</code>, <code>--library-admins-group</code> and <code>--pipeline-readers-group</code> of <code>syncgit.py configure</code></li>
 </ul>
 <p>See details in <a href="../../../manual/13_Permissions/13._Permissions/#library-admin-role">13. Permissions</a>.</p>
+<hr />
+<h2 id="5217-packer-node-images-the-kernel-version">#5217 Packer node images: the kernel version</h2>
+<p><a href="https://github.com/epam/cloud-pipeline/issues/5217">#5217</a></p>
+<p>The <code>deploy/infra/aws/packer/build.sh</code> wrapper now takes <code>--kernel-version</code>, the kernel of the Amazon Linux 2023 AMI that the node image is built from: <code>6.1</code> (default), <code>6.12</code> or <code>6.18</code>. Previously, only the AMI with the 6.1 kernel was looked up.</p>
+<p>The <code>gpu</code> image now installs the kernel packages of exactly the kernel it builds the Nvidia driver for. Previously, on an AMI with another kernel, the 6.1 kernel and its packages were installed as well, and the driver was not built for that second kernel.</p>
+<p>For more details see <code>deploy/infra/aws/packer/README.md</code>.</p>
 <hr />
 <h2 id="notable-bug-fixes">Notable Bug fixes</h2>
 <h3 id="5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</h3>
