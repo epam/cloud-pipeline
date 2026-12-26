@@ -28,6 +28,7 @@
 - [#5009 The deployment autoscaler on Kubernetes 1.37](#5009-the-deployment-autoscaler-on-kubernetes-137)
 - [#5143 Apptainer run capability](#5143-apptainer-run-capability)
 - [#5158 ROLE_LIBRARY_ADMIN: an administrator of the whole Library](#5158-role_library_admin-an-administrator-of-the-whole-library)
+- [#5217 Packer node images: the kernel version](#5217-packer-node-images-the-kernel-version)
 - [Notable Bug fixes](#notable-bug-fixes)
     - [#5025 A node pool's permission mask was always "all permissions"](#5025-a-node-pools-permission-mask-was-always-all-permissions)
     - [SSH to a run accepts a key from a group-writable home folder](#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder)
@@ -336,6 +337,18 @@ Outside the API:
 - the Git synchronization (`syncgit.py`) gives the **ROLE_PIPELINE_ADMIN** and **ROLE_LIBRARY_ADMIN** groups maintainer access, and the **ROLE_PIPELINE_READER** group reporter access, to every pipeline repository. The group names are set with `--pipeline-admins-group`, `--library-admins-group` and `--pipeline-readers-group` of `syncgit.py configure`
 
 See details in [13. Permissions](../../manual/13_Permissions/13._Permissions.md#library-admin-role).
+
+***
+
+## #5217 Packer node images: the kernel version
+
+[#5217](https://github.com/epam/cloud-pipeline/issues/5217)
+
+The `deploy/infra/aws/packer/build.sh` wrapper now takes `--kernel-version`, the kernel of the Amazon Linux 2023 AMI that the node image is built from: `6.1` (default), `6.12` or `6.18`. Previously, only the AMI with the 6.1 kernel was looked up.
+
+The `gpu` image now installs the kernel packages of exactly the kernel it builds the Nvidia driver for. Previously, on an AMI with another kernel, the 6.1 kernel and its packages were installed as well, and the driver was not built for that second kernel.
+
+For more details see `deploy/infra/aws/packer/README.md`.
 
 ***
 

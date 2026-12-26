@@ -30,7 +30,7 @@ if [ -d "/etc/cloud/cloud.cfg.d" ]; then
 cat <<EOF >/etc/cloud/cloud.cfg.d/99_no_upgrades.cfg
 repo_upgrade: none
 repo_upgrade_exclude:
- - kernel
+ - kernel*
  - nvidia*
  - cuda*
  - kubernetes*
@@ -144,11 +144,13 @@ echo 'GRUB_CMDLINE_LINUX="systemd.unified_cgroup_hierarchy=0"' >> /etc/default/g
 grub2-mkconfig -o /boot/grub2/grub.cfg
 
 # Nvidia drivers
+# The kernel module is built for the running kernel. Its packages are named by the kernel line: kernel-*, kernel6.18-*
+KERNEL_PACKAGE="$(rpm -qf --qf '%{NAME}' "/lib/modules/$(uname -r)/vmlinuz")" || { echo "[ERROR] The running kernel $(uname -r) is not installed from a package"; exit 1; }
 yum install -y vulkan-devel \
                 gcc \
                 gcc-c++ \
-                kernel-devel \
-                kernel-modules-extra
+                "$KERNEL_PACKAGE-devel-$(uname -r)" \
+                "$KERNEL_PACKAGE-modules-extra-$(uname -r)"
 
 DRIVER_VERSION="$NVIDIA_DRIVER_VERSION"
 
