@@ -98,7 +98,6 @@ function get_umounted_disks {
 
 echo "> [$(date)] Init start"
 
-# The boot argument keeps the mode when the node is resumed: this script runs only once per node
 kernel_preempt="@kernel_preempt@"
 if [ "$kernel_preempt" ] && [[ "$kernel_preempt" != "@"*"@" ]]; then
   echo "$kernel_preempt" > /sys/kernel/debug/sched/preempt && \
