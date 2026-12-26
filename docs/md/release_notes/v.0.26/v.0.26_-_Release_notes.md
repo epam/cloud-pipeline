@@ -29,6 +29,7 @@
 - [#5143 Apptainer run capability](#5143-apptainer-run-capability)
 - [#5158 ROLE_LIBRARY_ADMIN: an administrator of the whole Library](#5158-role_library_admin-an-administrator-of-the-whole-library)
 - [#5216 AL2023 nodes: the kernel preemption mode](#5216-al2023-nodes-the-kernel-preemption-mode)
+- [#5217 Packer node images: the kernel version](#5217-packer-node-images-the-kernel-version)
 - [Notable Bug fixes](#notable-bug-fixes)
     - [#5025 A node pool's permission mask was always "all permissions"](#5025-a-node-pools-permission-mask-was-always-all-permissions)
     - [SSH to a run accepts a key from a group-writable home folder](#ssh-to-a-run-accepts-a-key-from-a-group-writable-home-folder)
@@ -349,6 +350,18 @@ On the Amazon Linux 2023 nodes, a task that loops inside the kernel could take t
 Now an administrator can set the preemption mode of the kernel for the new `AWS` nodes of a region that start with the `init_multicloud_v1.15.4_al2023.sh` init script: add the `{ "name": "kernel_preempt", "path": "full" }` item to the `proxies` list of the region in the **`cluster.networks.config`** preference. In the `full` mode, such a task no longer stops the rest of the node. If the item is not set, nothing changes.
 
 See details in [12.11. Advanced features via System Preferences](../../manual/12_Manage_Settings/12.11._Advanced_features.md#kernel-preemption-mode-of-the-aws-nodes).
+
+***
+
+## #5217 Packer node images: the kernel version
+
+[#5217](https://github.com/epam/cloud-pipeline/issues/5217)
+
+The `deploy/infra/aws/packer/build.sh` wrapper now takes `--kernel-version`, the kernel of the Amazon Linux 2023 AMI that the node image is built from: `6.1` (default), `6.12` or `6.18`. Previously, only the AMI with the 6.1 kernel was looked up.
+
+The `gpu` image now installs the kernel packages of exactly the kernel it builds the Nvidia driver for. Previously, on an AMI with another kernel, the 6.1 kernel and its packages were installed as well, and the driver was not built for that second kernel.
+
+For more details see `deploy/infra/aws/packer/README.md`.
 
 ***
 

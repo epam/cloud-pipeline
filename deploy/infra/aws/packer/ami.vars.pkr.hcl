@@ -7,9 +7,18 @@ variable "region" {
   default = ""
 }
 variable "source_ami" {
-  # If empty - the latest Amazon Linux 2023 AMI with the 6.1 kernel is used
+  # If empty - the latest Amazon Linux 2023 AMI with the "kernel_version" kernel is used
   type =  string
   default = ""
+}
+variable "kernel_version" {
+  # Kernel of the Amazon Linux 2023 AMI, which is looked up. Not used, if "source_ami" is set
+  type =  string
+  default = "6.1"
+  validation {
+    condition     = contains(["6.1", "6.12", "6.18"], var.kernel_version)
+    error_message = "The kernel_version value shall be one of: 6.1, 6.12, 6.18."
+  }
 }
 variable "source_ami_architecture" {
   type =  string
