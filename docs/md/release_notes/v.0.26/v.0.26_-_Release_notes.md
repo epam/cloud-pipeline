@@ -345,9 +345,9 @@ See details in [13. Permissions](../../manual/13_Permissions/13._Permissions.md#
 
 [#5216](https://github.com/epam/cloud-pipeline/issues/5216)
 
-On the Amazon Linux 2023 nodes, a task that loops inside the kernel could take the whole node down, as the kernel never took the CPU from it. For example, a killed process that released a file lock on a busy `FSx for Lustre` file system could fill the memory of the node, and the node became unavailable.
+On the Amazon Linux 2023 nodes with the 6.1 kernel, a task that loops inside the kernel could take the whole node down, as the kernel never took the CPU from it. For example, a killed process that released a file lock on a busy `FSx for Lustre` file system could fill the memory of the node, and the node became unavailable.
 
-Now an administrator can set the preemption mode of the kernel for the new `AWS` nodes of a region that start with the `init_multicloud_v1.15.4_al2023.sh` init script: add the `{ "name": "kernel_preempt", "path": "full" }` item to the `proxies` list of the region in the **`cluster.networks.config`** preference. In the `full` mode, such a task no longer stops the rest of the node. If the item is not set, nothing changes.
+Now an administrator can set the preemption mode of the kernel for the new `AWS` nodes of a region that start with the `init_multicloud_v1.15.4_al2023.sh` or `init_multicloud_v1.37.4.sh` init script: add the `{ "name": "kernel_preempt", "path": "full" }` item to the `proxies` list of the region in the **`cluster.networks.config`** preference. In the `full` mode, such a task no longer stops the rest of the node. If the item is not set, nothing changes.
 
 See details in [12.11. Advanced features via System Preferences](../../manual/12_Manage_Settings/12.11._Advanced_features.md#kernel-preemption-mode-of-the-aws-nodes).
 
