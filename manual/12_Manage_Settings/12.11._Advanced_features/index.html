@@ -253,6 +253,8 @@
     <ul class="current">
     <li class="toctree-l3"><a class="reference internal" href="#setup-swap-files-for-the-cloud-vms">Setup swap files for the Cloud VMs</a>
     </li>
+    <li class="toctree-l3"><a class="reference internal" href="#kernel-preemption-mode-of-the-aws-nodes">Kernel preemption mode of the AWS nodes</a>
+    </li>
     <li class="toctree-l3"><a class="reference internal" href="#home-storage-for-each-user">Home storage for each user</a>
         <ul>
     <li class="toctree-l4"><a class="reference internal" href="#object-storage-template">Object storage template</a>
@@ -461,6 +463,7 @@
 <ul>
 <li><a href="#1211-advanced-features-via-system-preferences">12.11. Advanced features via System Preferences</a></li>
 <li><a href="#setup-swap-files-for-the-cloud-vms">Setup swap files for the Cloud VMs</a></li>
+<li><a href="#kernel-preemption-mode-of-the-aws-nodes">Kernel preemption mode of the AWS nodes</a></li>
 <li><a href="#home-storage-for-each-user">Home storage for each user</a><ul>
 <li><a href="#object-storage-template">Object storage template</a></li>
 <li><a href="#fs-storage-template">FS storage template</a></li>
@@ -512,6 +515,40 @@ This allow to avoid runs failures due to memory limits.</p>
 <li>To check that settings were applied, open SSH session and input the <code>swapon</code> command:<br />
 <img alt="CP_AdvancedFeatures" src="../attachments/AdvancedFeatures_05.png" /></li>
 </ol>
+<hr />
+<h2 id="kernel-preemption-mode-of-the-aws-nodes">Kernel preemption mode of the AWS nodes</h2>
+<blockquote>
+<p>This setting works for the <code>AWS</code> nodes that start with the <code>init_multicloud_v1.15.4_al2023.sh</code> or <code>init_multicloud_v1.37.4.sh</code> init script (Amazon Linux 2023). The nodes that the deployment autoscaler starts for the platform services are not covered.</p>
+</blockquote>
+<p>By default, the Amazon Linux 2023 kernel works in the <code>none</code> preemption mode: a task that loops inside the kernel keeps its CPU until it gives it up on its own. For example, a killed process that releases a file lock on a busy <code>FSx for Lustre</code> file system may loop this way. With the 6.1 kernel, this can take the whole node down: the node runs out of memory and becomes unavailable (the <strong><code>NODE_UNAVAILABLE</code></strong> label of the run). With the 6.18 kernel, the node keeps working, but nothing else can use that CPU until the loop ends.</p>
+<p>In the <code>full</code> mode, the kernel can take the CPU from such a task, so the node keeps working. The task itself still loops until it gets what it waits for. This mode may slightly reduce the throughput of the node, so check it with your workloads first.</p>
+<p>To set the mode for the new nodes of a region:</p>
+<ol>
+<li>Open the <strong><code>cluster.networks.config</code></strong> preference (<strong>Settings</strong> → <strong>Preferences</strong> → <strong>Cluster</strong>)</li>
+<li>
+<p>Add an item with the name <code>kernel_preempt</code> to the <code>proxies</code> list of the region. Keep the other items of the list:</p>
+<p><code>json
+{
+    "regions": [
+        {
+            "name": "&lt;region_ID&gt;",
+            "proxies": [
+                { "name": "kernel_preempt", "path": "full" }
+            ],
+            ...
+        }
+    ]
+}</code></p>
+<p>Where <code>path</code> is the mode: <code>full</code> or <code>none</code>. If the item is not set, the mode of the node is not changed.
+3. Click the <strong>Save</strong> button</p>
+</li>
+</ol>
+<p>The mode is set when a node is created, and is kept when a paused run is resumed. The nodes that already exist are not changed.</p>
+<p>To check the mode of a node, run this command on the node, as <code>root</code>. The current mode is in brackets. The list of the modes depends on the kernel version:</p>
+<pre><code class="language-bash">cat /sys/kernel/debug/sched/preempt
+# none voluntary (full)
+</code></pre>
+<p>If the kernel does not support the mode, the node starts with its default one, and <code>/var/log/user_data.log</code> on the node has an <code>[ERROR]</code> line about it.</p>
 <hr />
 <h2 id="home-storage-for-each-user">Home storage for each user</h2>
 <p><strong>Cloud Pipeline</strong> allows creating home storages for the newly created users in automatic mode. It could be conveniently when multiple users are being created (otherwise this task can be really tedious - create each user/create storage for the user/grant permissions on the storage).</p>

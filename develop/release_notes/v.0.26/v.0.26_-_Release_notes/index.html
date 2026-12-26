@@ -110,6 +110,8 @@
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#5158-role_library_admin-an-administrator-of-the-whole-library">#5158 ROLE_LIBRARY_ADMIN: an administrator of the whole Library</a>
     </li>
+    <li class="toctree-l2"><a class="reference internal" href="#5216-al2023-nodes-the-kernel-preemption-mode">#5216 AL2023 nodes: the kernel preemption mode</a>
+    </li>
     <li class="toctree-l2"><a class="reference internal" href="#5217-packer-node-images-the-kernel-version">#5217 Packer node images: the kernel version</a>
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#notable-bug-fixes">Notable Bug fixes</a>
@@ -550,6 +552,7 @@
 <li><a href="#5009-the-deployment-autoscaler-on-kubernetes-137">#5009 The deployment autoscaler on Kubernetes 1.37</a></li>
 <li><a href="#5143-apptainer-run-capability">#5143 Apptainer run capability</a></li>
 <li><a href="#5158-role_library_admin-an-administrator-of-the-whole-library">#5158 ROLE_LIBRARY_ADMIN: an administrator of the whole Library</a></li>
+<li><a href="#5216-al2023-nodes-the-kernel-preemption-mode">#5216 AL2023 nodes: the kernel preemption mode</a></li>
 <li><a href="#5217-packer-node-images-the-kernel-version">#5217 Packer node images: the kernel version</a></li>
 <li><a href="#notable-bug-fixes">Notable Bug fixes</a><ul>
 <li><a href="#5025-a-node-pools-permission-mask-was-always-all-permissions">#5025 A node pool's permission mask was always "all permissions"</a></li>
@@ -746,6 +749,12 @@ On such a node the kubelet logs to the systemd journal rather than to a file, an
 <li>the Git synchronization (<code>syncgit.py</code>) gives the <strong>ROLE_PIPELINE_ADMIN</strong> and <strong>ROLE_LIBRARY_ADMIN</strong> groups maintainer access, and the <strong>ROLE_PIPELINE_READER</strong> group reporter access, to every pipeline repository. The group names are set with <code>--pipeline-admins-group</code>, <code>--library-admins-group</code> and <code>--pipeline-readers-group</code> of <code>syncgit.py configure</code></li>
 </ul>
 <p>See details in <a href="../../../manual/13_Permissions/13._Permissions/#library-admin-role">13. Permissions</a>.</p>
+<hr />
+<h2 id="5216-al2023-nodes-the-kernel-preemption-mode">#5216 AL2023 nodes: the kernel preemption mode</h2>
+<p><a href="https://github.com/epam/cloud-pipeline/issues/5216">#5216</a></p>
+<p>On the Amazon Linux 2023 nodes with the 6.1 kernel, a task that loops inside the kernel could take the whole node down, as the kernel never took the CPU from it. For example, a killed process that released a file lock on a busy <code>FSx for Lustre</code> file system could fill the memory of the node, and the node became unavailable.</p>
+<p>Now an administrator can set the preemption mode of the kernel for the new <code>AWS</code> nodes of a region that start with the <code>init_multicloud_v1.15.4_al2023.sh</code> or <code>init_multicloud_v1.37.4.sh</code> init script: add the <code>{ "name": "kernel_preempt", "path": "full" }</code> item to the <code>proxies</code> list of the region in the <strong><code>cluster.networks.config</code></strong> preference. In the <code>full</code> mode, such a task no longer stops the rest of the node. If the item is not set, nothing changes.</p>
+<p>See details in <a href="../../../manual/12_Manage_Settings/12.11._Advanced_features/#kernel-preemption-mode-of-the-aws-nodes">12.11. Advanced features via System Preferences</a>.</p>
 <hr />
 <h2 id="5217-packer-node-images-the-kernel-version">#5217 Packer node images: the kernel version</h2>
 <p><a href="https://github.com/epam/cloud-pipeline/issues/5217">#5217</a></p>
