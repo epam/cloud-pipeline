@@ -328,6 +328,23 @@ function check_python_module_installed {
       return $?
 }
 
+# Whether pipe-common (the "pipeline" package) shall be installed into the platform's Python (CP_PYTHON_PATH).
+# CP_PIPE_COMMON_ENABLED other than "true" skips the install only where that Python has the package already. The
+# distribution installed at every start has none, so that is only the case where the run kept the image's Python 3.12
+# (the download failed) and it has the package. An image that has pipe-common for another Python only (e.g. Python 2,
+# before 0.16) gets it installed all the same, as every platform script of the run needs it.
+# The check runs isolated (-I), so a "pipeline" folder in the current folder or in PYTHONPATH is not taken for it.
+function check_pipe_common_install_needed {
+      if [ "$CP_PIPE_COMMON_ENABLED" == "true" ]; then
+            return 0
+      fi
+      if "$CP_PYTHON_PATH" -I -c "import pipeline" >/dev/null 2>&1; then
+            return 1
+      fi
+      echo "[WARN] CP_PIPE_COMMON_ENABLED is set to '$CP_PIPE_COMMON_ENABLED', but $CP_PYTHON_PATH has no 'pipeline' package: pipe-common will be installed"
+      return 0
+}
+
 # Time limits of the apt-get, yum and apk calls: a call that hangs fails, and its caller's retries take over.
 # E.g. "apt-get update" can stall for good after a delayed retry (Launchpad bug 2003851, seen with the apt of Ubuntu
 # 22.04, 24.04 and Debian 12; apt 3.0.3 fixes one cause only).
@@ -1686,7 +1703,7 @@ log "Installing pipeline packages and code"
 echo "-"
 ######################################################
 CP_PIPE_COMMON_ENABLED=${CP_PIPE_COMMON_ENABLED:-"true"}
-if [ "$CP_PIPE_COMMON_ENABLED" == "true" ]; then
+if check_pipe_common_install_needed; then
       if [ -z "$DISTRIBUTION_URL" ]; then
             echo "[ERROR] Distribution URL is not defined. Exiting"
             exit_init 1
