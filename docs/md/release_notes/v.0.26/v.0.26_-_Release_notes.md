@@ -48,6 +48,7 @@
     - [#5127 A run that never asked to share a node could be given a shareable pool's node, whole](#5127-a-run-that-never-asked-to-share-a-node-could-be-given-a-shareable-pools-node-whole)
     - [#5153 Pools usage counted no runs on a shareable node pool](#5153-pools-usage-counted-no-runs-on-a-shareable-node-pool)
     - [#5132 A cluster run could be committed, and a committed image kept the Grid Engine of its run](#5132-a-cluster-run-could-be-committed-and-a-committed-image-kept-the-grid-engine-of-its-run)
+    - [#5228 Clair v4: packages were missing in the scan results, and the database connection had no SSL](#5228-clair-v4-packages-were-missing-in-the-scan-results-and-the-database-connection-had-no-ssl)
 
 ***
 
@@ -574,3 +575,12 @@ Now the pool's filters are checked when a run bound to a pool is launched - by t
 Please note: this supersedes what [Node pools backed by an AWS capacity reservation or capacity block](../v.0.25/v.0.25_-_Release_notes.md#node-pools-backed-by-an-aws-capacity-reservation-or-capacity-block) says in the **v.0.25** notes, where a run bound to a pool whose "own filter rejects the run" fails on the autoscaler's cycle, among the reasons a free pool node still cannot take it. That was so in 0.25. From this version the filters are met at launch, so a run the filters reject never starts, and the two reasons that remain on the autoscaler's side are the pool's reservation window having ended and the pool's end date having passed.  
 Please also note: a run bound to a **Shareable node** pool whose nodes have no room for it waits indefinitely - its container is placed by the Kubernetes scheduler, so **`cluster.occupied.node.pool.wait.sec`** does not apply to it and the run is never failed. The repeating **LONG\_INIT** notification is the only sign of it. This is unchanged behaviour, previously undocumented.  
 See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#guaranteeing-a-runs-capacity).
+
+### #5228 Clair v4: packages were missing in the scan results, and the database connection had no SSL
+
+[#5228](https://github.com/epam/cloud-pipeline/issues/5228)
+
+With Clair v4, a scan result listed only the packages that have a vulnerability, and showed each vulnerability for one of its packages only.  
+Now it lists all the packages, the Python, Java, Go and Ruby ones too, under **System**, and shows and counts a vulnerability for each package it affects, as with Clair v2. The number of vulnerabilities of a tool version may grow and exceed the limits of the security policy.  
+A version that is already scanned keeps its old results until it is scanned again with the **SCAN** button.  
+Also, Clair v4 now takes the SSL mode of its database connection from `CP_CLAIR_DATABASE_SSL_MODE`, `disable` by default.

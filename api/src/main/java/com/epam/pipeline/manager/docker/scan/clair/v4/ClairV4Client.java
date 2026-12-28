@@ -33,17 +33,22 @@ import com.epam.pipeline.manager.docker.scan.clair.ClairClient;
 import com.epam.pipeline.utils.AuthorizationUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.collections4.CollectionUtils;
+import org.apache.commons.collections4.ListUtils;
 import org.apache.commons.collections4.MapUtils;
 import org.apache.commons.lang3.StringUtils;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -101,15 +106,19 @@ public class ClairV4Client implements ClairClient {
         }
 
         final Map<VulnerabilitySeverity, Integer> vulnerabilitiesCount = new HashMap<>();
-        final Map<String, ClairVulnerabilityPackage> packages = getPackages(clairScanResult.orElse(null));
-        final List<ToolDependency> dependencies = packages.values().stream()
+        final ClairVulnerabilityReport report = clairScanResult.get();
+        final List<ToolDependency> dependencies = MapUtils.emptyIfNull(report.getPackages()).values().stream()
                 .map(feature -> buildToolDependency(feature, toolId, tag))
                 .collect(Collectors.toList());
-        final List<Vulnerability> vulnerabilities = clairScanResult
-                .map(result -> MapUtils.emptyIfNull(result.getVulnerabilities()).values().stream())
-                .orElse(Stream.empty())
+        final Map<String, List<ClairVulnerabilityPackage>> packagesByVulnerability = getPackagesByVulnerability(report);
+        // Clair may report the same vulnerability of a package under several ids, e.g. one per RHEL repository
+        final Set<List<String>> uniqueVulnerabilities = new HashSet<>();
+        final List<Vulnerability> vulnerabilities = MapUtils.emptyIfNull(report.getVulnerabilities()).values().stream()
                 .filter(Objects::nonNull)
-                .map(clairVulnerability -> mapVulnerability(clairVulnerability, packages))
+                .flatMap(clairVulnerability -> mapVulnerability(clairVulnerability,
+                        packagesByVulnerability.get(clairVulnerability.getId())))
+                .filter(vulnerability -> uniqueVulnerabilities.add(Arrays.asList(vulnerability.getName(),
+                        vulnerability.getFeature(), vulnerability.getFeatureVersion())))
                 .peek(vulnerability -> fillVulnerabilitiesCount(vulnerabilitiesCount, vulnerability))
                 .collect(Collectors.toList());
 
@@ -182,20 +191,26 @@ public class ClairV4Client implements ClairClient {
         return Collections.singletonMap(AuthorizationUtils.AUTH_HEADER, Collections.singletonList(auth));
     }
 
-    private Vulnerability mapVulnerability(final ClairVulnerability clairVulnerability,
-                                           final Map<String, ClairVulnerabilityPackage> packages) {
+    private Stream<Vulnerability> mapVulnerability(final ClairVulnerability clairVulnerability,
+                                                   final List<ClairVulnerabilityPackage> packages) {
+        if (CollectionUtils.isEmpty(packages)) {
+            return Stream.of(mapVulnerability(clairVulnerability));
+        }
+        return packages.stream().map(feature -> {
+            final Vulnerability vulnerability = mapVulnerability(clairVulnerability);
+            vulnerability.setFeature(feature.getName());
+            vulnerability.setFeatureVersion(feature.getVersion());
+            return vulnerability;
+        });
+    }
+
+    private Vulnerability mapVulnerability(final ClairVulnerability clairVulnerability) {
         final Vulnerability vulnerability = new Vulnerability();
         vulnerability.setName(clairVulnerability.getName());
         vulnerability.setDescription(clairVulnerability.getDescription());
         vulnerability.setFixedBy(clairVulnerability.getFixedBy());
         vulnerability.setLink(getFirstLink(clairVulnerability.getLinks()));
         vulnerability.setSeverity(parseSeverity(clairVulnerability.getSeverity()));
-        final String vulnerabilityId = clairVulnerability.getId();
-        packages.computeIfPresent(vulnerabilityId, (key, value) -> {
-            vulnerability.setFeature(value.getName());
-            vulnerability.setFeatureVersion(value.getVersion());
-            return null;
-        });
         return vulnerability;
     }
 
@@ -224,23 +239,19 @@ public class ClairV4Client implements ClairClient {
         return VulnerabilitySeverity.valueOf(clairSeverity);
     }
 
-    private Map<String, String> invertMap(final Map<String, List<String>> map) {
-        final Map<String, String> resultMap = new HashMap<>();
-        map.forEach((key, valueList) -> valueList.forEach(value -> resultMap.putIfAbsent(value, key)));
-        return resultMap;
-    }
-
-    private Map<String, ClairVulnerabilityPackage> getPackages(final ClairVulnerabilityReport results) {
-        if (Objects.isNull(results)) {
-            return Collections.emptyMap();
-        }
-        final Map<String, List<String>> vulnerabilitiesByPackage = MapUtils.emptyIfNull(
-                results.getVulnerabilitiesByPackage());
-        final Map<String, String> packageByVulnerability = invertMap(vulnerabilitiesByPackage);
-        final Map<String, ClairVulnerabilityPackage> packages = MapUtils.emptyIfNull(results.getPackages());
-        return packageByVulnerability.entrySet().stream()
-                .collect(Collectors.toMap(Map.Entry::getKey, entry ->
-                        packages.getOrDefault(entry.getValue(), null)));
+    private Map<String, List<ClairVulnerabilityPackage>> getPackagesByVulnerability(
+            final ClairVulnerabilityReport report) {
+        final Map<String, ClairVulnerabilityPackage> packages = MapUtils.emptyIfNull(report.getPackages());
+        final Map<String, List<ClairVulnerabilityPackage>> packagesByVulnerability = new HashMap<>();
+        MapUtils.emptyIfNull(report.getVulnerabilitiesByPackage()).forEach((packageId, vulnerabilityIds) -> {
+            final ClairVulnerabilityPackage feature = packages.get(packageId);
+            if (Objects.nonNull(feature)) {
+                ListUtils.emptyIfNull(vulnerabilityIds).forEach(id -> packagesByVulnerability
+                        .computeIfAbsent(id, key -> new ArrayList<>())
+                        .add(feature));
+            }
+        });
+        return packagesByVulnerability;
     }
 
     private String getFirstLink(final String links) {
