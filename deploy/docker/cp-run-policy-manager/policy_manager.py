@@ -1,4 +1,4 @@
-# Copyright 2017-2020 EPAM Systems, Inc. (https://www.epam.com/)
+# Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -105,8 +105,17 @@ def get_permissive_users():
 def permissive_checks_enabled():
     return os.getenv('CP_RUN_POLICY_MANAGER_PERMISSIVE_ENABLED', 'false') == 'true'
 
+def load_kube_config():
+    # Reloaded on every call, so a renewed kubeconfig on the node is picked up without a restart.
+    # A pod with no kubeconfig mounted (the aws-native deployment) uses its service account.
+    if os.path.exists(os.path.expanduser(config.KUBE_CONFIG_DEFAULT_LOCATION)):
+        config.load_kube_config()
+    else:
+        config.load_incluster_config()
+
+
 def get_custom_resource_api():
-    config.load_kube_config()
+    load_kube_config()
     return client.CustomObjectsApi()
 
 
@@ -222,7 +231,7 @@ def update_policy(owner, policy_type, actual_policy):
     policy_name = actual_policy[K8S_METADATA_KEY][K8S_OBJ_NAME_KEY]
     required_policy = create_policy_yaml_object(owner, policy_type)
     required_policy[K8S_METADATA_KEY][K8S_OBJ_NAME_KEY] = policy_name
-    if actual_policy[K8S_SPEC_KEY] == required_policy[K8S_SPEC_KEY]:
+    if is_spec_up_to_date(actual_policy[K8S_SPEC_KEY], required_policy[K8S_SPEC_KEY]):
         return
     log_message('Updating policy [{}]...'.format(policy_name))
     api = get_custom_resource_api()
@@ -233,6 +242,12 @@ def update_policy(owner, policy_type, actual_policy):
                                        name=policy_name,
                                        body=required_policy)
     log_message('Policy [{}] updated successfully'.format(policy_name))
+
+
+def is_spec_up_to_date(actual_spec, required_spec):
+    # The API server fills in schema defaults the templates leave out, such as Calico's `tier: default`,
+    # and the merge patch never removes a key, so only the keys the template sets are compared.
+    return all(actual_spec.get(key) == value for key, value in required_spec.items())
 
 
 def delete_policy(policy_name):
@@ -247,7 +262,7 @@ def delete_policy(policy_name):
 
 
 def load_all_pipeline_pods():
-    config.load_kube_config()
+    load_kube_config()
     active_tracked_pods = []
     for phase in TRACKED_POD_PHASES:
         pods_response = client.CoreV1Api().list_namespaced_pod(namespace=NAMESPACE,

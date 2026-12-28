@@ -18,6 +18,11 @@ while [[ $# -gt 0 ]]; do
         shift
         shift
         ;;
+        --kernel-version)
+        _KERNEL_VERSION="$2"
+        shift
+        shift
+        ;;
         --instance-type)
         _INSTANCE_TYPE="$2"
         shift
@@ -80,7 +85,7 @@ _SSH_INTERFACE="${_SSH_INTERFACE:-session_manager}"
 
 if [ -z "$_REGION" ] || \
     [ -z "$_SUBNET_ID" ]; then
-    echo "Usage: build.sh --region us-east-1 --instance-profile SSM_Role --subnet-id subnet-xxxxxxx --type cpu [--source-ami ami-xxxxxxx] [--instance-type TYPE] [--nvidia-driver-version VERSION] [--nvidia-driver-url-prefix URL] [--ssh-interface session_manager|private_ip] [--security-group-ids sg-xxxxxxx[,sg-yyyyyyy]] [--temporary-sg-source-cidrs CIDR[,CIDR]] [--ssh-keypair-name NAME --ssh-private-key-file PATH]"
+    echo "Usage: build.sh --region us-east-1 --instance-profile SSM_Role --subnet-id subnet-xxxxxxx --type cpu [--source-ami ami-xxxxxxx | --kernel-version 6.1|6.12|6.18] [--instance-type TYPE] [--nvidia-driver-version VERSION] [--nvidia-driver-url-prefix URL] [--ssh-interface session_manager|private_ip] [--security-group-ids sg-xxxxxxx[,sg-yyyyyyy]] [--temporary-sg-source-cidrs CIDR[,CIDR]] [--ssh-keypair-name NAME --ssh-private-key-file PATH]"
     exit 1
 fi
 
@@ -98,6 +103,11 @@ fi
 if [[ -n "$_SSH_KEYPAIR_NAME" && -z "$_SSH_PRIVATE_KEY_FILE" ]] || \
     [[ -n "$_SSH_PRIVATE_KEY_FILE" && -z "$_SSH_KEYPAIR_NAME" ]]; then
     echo "[ERROR] Both --ssh-keypair-name and --ssh-private-key-file shall be specified to use an existing key pair"
+    exit 1
+fi
+
+if [ "$_SOURCE_AMI" ] && [ "$_KERNEL_VERSION" ]; then
+    echo "[ERROR] --kernel-version selects the source AMI and cannot be used together with --source-ami"
     exit 1
 fi
 
@@ -130,10 +140,17 @@ for _type_to_build in ${_types_list[@]}; do
     echo "subnet_id = \"$_SUBNET_ID\"" >> $_config
     echo "ssh_interface = \"$_SSH_INTERFACE\"" >> $_config
 
-    # If not set - the latest Amazon Linux 2023 AMI with the 6.1 kernel is used
+    # If not set - the latest Amazon Linux 2023 AMI with the "--kernel-version" kernel is used
     if [ "$_SOURCE_AMI" ]; then
         sed -i '/^source_ami[[:space:]]*=/d' $_config
         echo "source_ami = \"$_SOURCE_AMI\"" >> $_config
+    fi
+
+    # If not set - the 6.1 kernel is used. A source AMI of the config would win over the kernel version, so it is removed
+    if [ "$_KERNEL_VERSION" ]; then
+        sed -i '/^source_ami[[:space:]]*=/d' $_config
+        sed -i '/^kernel_version[[:space:]]*=/d' $_config
+        echo "kernel_version = \"$_KERNEL_VERSION\"" >> $_config
     fi
 
     # If not set - the instance type of "$TYPE/ami.pkrvars.hcl" is used

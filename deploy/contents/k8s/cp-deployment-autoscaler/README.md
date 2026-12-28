@@ -186,6 +186,13 @@ Deployment autoscaler parameter descriptions can be found in the following code 
     ],
     "instance_role": "arn:aws:iam::123456789012:instance-profile/Cloud-Pipeline-Service",
     "instance_name": "cp-deployment-autoscaler-instance",
+    
+    // Specifies the user data template of a new node, by the kubernetes version of the cluster:
+    // - /opt/deployment-autoscaler/init_multicloud.sh - kubernetes 1.15, on an image
+    //   which already has docker, kubeadm and the kubelet;
+    // - /opt/deployment-autoscaler/init_multicloud_v1.37.4.sh - kubernetes 1.37, on an Amazon Linux 2023 image
+    //   (deploy/infra/aws/packer). The template installs docker, kube 1.37.4 and cri-dockerd
+    //   from node.distribution_url when the node starts.
     "instance_init_script": "/opt/deployment-autoscaler/init_multicloud.sh"
   },
   "node": {
@@ -196,7 +203,11 @@ Deployment autoscaler parameter descriptions can be found in the following code 
     "aws_fs_url": "fs-12345678901234567.fsx.eu-central-1.amazonaws.com@tcp:/12345678",
     "http_proxy": "",
     "https_proxy": "",
-    "no_proxy": ""
+    "no_proxy": "",
+    
+    // Specifies the distribution bucket that init_multicloud_v1.37.4.sh downloads docker, kube and cri-dockerd from.
+    // Optional, https://cloud-pipeline-oss-builds.s3.us-east-1.amazonaws.com/ by default.
+    "distribution_url": ""
   },
   "timeout": {
     // Specifies node scaling ↑ polling timeout.

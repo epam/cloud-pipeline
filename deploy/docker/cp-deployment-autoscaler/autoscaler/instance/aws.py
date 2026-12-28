@@ -1,4 +1,4 @@
-# Copyright 2017-2022 EPAM Systems, Inc. (https://www.epam.com/)
+# Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -55,7 +55,9 @@ class AwsProvider(InstanceProvider):
                                                .replace('@AWS_FS_URL@', self._configuration.node.aws_fs_url) \
                                                .replace('@HTTP_PROXY@', self._configuration.node.http_proxy) \
                                                .replace('@HTTPS_PROXY@', self._configuration.node.https_proxy) \
-                                               .replace('@NO_PROXY@', self._configuration.node.no_proxy)
+                                               .replace('@NO_PROXY@', self._configuration.node.no_proxy) \
+                                               .replace('@GLOBAL_DISTRIBUTION_URL@',
+                                                        self._configuration.node.distribution_url)
             compressed_user_data_script = pack_script_contents(user_data_script)
         raw_tags = self._merge_dicts({'Name': self._configuration.instance.name},
                                      self._configuration.target.tags,
@@ -69,7 +71,7 @@ class AwsProvider(InstanceProvider):
             InstanceType=self._configuration.instance.type,
             UserData=compressed_user_data_script,
             BlockDeviceMappings=[{
-                'DeviceName': '/dev/sda1',
+                'DeviceName': self._get_root_device_name(),
                 'Ebs': {'VolumeSize': self._configuration.instance.disk}
             }],
             TagSpecifications=[{
@@ -112,6 +114,16 @@ class AwsProvider(InstanceProvider):
                             instance_id, instance_ip)
             self.terminate_instance(Instance(name=instance_id, persistence=Persistence.TRANSIENT))
             raise
+
+    def _get_root_device_name(self):
+        # the disk size applies to the root volume only if the device name matches the image's: /dev/xvda on AL2023
+        try:
+            images = self._ec2.describe_images(ImageIds=[self._configuration.instance.image]).get('Images') or [{}]
+            return images[0].get('RootDeviceName') or '/dev/sda1'
+        except Exception:
+            logging.warning('Root device of image %s cannot be described, /dev/sda1 is used.',
+                            self._configuration.instance.image, exc_info=True)
+            return '/dev/sda1'
 
     def _get_current_status(self, instance_id):
         try:

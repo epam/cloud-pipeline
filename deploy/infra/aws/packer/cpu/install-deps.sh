@@ -21,7 +21,7 @@ if [ -d "/etc/cloud/cloud.cfg.d" ]; then
 cat <<EOF >/etc/cloud/cloud.cfg.d/99_no_upgrades.cfg
 repo_upgrade: none
 repo_upgrade_exclude:
- - kernel
+ - kernel*
  - nvidia*
  - cuda*
  - kubernetes*

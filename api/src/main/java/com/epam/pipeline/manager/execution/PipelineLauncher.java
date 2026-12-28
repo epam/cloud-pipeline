@@ -62,9 +62,11 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
@@ -78,6 +80,29 @@ public class PipelineLauncher {
     private static final String DEFAULT_CLUSTER_NAME = "CLOUD_PIPELINE";
     private static final String ENV_DELIMITER = ",";
     private static final String CP_POD_PULL_POLICY = "CP_POD_PULL_POLICY";
+
+    /**
+     * The node selector labels the platform allows, and the only ones a run may be placed by without the
+     * privilege to choose a node.
+     *
+     * <p>{@code runid} is what it builds for a run that owns its node, and for {@code parentNodeId}/
+     * {@code useRunId}; {@code pool_id} is what a node pool's own {@code kubeAssignPolicy} carries. A cluster
+     * worker inherits whichever of the two its master had.
+     */
+    private static final Set<String> PLATFORM_ASSIGN_LABELS = Collections.unmodifiableSet(new HashSet<>(
+            Arrays.asList(KubernetesConstants.RUN_ID_LABEL, KubernetesConstants.NODE_POOL_ID_LABEL)));
+
+    /**
+     * The taints the platform tolerates on every run's behalf, and the only ones a run may be placed by without
+     * the privilege to choose where it lands.
+     *
+     * <p>{@code PipelineRunManager}'s default pod assign policy attaches exactly these two, so they appear on
+     * every launch and cannot be treated as a caller's choice. Any other toleration puts the pod on a node that
+     * was tainted to keep ordinary work off it, which is the same kind of decision as naming an unusual selector.
+     */
+    private static final Set<String> PLATFORM_TOLERATION_LABELS = Collections.unmodifiableSet(new HashSet<>(
+            Arrays.asList(KubernetesConstants.KUBE_UNREACHABLE_NODE_LABEL,
+                    KubernetesConstants.KUBE_NOT_READY_NODE_LABEL)));
 
     @Getter
     public enum LinuxLaunchScriptParams {
@@ -247,18 +272,32 @@ public class PipelineLauncher {
         }
     }
 
+    /**
+     * Refuses a run whose effective pod assign policy would place its pod by a node selector or toleration the
+     * platform does not allow ({@link #PLATFORM_ASSIGN_LABELS}/{@link #PLATFORM_TOLERATION_LABELS}), unless the
+     * user is an administrator or holds {@link DefaultRoles#ROLE_ADVANCED_RUN_POLICY_MANAGER}.
+     *
+     * <p><b>Keep {@link #validateRunAssignPolicy} running first</b> - it guarantees {@code getSelector()} is
+     * non-null here, and reversing the order turns this into an NPE.
+     */
     private void validateConfigurationOnAdvancedAssignPolicy(final PipelineConfiguration configuration,
                                                              final PipelineUser user) {
         if (user.isAdmin()) {
             return;
         }
-        final boolean isAdvancedRunAssignPolicy = Optional.ofNullable(configuration.getPodAssignPolicy())
-                .map(policy -> !policy.getSelector().getLabel().equals(KubernetesConstants.RUN_ID_LABEL))
-                .orElse(false);
-        if (!isAdvancedRunAssignPolicy) {
+        final RunContainerSpec policy = configuration.getPodAssignPolicy();
+        if (policy == null) {
             return;
         }
-        if (CollectionUtils.isEmpty(configuration.getPodAssignPolicy().getTolerances())) {
+        final String selectorLabel = policy.getSelector().getLabel();
+        final boolean platformOwned = PLATFORM_ASSIGN_LABELS.contains(selectorLabel)
+                && ListUtils.emptyIfNull(policy.getTolerances()).stream()
+                        .map(RunContainerSpec.PodAssignTolerance::getLabel)
+                        // a blank label tolerates nothing - RunContainerSpec#loadTolerances drops such an entry
+                        // when the pod is built, so refusing a launch over it would refuse one over nothing
+                        .filter(StringUtils::hasText)
+                        .allMatch(PLATFORM_TOLERATION_LABELS::contains);
+        if (platformOwned) {
             return;
         }
         final List<String> userRoles = ListUtils.emptyIfNull(user.getRoles()).stream()
@@ -266,8 +305,8 @@ public class PipelineLauncher {
         if (userRoles.contains(DefaultRoles.ROLE_ADVANCED_RUN_POLICY_MANAGER.getName())) {
             return;
         }
-        throw new IllegalStateException(
-                messageHelper.getMessage(MessageConstants.ERROR_RUN_ASSIGN_POLICY_FORBIDDEN, user.getUserName()));
+        throw new IllegalStateException(messageHelper.getMessage(
+                MessageConstants.ERROR_RUN_ASSIGN_POLICY_SELECTOR_FORBIDDEN, user.getUserName(), selectorLabel));
     }
 
     private Map<String, String> buildRegionSpecificEnvVars(final Long cloudRegionId,

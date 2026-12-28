@@ -72,4 +72,4 @@ python -m pip install -r requirements.txt pytest
 python -m pytest tests
 ```
 
-The CI's `python-tests` job (`.github/workflows/java_tests.yml`) runs them.
+The CI's `dns-hosts-sync-tests` job (`.github/workflows/backend_tests.yml`) runs them, whenever this directory changes.

@@ -107,7 +107,7 @@ def get_election_time(metadata):
         labels = metadata['labels']
         if ELECTION_TIME_LABEL in labels:
             time = labels[ELECTION_TIME_LABEL]
-    return int(time)
+    return None if time is None else int(time)
 
 
 def check_leader_info_labels(sync_start_epochs):

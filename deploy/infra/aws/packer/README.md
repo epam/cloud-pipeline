@@ -5,6 +5,10 @@
 If a source AMI is not provided explicitly - the latest Amazon Linux 2023 AMI with the 6.1 kernel
 (`al2023-ami-2023.*-kernel-6.1-x86_64`, owned by `amazon`) is resolved automatically in the target region.
 
+To use the AMI with another kernel - pass `--kernel-version` to the wrapper, or set `kernel_version` in
+`$TYPE/ami.pkrvars.hcl`: `6.1` (default), `6.12` or `6.18`. It only selects the source AMI: in the
+`$TYPE/ami.pkrvars.hcl` file, a `source_ami` wins over it.
+
 To pin a specific base image instead - pass `--source-ami` to the wrapper or set `source_ami`
 in `$TYPE/ami.pkrvars.hcl`. Note that the AMI lookup requires `ec2:DescribeImages` permissions.
 
@@ -237,7 +241,7 @@ bash build.sh --region us-east-1 \
          --instance-profile SSM_Role \
          --subnet-id subnet-xxxxxxx \
          --type cpu|gpu|all \
-         [--source-ami ami-xxxxxxx] \
+         [--source-ami ami-xxxxxxx | --kernel-version 6.1|6.12|6.18] \
          [--instance-type g4dn.xlarge] \
          [--ssh-interface session_manager|private_ip] \
          [--security-group-ids sg-xxxxxxx,sg-yyyyyyy] \

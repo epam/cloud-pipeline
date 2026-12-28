@@ -45,6 +45,7 @@ public class PoolAutoscaler {
     private final KubernetesManager kubernetesManager;
     private final PreferenceManager preferenceManager;
 
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
     public void adjustPoolSizes() {
         if (preferenceManager.findPreference(SystemPreferences.SYSTEM_MAINTENANCE_MODE).orElse(false)) {
             log.debug("Platform is in a maintenance mode, operation is temporary unavailable");
@@ -54,8 +55,13 @@ public class PoolAutoscaler {
             final List<Node> availableNodes = kubernetesManager.getNodes(kubernetesClient);
             final Set<String> activePodIds = kubernetesManager.getAllPodIds(kubernetesClient);
             poolManager.getActivePools()
-                    .forEach(pool ->
-                            adjustPoolSize(pool, availableNodes, activePodIds));
+                    .forEach(pool -> {
+                        try {
+                            adjustPoolSize(pool, availableNodes, activePodIds);
+                        } catch (Exception e) {
+                            log.error("Pool {} size adjustment has failed.", pool.getId(), e);
+                        }
+                    });
         }
     }
 
