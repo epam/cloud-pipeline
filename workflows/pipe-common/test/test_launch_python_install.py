@@ -40,6 +40,11 @@ def _function_source(name):
     return text[start:end]
 
 
+def _install_source():
+    # install_python3_packages, and the check of the python3.12 of the image that it calls
+    return _function_source('check_python3_preinstalled') + _function_source('install_python3_packages')
+
+
 def _write(path, content, executable=False):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, 'w') as f:
@@ -127,11 +132,12 @@ class LaunchPythonInstallTest(unittest.TestCase):
         os.symlink('python3.11', self._path('bin', 'python3'))
         _write(self._path('bin', 'pip3'), '#!/bin/sh\necho image\n', executable=True)
 
-    def _install(self):
-        script = _function_source('install_python3_packages') \
+    def _install(self, extra_env=None):
+        script = _install_source() \
             + '\ninstall_python3_packages "%s"\necho "RC=$?"\n' % self.install_path
         env = {'PATH': _hermetic_path(self.tmp, self.stub_bin),
                'GLOBAL_DISTRIBUTION_URL': 'https://dist.example.com/'}
+        env.update(extra_env or {})
         proc = subprocess.run([BASH, '-c', script], env=env, capture_output=True, text=True)
         return proc.stdout
 
@@ -164,6 +170,71 @@ class LaunchPythonInstallTest(unittest.TestCase):
         self.assertIn('RC=1', out)
         self.assertIn('[WARN] Unable to install the python3 distro', out)
         self.assertNotIn('Python3 distro is installed', out)
+
+    def _image_has_python(self, version='3.12', pip=True):
+        # A python3.12 built into the image: prints its version for the check of launch.sh, and "-m pip --version"
+        # succeeds if it has pip
+        self._image_has()
+        _write(self._path('python3.12', 'bin', 'python3.12'),
+               '#!/bin/sh\n'
+               'case "$*" in\n'
+               '    *version_info*) echo %s; exit 0 ;;\n'
+               '    *"-m pip --version"*) exit %d ;;\n'
+               'esac\n'
+               'echo baked\n' % (version, 0 if pip else 1), executable=True)
+
+    def _replaced(self, extra_env=None):
+        self._distro(with_openssl=False)
+        out = self._install(extra_env)
+        self.assertIn('RC=0', out)
+        self.assertIn('Python3 distro is installed', out)
+        with open(self._path('python3.12', 'bin', 'python3.12')) as f:
+            self.assertIn('distro', f.read())
+
+    def test_keeps_a_usable_python_of_the_image_without_a_download(self):
+        self._image_has_python()
+        self._distro(with_openssl=False)
+        before = self._tree()
+        out = self._install()
+        self.assertIn('RC=0', out)
+        self.assertIn('Python3 of the image is kept in %s/python3.12' % self.install_path, out)
+        self.assertFalse(os.path.exists(self.downloads))
+        self.assertEqual(self._path('python3.12', 'bin', 'python3.12'), os.readlink(self._path('bin', 'python3')))
+        self.assertEqual(self._path('python3.12', 'bin', 'pip3.12'), os.readlink(self._path('bin', 'pip3')))
+        # Nothing else changes: the python3.12 folder, its packages and the openssl of the image stay as they are
+        after = self._tree()
+        for tree in (before, after):
+            tree.pop(os.path.join('bin', 'python3'))
+            tree.pop(os.path.join('bin', 'pip3'))
+        self.assertEqual(before, after)
+
+    def test_keeping_is_the_default_and_any_value_but_false_keeps(self):
+        self._image_has_python()
+        self.assertIn('is kept', self._install({'CP_PYTHON3_KEEP_PREINSTALLED': 'true'}))
+        self.assertIn('is kept', self._install({'CP_PYTHON3_KEEP_PREINSTALLED': ''}))
+
+    def test_false_replaces_a_usable_python_of_the_image(self):
+        self._image_has_python()
+        self._replaced({'CP_PYTHON3_KEEP_PREINSTALLED': 'false'})
+
+    def test_a_python_of_another_version_is_replaced(self):
+        self._image_has_python(version='3.11')
+        self._replaced()
+
+    def test_a_python_without_pip_is_replaced(self):
+        self._image_has_python(pip=False)
+        self._replaced()
+
+    def test_a_python_without_the_pip3_12_command_is_replaced(self):
+        # /usr/local/bin/pip3 is linked to it: without it, pip3 could stay the one of another Python of the image
+        self._image_has_python()
+        os.remove(self._path('python3.12', 'bin', 'pip3.12'))
+        self._replaced()
+
+    def test_a_python_that_does_not_print_its_version_is_replaced(self):
+        # E.g. a broken one, or a stub that exits with 0 whatever it is asked
+        self._image_has()
+        self._replaced()
 
     def test_replaces_the_python_of_the_image_and_links_it(self):
         self._image_has()
@@ -340,14 +411,15 @@ class LaunchPythonSelectionTest(unittest.TestCase):
                          downloads)
         _stub_downloader(self.stub_bin, 'curl', 'exit 22\n', downloads)
 
-    def _select(self, extra_env=None):
-        script = _function_source('install_python3_packages') \
+    def _select(self, extra_env=None, then=''):
+        script = _install_source() \
             + _function_source('check_python_module_installed') \
+            + _function_source('check_pipe_common_install_needed') \
             + 'function exit_init { echo "EXIT_INIT=$1"; exit "$1"; }\n' \
             + _python_block_source().replace('/usr/local', self.usr_local) \
             + 'echo "CP_PYTHON_PATH=$CP_PYTHON_PATH"\n' \
             + 'echo "CP_PYTHON2_PATH=$CP_PYTHON2_PATH"\n' \
-            + 'echo "PATH=$PATH"\n'
+            + 'echo "PATH=$PATH"\n' + then
         env = {'PATH': _hermetic_path(self.tmp, self.stub_bin, self.image_bin),
                'GLOBAL_DISTRIBUTION_URL': 'https://dist.example.com/',
                'STUB_CALLS': self.calls}
@@ -361,6 +433,63 @@ class LaunchPythonSelectionTest(unittest.TestCase):
             return []
         with open(self.calls) as f:
             return f.read().splitlines()
+
+    def _image_has_usable_python(self, with_pipeline):
+        # A Python 3.12 built into the image, with pip, and with pipe-common installed or not
+        python = os.path.join(self.usr_local, 'python3.12', 'bin', 'python3.12')
+        _write(python, '#!/bin/sh\n'
+                       'echo "image $*" >> "$STUB_CALLS"\n'
+                       'case "$*" in\n'
+                       '    *version_info*) echo 3.12; exit 0 ;;\n'
+                       '    *"import pipeline"*) exit %d ;;\n'
+                       'esac\n'
+                       'exit 0\n' % (0 if with_pipeline else 1), executable=True)
+        _write(os.path.join(self.usr_local, 'python3.12', 'bin', 'pip3.12'), '#!/bin/sh\n', executable=True)
+        return python
+
+    def _pipe_common_choice(self, extra_env=None):
+        then = 'if check_pipe_common_install_needed; then echo "PIPE_COMMON=install"; ' \
+               'else echo "PIPE_COMMON=skip"; fi\n'
+        env = {'CP_PIPE_COMMON_ENABLED': 'false'}
+        env.update(extra_env or {})
+        return self._select(env, then)
+
+    def test_a_kept_python_of_the_image_is_the_python_of_the_run(self):
+        python = self._image_has_usable_python(with_pipeline=True)
+        self._download(succeeds=True)
+        proc, values = self._select()
+        self.assertEqual(python, values['CP_PYTHON_PATH'])
+        self.assertEqual(python, values['CP_PYTHON2_PATH'])
+        self.assertEqual(os.path.join(self.usr_local, 'python3.12', 'bin'), values['PATH'].split(os.pathsep)[0])
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, 'downloads')))
+        self.assertNotIn('ensurepip', ' '.join(self._calls()))
+        self.assertIn('Python3 of the image is kept', proc.stdout)
+
+    def test_pipe_common_is_skipped_with_a_kept_python_that_has_it(self):
+        self._image_has_usable_python(with_pipeline=True)
+        self._download(succeeds=True)
+        _, values = self._pipe_common_choice()
+        self.assertEqual('skip', values['PIPE_COMMON'])
+
+    def test_pipe_common_is_installed_with_a_kept_python_that_has_not_it(self):
+        self._image_has_usable_python(with_pipeline=False)
+        self._download(succeeds=True)
+        proc, values = self._pipe_common_choice()
+        self.assertEqual('install', values['PIPE_COMMON'])
+        self.assertIn("has no 'pipeline' package", proc.stdout)
+
+    def test_pipe_common_is_installed_where_the_python_of_the_image_is_replaced(self):
+        # The distribution has no pipe-common: its python3.12 here fails the import
+        self._image_has_usable_python(with_pipeline=True)
+        dist = os.path.join(self.tmp, 'dist-no-pipeline')
+        _write(os.path.join(dist, 'python3.12', 'bin', 'python3.12'),
+               '#!/bin/sh\ncase "$*" in *"import pipeline"*) exit 1 ;; esac\nexit 0\n', executable=True)
+        _write(os.path.join(dist, 'python3.12', 'bin', 'pip3.12'), '#!/bin/sh\n', executable=True)
+        with tarfile.open(self.tarball, 'w:gz') as tar:
+            tar.add(os.path.join(dist, 'python3.12'), arcname='python3.12')
+        self._download(succeeds=True)
+        _, values = self._pipe_common_choice({'CP_PYTHON3_KEEP_PREINSTALLED': 'false'})
+        self.assertEqual('install', values['PIPE_COMMON'])
 
     def test_the_installed_distribution_is_the_python_of_the_run(self):
         self._download(succeeds=True)
@@ -451,7 +580,7 @@ class LaunchGlobalDistributionUrlTest(unittest.TestCase):
             for name in ('wget', 'curl'):
                 _stub_downloader(stub_bin, name, 'echo "$URL" >> "%s.urls"\nexit 8\n' % downloads, downloads)
             os.makedirs(os.path.join(tmp, 'usr-local'))
-            subprocess.run([BASH, '-c', _function_source('install_python3_packages')
+            subprocess.run([BASH, '-c', _install_source()
                             + 'install_python3_packages "%s"\n' % os.path.join(tmp, 'usr-local')],
                            env=dict({'PATH': _hermetic_path(tmp, stub_bin)}, **env), capture_output=True, text=True)
             with open(downloads + '.urls') as f:
