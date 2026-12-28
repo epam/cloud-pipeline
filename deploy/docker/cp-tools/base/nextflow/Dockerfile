@@ -70,3 +70,10 @@ RUN chmod +x /usr/bin/nextflow
 # platform, which a run installs at its start
 ADD nf-weblog-handler /opt/nf-weblog-handler
 RUN chmod +x /opt/nf-weblog-handler/nf-weblog-handler.sh
+
+# Nextflow run view by default: /usr/bin/nextflow starts nf-weblog-handler for "nextflow run", and the handler syncs
+# the task files in batches. A run parameter with the same name overrides these values, e.g.
+# CP_NF_WEBLOG_HANDLER_ENABLED=0 runs Nextflow without the weblog. The page of a run opens in the Nextflow view
+# only with the CP_RUN_ENGINE_TYPE=NEXTFLOW run parameter: the GUI reads the parameters of the run, not this environment
+ENV CP_NF_WEBLOG_HANDLER_ENABLED="1"
+ENV CP_SYNC_TO_STORAGE_BATCH_MODE="1"

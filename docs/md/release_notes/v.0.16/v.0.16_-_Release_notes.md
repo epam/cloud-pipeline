@@ -79,6 +79,7 @@
 - [Apptainer run capability](#apptainer-run-capability)
 - [An administrator of the whole Library](#an-administrator-of-the-whole-library)
 - [Favourite storage folders](#favourite-storage-folders)
+- [Nextflow run view with the Nextflow tool image](#nextflow-run-view-with-the-nextflow-tool-image)
 
 ***
 
@@ -1404,6 +1405,16 @@ For more details see [here](../../manual/13_Permissions/13._Permissions.md#libra
 [#5171](https://github.com/epam/cloud-pipeline/issues/5171)
 
 A star to the left of a storage path adds the folder, or at the root the storage itself, to the favourites. Favourites are listed first on the **All storages** page, which can also show only them, and in the Dashboard **Data** widget, where a favourite beyond the first page is no longer hidden. See [Manage Data Storage](../../manual/08_Manage_Data_Storage/8._Manage_Data_Storage.md#favourite-folders).
+
+## Nextflow run view with the Nextflow tool image
+
+[#5234](https://github.com/epam/cloud-pipeline/issues/5234)
+
+Previously, a pipeline on the `library/nextflow` tool image filled the Nextflow view of its runs only if it set the `CP_NF_WEBLOG_HANDLER_*` and `CP_SYNC_TO_STORAGE_BATCH_MODE` parameters and started `nf-weblog-handler` in its command, or used the `NF_EVENT_HANDLER` custom capability.
+
+In the current version, the image sets `CP_NF_WEBLOG_HANDLER_ENABLED=1` and `CP_SYNC_TO_STORAGE_BATCH_MODE=1`, and its `nextflow` wrapper starts `nf-weblog-handler` for `nextflow run` if nothing started it before. So a pipeline on this image needs only the `CP_RUN_ENGINE_TYPE=NEXTFLOW` parameter and a plain `nextflow run` command. That parameter stays a run parameter, as the GUI opens the Nextflow view from the parameters of the run. A run parameter `CP_NF_WEBLOG_HANDLER_ENABLED=0` runs Nextflow without the weblog. The tool command and the capability that start the handler keep working: the wrapper starts it only when it is not running. The image has to be rebuilt to get the change.
+
+For more details see `deploy/docker/cp-tools/base/nextflow/howto.md`.
 
 ***
 
