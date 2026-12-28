@@ -1,9 +1,8 @@
 # The API database on Amazon RDS
 
-By default, `pipectl` runs the API database as the `cp-api-db` pod: PostgreSQL 16.4, with its data in
-`/opt/postgresql/data` on one node. The database can be an Amazon RDS for PostgreSQL instance instead. It holds two
-databases: `pipeline` for the API, the notifier and the search service, and `clair` for Clair, the docker image
-scanner.
+By default, the API database runs as the `cp-api-db` pod: PostgreSQL 16.4, with its data in `/opt/postgresql/data` on
+one node. The database can be an Amazon RDS for PostgreSQL instance instead. It holds two databases: `pipeline` for the
+API, the notifier and the search service, and `clair` for Clair, the docker image scanner.
 
 This page covers a new deployment on RDS and the manual move of an existing `cp-api-db` to RDS.
 
@@ -33,26 +32,25 @@ same warning is logged for 16.4. It does not stop the API.
   Earlier images ignore `PSG_CONNECT_PARAMS` and `CP_CLAIR_DATABASE_SSL_MODE`.
 * Name the API database and its role `pipeline`, as in `cp-api-db`. Do not use the RDS master user for the
   services.
-* Set `CP_CLAIR_VERSION` in every `pipectl` run: without it, `pipectl` installs Clair v4. Use `v2` for a new
-  deployment. When you move an existing one, keep its version, see [Before](#before).
+* Use Clair v2 (`CP_CLAIR_VERSION=v2`) for a new deployment: without this parameter, Clair v4 is installed. When you
+  move an existing deployment, keep its version, see [Before](#before).
 * RDS for PostgreSQL 15 and later accepts only SSL connections (`rds.force_ssl=1`). Set
   `PSG_CONNECT_PARAMS=?sslmode=require` and `CP_CLAIR_DATABASE_SSL_MODE=require`.
-* `PSG_CONNECT_PARAMS` is added to the end of the JDBC URL, so it starts with `?`. Give it one option only: a
-  value with `&` is lost when `pipectl` reads its config file back.
-* Use only letters and digits in the passwords of the `pipeline` and `clair` roles. `pipectl` reads its config
-  file with bash, and Clair puts its password into its config without quotes.
-* Without `-s`, `pipectl` installs every service, `cp-api-db` too. So list each service to install with `-s`, and
-  leave out `cp-api-db`. Without `-s cp-api-db`, `pipectl` does not create the `pipeline` and `clair` roles and
-  databases, and `-e` (`CP_FORCE_DATA_ERASE`) does not drop them. You manage them on RDS yourself.
-* Every later `pipectl` run needs the same RDS values, as `-env` options or in the `-c` config file. Without them,
-  the services connect to `cp-api-db` again.
+* `PSG_CONNECT_PARAMS` is added to the end of the JDBC URL, so it starts with `?`. Give it one option only,
+  without `&`.
+* Use only letters and digits in the passwords of the `pipeline` and `clair` roles: Clair puts its
+  password into its config without quotes.
+* Create the roles and the databases on RDS yourself, see
+  [Create the roles and the databases](#create-the-roles-and-the-databases).
+* Every later install or update of the platform needs the same RDS values: without them, the services connect to
+  `cp-api-db` again. Leave `cp-api-db` out of it too.
 * Leave `cp-api-db` out of the deployments that `cp-vm-monitor` checks: set `CP_VM_MONITOR_DEPLOY_NAMES` to its
   default list (`monitor.k8s.deployment.names` in `deploy/docker/cp-vm-monitor/config/application.properties`)
   without `cp-api-db`.
 
 ## Settings
 
-The `pipectl` parameters of the database, with `cp-api-db` and with RDS. The `cp-api-db` column has the defaults of
+The parameters of the database, with `cp-api-db` and with RDS. The `cp-api-db` column has the defaults of
 the install config, except the passwords and the Clair version; a deployment can have other values.
 
 | Parameter | `cp-api-db` | RDS |
@@ -135,24 +133,8 @@ The API creates its `pipeline` schema at the first start. Clair creates its tabl
 
 ## New deployment on RDS
 
-Add these options to the `pipectl` command, and leave out `-s cp-api-db`:
-
-```bash
--env PSG_HOST=<the RDS endpoint> \
--env PSG_PORT=5432 \
--env PSG_DB=pipeline \
--env PSG_USER=pipeline \
--env PSG_PASS=<pipeline password> \
--env 'PSG_CONNECT_PARAMS=?sslmode=require' \
--env CP_CLAIR_VERSION=v2 \
--env CP_CLAIR_DATABASE_HOST=<the RDS endpoint> \
--env CP_CLAIR_DATABASE_PORT=5432 \
--env CP_CLAIR_DATABASE_DATABASE=clair \
--env CP_CLAIR_DATABASE_USERNAME=clair \
--env CP_CLAIR_DATABASE_PASSWORD=<clair password> \
--env CP_CLAIR_DATABASE_SSL_MODE=require \
--env CP_VM_MONITOR_DEPLOY_NAMES=<the list from Settings above>
-```
+Install the platform with the parameters in the RDS column of [Settings](#settings), and leave `cp-api-db` out of the
+services to install.
 
 ## Move an existing cp-api-db to RDS
 
@@ -292,8 +274,8 @@ The last `schema_version` must be the same as on `cp-api-db`.
     * set `PSG_CONNECT_PARAMS`, `CP_CLAIR_DATABASE_SSL_MODE` and `CP_VM_MONITOR_DEPLOY_NAMES`, adding the ones the
       config map does not have
 
-    Every `pipectl` run builds this config map again from its config file. So put the same values, and
-    `CP_CLAIR_VERSION`, into the `pipectl` options or the `-c` config file for later runs.
+    An install or update of the platform builds this config map again. So keep the same values, and `CP_CLAIR_VERSION`,
+    in the install config of the deployment too.
 
 2. Stop `cp-api-db` and its backup worker, so a service that still points to it fails at once:
 
@@ -333,9 +315,8 @@ Roll back while users are still away: data written to RDS after the switch is lo
     * set `PSG_CONNECT_PARAMS`, `CP_CLAIR_DATABASE_SSL_MODE` and `CP_VM_MONITOR_DEPLOY_NAMES` back, and delete the
       ones that `cp-config-global.yaml` does not have
 
-    Make the same changes in the `pipectl` options and in the `-c` config file. `pipectl` writes the `-env` values
-    into that file in place of the old ones, so check the file itself. Do not just delete the host and password
-    lines: Clair has no default for them. Keep `CP_CLAIR_VERSION` as it is.
+    Make the same changes in the install config of the deployment. Do not just delete the host and password lines there:
+    Clair has no default for them. Keep `CP_CLAIR_VERSION` as it is.
 
 3. Start `cp-api-db` and its backup worker, then the services:
 
