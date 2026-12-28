@@ -14,6 +14,8 @@ STATE_DIR_NAME=.agents/sandboxes.local
 # the container is told about, as docker_objects lists them, since it cannot reach Docker itself.
 TOOLS_SANDBOX=''
 TOOLS_DOCKER_OBJECTS=''
+# The checkout --source names, once source_checkout has checked it; never one from the environment.
+SANDBOX_SOURCE=''
 
 # main_checkout <repo-root>: the main working tree of a repository, which is the repo root itself
 # unless that is a linked worktree.
@@ -35,11 +37,25 @@ absolute_path() {
 }
 
 # host_paths: sets SKILL_DIR and REPO_ROOT, then ENV_FILE and STATE_ROOT as config_paths does.
+# REPO_ROOT is the checkout whose code the commands build and run: SANDBOX_SOURCE, which --source
+# sets, or else the scripts' own. The config and the state go by the scripts' checkout either way.
 host_paths() {
+  local scripts_root
   SKILL_DIR=$(cd "$SCRIPTS_DIR/.." && pwd -P)
-  REPO_ROOT=$(git -C "$SKILL_DIR" rev-parse --show-toplevel) ||
+  scripts_root=$(git -C "$SKILL_DIR" rev-parse --show-toplevel) ||
     die "$SKILL_DIR is not inside a git checkout"
-  config_paths "$REPO_ROOT"
+  REPO_ROOT=${SANDBOX_SOURCE:-$scripts_root}
+  config_paths "$scripts_root"
+}
+
+# source_checkout <dir>: the top level of the checkout --source names, as a physical path.
+source_checkout() {
+  local dir top
+  dir=$(cd "$1" 2>/dev/null && pwd -P) || die "--source $1: no such directory"
+  top=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || die "--source $1 is not a git checkout"
+  top=$(cd "$top" && pwd -P)
+  [ "$top" = "$dir" ] || die "--source $1 is inside the checkout $top: name its top level"
+  printf '%s\n' "$dir"
 }
 
 # config_paths <repo-root>: sets ENV_FILE and STATE_ROOT for a checkout.
@@ -87,14 +103,15 @@ require_docker() {
 # host_paths has run.
 #
 # The container runs as the calling user. The repository is mounted read-only and the local state
-# read-write, both at their host paths, so a path means the same thing inside and out. The host's
+# read-write, both at their host paths, so a path means the same thing inside and out; so is the
+# skill, read-only, where it is not in the repository, as with --source. The host's
 # ~/.aws is mounted read-only, and the config file becomes the container's environment: Docker
 # reads it, and no script here opens it. HOME is a tmpfs: the copy of ~/.aws the entrypoint makes
 # there never reaches a disk.
 tools_options() {
   local workdir
   case $PWD/ in
-    "$REPO_ROOT"/* | "$STATE_ROOT"/*) workdir=$PWD ;;
+    "$REPO_ROOT"/* | "$STATE_ROOT"/* | "$SKILL_DIR"/*) workdir=$PWD ;;
     *) workdir=$REPO_ROOT ;;
   esac
   TOOLS_OPTIONS=(--user "$(id -u):$(id -g)"
@@ -104,6 +121,10 @@ tools_options() {
     --env "SANDBOX_REPO_ROOT=$REPO_ROOT"
     --env "SANDBOX_STATE_ROOT=$STATE_ROOT"
     --env "SANDBOX_ENV_FILE=$ENV_FILE")
+  case $SKILL_DIR/ in
+    "$REPO_ROOT"/*) ;;
+    *) TOOLS_OPTIONS+=(--volume "$SKILL_DIR:$SKILL_DIR:ro") ;;
+  esac
   if [ -d "$STATE_ROOT" ]; then
     TOOLS_OPTIONS+=(--volume "$STATE_ROOT:$STATE_ROOT")
   fi

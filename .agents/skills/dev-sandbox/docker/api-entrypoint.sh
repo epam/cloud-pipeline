@@ -35,6 +35,8 @@ SSO_ALIAS=sso
 IDP_METADATA_NAME=idp-metadata.xml
 API_SSO_KEY_NAME=api-sso-private-key.pem
 API_SSO_CERT_NAME=api-sso-public-cert.pem
+# What services --search-url leaves there: the search server's user:password, as common.sh names it.
+SEARCH_AUTH_NAME=search-auth.secret
 STORE_PASSWORD=changeit
 TUN_DEVICE=tun0
 TUN_ADDRESS=198.18.0.1/15
@@ -155,6 +157,12 @@ export_secrets() {
   CP_API_JWT_KEY_PUBLIC=$(pem_body "$SANDBOX_DIR/jwt-public-key.pem")
   CP_KUBE_KUBEADM_TOKEN=$(tr -d '[:space:]' <"$SANDBOX_DIR/kube-join-token.secret")
   export CP_API_JWT_KEY_PRIVATE CP_API_JWT_KEY_PUBLIC CP_KUBE_KUBEADM_TOKEN
+  # The search server's user:password, where services --search-url names one: Spring reads
+  # elasticsearch.client.auth from this variable before the API's settings.
+  if [[ -f $SANDBOX_DIR/$SEARCH_AUTH_NAME ]]; then
+    ELASTICSEARCH_CLIENT_AUTH=$(<"$SANDBOX_DIR/$SEARCH_AUTH_NAME")
+    export ELASTICSEARCH_CLIENT_AUTH
+  fi
 }
 
 main() {

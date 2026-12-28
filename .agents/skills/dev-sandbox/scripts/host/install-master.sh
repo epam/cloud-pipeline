@@ -251,7 +251,7 @@ configure_sshd() {
     sshd -t
     systemctl reload sshd
   fi
-  sshd -T | grep -qix "$SSHD_GATEWAY_PORTS" ||
+  sshd -T | grep -ix "$SSHD_GATEWAY_PORTS" >/dev/null ||
     die "sshd does not read $SSHD_DROP_IN: '$SSHD_GATEWAY_PORTS' is not in effect"
 }
 

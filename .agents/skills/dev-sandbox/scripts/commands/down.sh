@@ -1,7 +1,8 @@
 # shellcheck shell=bash
-# down: lists the sandbox's instances, its EC2 key pair, its local state and its containers,
-# network and volumes on the developer's Docker; with --yes, terminates the instances, waits for
-# them to go, deletes the key pair and removes the local state. Runs in the tools image, which
+# down: lists the sandbox's instances, its EC2 key pair, the archive bucket services made for it,
+# its local state and its containers, network and volumes on the developer's Docker; with --yes,
+# terminates the instances, waits for them to go, deletes the key pair and the bucket with what is
+# in it, and removes the local state. Runs in the tools image, which
 # cannot reach Docker: sandbox.sh lists the Docker objects for it, and removes them once this has
 # succeeded.
 
@@ -16,9 +17,27 @@ sandbox_key_pairs() {
         | {id, name, owner: ($tags[$tag_owner] // "")} ]'
 }
 
+# tagged_resource <name> <id> <tags>: the resource, as [{id, owner}], when its tags, [{Key, Value}],
+# are the sandbox's, whoever owns it; [] otherwise.
+tagged_resource() {
+  jq -c --arg name "$1" --arg id "$2" --arg tag_sandbox "$TAG_SANDBOX" --arg tag_owner "$TAG_OWNER" '
+    (. // []) | from_entries | if .[$tag_sandbox] == $name then [{id: $id, owner: (.[$tag_owner] // "")}]
+    else [] end' <<<"$3"
+}
+
+# sandbox_archive_bucket <name>: the archive bucket services made for the sandbox, as [{id, owner}],
+# or []. A bucket CP_SANDBOX_ASYNC_TASKS_BUCKET names is not tagged for it, and stays.
+sandbox_archive_bucket() {
+  local bucket tags
+  bucket=$(own_archive_bucket "$1")
+  tags=$(aws_call '' s3api get-bucket-tagging --bucket "$bucket" --query TagSet --output json 2>/dev/null) ||
+    tags=''
+  tagged_resource "$1" "$bucket" "${tags:-[]}"
+}
+
 cmd_down() {
-  local name='' yes=0 named instances dir docker_objects kind object state key_pairs id
-  local -a ids key_ids
+  local name='' yes=0 named instances dir docker_objects kind object state key_pairs id bucket
+  local -a ids key_ids buckets
   while (($#)); do
     case $1 in
       --name) name=$(option_value "$1" "${2-}"); shift 2 ;;
@@ -42,6 +61,10 @@ cmd_down() {
   mapfile -t key_ids < <(mine <<<"$key_pairs" | jq -r '.[].id')
   mine <<<"$key_pairs" | jq -r '.[] | "  delete    key pair \(.name) (\(.id))"'
   print_not_mine "$key_pairs"
+  bucket=$(sandbox_archive_bucket "$name")
+  mapfile -t buckets < <(mine <<<"$bucket" | jq -r '.[].id')
+  mine <<<"$bucket" | jq -r '.[] | "  delete    bucket \(.id), and everything in it"'
+  print_not_mine "$bucket"
   if [[ -d $dir ]]; then
     printf '  remove    %s\n' "$dir"
   fi
@@ -51,8 +74,9 @@ cmd_down() {
     if [[ $state == - ]]; then state=''; else state=" ($state)"; fi
     printf "  remove    %s %s%s, on this workstation's Docker\n" "$kind" "$object" "$state"
   done <<<"$docker_objects"
-  if ((${#ids[@]} == 0 && ${#key_ids[@]} == 0)) && [[ ! -d $dir && -z $docker_objects ]]; then
-    printf '  nothing: no instance or key pair tagged %s=%s with this owner, %s\n' "$TAG_SANDBOX" \
+  if ((${#ids[@]} == 0 && ${#key_ids[@]} == 0 && ${#buckets[@]} == 0)) &&
+    [[ ! -d $dir && -z $docker_objects ]]; then
+    printf '  nothing: no instance, key pair or bucket tagged %s=%s with this owner, %s\n' "$TAG_SANDBOX" \
       "$name" 'no local state, and nothing on Docker'
     return 0
   fi
@@ -69,6 +93,9 @@ cmd_down() {
   fi
   for id in ${key_ids[@]+"${key_ids[@]}"}; do
     aws_call '' ec2 delete-key-pair --key-pair-id "$id" >/dev/null
+  done
+  for id in ${buckets[@]+"${buckets[@]}"}; do
+    aws_call '' s3 rb "s3://$id" --force >&2
   done
   state_remove "$name"
   if dry_run; then

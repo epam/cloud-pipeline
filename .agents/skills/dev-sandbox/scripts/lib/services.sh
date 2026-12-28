@@ -1,10 +1,10 @@
 # shellcheck shell=bash
 # Host side of sandbox.sh services: the platform's API, and the PostgreSQL it keeps its data in, in
 # containers on the developer's Docker, on the sandbox's network, where the tunnel reaches the
-# master; with --with, the platform's billing, search and monitoring services too, and the
-# Elasticsearch they write to. The steps that need AWS, the master or the API's REST API run in
-# the tools image (commands/services.sh). Sourced by sandbox.sh after common.sh, host.sh and
-# tunnel.sh. bash 3.2, like them.
+# master; with --with, the platform's billing, search and monitoring services too, the
+# Elasticsearch they write to, and its storage async task service. The steps that need AWS, the
+# master or the API's REST API run in the tools image (commands/services.sh). Sourced by
+# sandbox.sh after common.sh, host.sh and tunnel.sh. bash 3.2, like them.
 
 API_IMAGE_REPOSITORY=cp-sandbox-api
 # The PostgreSQL the platform deploys: the installer's PSG_VERSION, in this file of the checkout.
@@ -43,27 +43,37 @@ SERVICE_POLL_SECONDS=5
 SERVICE_STARTED_PATTERN='Started [A-Za-z0-9_.$]+ in [0-9.]+ seconds'
 SERVICE_FAILED_TEXT='Application run failed'
 SERVICE_CAUSE_LINES=5
+# storage-async-task-service: what its orchestrator logs once the service has its API client and
+# starts its loop, the interpreter of its own virtual environment in the API's image, and what it
+# runs from the checkout. It exits when a setting is wrong.
+ASYNC_TASKS_STARTED_PATTERN='Starting with [0-9]+ slot'
+ASYNC_TASKS_PYTHON=/opt/sats-venv/bin/python3
+ASYNC_TASKS_SOURCES="storage-async-task-service/sats workflows/pipe-common/pipeline"
+ASYNC_TASKS_API_URL=https://api:9999/pipeline/restapi/
+# What hands the developer's AWS credentials to a command in the API's image, as to the API.
+SERVICE_TOOLS_ENTRYPOINT=/usr/local/bin/tools-entrypoint.sh
 # The containers services runs, in the order --stop removes them: each before what it uses.
-SERVICE_ROLES="billing search monitoring api elasticsearch db idp"
+SERVICE_ROLES="billing search monitoring async-tasks api elasticsearch db idp"
 # How long the identity provider has to serve its metadata once its container runs.
 IDP_WAIT_SECONDS=120
 # The words in the name of a variable whose value redact_secrets blanks out: CP_ACCOUNT_KEY_1,
-# AWS_SESSION_TOKEN, SSH_PASS and the like, and CP_ACCOUNT_ID_1, the AWS access key ID.
-SECRET_NAME_PATTERN='KEY|SECRET|TOKEN|PASS|CREDENTIAL|ACCOUNT_ID'
-# What the API's image is built from, relative to the repository root: its own files, and what it
-# installs the node scripts' packages from.
-API_IMAGE_SOURCES=".agents/skills/dev-sandbox/docker/api.Dockerfile
-.agents/skills/dev-sandbox/docker/api-entrypoint.sh
-.agents/skills/dev-sandbox/docker/service-entrypoint.sh
-.agents/skills/dev-sandbox/docker/tools-entrypoint.sh
-scripts/autoscaling/requirements.txt
+# AWS_SESSION_TOKEN, SSH_PASS and the like, CP_ACCOUNT_ID_1, the AWS access key ID, and
+# CP_SANDBOX_SEARCH_AUTH and ELASTICSEARCH_CLIENT_AUTH, the search server's user:password.
+SECRET_NAME_PATTERN='KEY|SECRET|TOKEN|PASS|CREDENTIAL|ACCOUNT_ID|AUTH'
+# What the API's image is built from: its own files, in the skill's docker/, and what it installs
+# the packages of the node scripts and of storage-async-task-service from, relative to the
+# repository root.
+API_IMAGE_FILES="api.Dockerfile api-entrypoint.sh service-entrypoint.sh tools-entrypoint.sh"
+API_IMAGE_SOURCES="scripts/autoscaling/requirements.txt
+storage-async-task-service/requirements.txt
 workflows/pipe-common/setup.py"
 
 # api_image: sets API_IMAGE, building it when what it is built from has changed since.
 api_image() {
   local hash context
-  # shellcheck disable=SC2086 # API_IMAGE_SOURCES is a list of paths, none with a space
-  hash=$(cd "$REPO_ROOT" && cat $API_IMAGE_SOURCES | git hash-object --stdin | cut -c1-12)
+  # shellcheck disable=SC2086 # both are lists of paths, none with a space
+  hash=$({ (cd "$SKILL_DIR/docker" && cat $API_IMAGE_FILES) && (cd "$REPO_ROOT" && cat $API_IMAGE_SOURCES); } |
+    git hash-object --stdin | cut -c1-12)
   API_IMAGE=$API_IMAGE_REPOSITORY:$hash
   docker image inspect "$API_IMAGE" >/dev/null 2>&1 && return 0
   if [ "$HOST_DRY_RUN" = 1 ]; then
@@ -75,6 +85,7 @@ api_image() {
   cp "$SKILL_DIR/docker/api.Dockerfile" "$SKILL_DIR/docker/api-entrypoint.sh" \
     "$SKILL_DIR/docker/service-entrypoint.sh" "$SKILL_DIR/docker/tools-entrypoint.sh" \
     "$REPO_ROOT/scripts/autoscaling/requirements.txt" "$context/"
+  cp "$REPO_ROOT/storage-async-task-service/requirements.txt" "$context/sats-requirements.txt"
   cp -R "$REPO_ROOT/workflows/pipe-common" "$context/pipe-common"
   if ! docker build -f "$context/api.Dockerfile" -t "$API_IMAGE" "$context" >&2; then
     rm -rf "$context"
@@ -246,6 +257,9 @@ api_config_hash() {
     for file in "$IDP_METADATA_NAME" "$API_SSO_CERT_NAME"; do
       [ ! -f "$dir/$file" ] || cat "$dir/$file"
     done
+    # Whether it has the search server's auth, which its entrypoint exports only as it starts; the
+    # config's time covers a new password.
+    [ ! -f "$dir/$SEARCH_AUTH_NAME" ] || printf 'search auth\n'
   } | git hash-object --stdin | cut -c1-12
 }
 
@@ -351,12 +365,12 @@ $pki, which services --idp makes"
       docker_change volume create --label "$LABEL_SANDBOX=$name" "$volume" >/dev/null
     fi
     if ! docker image inspect "$IDP_IMAGE" >/dev/null 2>&1; then
-      docker_change pull --quiet "$IDP_IMAGE" >/dev/null
+      docker_change pull --quiet --platform "$IDP_PLATFORM" "$IDP_IMAGE" >/dev/null
     fi
     docker_change run --detach --init --name "$container" --label "$LABEL_SANDBOX=$name" \
       --label "$LABEL_ROLE=idp" --label "$LABEL_CONFIG=$hash" \
       --network "$(sandbox_network "$name")" --network-alias "$IDP_HOST" \
-      --publish "127.0.0.1:$IDP_PUBLISHED_PORT:$IDP_PORT" \
+      --publish "127.0.0.1:$IDP_PUBLISHED_PORT:$IDP_PORT" --platform "$IDP_PLATFORM" \
       --volume "$pki:$IDP_PKI_IN_CONTAINER:ro" --volume "$volume:$(dirname "$IDP_PROFILE_DB")" \
       "$IDP_IMAGE" >/dev/null
   fi
@@ -473,26 +487,72 @@ sandbox.sh services --log elasticsearch"
 }
 
 # service_config_hash <name> <service>: what an optional service's container starts from — its
-# image, the jar and its settings — so that a container started from the same is left running.
+# image, the jar, its settings, whether it has the search server's auth, and when the config file
+# changed, which holds that auth — so that a container started from the same is left running.
 service_config_hash() {
   local dir=$STATE_ROOT/$1
   {
     printf '%s\n' "$API_IMAGE"
+    if [ -f "$ENV_FILE" ]; then
+      printf 'config %s\n' "$(file_mtime "$ENV_FILE")"
+    fi
+    [ ! -f "$dir/$SEARCH_AUTH_NAME" ] || printf 'search auth\n'
     cat "$dir/$2.jar" "$dir/$2.properties"
   } | git hash-object --stdin | cut -c1-12
 }
 
+# async_tasks_config_hash: what the storage async task service's container starts from — the API's
+# image, when the config file changed, which nothing here opens, and the checkout's code of the
+# service and of pipe-common — so that a container started from the same is left running.
+async_tasks_config_hash() {
+  {
+    printf '%s\n' "$API_IMAGE"
+    if [ -f "$ENV_FILE" ]; then
+      printf 'config %s\n' "$(file_mtime "$ENV_FILE")"
+    fi
+    # shellcheck disable=SC2086 # ASYNC_TASKS_SOURCES is a list of paths, none with a space
+    (cd "$REPO_ROOT" && find $ASYNC_TASKS_SOURCES -type f -name '*.py' | LC_ALL=C sort | xargs cat)
+  } | git hash-object --stdin | cut -c1-12
+}
+
+# run_async_tasks <name> <hash>: the container of storage-async-task-service, from the checkout's
+# code, read-only, in its virtual environment of the API's image, against the API on the network.
+# It gets the admin's token, as the other services do, and the developer's AWS credentials, as the
+# API does: it reads and writes the storages with them, while the regions the sandbox registers
+# name no role for it to assume.
+run_async_tasks() {
+  local name=$1 dir=$STATE_ROOT/$1
+  local -a credentials=()
+  if [ -d "$HOME/.aws" ]; then
+    credentials=(--volume "$HOME/.aws:$CONTAINER_HOST_AWS_DIR:ro")
+  fi
+  if [ -f "$ENV_FILE" ]; then
+    credentials+=(--env-file "$ENV_FILE")
+  fi
+  docker_change run --detach --init --name "$(service_container "$name" async-tasks)" \
+    --label "$LABEL_SANDBOX=$name" --label "$LABEL_ROLE=async-tasks" --label "$LABEL_CONFIG=$2" \
+    --network "$(sandbox_network "$name")" --network-alias async-tasks \
+    --volume "$REPO_ROOT:$REPO_ROOT:ro" --volume "$dir:$dir:ro" ${credentials[@]+"${credentials[@]}"} \
+    --env "SANDBOX_DIR=$dir" --env "API=$ASYNC_TASKS_API_URL" \
+    --env "PYTHONPATH=$REPO_ROOT/storage-async-task-service:$REPO_ROOT/workflows/pipe-common" \
+    --env PYTHONDONTWRITEBYTECODE=1 --workdir /var/lib/cp-sandbox-async-tasks \
+    --entrypoint "$SERVICE_ENTRYPOINT" "$API_IMAGE" "$SERVICE_TOOLS_ENTRYPOINT" \
+    "$ASYNC_TASKS_PYTHON" -m sats.app >/dev/null
+}
+
 # start_service <name> <service>: an optional service, on the sandbox's network under its own
-# name, from a copy of its jar in the local state, started again when what it starts from has
-# changed, or when its log does not say it has started. It gets the local state read-only, for
-# its settings and the admin's token, and no AWS credentials; the monitoring service gets the
-# kubeconfig too, for the cluster's nodes.
+# name, started again when what it starts from has changed, or when its log does not say it has
+# started. A jar runs from a copy in the local state, which it gets read-only, for its settings and
+# the admin's token, and no AWS credentials; the monitoring service gets the kubeconfig too, for
+# the cluster's nodes. async-tasks runs as run_async_tasks has it.
 start_service() {
   local name=$1 service=$2 dir=$STATE_ROOT/$1 container state hash reason
   local -a kube=()
   container=$(service_container "$name" "$service")
   if [ "$HOST_DRY_RUN" = 1 ]; then
     hash='dry-run'
+  elif [ "$service" = async-tasks ]; then
+    hash=$(async_tasks_config_hash)
   else
     cmp -s "$REPO_ROOT/$(service_jar "$service")" "$dir/$service.jar" ||
       cp "$REPO_ROOT/$(service_jar "$service")" "$dir/$service.jar"
@@ -502,16 +562,20 @@ start_service() {
   if [ "$state" != running ]; then
     reason="it is $state"
   elif [ "$(container_label "$name" "$service" "$LABEL_CONFIG")" != "$hash" ]; then
-    reason='its jar or settings changed'
-  elif [ "$(service_progress "$(docker logs "$container" 2>&1 || true)")" != started ]; then
+    reason='what it starts from changed'
+  elif [ "$(service_progress "$(docker logs "$container" 2>&1 || true)" "$service")" != started ]; then
     reason='its log does not say it has started'
   else
-    log "The $service container $container is running already, on the same jar and settings."
+    log "The $service container $container is running already, on the same code and settings."
     return 0
   fi
   if [ -n "$state" ]; then
     log "Starting the $service container $container again: $reason."
     docker_change rm --force "$container" >/dev/null
+  fi
+  if [ "$service" = async-tasks ]; then
+    run_async_tasks "$name" "$hash"
+    return 0
   fi
   if [ "$service" = monitoring ]; then
     kube=(--env "KUBECONFIG=$dir/$KUBECONFIG_FILE_NAME")
@@ -526,12 +590,14 @@ start_service() {
     "--spring.config.location=file:$dir/$service.properties" >/dev/null
 }
 
-# service_progress <log>: failed, started or starting, as a service's log tells. A service that
-# failed to start may run on all the same.
+# service_progress <log> <service>: failed, started or starting, as a service's log tells. A
+# service that failed to start may run on all the same.
 service_progress() {
+  local started=$SERVICE_STARTED_PATTERN
+  [ "$2" != async-tasks ] || started=$ASYNC_TASKS_STARTED_PATTERN
   if [ "$(grep -cF "$SERVICE_FAILED_TEXT" <<<"$1")" != 0 ]; then
     printf 'failed\n'
-  elif [ "$(grep -cE "$SERVICE_STARTED_PATTERN" <<<"$1")" != 0 ]; then
+  elif [ "$(grep -cE "$started" <<<"$1")" != 0 ]; then
     printf 'started\n'
   else
     printf 'starting\n'
@@ -548,7 +614,7 @@ wait_for_service() {
   deadline=$((SECONDS + SERVICE_WAIT_SECONDS))
   while :; do
     text=$(docker logs "$container" 2>&1 || true)
-    progress=$(service_progress "$text")
+    progress=$(service_progress "$text" "$service")
     [ "$progress" != started ] || break
     if [ "$progress" = failed ] || [ "$(container_state "$name" "$service")" != running ] ||
       [ "$SECONDS" -ge "$deadline" ]; then
@@ -666,32 +732,37 @@ cmd_api() {
   } 3>&1 | redact_secrets
 }
 
-# start_optional_services <name> <services>: once the API is configured, the Elasticsearch, then
-# each optional service, waiting for each to start.
+# start_optional_services <name> <services> <search-url>: once the API is configured, the
+# Elasticsearch, where they need it, then each optional service, waiting for each to start.
 start_optional_services() {
   local name=$1 service
   [ -n "$2" ] || return 0
-  wait_for_elasticsearch "$name"
+  ! needs_elasticsearch "$2" "$3" || wait_for_elasticsearch "$name"
   for service in $2; do
     start_service "$name" "$service"
     wait_for_service "$name" "$service"
   done
 }
 
-# cmd_services [--name <name>] [--with <services>] [--idp] [--pipe-common-from-checkout] [--build]
-# [--stop] [--log [<service>] [--tail <lines>]] [--dry-run]: runs the platform's API here, against
-# the sandbox, with the optional services named and an identity provider of the sandbox's own,
-# stops them, or shows the log of one.
+# cmd_services [--name <name>] [--with <services>] [--search-url <url>] [--idp]
+# [--pipe-common-from-checkout] [--build] [--stop] [--log [<service>] [--tail <lines>]] [--dry-run]:
+# runs the platform's API here, against the sandbox, with the optional services named, the search
+# server named, and an identity provider of the sandbox's own, stops them, or shows the log of one.
 cmd_services() {
   local name='' stop=0 build=0 show_log=0 log_service=api lines=$API_LOG_DEFAULT_LINES network subnets
-  local services='' service
-  local -a dry=() with=() pipe_common=() idp=()
+  local services='' service search_url=''
+  local -a dry=() with=() pipe_common=() idp=() search=()
   while [ $# -gt 0 ]; do
     case $1 in
       --name) name=$(option_value "$1" "${2-}"); shift 2 ;;
       --with)
         services=$(optional_services "$(option_value "$1" "${2-}")")
         [ -n "$services" ] || die "--with names no service; the services are $OPTIONAL_SERVICES, or all"
+        shift 2
+        ;;
+      --search-url)
+        search_url=$(option_value "$1" "${2-}")
+        search=(--search-url "$search_url")
         shift 2
         ;;
       --idp) idp=(--idp); shift ;;
@@ -738,12 +809,13 @@ cmd_services() {
     [ "$HOST_DRY_RUN" = 1 ] || die "sandbox $name has no tunnel running: run sandbox.sh connect first"
     log "[dry-run] The tunnel of sandbox $name is not running; without --dry-run, services stops here."
   fi
-  build_jars "$build" "$services"
+  build_jars "$build" "$(jar_services "$services")"
   api_image
   subnets=$(docker network inspect --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}' "$network" \
     2>/dev/null || true)
   run_in_tools bash "$SCRIPTS_DIR/in-tools.sh" services-prepare --name "$name" \
-    --docker-subnets "$subnets" ${with[@]+"${with[@]}"} ${idp[@]+"${idp[@]}"} ${dry[@]+"${dry[@]}"}
+    --docker-subnets "$subnets" ${with[@]+"${with[@]}"} ${search[@]+"${search[@]}"} \
+    ${idp[@]+"${idp[@]}"} ${dry[@]+"${dry[@]}"}
   mint_admin_token "$name"
   mint_registry_token "$name"
   run_in_tools bash "$SCRIPTS_DIR/in-tools.sh" services-master --name "$name" \
@@ -754,7 +826,7 @@ cmd_services() {
   fi
   start_db "$name"
   # Started early, as it starts slowly, and waited for once the API is configured.
-  if [ -n "$services" ]; then
+  if needs_elasticsearch "$services" "$search_url"; then
     start_elasticsearch "$name"
   fi
   start_api "$name"
@@ -764,8 +836,8 @@ cmd_services() {
     run_in_tools bash "$SCRIPTS_DIR/in-tools.sh" services-wait --name "$name" --dry-run
     restart_sequences "$name"
     run_in_tools bash "$SCRIPTS_DIR/in-tools.sh" services-configure --name "$name" \
-      ${with[@]+"${with[@]}"} ${idp[@]+"${idp[@]}"} --dry-run
-    start_optional_services "$name" "$services"
+      ${with[@]+"${with[@]}"} ${search[@]+"${search[@]}"} ${idp[@]+"${idp[@]}"} --dry-run
+    start_optional_services "$name" "$services" "$search_url"
     return 0
   fi
   if ! TOOLS_SANDBOX=$name run_in_tools bash "$SCRIPTS_DIR/in-tools.sh" services-wait --name "$name"; then
@@ -774,6 +846,6 @@ cmd_services() {
   fi
   restart_sequences "$name"
   TOOLS_SANDBOX=$name run_in_tools bash "$SCRIPTS_DIR/in-tools.sh" services-configure --name "$name" \
-    ${with[@]+"${with[@]}"} ${idp[@]+"${idp[@]}"}
-  start_optional_services "$name" "$services"
+    ${with[@]+"${with[@]}"} ${search[@]+"${search[@]}"} ${idp[@]+"${idp[@]}"}
+  start_optional_services "$name" "$services" "$search_url"
 }

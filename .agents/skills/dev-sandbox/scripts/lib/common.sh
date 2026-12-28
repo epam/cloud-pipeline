@@ -82,14 +82,19 @@ service_volume() {
   printf 'cp-sandbox-%s-%s\n' "$1" "$2"
 }
 
-# The platform's services that sandbox.sh services --with runs besides the API, and the
-# Elasticsearch they share, on the sandbox's network as ELASTICSEARCH_HOST.
-OPTIONAL_SERVICES='billing search monitoring'
+# The platform's services that sandbox.sh services --with runs besides the API. Those in
+# JAR_SERVICES are Spring Boot jars, each with settings of its own, and share an Elasticsearch, on
+# the sandbox's network as ELASTICSEARCH_HOST; async-tasks is storage-async-task-service, which runs
+# from the checkout's Python code.
+OPTIONAL_SERVICES='billing search monitoring async-tasks'
+JAR_SERVICES='billing search monitoring'
 
 # The identity provider sandbox.sh services --idp runs: the platform's own cp-idp image, on the
 # sandbox's network as IDP_HOST, serving HTTPS on IDP_PORT there and published on
 # IDP_PUBLISHED_PORT here, for the browser the sign-in happens in.
 IDP_IMAGE=quay.io/lifescience/cloud-pipeline:idp-0.25
+# Built for amd64 only, which Docker on an arm64 workstation emulates.
+IDP_PLATFORM=linux/amd64
 IDP_HOST=idp
 IDP_PORT=8080
 IDP_PUBLISHED_PORT=8443
@@ -114,8 +119,15 @@ IDP_SP_CERT_NAME=api-sso-public-cert.pem
 IDP_METADATA_NAME=idp-metadata.xml
 API_SSO_KEY_NAME=api-sso-private-key.pem
 API_SSO_CERT_NAME=api-sso-public-cert.pem
+# The user:password of the search server services --search-url names, in the local state.
+# docker/api-entrypoint.sh and docker/service-entrypoint.sh carry this name too, and
+# api-entrypoint-test.sh checks that they agree.
+SEARCH_AUTH_NAME=search-auth.secret
 ELASTICSEARCH_HOST=elasticsearch
 ELASTICSEARCH_PORT=9200
+# The client the platform's services speak to it with: it is Elasticsearch 6, as the image the
+# platform's search starts FROM is, which services-test.sh checks.
+ELASTICSEARCH_CLIENT_VERSION=V6
 
 # service_module <service>: the Gradle module an optional service is built from. Its jar is
 # build/libs/<module>.jar there, and its settings src/main/resources/application.properties.
@@ -126,6 +138,26 @@ service_module() {
     monitoring) printf 'monitoring-service\n' ;;
     *) die "no service $1; the services are $OPTIONAL_SERVICES" ;;
   esac
+}
+
+# jar_services <services>: those of the services, words separated by spaces, that are jars.
+jar_services() {
+  local service
+  for service in $1; do
+    case " $JAR_SERVICES " in
+      *" $service "*) printf '%s\n' "$service" ;;
+    esac
+  done | paste -sd ' ' -
+}
+
+# needs_elasticsearch <services> <search-url>: whether the optional services need the sandbox's own
+# Elasticsearch: monitoring always, as its Elasticsearch is not the platform's search; billing and
+# search where services --search-url names no search server for them.
+needs_elasticsearch() {
+  case " $1 " in
+    *" monitoring "*) return 0 ;;
+  esac
+  [ -z "$2" ] && [ -n "$(jar_services "$1")" ]
 }
 
 # optional_services <list>: the services a comma-separated list names, every one for all, as words

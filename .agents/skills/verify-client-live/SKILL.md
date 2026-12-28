@@ -16,8 +16,9 @@ set one up: deploying the platform is never an agent's job, and a browser stack 
 **A dev sandbox is the other deployment to point at**, where one runs its services already
 (`dev-sandbox` skill, `sandbox.sh status`), or someone asks for one to check the change against.
 `.agents/skills/dev-sandbox/scripts/sandbox.sh ui`, in the background, takes the place of steps 1
-and 2: it runs the checkout's GUI against the sandbox's API, as its admin, on the same ports, and
-waits for the first compile. Then step 3; `sandbox.sh ui --stop` once the check is over.
+and 2: it runs the checkout's GUI against the sandbox's API, as its admin, and waits for the first
+compile. Then step 3, at the address it prints: the same ports, or the next free ones where
+another GUI holds them. `sandbox.sh ui --stop` once the check is over.
 
 ## 1. Check availability
 

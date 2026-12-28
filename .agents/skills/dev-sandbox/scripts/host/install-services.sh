@@ -122,7 +122,7 @@ wait_for() {
 registry_certificate() {
   local ip=$1 dir
   if [[ -f $REGISTRY_CERT && -f $REGISTRY_KEY ]] && openssl x509 -in "$REGISTRY_CERT" -noout \
-    -checkip "$ip" | grep -q 'does match'; then
+    -checkip "$ip" | grep 'does match' >/dev/null; then
     log "The registry's certificate for $ip is there already."
   else
     log "Making the registry's certificate for $ip."
@@ -295,7 +295,7 @@ login for $REGISTRY_USER${url:+, and notifications to $url}."
 # tool_pushed <ip> <tool>: the registry lists the tool, <group>/<image>:<tag>.
 tool_pushed() {
   local repository=${2%:*} tag=${2##*:}
-  registry_curl "https://$1:$REGISTRY_PORT/v2/$repository/tags/list" | grep -qF "\"$tag\""
+  registry_curl "https://$1:$REGISTRY_PORT/v2/$repository/tags/list" | grep -F "\"$tag\"" >/dev/null
 }
 
 # tool_of_name <name>: the tool a name like rockylinux-8 gives, library/rockylinux:8. A name
