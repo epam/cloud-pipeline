@@ -448,11 +448,15 @@ if is_service_requested cp-api-srv; then
     delete_deployment_and_service   "cp-bkp-worker-cp-api-srv"
 
     if is_install_requested; then
-        print_info "-> Creating postgres DB user and schema for API Service"
-        create_user_and_db  "cp-api-db" \
-                            "$PSG_USER" \
-                            "$PSG_PASS" \
-                            "$PSG_DB"
+        if is_service_requested cp-api-db; then
+            print_info "-> Creating postgres DB user and schema for API Service"
+            create_user_and_db  "cp-api-db" \
+                                "$PSG_USER" \
+                                "$PSG_PASS" \
+                                "$PSG_DB"
+        else
+            print_warn "-> API DB is not requested to be deployed. Assume it is already prepared, or it is an external service and preconfigured with all required settings (PSG_USER, PSG_PASS, PSG_DB) in advance."
+        fi
 
 
         generate_ssl_sso_certificates   "API" \
@@ -1075,11 +1079,15 @@ if is_service_requested cp-clair; then
                                     "/opt/clair"
 
     if is_install_requested; then
-        print_info "-> Creating postgres DB user and schema for Clair"
-        create_user_and_db  "cp-api-db" \
-                            "$CP_CLAIR_DATABASE_USERNAME" \
-                            "$CP_CLAIR_DATABASE_PASSWORD" \
-                            "$CP_CLAIR_DATABASE_DATABASE"
+        if is_service_requested cp-api-db; then
+            print_info "-> Creating postgres DB user and schema for Clair"
+            create_user_and_db  "cp-api-db" \
+                                "$CP_CLAIR_DATABASE_USERNAME" \
+                                "$CP_CLAIR_DATABASE_PASSWORD" \
+                                "$CP_CLAIR_DATABASE_DATABASE"
+        else
+            print_warn "-> API DB is not requested to be deployed. Assume it is already prepared, or it is an external service and preconfigured with all required settings (CP_CLAIR_DATABASE_USERNAME, CP_CLAIR_DATABASE_PASSWORD, CP_CLAIR_DATABASE_DATABASE) in advance."
+        fi
 
         print_info "-> Deploying Clair"
 

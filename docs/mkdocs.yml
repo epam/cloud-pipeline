@@ -127,4 +127,5 @@ nav:
   - GitLab:
     - GitLab versions: 'installation/gitlab/gitlab_versions.md'
     - Upgrade GitLab 15.5 to 19.5: 'installation/gitlab/upgrade_gitlab_15_to_19.md'
+  - The API database on Amazon RDS: 'installation/api_db/api_db_on_rds.md'
   - Replace heapster with cp-metrics-collector: 'operation/migrate_heapster_to_metrics_collector.md'
