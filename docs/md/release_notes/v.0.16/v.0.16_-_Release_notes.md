@@ -160,6 +160,7 @@
     - [VS Code extension: the remote window loses its connection when the window that opened it is closed](#vs-code-extension-the-remote-window-loses-its-connection-when-the-window-that-opened-it-is-closed)
     - [Search: an entity that fails to load, e.g. a tool whose owner was deleted, is never indexed](#search-an-entity-that-fails-to-load-eg-a-tool-whose-owner-was-deleted-is-never-indexed)
     - [A tool with no versions in its docker registry shows an error, or its page does not open](#a-tool-with-no-versions-in-its-docker-registry-shows-an-error-or-its-page-does-not-open)
+    - [The search Elasticsearch runs with 1 processor, and ignores `ES_JAVA_OPTS`](#the-search-elasticsearch-runs-with-1-processor-and-ignores-es_java_opts)
 
 ***
 
@@ -2070,3 +2071,14 @@ Where a version of such a tool is chosen, it is reported as having no versions:
 - the launch of a versioned storage shows "No versions found" for the tool. Previously, it showed `Cannot read properties of undefined (reading 'length')`. If the versions could not be loaded, it showed nothing at all, and now it shows the error
 - `pipe view-tools` prints `No versions found.`
 - `pipe run` warns that the Docker image has no versions in its registry, and continues the launch
+
+### The search Elasticsearch runs with 1 processor, and ignores `ES_JAVA_OPTS`
+
+[#5225](https://github.com/epam/cloud-pipeline/issues/5225)
+
+The search Elasticsearch (`cp-search-elk`) runs without a CPU request or limit. On a node with cgroup v1, the Java of Elasticsearch 6.8 counts 1 processor in such a pod, whatever the CPUs of the node, so Elasticsearch had a single thread to write documents, with a queue of 200 requests. Under the load of the search services, Elasticsearch rejected the documents (`es_rejected_execution_exception`), and the search services failed the indexing of storages with `30,000 milliseconds timeout on connection`.  
+Now, `cp-search-elk` sets the `processors` of Elasticsearch to the CPUs of its container: the CPU limit of the pod if it has one, otherwise the CPUs of the node. **`CP_SEARCH_ELK_PROCESSORS`** sets another number, and so does `-XX:ActiveProcessorCount` in `ES_JAVA_OPTS`, if `CP_SEARCH_ELK_PROCESSORS` is not set. An Elasticsearch `processors` environment variable of the pod, if set, is used as before, in place of all of them. Java gets the same number with `-XX:ActiveProcessorCount`, for its garbage collector and compiler threads, unless `ES_JAVA_OPTS` sets this option already.
+
+Also, the Java options of **`ES_JAVA_OPTS`** of the `cp-search-elk` pods did not reach Elasticsearch on AWS, GCP and Azure: the container start cleared this variable before Elasticsearch started. Now they are passed to Elasticsearch, except the heap size options `-Xms` and `-Xmx`, which are ignored: the heap is still set by **`CP_SEARCH_ELK_HEAP_SIZE`**, `4g` by default. The deployment templates no longer set the heap in `ES_JAVA_OPTS`. On a deployment without a cloud provider (`CP_CLOUD_PLATFORM` other than `aws`, `gcp` and `az`), `ES_JAVA_OPTS` did reach Elasticsearch, and its `-Xms` and `-Xmx` won over `CP_SEARCH_ELK_HEAP_SIZE`. There, the heap is now `CP_SEARCH_ELK_HEAP_SIZE` too: set it to the heap of `ES_JAVA_OPTS` before the update. See details in [12.17. Search indexing](../../manual/12_Manage_Settings/12.17._Search_indexing.md#the-search-elasticsearch).
+
+Please note: on the next start of `cp-search-elk` with this version, the other options of `ES_JAVA_OPTS` take effect, for the first time on these clouds. Check the value of `ES_JAVA_OPTS` of the `cp-search-elk` StatefulSet or Deployment before the update. Elasticsearch splits this value at the spaces and does not remove quotes: an option such as `-Dhttp.nonProxyHosts="a.com|b.com"` reaches Java with the quotes in its value, so write it without them.
