@@ -36,19 +36,31 @@ public interface NodePoolUtils {
 
     static long determineActiveNodesCount(final List<Node> availableNodes,
                                           final Set<String> activePodIds,
+                                          final Set<String> occupiedPoolNodeNames,
                                           final Long poolId) {
         return ListUtils.emptyIfNull(availableNodes)
                 .stream()
                 .filter(currentNode -> {
                     final Map<String, String> labels = MapUtils.emptyIfNull(currentNode.getMetadata().getLabels());
                     final String nodeIdLabel = labels.get(KubernetesConstants.NODE_POOL_ID_LABEL);
-                    if (StringUtils.isBlank(nodeIdLabel) && !NumberUtils.isDigits(nodeIdLabel)) {
+                    if (StringUtils.isBlank(nodeIdLabel) || !NumberUtils.isDigits(nodeIdLabel)) {
                         return false;
                     }
-                    return poolId.equals(Long.parseLong(nodeIdLabel)) &&
-                            activePodIds.contains(labels.get(KubernetesConstants.RUN_ID_LABEL));
+                    if (!poolId.equals(Long.parseLong(nodeIdLabel))) {
+                        return false;
+                    }
+                    if (activePodIds.contains(labels.get(KubernetesConstants.RUN_ID_LABEL))) {
+                        return true;
+                    }
+                    return occupiedPoolNodeNames.contains(currentNode.getMetadata().getName());
                 })
                 .count();
+    }
+
+    static Long parsePoolId(final Node node) {
+        final String label = MapUtils.emptyIfNull(node.getMetadata().getLabels())
+                .get(KubernetesConstants.NODE_POOL_ID_LABEL);
+        return NumberUtils.isDigits(label) ? Long.parseLong(label) : null;
     }
 
     /**

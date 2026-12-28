@@ -137,13 +137,17 @@ public class ScaleDownHandler {
             processRecoveredNode(node);
         }
 
-        if (isAssigned(node, scheduledRuns, pods)) {
+        final Optional<NodePool> pool = isPooled(node)
+                ? autoscalerService.findPool(label, client)
+                : Optional.empty();
+
+        if (isAssigned(node, scheduledRuns, pods, pool, client)) {
             log.debug("Skipping assigned node {} #{}...", name, label);
             return;
         }
 
         log.debug("Processing unassigned node {} #{}...", name, label);
-        scaleDownNode(client, node, requiredInstances);
+        scaleDownNode(client, node, requiredInstances, pool);
     }
 
     private boolean isLocalNode(final Node node) {
@@ -329,32 +333,42 @@ public class ScaleDownHandler {
                 .flatMap(pipelineRunManager::findRun);
     }
 
-    private boolean isAssigned(final Node node, final Set<String> runs, final Set<String> pods) {
+    private boolean isAssigned(final Node node, final Set<String> runs, final Set<String> pods,
+                               final Optional<NodePool> pool, final KubernetesClient client) {
         final String label = getNodeLabel(node);
-        return runs.contains(label) || pods.contains(label);
+        if (runs.contains(label) || pods.contains(label)) {
+            return true;
+        }
+        // an empty pool here can also mean a deleted one, not only "not pooled" - that falls through to the
+        // query too, same as a shareable pool
+        if (!isPooled(node) || pool.filter(found -> !NodePoolUtils.isShareable(found)).isPresent()) {
+            return false;
+        }
+        // a pool node is never seen by runs/pods, which are keyed by a run's own label; query its pods instead,
+        // unless it is a standard pool's free node - the common case, which must not cost a query
+        return kubernetesManager.hasActivePodsOnNode(client, getNodeName(node));
     }
 
     private void scaleDownNode(final KubernetesClient client, final Node node,
-                               final List<InstanceRequest> requiredInstances) {
+                               final List<InstanceRequest> requiredInstances, final Optional<NodePool> pool) {
         if (isPooled(node)) {
-            scaleDownPoolNodeIfNotRequired(client, node, requiredInstances);
+            scaleDownPoolNodeIfNotRequired(client, node, requiredInstances, pool);
         } else {
             scaleDownRunNodeIfNotRequired(client, node, requiredInstances);
         }
     }
 
     private void scaleDownPoolNodeIfNotRequired(final KubernetesClient client, final Node node,
-                                                final List<InstanceRequest> requiredInstances) {
+                                                final List<InstanceRequest> requiredInstances,
+                                                final Optional<NodePool> pool) {
         final String nodeLabel = getNodeLabel(node);
-        final NodePool nodePool = autoscalerService
-                .findPool(nodeLabel, client)
-                .orElse(null);
 
-        if (nodePool == null) {
+        if (!pool.isPresent()) {
             log.debug("Scaling down pool node {} for a deleted pool.", nodeLabel);
             cloudFacade.scaleDownPoolNode(nodeLabel);
             return;
         }
+        final NodePool nodePool = pool.get();
         final RunningInstance poolInstance = nodePool.toRunningInstance();
         final Optional<InstanceRequest> matchingPipeline = requiredInstances.stream()
                 .filter(instance -> isEligibleForNode(instance, poolInstance))

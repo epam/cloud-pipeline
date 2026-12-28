@@ -39,8 +39,10 @@ public class KubernetesPoolService {
         try (KubernetesClient kubernetesClient = kubernetesManager.getKubernetesClient()) {
             final List<Node> availableNodes = kubernetesManager.getNodes(kubernetesClient);
             final Set<String> activePodIds = kubernetesManager.getAllPodIds(kubernetesClient);
+            final Set<String> occupiedShareableNodeNames =
+                    kubernetesManager.findOccupiedShareableNodeNames(kubernetesClient, availableNodes, activePools);
             return activePools.stream()
-                    .filter(pool -> isFull(pool, availableNodes, activePodIds))
+                    .filter(pool -> isFull(pool, availableNodes, activePodIds, occupiedShareableNodeNames))
                     .collect(Collectors.toList());
         }
     }
@@ -50,14 +52,18 @@ public class KubernetesPoolService {
         try (KubernetesClient kubernetesClient = kubernetesManager.getKubernetesClient()) {
             final List<Node> availableNodes = kubernetesManager.getNodes(kubernetesClient);
             final Set<String> activePodIds = kubernetesManager.getAllPodIds(kubernetesClient);
+            final Set<String> occupiedShareableNodeNames =
+                    kubernetesManager.findOccupiedShareableNodeNames(kubernetesClient, availableNodes, pools);
             pools.forEach(pool -> pool.setUsage(
-                    determineActiveNodesCount(availableNodes, activePodIds, pool.getId())));
+                    determineActiveNodesCount(availableNodes, activePodIds, occupiedShareableNodeNames,
+                            pool.getId())));
             return pools;
         }
     }
 
-    private boolean isFull(final NodePool pool, final List<Node> availableNodes, final Set<String> activePodIds) {
-        return determineActiveNodesCount(availableNodes, activePodIds, pool.getId())
+    private boolean isFull(final NodePool pool, final List<Node> availableNodes, final Set<String> activePodIds,
+                           final Set<String> occupiedShareableNodeNames) {
+        return determineActiveNodesCount(availableNodes, activePodIds, occupiedShareableNodeNames, pool.getId())
                 >= Optional.ofNullable(pool.getMaxSize()).orElse(pool.getCount());
     }
 }

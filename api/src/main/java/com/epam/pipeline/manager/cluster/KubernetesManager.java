@@ -21,9 +21,11 @@ import com.epam.pipeline.common.MessageHelper;
 import com.epam.pipeline.config.JsonMapper;
 import com.epam.pipeline.entity.cluster.MasterPodInfo;
 import com.epam.pipeline.entity.cluster.NodeRegionLabels;
+import com.epam.pipeline.entity.cluster.pool.NodePool;
 import com.epam.pipeline.entity.docker.DockerRegistrySecret;
 import com.epam.pipeline.entity.pipeline.RunInstance;
 import com.epam.pipeline.entity.region.CloudProvider;
+import com.epam.pipeline.manager.cluster.pool.NodePoolUtils;
 import com.epam.pipeline.manager.preference.PreferenceManager;
 import com.epam.pipeline.manager.preference.SystemPreferences;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -47,6 +49,7 @@ import io.fabric8.kubernetes.api.model.ObjectMeta;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodCondition;
 import io.fabric8.kubernetes.api.model.PodList;
+import io.fabric8.kubernetes.api.model.PodStatus;
 import io.fabric8.kubernetes.api.model.Secret;
 import io.fabric8.kubernetes.api.model.SecretBuilder;
 import io.fabric8.kubernetes.api.model.SecretList;
@@ -919,6 +922,50 @@ public class KubernetesManager {
                 .inNamespace(kubeNamespace)
                 .withLabel("type", "pipeline")
                 .withLabel(KubernetesConstants.RUN_ID_LABEL).list();
+    }
+
+    /**
+     * Whether one of the platform's runs has a live pod on this node. Asked only of a pool node, which the
+     * runid-keyed queries above cannot judge: such a node keeps one shared {@code p-<poolId>} label for life, and
+     * its runs' pods carry no {@code type=pipeline} label, so neither {@link #getAllPodIds} nor {@link #getPodList}
+     * can see them. Keyed by the node itself rather than by the pool's selector label, which an administrator may
+     * have pinned to anything.
+     */
+    public boolean hasActivePodsOnNode(final KubernetesClient client, final String nodeName) {
+        final PodList pods = client.pods()
+                .inNamespace(kubeNamespace)
+                .withField(KubernetesConstants.POD_NODE_SELECTOR, nodeName)
+                .withLabel(KubernetesConstants.RUN_ID_LABEL)
+                .list();
+        return ListUtils.emptyIfNull(pods.getItems()).stream()
+                .anyMatch(this::isPodAlive);
+    }
+
+    /**
+     * The names of a shareable pool's nodes - among {@code pools} - that {@link #hasActivePodsOnNode} finds occupied.
+     * A standard pool's occupied node is already in {@code activePodIds}; this is the one extra check worth
+     * paying for, and it costs nothing when none of {@code pools} is shareable.
+     */
+    public Set<String> findOccupiedShareableNodeNames(final KubernetesClient client, final List<Node> availableNodes,
+                                                      final List<NodePool> pools) {
+        final Set<Long> shareablePoolIds = pools.stream()
+                .filter(NodePoolUtils::isShareable)
+                .map(NodePool::getId)
+                .collect(Collectors.toSet());
+        if (shareablePoolIds.isEmpty()) {
+            return Collections.emptySet();
+        }
+        return ListUtils.emptyIfNull(availableNodes).stream()
+                .filter(node -> shareablePoolIds.contains(NodePoolUtils.parsePoolId(node)))
+                .map(node -> node.getMetadata().getName())
+                .filter(name -> hasActivePodsOnNode(client, name))
+                .collect(Collectors.toSet());
+    }
+
+    private boolean isPodAlive(final Pod pod) {
+        final String phase = Optional.ofNullable(pod.getStatus()).map(PodStatus::getPhase).orElse(null);
+        return !KubernetesConstants.POD_SUCCEEDED_PHASE.equals(phase)
+                && !KubernetesConstants.POD_FAILED_PHASE.equals(phase);
     }
 
     public boolean isPodUnscheduled(Pod pod) {
