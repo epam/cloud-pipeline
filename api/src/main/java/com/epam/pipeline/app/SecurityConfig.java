@@ -1,5 +1,5 @@
 /*
- * Copyright 2017-2019 EPAM Systems, Inc. (https://www.epam.com/)
+ * Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,6 +16,7 @@
 
 package com.epam.pipeline.app;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -23,6 +24,8 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+import java.util.Arrays;
 
 @Configuration
 @EnableWebSecurity
@@ -33,20 +36,45 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
     AclSecurityConfiguration.class})
 public class SecurityConfig {
 
+    /**
+     * The origins allowed to call the API from a browser, with credentials (cookies or the authorization header),
+     * as a comma-separated list of origin patterns, e.g. "https://*.example.com,https://app.example.org".
+     * "*" allows any origin. An empty list allows no cross-origin calls.
+     */
+    @Value("${api.security.cors.allowed.origins:*}")
+    private String corsAllowedOrigins;
+
     @Bean
     public WebMvcConfigurer corsConfigurer() {
+        final String[] originPatterns = parseOriginPatterns(corsAllowedOrigins);
         return new WebMvcConfigurer() {
             @Override
-            public void addCorsMappings(CorsRegistry registry) {
-                registry.addMapping("/**")
-                        .allowedOrigins(getCorsAllowedOrigins())
-                        .allowedMethods("*")
-                        .allowedHeaders("*");
+            public void addCorsMappings(final CorsRegistry registry) {
+                addCorsMapping(registry, originPatterns);
             }
         };
     }
 
-    protected String[] getCorsAllowedOrigins() {
-        return new String[] {"*"};
+    static String[] parseOriginPatterns(final String origins) {
+        if (origins == null) {
+            return new String[0];
+        }
+        return Arrays.stream(origins.split(","))
+                .map(String::trim)
+                .filter(origin -> !origin.isEmpty())
+                .toArray(String[]::new);
+    }
+
+    static void addCorsMapping(final CorsRegistry registry, final String[] originPatterns) {
+        if (originPatterns.length == 0) {
+            return;
+        }
+        // Origin patterns rather than origins: Spring rejects the "*" origin together with credentials,
+        // while the "*" pattern answers with the origin of the request
+        registry.addMapping("/**")
+                .allowedOriginPatterns(originPatterns)
+                .allowedMethods("*")
+                .allowedHeaders("*")
+                .allowCredentials(true);
     }
 }
