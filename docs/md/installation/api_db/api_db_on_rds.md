@@ -15,11 +15,14 @@ It was tested with:
 
 * the API tests, on PostgreSQL 18.7 over SSL, with a `pipeline` role that is not a superuser: all the Flyway
   migrations from an empty database, and the database tests of the API and of the search service
-* Clair 4.7.4 with `sslmode=require`
-* a dump of a PostgreSQL 16.4 `pipeline` and `clair` database, restored into 18.7 with the commands on this page
+* a dump of a PostgreSQL 16.4 `pipeline` and `clair` (Clair v4) database, restored into 18.7 with the commands on this
+  page
 * a move of a 0.16 `pipeline` database into an RDS 18.7 instance with the commands on this page: the API ran on it
   over SSL, then it was rolled back and moved again
-* Clair 4.7.4 on a new `clair` database on that RDS instance, over SSL
+* Clair v2 (2.1.8) and Clair v4 (4.7.4), each on a new database on an RDS 18.7 instance, over SSL: both scanned an
+  `ubuntu:20.04` image and found vulnerabilities
+* a move of a Clair v2 database with test data from PostgreSQL 16.4 to 18.7 in docker, without SSL: Clair v2 started
+  on it and read the moved data
 
 At start, the API logs a warning that PostgreSQL 18.7 is newer than the latest version its Flyway supports (15). The
 same warning is logged for 16.4. It does not stop the API.
@@ -30,7 +33,8 @@ same warning is logged for 16.4. It does not stop the API.
   Earlier images ignore `PSG_CONNECT_PARAMS` and `CP_CLAIR_DATABASE_SSL_MODE`.
 * Name the API database and its role `pipeline`, as in `cp-api-db`. Do not use the RDS master user for the
   services.
-* Use Clair v4, the default (`CP_CLAIR_VERSION=v4`). Clair v2 connects without SSL, and RDS refuses that.
+* Set `CP_CLAIR_VERSION` in every `pipectl` run: without it, `pipectl` installs Clair v4. Use `v2` for a new
+  deployment. When you move an existing one, keep its version, see [Before](#before).
 * RDS for PostgreSQL 15 and later accepts only SSL connections (`rds.force_ssl=1`). Set
   `PSG_CONNECT_PARAMS=?sslmode=require` and `CP_CLAIR_DATABASE_SSL_MODE=require`.
 * `PSG_CONNECT_PARAMS` is added to the end of the JDBC URL, so it starts with `?`. Give it one option only: a
@@ -49,7 +53,7 @@ same warning is logged for 16.4. It does not stop the API.
 ## Settings
 
 The `pipectl` parameters of the database, with `cp-api-db` and with RDS. The `cp-api-db` column has the defaults of
-the install config, except the passwords; a deployment can have other values.
+the install config, except the passwords and the Clair version; a deployment can have other values.
 
 | Parameter | `cp-api-db` | RDS |
 |---|---|---|
@@ -59,7 +63,7 @@ the install config, except the passwords; a deployment can have other values.
 | `PSG_USER` | `pipeline` | `pipeline` |
 | `PSG_PASS` | the current value | the password of the `pipeline` role on RDS |
 | `PSG_CONNECT_PARAMS` | not set | `?sslmode=require` |
-| `CP_CLAIR_VERSION` | `v4` | `v4` |
+| `CP_CLAIR_VERSION` | the current version | the same version; `v2` for a new deployment |
 | `CP_CLAIR_DATABASE_HOST` | `cp-api-db.default.svc.cluster.local` | the endpoint of the instance |
 | `CP_CLAIR_DATABASE_PORT` | `5432` | `5432` |
 | `CP_CLAIR_DATABASE_DATABASE` | `clair` | `clair` |
@@ -82,7 +86,8 @@ Where to find the values:
 1. Create an RDS for PostgreSQL instance of the version above, in the VPC of the cluster. Keep the default port
    `5432`: the commands on this page use it. Its security group must allow port `5432` from the cluster nodes, and
    from the host you run `psql` and `pg_restore` on.
-2. The default parameter group works. `cp-api-db` runs with `max_connections=100`: check that the instance class
+2. The default parameter group works. In your own group, keep `rds.accepted_password_auth_method` at `md5+scram`:
+   Clair v2 needs MD5. `cp-api-db` runs with `max_connections=100`: check that the instance class
    gives at least that many (`SHOW max_connections;` in `psql`).
 3. Turn on automated backups.
 
@@ -103,19 +108,30 @@ rds_psql() {
 Run this as the master user. The master user of RDS is not a superuser: it must be a member of a role before it can
 create a database owned by that role, so the script grants each role to it.
 
+The `clair` role gets an MD5 password: Clair v2 cannot sign in with the default type (SCRAM). PostgreSQL 18 warns that
+MD5 passwords are deprecated.
+
 ```bash
 PGPASSWORD=<master password> rds_psql -U "$RDS_MASTER" -d postgres <<'EOF'
 CREATE ROLE pipeline LOGIN PASSWORD '<pipeline password>';
 GRANT pipeline TO CURRENT_USER;
 CREATE DATABASE pipeline OWNER pipeline;
+SET password_encryption = 'md5';
 CREATE ROLE clair LOGIN PASSWORD '<clair password>';
+RESET password_encryption;
 GRANT clair TO CURRENT_USER;
 CREATE DATABASE clair OWNER clair;
 EOF
 ```
 
-The API creates its `pipeline` schema at the first start. Clair creates its tables and the `uuid-ossp` extension
-at its first start.
+To change the `clair` password later, run both lines in one session:
+
+```sql
+SET password_encryption = 'md5';
+ALTER ROLE clair PASSWORD '<clair password>';
+```
+
+The API creates its `pipeline` schema at the first start. Clair creates its tables at its first start.
 
 ## New deployment on RDS
 
@@ -128,6 +144,7 @@ Add these options to the `pipectl` command, and leave out `-s cp-api-db`:
 -env PSG_USER=pipeline \
 -env PSG_PASS=<pipeline password> \
 -env 'PSG_CONNECT_PARAMS=?sslmode=require' \
+-env CP_CLAIR_VERSION=v2 \
 -env CP_CLAIR_DATABASE_HOST=<the RDS endpoint> \
 -env CP_CLAIR_DATABASE_PORT=5432 \
 -env CP_CLAIR_DATABASE_DATABASE=clair \
@@ -155,7 +172,14 @@ Run the `kubectl` commands on a host with access to the cluster. Keep the files 
 
     If one prints another name, that database runs in another deployment, and the commands below do not apply as
     written: they would copy the `cp-api-db` database, not the one in use.
-2. Create the RDS instance, and the roles and the databases on it (see above).
+2. Check which Clair version runs:
+
+    ```bash
+    kubectl get deploy cp-clair -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
+    ```
+
+    `clair-v4-<version>` is v4, `clair-<version>` is v2. The two versions do not share a database format, so keep the
+    version. If it is v4, use `CP_CLAIR_VERSION=v4` where this page has `v2`.
 3. Check the size of the databases. The dump and the restore take time in proportion to it:
 
     ```bash
@@ -164,7 +188,9 @@ Run the `kubectl` commands on a host with access to the cluster. Keep the files 
         "SELECT datname, pg_size_pretty(pg_database_size(datname)) FROM pg_database WHERE datname IN ('pipeline', 'clair')"
     ```
 
-4. Save this query as `rowcounts.sql`. It prints the exact row count of every table:
+4. Create the RDS instance, and the roles and the databases on it (see above). Give it more storage than the databases
+   use now, with room to grow.
+5. Save this query as `rowcounts.sql`. It prints the exact row count of every table:
 
     ```sql
     SELECT table_schema || '.' || table_name AS table_name,
@@ -266,8 +292,8 @@ The last `schema_version` must be the same as on `cp-api-db`.
     * set `PSG_CONNECT_PARAMS`, `CP_CLAIR_DATABASE_SSL_MODE` and `CP_VM_MONITOR_DEPLOY_NAMES`, adding the ones the
       config map does not have
 
-    Every `pipectl` run builds this config map again from its config file. So put the same values into the
-    `pipectl` options or the `-c` config file for later runs.
+    Every `pipectl` run builds this config map again from its config file. So put the same values, and
+    `CP_CLAIR_VERSION`, into the `pipectl` options or the `-c` config file for later runs.
 
 2. Stop `cp-api-db` and its backup worker, so a service that still points to it fails at once:
 
@@ -309,7 +335,7 @@ Roll back while users are still away: data written to RDS after the switch is lo
 
     Make the same changes in the `pipectl` options and in the `-c` config file. `pipectl` writes the `-env` values
     into that file in place of the old ones, so check the file itself. Do not just delete the host and password
-    lines: Clair has no default for them.
+    lines: Clair has no default for them. Keep `CP_CLAIR_VERSION` as it is.
 
 3. Start `cp-api-db` and its backup worker, then the services:
 
@@ -332,6 +358,8 @@ Roll back while users are still away: data written to RDS after the switch is lo
 
 ## Known limits
 
-* Clair v2 (`CP_CLAIR_VERSION=v2`) cannot connect to RDS.
+* Clair v2 works on RDS only while PostgreSQL supports MD5 passwords.
+* The first load of the vulnerability data of Clair v4 can need a lot of storage and memory: in a test, its database
+  grew over 14 GB, and it took 14 GB of memory.
 * The helper scripts of the GUI tests in `e2e/gui/scripts/` run SQL in the `cp-api-db` pod, so they do not work with
   RDS.
