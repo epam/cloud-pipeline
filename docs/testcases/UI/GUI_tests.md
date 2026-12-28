@@ -95,7 +95,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Cluster_nodes</b> (62 tests, 15 automated)</summary>
+<summary><b>Cluster_nodes</b> (66 tests, 15 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
@@ -143,6 +143,10 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**4960_4**](Cluster_nodes/Hot_node_pools/4960_pools_on_launch_form/4960_4.md) | Notice with the available node pools on the launch form | |
 | [**4960_5**](Cluster_nodes/Hot_node_pools/4960_pools_on_launch_form/4960_5.md) | [Negative] CP_CAP_POOL_ID is not offered as a parameter on the launch form | |
 | [**4960_6**](Cluster_nodes/Hot_node_pools/4960_pools_on_launch_form/4960_6.md) | [MANUAL] Layout of the Node type field with a pool selected | |
+| [**5137_1**](Cluster_nodes/Hot_node_pools/5137/5137_1.md) | [Negative] A run naming a shareable pool its Filters reject is refused at launch | |
+| [**5137_2**](Cluster_nodes/Hot_node_pools/5137/5137_2.md) | A pool's own owner launches on it whatever its Run owner filter says | |
+| [**5137_3**](Cluster_nodes/Hot_node_pools/5137/5137_3.md) | [Negative] A Docker image filter refuses the pool's own owner too | |
+| [**5137_4**](Cluster_nodes/Hot_node_pools/5137/5137_4.md) | [Negative] A standard pool refuses a rejected run at launch, not on a later cycle | |
 | [**5153**](Cluster_nodes/Hot_node_pools/5153.md) | [MANUAL] Pools usage shows the jobs and resources of a shareable node pool | |
 | [**841_1_pool_creation**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_1_pool_creation.md) | Hot node pool creation | |
 | [**841_2_pool_usage**](Cluster_nodes/Hot_node_pools/841_persistent_cluster_nodes/841_2_pool_usage.md) | Checking hot node pool usage | |
