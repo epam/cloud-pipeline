@@ -24,15 +24,9 @@ function envsubst_inplace() {
     envsubst < "$_template" > "$_source"
 }
 
-if [ "$CP_CLOUD_PLATFORM" == 'aws' ]; then
-    ES_JAVA_OPTS=""; echo $(get-aws-profile.sh --key) | bin/elasticsearch-keystore add s3.client.default.access_key -f
-    ES_JAVA_OPTS=""; echo $(get-aws-profile.sh --secret) | bin/elasticsearch-keystore add s3.client.default.secret_key -f
-elif [ "$CP_CLOUD_PLATFORM" == 'gcp' ]; then
-    ES_JAVA_OPTS=""; echo "$CP_CLOUD_CREDENTIALS_LOCATION" | bin/elasticsearch-keystore add gcs.client.default.credentials_file -f
-elif [ "$CP_CLOUD_PLATFORM" == 'az' ]; then
-    ES_JAVA_OPTS=""; echo "$CP_AZURE_STORAGE_ACCOUNT" | bin/elasticsearch-keystore add azure.client.default.account -f
-    ES_JAVA_OPTS=""; echo "$CP_AZURE_STORAGE_KEY" | bin/elasticsearch-keystore add azure.client.default.key -f
-fi
+source "$(dirname "${BASH_SOURCE[0]}")/elk-config.sh"
+
+elk_add_keystore_secrets
 
 export ES_LOG_ROOT_DIR="${ES_LOG_ROOT_DIR:-/var/log/elasticsearch}"
 export ES_DATA_ROOT_DIR="${ES_DATA_ROOT_DIR:-/usr/share/elasticsearch/data}"
@@ -46,15 +40,6 @@ if [[ -z "$ES_NODE_NAME" ]]; then
 
     export ES_LOG_DIR="$ES_LOG_ROOT_DIR"
     export ES_DATA_DIR="$ES_DATA_ROOT_DIR"
-
-    cat <<EOF >/usr/share/elasticsearch/config/elasticsearch.yml
-cluster.name: "docker-cluster"
-network.host: 0.0.0.0
-
-path.logs: "$ES_LOG_DIR"
-path.data: "$ES_DATA_DIR"
-path.repo: ["$ES_BACKUP_DIR"]
-EOF
 else
     msg "Using Elasticsearch cluster deployment..."
 
@@ -72,29 +57,10 @@ else
       export ES_DATA_NODE="true"
       export ES_INGEST_NODE="true"
     fi
-
-    cat <<EOF >/usr/share/elasticsearch/config/elasticsearch.yml
-cluster.name: "search-elk-cluster"
-network.host: 0.0.0.0
-node.name: "$ES_NODE_NAME"
-
-discovery.zen.minimum_master_nodes: 1
-discovery.zen.ping.unicast.hosts: "$CP_SEARCH_ELK_INTERNAL_HOST:$CP_SEARCH_ELK_TRANSPORT_INTERNAL_PORT"
-
-node.master: "$ES_MASTER_NODE"
-node.data: "$ES_DATA_NODE"
-node.ingest: "$ES_INGEST_NODE"
-
-path.logs: "$ES_LOG_DIR"
-path.data: "$ES_DATA_DIR"
-path.repo: ["$ES_BACKUP_DIR"]
-EOF
 fi
 
-# Configure ES Java heap size
-_HEAP_SIZE="${CP_SEARCH_ELK_HEAP_SIZE:-4g}"
-sed -i "s/Xms1g/Xms$_HEAP_SIZE/g" /usr/share/elasticsearch/config/jvm.options
-sed -i "s/Xmx1g/Xmx$_HEAP_SIZE/g" /usr/share/elasticsearch/config/jvm.options
+# elasticsearch.yml, the Java heap size and ES_JAVA_OPTS
+elk_configure /usr/share/elasticsearch/config
 
 if [ ! -d "$ES_DATA_DIR" ]; then
     mkdir -p "$ES_DATA_DIR"

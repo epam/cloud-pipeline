@@ -27,7 +27,7 @@ spec:
           args: ["-c", "/init.sh"]
           env:
           - name: ES_JAVA_OPTS
-            value: "-Xmx4g -Xms4g -XX:+UseConcMarkSweepGC -XX:CMSInitiatingOccupancyFraction=75 -XX:+UseCMSInitiatingOccupancyOnly"
+            value: "-XX:+UseConcMarkSweepGC -XX:CMSInitiatingOccupancyFraction=75 -XX:+UseCMSInitiatingOccupancyOnly"
           envFrom:
           - configMapRef:
               name: cp-config-global
