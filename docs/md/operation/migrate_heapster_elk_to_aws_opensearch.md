@@ -146,7 +146,9 @@ The idle check of the runs averages the CPU load of the last **`system.max.idle.
 kubectl delete deploy cp-metrics-collector
 ```
 
-**2.** With the install config that comes with `pipectl`, run it without the `-env` options of step 4:
+**2.** If you changed `CP_VM_MONITOR_DEPLOY_NAMES` in step 4, put `cp-heapster-elk` and `cp-heapster` back in it.
+
+With the install config that comes with `pipectl`, run `pipectl` without the `-env` options of step 4:
 
 ```bash
 ~/.pipe/pipectl install \
