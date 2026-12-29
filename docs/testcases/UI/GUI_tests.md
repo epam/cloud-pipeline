@@ -163,7 +163,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**5024_3**](Cluster_nodes/Hot_node_pools/5024/5024_3.md)| Run assigned to Capacity reservation pool node can't be paused|
 | [**5134_1**](Cluster_nodes/Hot_node_pools/5134/5134_1.md) | [MANUAL] A shareable pool's node-assigned count reflects a run on it, however many share the node | |
 | [**5134_2**](Cluster_nodes/Hot_node_pools/5134/5134_2.md) | [MANUAL] An occupied shareable pool node survives the pool being deleted, and is reclaimed once empty | |
-| [**5134_3**](Cluster_nodes/Hot_node_pools/5134/5134_3.md) | [MANUAL] FULL_NODE_POOL notification fires for a shareable pool once every node has a run | |
+| [**5134_3**](Cluster_nodes/Hot_node_pools/5134/5134_3.md) | [MANUAL] [Negative] FULL_NODE_POOL notification is not sent for a shareable pool | |
 
 </details>
 
