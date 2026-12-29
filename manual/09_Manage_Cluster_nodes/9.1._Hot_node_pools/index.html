@@ -559,7 +559,7 @@ The pool type can also be changed on an existing pool - see <a href="#edit-exist
 <li><strong><em>Scale Down Threshold</em></strong> - sets the threshold in percent. If percent of occupied instances of the pool is lower than this value, pool size shall be decreased</li>
 <li><strong><em>Scale Step</em></strong> - pool size shall be decreased/increased with this step</li>
 </ul>
-<p><strong><em>Note</em></strong>: a <strong>Shareable node</strong> pool can't be autoscaled - it keeps a fixed nodes count. <strong>CREATE</strong> or <strong>SAVE</strong> is refused while <strong>Pool type</strong> is <strong>Shareable node</strong> and <strong>Autoscaled</strong> is set - whether the pool is new, an autoscaled pool is switched to <strong>Shareable node</strong>, or <strong>Autoscaled</strong> is set on a shareable pool. Clear <strong>Autoscaled</strong>, or keep the <strong>Standard</strong> type - both can be changed in the same save.
+<p><strong><em>Note</em></strong>: a <strong>Shareable node</strong> pool can't be autoscaled - it keeps a fixed nodes count. Selecting <strong>Shareable node</strong> as the <strong>Pool type</strong> clears the <strong>Autoscaled</strong> checkbox and disables it. A pool already saved as both keeps the checkbox enabled, and <strong>SAVE</strong> is refused until <strong>Autoscaled</strong> is cleared.
 7. Specify the <strong>Cloud Provider</strong>/<strong>Region</strong> from where the pool nodes will be run:<br />
 <img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_08.png" />
 8. Specify the price type for the pool nodes (<em>Spot</em> by default):<br />
@@ -579,7 +579,7 @@ On the other hand, the pool node disk size can be purposely set as a large volum
 <img alt="CP_ManageHotNodePools" src="../attachments/HotNodePools_14.png" />
 - you may add several images analogically as described above<br />
 <strong><em>Note</em></strong>: at least one Docker image shall be added. Select of these images means that they will be pre-uploaded to the pool nodes. But such nodes also can be assigned to other jobs (with non-selected images) if other pool settings match the user request. In this case necessary requested image will be uploaded during the job initialization (so, it will just take longer).
-12. If you wish, you may specify the <strong>AMI Configuration</strong> of the pool nodes - the image they launch from and what is applied on top of it - on the pop-up's own <strong>AMI Configuration</strong> tab. It is non-required; without it, the default deployment <strong>AMI</strong> is used. The field takes a JSON object, e.g.:</p>
+12. If you wish, you may specify the <strong>AMI Configuration</strong> of the pool nodes - the image they launch from and what is applied on top of it - on the pop-up's own <strong>AMI Configuration</strong> tab. The tab is shown only to an administrator or a user with the <code>ROLE_RUN_ADMIN</code> role. It is non-required; without it, the default deployment <strong>AMI</strong> is used. The field takes a JSON object, e.g.:</p>
 <p><code>json
 {
   "ami": "ami-0123456789abcdef0",
@@ -588,7 +588,7 @@ On the other hand, the pool node disk size can be purposely set as a large volum
 <p><strong><em>Note</em></strong>: the GUI checks only that the text is a valid JSON object. The API <strong>drops an unknown key without an error</strong>, so check the key names in <a href="#pool-launch-configuration">Pool launch configuration</a>.<br />
 <strong><em>Note</em></strong>: this field replaces the former plain <strong>AMI</strong> text field. A pool created with that field keeps its image.<br />
 <strong><em>Note</em></strong>: on an existing pool, this field cannot be emptied, since the API keeps the stored configuration in that case. Replace its content instead.
-13. If you wish, you may specify the <strong>Launch configuration</strong> of the pool - how its nodes run jobs - on the pop-up's own <strong>Launch configuration</strong> tab. The tab is shown only while <strong>Pool type</strong> is <strong>Shareable node</strong>. The field is non-required and takes a JSON object. Its fields are described in <a href="#shareable-pool-runs-configuration">Shareable pool runs configuration</a>.<br />
+13. If you wish, you may specify the <strong>Launch configuration</strong> of the pool - how its nodes run jobs - on the pop-up's own <strong>Launch configuration</strong> tab. The tab is shown only while <strong>Pool type</strong> is <strong>Shareable node</strong>, and only to an administrator or a user with the <code>ROLE_RUN_ADMIN</code> role. The field is non-required and takes a JSON object. Its fields are described in <a href="#shareable-pool-runs-configuration">Shareable pool runs configuration</a>.<br />
 <strong><em>Note</em></strong>: here, an unknown key <strong>fails the request</strong>, and the error is shown after clicking <strong>CREATE</strong> or <strong>SAVE</strong>. On an existing pool, this field cannot be emptied either.<br />
 <strong><em>Note</em></strong>: every change of <strong>Pool type</strong> resets the field to the value the pool was opened with (empty for a new pool). A <strong>Shareable node</strong> pool saved with the field empty gets the platform's default configuration - see <a href="#edit-existing-pool">Edit existing pool</a>.
 14. If you wish you can set additional filters for the pool usage. They can be customized at the <strong>Filters</strong> panel:<br />
@@ -712,6 +712,8 @@ You can edit only pool name, <strong>Pool type</strong>, pool schedules, pool no
 property/settings), filters, <strong>AMI Configuration</strong> and <strong>Launch configuration</strong>. The last two are on
 their own tabs of the pop-up.</p>
 <ul>
+<li>Both tabs are shown only to an administrator or a user with the <code>ROLE_RUN_ADMIN</code> role. For any
+  other user, saving the pool keeps both configurations as they are.</li>
 <li><strong>AMI Configuration</strong> is disabled for a pool backed by a reservation - <strong>Future dated</strong> or
   <strong>ML Block</strong>.</li>
 <li>The <strong>Launch configuration</strong> tab is shown only for a <strong>Shareable node</strong> pool. Switching <strong>Pool type</strong>
@@ -720,7 +722,8 @@ their own tabs of the pop-up.</p>
 <li>A <strong>Shareable node</strong> pool saved with an empty <strong>Launch configuration</strong> gets the platform's default
   one: CPU and memory requests enabled, GPU requests only for a GPU instance type.</li>
 <li>A <strong>Shareable node</strong> pool can't be <strong>Autoscaled</strong> - see the note in step 6 of
-  <a href="#pool-creation">Pool creation</a>.</li>
+  <a href="#pool-creation">Pool creation</a>. Switching <strong>Pool type</strong> to <strong>Shareable node</strong> clears
+  <strong>Autoscaled</strong> and disables it.</li>
 </ul>
 <p>Make changes and click the <strong>SAVE</strong> button to confirm.</p>
 <p>If the platform refuses <strong>CREATE</strong> or <strong>SAVE</strong>, the pop-up stays open and keeps what you entered. The
