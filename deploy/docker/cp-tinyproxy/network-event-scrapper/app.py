@@ -38,6 +38,9 @@ if __name__ == '__main__':
     elasticsearch_index = os.getenv('CP_TP_NETWORK_EVENT_SCRAPPER_ELASTICSEARCH_INDEX_NAME', "cp-network-events")
     elasticsearch_batch_size = int(os.getenv('CP_TP_NETWORK_EVENT_SCRAPPER_ELASTICSEARCH_BATCH_SIZE', "16"))
     elasticsearch_rollover_index_count = int(os.getenv('CP_TP_NETWORK_EVENT_SCRAPPER_ELASTICSEARCH_ROLLOVER_INDEX_COUNT', "30"))
+    elasticsearch_type = os.getenv('CP_HEAPSTER_ELK_TYPE') or 'elasticsearch'
+    elasticsearch_auth = os.getenv('CP_HEAPSTER_ELK_AUTH_SECRET') or None
+    elasticsearch_max_replicas = int(os.getenv('CP_HEAPSTER_ELK_MAX_REPLICAS') or '1')
     log_dir = os.getenv('CP_TP_NETWORK_EVENT_SCRAPPER_LOG_DIR', "/var/log/cp-network-event-scrapper")
 
     log_handler = [
@@ -62,8 +65,14 @@ if __name__ == '__main__':
         )
         exit(1)
 
+    if elasticsearch_type not in ('elasticsearch', 'opensearch'):
+        logging.error("Parameter CP_HEAPSTER_ELK_TYPE must be 'elasticsearch' or 'opensearch'. Exiting.")
+        exit(1)
+
     run_host_cache = InMemoryRunHostsCache()
-    elasticsearch = ElasticSearchClient(elasticsearch_host, elasticsearch_index, elasticsearch_batch_size, elasticsearch_rollover_index_count)
+    elasticsearch = ElasticSearchClient(elasticsearch_host, elasticsearch_index, elasticsearch_batch_size, elasticsearch_rollover_index_count,
+                                        auth=elasticsearch_auth, opensearch=elasticsearch_type == 'opensearch',
+                                        max_replicas=elasticsearch_max_replicas)
     kube_watcher = KubeEventWatcher(run_host_cache, error_delay=sync_error_delay)
     log_scrapper = TinyproxyLogScrapper(tinyproxy_host, log_file_to_read, run_host_cache, elasticsearch)
 

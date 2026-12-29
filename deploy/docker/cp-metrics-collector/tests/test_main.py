@@ -12,8 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import base64
+import logging
 import threading
 import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 
 import pytest
 import requests
@@ -163,3 +167,53 @@ def test_main_gives_the_collector_its_rate_delay(monkeypatch):
     with pytest.raises(Built):
         main.main({'KUBERNETES_SERVICE_HOST': 'h', 'CP_METRICS_COLLECTOR_RATE_DELAY': '15s'})
     assert seen['rate_delay'] == 15
+
+
+class _Unauthorized(BaseHTTPRequestHandler):
+    def do_HEAD(self):
+        self.server.credentials.append(self.headers.get('Authorization'))
+        self.send_response(401)
+        self.end_headers()
+
+    def log_message(self, format, *args):
+        pass
+
+
+def test_main_signs_in_to_opensearch_and_never_logs_the_secret(monkeypatch, caplog, capsys):
+    caplog.set_level(logging.DEBUG)
+    server = ThreadingHTTPServer(('127.0.0.1', 0), _Unauthorized)
+    server.credentials = []
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    seen = {}
+
+    def collector(**kwargs):
+        seen.update(kwargs)
+        return SimpleNamespace(collect=lambda epoch: kwargs['writer'].write(epoch, [('cpu', {})]), close=lambda: None)
+
+    def one_batch(config, collector, health, stop):
+        monkeypatch.setattr(health, 'batch_done', lambda written: stop.set())
+        run(config, collector, health, stop, clock=lambda: 1795177259.99)
+
+    run = main.run
+    monkeypatch.setattr(main, 'run', one_batch)
+    monkeypatch.setattr(main, 'Collector', collector)
+    monkeypatch.setattr(main.signal, 'signal', lambda *_: None)
+    monkeypatch.setattr(main, 'ThreadingHTTPServer', lambda *_: SimpleNamespace(serve_forever=lambda: None,
+                                                                              shutdown=lambda: None))
+    try:
+        assert main.main({'KUBERNETES_SERVICE_HOST': 'h', 'CP_METRICS_COLLECTOR_LOG_LEVEL': 'DEBUG',
+                          'CP_METRICS_COLLECTOR_SCRAPE_OFFSET': '0s',
+                          'CP_HEAPSTER_ELK_INTERNAL_HOST': '127.0.0.1',
+                          'CP_HEAPSTER_ELK_INTERNAL_PORT': str(server.server_port),
+                          'CP_HEAPSTER_ELK_TYPE': 'opensearch', 'CP_HEAPSTER_ELK_MAX_REPLICAS': '2',
+                          'CP_HEAPSTER_ELK_AUTH_SECRET': 'user:pa55word'}) == 0
+    finally:
+        server.shutdown()
+        server.server_close()
+    encoded = base64.b64encode(b'user:pa55word').decode()
+    assert server.credentials == ['Basic ' + encoded]
+    assert (seen['writer']._opensearch, seen['writer']._max_replicas) == (True, 2)
+    assert seen['kube']._session.auth is None and seen['kubelets']._session.auth is None
+    assert 'Cannot check the index heapster-2026.11.20: 401' in caplog.text
+    output = caplog.text + ''.join(capsys.readouterr())
+    assert 'pa55word' not in output and encoded not in output

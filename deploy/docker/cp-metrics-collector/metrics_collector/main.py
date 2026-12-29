@@ -136,6 +136,8 @@ def main(env=None):
                         format='%(asctime)s %(levelname)s %(name)s: %(message)s')
 
     tokens = TokenSource(config.token_file)
+    elastic_session = new_session(2)
+    elastic_session.auth = config.elastic_auth
     kube_session = new_session(4)
     kubelet_session = new_session(config.threads)
     kubelet_verify = config.kubelet_ca_file or False
@@ -147,7 +149,8 @@ def main(env=None):
     collector = Collector(
         kube=KubeClient(config.kube_url, kube_session, tokens, config.kube_ca_file, config.timeout),
         kubelets=KubeletClient(kubelet_session, tokens, kubelet_verify, config.timeout),
-        writer=ElasticWriter(config.elastic_url, config.index, new_session(2), config.timeout),
+        writer=ElasticWriter(config.elastic_url, config.index, elastic_session, config.timeout,
+                             opensearch=config.opensearch, max_replicas=config.max_replicas),
         kubelet_port=config.kubelet_port,
         cluster_name=config.cluster_name,
         threads=config.threads,

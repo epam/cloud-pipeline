@@ -104,3 +104,22 @@ def test_invalid_elastic_auth_is_refused_without_showing_it(secret):
     with pytest.raises(config.ConfigError) as e:
         config.elastic_auth_from_env({'CP_HEAPSTER_ELK_AUTH_SECRET': secret})
     assert 'topsecret' not in str(e.value)
+
+
+@pytest.mark.parametrize('env, opensearch, auth, max_replicas', [
+    ({}, False, None, 1),
+    ({'CP_HEAPSTER_ELK_TYPE': 'elasticsearch', 'CP_HEAPSTER_ELK_MAX_REPLICAS': ''}, False, None, 1),
+    ({'CP_HEAPSTER_ELK_TYPE': 'opensearch', 'CP_HEAPSTER_ELK_AUTH_SECRET': 'user:pass',
+      'CP_HEAPSTER_ELK_MAX_REPLICAS': '0'}, True, ('user', 'pass'), 0),
+])
+def test_search_server(env, opensearch, auth, max_replicas):
+    c = config.from_env(dict(POD, **env))
+    assert (c.opensearch, c.elastic_auth, c.max_replicas) == (opensearch, auth, max_replicas)
+    assert 'pass' not in repr(c)
+
+
+@pytest.mark.parametrize('env', [{'CP_HEAPSTER_ELK_TYPE': 'solr'}, {'CP_HEAPSTER_ELK_MAX_REPLICAS': '-1'},
+                                 {'CP_HEAPSTER_ELK_MAX_REPLICAS': 'many'}])
+def test_an_invalid_search_server_is_refused(env):
+    with pytest.raises(config.ConfigError):
+        config.from_env(dict(POD, **env))

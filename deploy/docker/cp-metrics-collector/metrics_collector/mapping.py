@@ -18,6 +18,8 @@ heapster wrote `"type": "string"` with `"index": "analyzed"` or `"not_analyzed"`
 those into `text` and `keyword`, which is what this writes. The readers depend on the `.raw` keyword
 sub-fields (`MetricsTags.nodename.raw`, `MetricsTags.pod_name.raw`) and on the keyword `type` and
 `resource_id`.
+
+OpenSearch has no mapping types: there the fields of all the families are in one mapping.
 """
 
 FAMILY_METRICS = {
@@ -93,3 +95,19 @@ def index_mapping():
         'MetricsValue': _DOUBLE_VALUE,
     })
     return {'mappings': mappings}
+
+
+def opensearch_index_mapping(max_replicas):
+    """The body of the index creation request for OpenSearch.
+
+    One shard, as these are small daily indices and an AWS domain gives an index five by default. A
+    replica is added for each further data node, up to `max_replicas`.
+    """
+    properties = {timestamp_field(family): _DATE for family in FAMILIES}
+    properties['MetricsTags'] = {'properties': dict(_TAGS)}
+    properties['Metrics'] = {'properties': {name: _DOUBLE_VALUE for metrics in FAMILY_METRICS.values()
+                                            for name in metrics}}
+    return {
+        'settings': {'index': {'number_of_shards': 1, 'auto_expand_replicas': '0-%d' % max_replicas}},
+        'mappings': {'properties': properties},
+    }

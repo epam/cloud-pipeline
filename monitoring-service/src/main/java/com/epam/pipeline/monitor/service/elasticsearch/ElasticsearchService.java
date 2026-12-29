@@ -16,15 +16,16 @@
 
 package com.epam.pipeline.monitor.service.elasticsearch;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.collections4.ListUtils;
 import org.apache.http.client.methods.HttpHead;
+import org.apache.http.client.methods.HttpPost;
 import org.apache.http.client.methods.HttpPut;
+import org.apache.http.entity.ContentType;
+import org.apache.http.entity.StringEntity;
 import org.elasticsearch.ElasticsearchException;
-import org.elasticsearch.action.bulk.BulkItemResponse;
-import org.elasticsearch.action.bulk.BulkRequest;
-import org.elasticsearch.action.bulk.BulkResponse;
 import org.elasticsearch.action.index.IndexRequest;
 import org.elasticsearch.client.Request;
 import org.elasticsearch.client.Response;
@@ -33,25 +34,30 @@ import org.elasticsearch.rest.RestStatus;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.util.Assert;
-import org.springframework.util.ObjectUtils;
 
 import java.io.IOException;
-import java.util.Arrays;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
 @Slf4j
 public class ElasticsearchService {
 
+    private static final ContentType NDJSON = ContentType.create("application/x-ndjson", StandardCharsets.UTF_8);
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
     private final RestHighLevelClient elasticsearchClient;
     private final int bulkSize;
+    private final ElasticsearchType type;
 
     public ElasticsearchService(final RestHighLevelClient elasticsearchClient,
-                               @Value("${es.index.bulk.size:1000}") final int bulkSize) {
+                               @Value("${es.index.bulk.size:1000}") final int bulkSize,
+                               @Value("${es.type:elasticsearch}") final ElasticsearchType type) {
         this.elasticsearchClient = elasticsearchClient;
         this.bulkSize = bulkSize;
+        this.type = type;
     }
 
     public void createIndexIfNotExists(final String indexName, final String source) {
@@ -61,7 +67,7 @@ public class ElasticsearchService {
                 log.debug("Index with name {} already exists", indexName);
                 return;
             }
-            final Request request = new Request(HttpPut.METHOD_NAME, indexName);
+            final Request request = new Request(HttpPut.METHOD_NAME, "/" + indexName);
             request.setJsonEntity(source);
 
             final Response response = elasticsearchClient.getLowLevelClient().performRequest(request);
@@ -78,38 +84,39 @@ public class ElasticsearchService {
         ListUtils.partition(indexRequests, bulkSize).forEach(this::insertDocuments);
     }
 
+    /**
+     * Uses the low level client, as the bulk API of the high level one always sends a document type and requires
+     * it in the response, and OpenSearch has none.
+     */
     private void insertDocuments(final List<IndexRequest> indexRequests) {
-        try {
-            final BulkRequest request = new BulkRequest();
-            indexRequests.forEach(request::add);
-            final BulkResponse response = elasticsearchClient.bulk(request);
-            validateBulkResponse(response);
+        final Request request = new Request(HttpPost.METHOD_NAME, "/_bulk");
+        request.setEntity(new StringEntity(indexRequests.stream()
+                .map(this::toBulkLines)
+                .collect(Collectors.joining()), NDJSON));
+        try (InputStream response = elasticsearchClient.getLowLevelClient().performRequest(request)
+                .getEntity().getContent()) {
+            MAPPER.readTree(response).path("items").findValues("index").stream()
+                    .filter(item -> item.has("error"))
+                    .forEach(item -> log.error("Error for doc {} index {}: {}.",
+                            item.path("_id").asText(), item.path("_index").asText(), item.path("error")));
         } catch (IOException e) {
             log.error("Partial error during index sync: {}.", e.getMessage());
         }
     }
 
-    private void validateBulkResponse(final BulkResponse response) {
-        Assert.state(response.status() == RestStatus.OK,
-                "Failed to create Elasticsearch documents: " + response);
-
-        if (ObjectUtils.isEmpty(response)) {
-            log.debug("No documents were created in Elasticsearch.");
-            return;
+    private String toBulkLines(final IndexRequest indexRequest) {
+        final ObjectNode action = MAPPER.createObjectNode();
+        final ObjectNode index = action.putObject("index").put("_index", indexRequest.index());
+        if (type != ElasticsearchType.OPENSEARCH) {
+            index.put("_type", indexRequest.type());
         }
-
-        final Map<Boolean, List<BulkItemResponse>> indexResults = Arrays.stream(response.getItems())
-                .collect(Collectors.partitioningBy(BulkItemResponse::isFailed));
-        final List<BulkItemResponse> failed = indexResults.get(true);
-        if (CollectionUtils.isNotEmpty(failed)) {
-            failed.forEach(item -> log.error(
-                    "Error for doc {} index {}: {}.", item.getId(), item.getIndex(), item.getFailureMessage()));
-        }
+        index.put("_id", indexRequest.id());
+        return action + "\n" + indexRequest.source().utf8ToString() + "\n";
     }
 
     private boolean isIndexExists(final String indexName) {
         try {
-            final Request request = new Request(HttpHead.METHOD_NAME, indexName);
+            final Request request = new Request(HttpHead.METHOD_NAME, "/" + indexName);
             final Response response = elasticsearchClient.getLowLevelClient().performRequest(request);
             final int statusCode = response.getStatusLine().getStatusCode();
             if (statusCode == RestStatus.NOT_FOUND.getStatus()) {

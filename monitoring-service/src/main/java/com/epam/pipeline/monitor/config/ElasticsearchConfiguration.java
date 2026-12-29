@@ -16,13 +16,20 @@
 
 package com.epam.pipeline.monitor.config;
 
+import org.apache.commons.lang3.StringUtils;
+import org.apache.http.Header;
+import org.apache.http.HttpHeaders;
 import org.apache.http.HttpHost;
+import org.apache.http.message.BasicHeader;
 import org.elasticsearch.client.RestClient;
 import org.elasticsearch.client.RestClientBuilder;
 import org.elasticsearch.client.RestHighLevelClient;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 
 @Configuration
 public class ElasticsearchConfiguration {
@@ -31,6 +38,11 @@ public class ElasticsearchConfiguration {
     private String elasticsearchUrl;
     @Value("${es.port}")
     private int elasticsearchPort;
+    @Value("${es.scheme:http}")
+    private String elasticsearchScheme;
+    /** Basic auth credentials as {@code user:password}, no authentication if empty. */
+    @Value("${es.auth:}")
+    private String elasticsearchAuth;
 
     @Bean
     public RestHighLevelClient elasticsearchClient(final RestClientBuilder lowLevelClientBuilder) {
@@ -44,6 +56,15 @@ public class ElasticsearchConfiguration {
 
     @Bean
     public RestClientBuilder lowLevelClientBuilder() {
-        return RestClient.builder(new HttpHost(elasticsearchUrl, elasticsearchPort, "http"));
+        final RestClientBuilder builder = RestClient.builder(
+                new HttpHost(elasticsearchUrl, elasticsearchPort, elasticsearchScheme));
+        if (StringUtils.isNotBlank(elasticsearchAuth)) {
+            final String credentials = Base64.getEncoder()
+                    .encodeToString(elasticsearchAuth.getBytes(StandardCharsets.UTF_8));
+            builder.setDefaultHeaders(new Header[]{
+                new BasicHeader(HttpHeaders.AUTHORIZATION, "Basic " + credentials)
+            });
+        }
+        return builder;
     }
 }

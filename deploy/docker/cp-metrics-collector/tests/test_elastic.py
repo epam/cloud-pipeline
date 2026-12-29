@@ -18,7 +18,7 @@ import logging
 import pytest
 
 from metrics_collector import elastic
-from metrics_collector.mapping import index_mapping
+from metrics_collector.mapping import index_mapping, opensearch_index_mapping
 
 from conftest import FakeResponse, FakeSession
 
@@ -165,3 +165,30 @@ def test_nothing_to_write():
     session = FakeSession({})
     assert elastic.ElasticWriter(ES, 'heapster', session, 5).write(EPOCH, []) == 0
     assert session.calls == []
+
+
+def test_opensearch_gets_no_types():
+    session = FakeSession(_routes())
+    writer = elastic.ElasticWriter(ES, 'heapster', session, 5, opensearch=True, max_replicas=2)
+    assert writer.write(EPOCH, DOCS) == 0
+    template, index = (json.loads(session.calls[call][2]['data']) for call in (1, 2))
+    assert index == opensearch_index_mapping(2)
+    assert index['settings'] == {'index': {'number_of_shards': 1, 'auto_expand_replicas': '0-2'}}
+    assert list(index['mappings']) == ['properties']
+    assert template == dict(index, index_patterns=['heapster-*'], order=0,
+                            aliases={'heapster-' + family: {} for family in ('cpu', 'filesystem', 'memory', 'network')})
+    lines = [json.loads(line) for line in session.calls[5][2]['data'].splitlines()]
+    assert lines == [{'index': {'_index': INDEX}}, DOCS[0][1], {'index': {'_index': INDEX}}, DOCS[1][1]]
+
+
+def test_opensearch_maps_the_same_fields():
+    def fields(mapping, path=''):
+        for name, field in mapping['properties'].items():
+            if 'properties' in field:
+                yield from fields(field, path + name + '.')
+            else:
+                yield path + name, field
+    typed = {}
+    for family in ('cpu', 'filesystem', 'memory', 'network'):
+        typed.update(fields(index_mapping()['mappings'][family]))
+    assert dict(fields(opensearch_index_mapping(1)['mappings'])) == typed
