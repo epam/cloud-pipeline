@@ -16,12 +16,9 @@
 
 package com.epam.pipeline.manager.cluster;
 
-import com.epam.pipeline.entity.cluster.pool.NodePool;
-import com.epam.pipeline.entity.cluster.pool.NodePoolType;
 import io.fabric8.kubernetes.api.model.Node;
 import io.fabric8.kubernetes.api.model.NodeCondition;
 import io.fabric8.kubernetes.api.model.NodeList;
-import io.fabric8.kubernetes.api.model.ObjectMeta;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodCondition;
 import io.fabric8.kubernetes.api.model.PodList;
@@ -37,22 +34,15 @@ import org.junit.jupiter.api.Test;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 
 import static com.epam.pipeline.test.creator.cluster.NodeCreatorUtils.getEmptyNode;
 import static com.epam.pipeline.test.creator.cluster.NodeCreatorUtils.getNodeCondition;
 import static com.epam.pipeline.test.creator.cluster.NodeCreatorUtils.getNodeWithConditions;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.spy;
-import static org.mockito.Mockito.verify;
 
 public class KubernetesManagerTest {
 
@@ -246,48 +236,6 @@ public class KubernetesManagerTest {
         assertThat(kubernetesManager.hasActivePodsOnNode(client, NODE_NAME)).isTrue();
     }
 
-    @Test
-    public void shouldSkipTheQueryWhenNoPoolIsShareable() {
-        final KubernetesManager spyManager = spy(kubernetesManager);
-        final NodePool standard = new NodePool();
-        standard.setId(1L);
-        standard.setPoolType(NodePoolType.STANDARD);
-
-        final Set<String> result = spyManager.findOccupiedShareableNodeNames(mock(KubernetesClient.class),
-                Collections.singletonList(poolNode("node-1", 1L)), Collections.singletonList(standard));
-
-        assertThat(result).isEmpty();
-        verify(spyManager, never()).hasActivePodsOnNode(any(), any());
-    }
-
-    @Test
-    public void shouldNameOnlyTheShareablePoolsOccupiedNodes() {
-        final KubernetesManager spyManager = spy(kubernetesManager);
-        final NodePool shareable = new NodePool();
-        shareable.setId(5L);
-        shareable.setPoolType(NodePoolType.SHAREABLE_NODE);
-        final Node occupied = poolNode("node-occupied", 5L);
-        final Node idle = poolNode("node-idle", 5L);
-        final KubernetesClient client = mock(KubernetesClient.class);
-        doReturn(true).when(spyManager).hasActivePodsOnNode(client, "node-occupied");
-        doReturn(false).when(spyManager).hasActivePodsOnNode(client, "node-idle");
-
-        final Set<String> result = spyManager.findOccupiedShareableNodeNames(client, Arrays.asList(occupied, idle),
-                Collections.singletonList(shareable));
-
-        assertThat(result).containsExactly("node-occupied");
-    }
-
-    private Node poolNode(final String name, final Long poolId) {
-        final Map<String, String> labels = new HashMap<>();
-        labels.put(KubernetesConstants.NODE_POOL_ID_LABEL, String.valueOf(poolId));
-        final ObjectMeta metadata = new ObjectMeta();
-        metadata.setName(name);
-        metadata.setLabels(labels);
-        final Node node = new Node();
-        node.setMetadata(metadata);
-        return node;
-    }
 
     private Pod getPodWithPhase(final String phase) {
         final PodStatus status = new PodStatus();

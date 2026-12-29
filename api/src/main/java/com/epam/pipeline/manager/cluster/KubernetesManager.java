@@ -21,11 +21,9 @@ import com.epam.pipeline.common.MessageHelper;
 import com.epam.pipeline.config.JsonMapper;
 import com.epam.pipeline.entity.cluster.MasterPodInfo;
 import com.epam.pipeline.entity.cluster.NodeRegionLabels;
-import com.epam.pipeline.entity.cluster.pool.NodePool;
 import com.epam.pipeline.entity.docker.DockerRegistrySecret;
 import com.epam.pipeline.entity.pipeline.RunInstance;
 import com.epam.pipeline.entity.region.CloudProvider;
-import com.epam.pipeline.manager.cluster.pool.NodePoolUtils;
 import com.epam.pipeline.manager.preference.PreferenceManager;
 import com.epam.pipeline.manager.preference.SystemPreferences;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -939,27 +937,6 @@ public class KubernetesManager {
                 .list();
         return ListUtils.emptyIfNull(pods.getItems()).stream()
                 .anyMatch(this::isPodAlive);
-    }
-
-    /**
-     * The names of a shareable pool's nodes - among {@code pools} - that {@link #hasActivePodsOnNode} finds occupied.
-     * A standard pool's occupied node is already in {@code activePodIds}; this is the one extra check worth
-     * paying for, and it costs nothing when none of {@code pools} is shareable.
-     */
-    public Set<String> findOccupiedShareableNodeNames(final KubernetesClient client, final List<Node> availableNodes,
-                                                      final List<NodePool> pools) {
-        final Set<Long> shareablePoolIds = pools.stream()
-                .filter(NodePoolUtils::isShareable)
-                .map(NodePool::getId)
-                .collect(Collectors.toSet());
-        if (shareablePoolIds.isEmpty()) {
-            return Collections.emptySet();
-        }
-        return ListUtils.emptyIfNull(availableNodes).stream()
-                .filter(node -> shareablePoolIds.contains(NodePoolUtils.parsePoolId(node)))
-                .map(node -> node.getMetadata().getName())
-                .filter(name -> hasActivePodsOnNode(client, name))
-                .collect(Collectors.toSet());
     }
 
     private boolean isPodAlive(final Pod pod) {

@@ -17,7 +17,6 @@ package com.epam.pipeline.manager.cluster.autoscale;
 
 import com.epam.pipeline.controller.vo.cluster.pool.NodePoolVO;
 import com.epam.pipeline.entity.cluster.pool.NodePool;
-import com.epam.pipeline.entity.cluster.pool.NodePoolType;
 import com.epam.pipeline.manager.cluster.KubernetesConstants;
 import com.epam.pipeline.manager.cluster.KubernetesManager;
 import com.epam.pipeline.manager.cluster.pool.NodePoolManager;
@@ -32,7 +31,6 @@ import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
-import org.mockito.Spy;
 
 import java.util.Arrays;
 import java.util.Collections;
@@ -60,10 +58,8 @@ public class PoolAutoscalerTest {
     private static final String RUN_ID_3 = "3";
     private static final String RUN_ID_4 = "4";
 
-    // a spy, not a plain mock: occupiedShareableNodeNames must run for real, calling through to the
-    // hasActivePodsOnNode stub below, rather than returning Mockito's default empty collection
-    @Spy
-    private KubernetesManager kubernetesManager = new KubernetesManager();
+    @Mock
+    private KubernetesManager kubernetesManager;
     @Mock
     private NodePoolManager poolManager;
     private NodePoolMapper poolMapper = Mappers.getMapper(NodePoolMapper.class);
@@ -75,8 +71,6 @@ public class PoolAutoscalerTest {
         MockitoAnnotations.openMocks(this);
         poolAutoscaler = new PoolAutoscaler(poolManager, poolMapper, kubernetesManager, preferenceManager);
         doReturn(Optional.empty()).when(preferenceManager).findPreference(SystemPreferences.SYSTEM_MAINTENANCE_MODE);
-        // the spy must not try to open a real cluster connection; null matches every downstream any() stub
-        doReturn(null).when(kubernetesManager).getKubernetesClient();
     }
 
     @Test
@@ -137,46 +131,6 @@ public class PoolAutoscalerTest {
         final NodePoolVO vo = poolMapper.toVO(pool);
         vo.setCount(pool.getCount() + pool.getScaleStep());
         verify(poolManager).update(eq(POOL_ID), eq(vo));
-    }
-
-    /**
-     * A pool that is both shareable and autoscaled can no longer be saved ({@code NodePoolValidator} refuses it),
-     * so this stands for one that already existed before that rule - its occupancy must still be read correctly,
-     * even though {@code poolManager.update} is a bare mock here and would not itself refuse the resize as the
-     * real validator does.
-     */
-    @Test
-    public void shouldNotScaleDownALegacyShareablePoolWhenEnoughOfItsNodesAreOccupied() {
-        final NodePool pool = NodePoolCreatorUtils.getPoolWithoutSchedule(POOL_ID);
-        pool.setPoolType(NodePoolType.SHAREABLE_NODE);
-        doReturn(Collections.singletonList(pool)).when(poolManager).getActivePools();
-        doReturn(buildNamedPoolNodes(POOL_ID, "node-1", "node-2", "node-3", "node-4", "node-5"))
-                .when(kubernetesManager).getNodes(any());
-        doReturn(Collections.emptySet()).when(kubernetesManager).getAllPodIds(any());
-        // a spy runs the real method for any call left unstubbed, which would NPE on the null client from
-        // getKubernetesClient() above - so every node name needs a stub, not just the occupied ones
-        doReturn(false).when(kubernetesManager).hasActivePodsOnNode(any(), any());
-        doReturn(true).when(kubernetesManager).hasActivePodsOnNode(any(), eq("node-1"));
-        doReturn(true).when(kubernetesManager).hasActivePodsOnNode(any(), eq("node-2"));
-
-        poolAutoscaler.adjustPoolSizes();
-
-        verify(poolManager, times(0)).update(any(), any());
-    }
-
-    private List<Node> buildNamedPoolNodes(final Long poolId, final String... names) {
-        return Arrays.stream(names)
-                .map(name -> {
-                    final Map<String, String> labels = new HashMap<>();
-                    labels.put(KubernetesConstants.NODE_POOL_ID_LABEL, String.valueOf(poolId));
-                    final ObjectMeta objectMeta = new ObjectMeta();
-                    objectMeta.setName(name);
-                    objectMeta.setLabels(labels);
-                    final Node node = new Node();
-                    node.setMetadata(objectMeta);
-                    return node;
-                })
-                .collect(Collectors.toList());
     }
 
     private List<Node> buildNodes(final Long poolId, final List<String> nodeIds) {

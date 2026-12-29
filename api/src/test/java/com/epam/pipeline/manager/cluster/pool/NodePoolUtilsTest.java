@@ -91,8 +91,8 @@ public class NodePoolUtilsTest {
     }
 
     /**
-     * A shareable pool's node keeps one shared {@code p-<poolId>} runid label for life, so its runs' pods never
-     * match it through {@code activePodIds} - only through the node's own name, in {@code occupiedPoolNodeNames}.
+     * A shareable pool's node keeps its own {@code p-<id>} runid label for life, so its runs' pods never match it
+     * through {@code activePodIds} - only through the node's own name, in {@code occupiedPoolNodeNames}.
      */
     @Test
     public void shouldCountAPoolNodeActiveByItsOwnNameWhenItsRunIdNeverMatches() {
@@ -151,6 +151,21 @@ public class NodePoolUtilsTest {
                 Collections.emptySet(), Collections.singleton("node-1"), 5L);
 
         assertEquals(0L, count);
+    }
+
+    /**
+     * The overload for callers with no occupancy to supply: it still counts a node by its own run id, and counts no
+     * node by its name - so a shareable pool's node, whose label never matches, is not counted at all.
+     */
+    @Test
+    public void shouldCountOnlyByRunIdWhenCalledWithoutOccupiedNodeNames() {
+        final Node byRunId = poolNode("node-1", 5L, "42");
+        final Node byNameOnly = poolNode("node-2", 5L, "p-5");
+
+        final long count = NodePoolUtils.determineActiveNodesCount(Arrays.asList(byRunId, byNameOnly),
+                Collections.singleton("42"), 5L);
+
+        assertEquals(1L, count);
     }
 
     @Test

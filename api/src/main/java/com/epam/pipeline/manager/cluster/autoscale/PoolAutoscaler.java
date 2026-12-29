@@ -54,28 +54,24 @@ public class PoolAutoscaler {
         try (KubernetesClient kubernetesClient = kubernetesManager.getKubernetesClient()) {
             final List<Node> availableNodes = kubernetesManager.getNodes(kubernetesClient);
             final Set<String> activePodIds = kubernetesManager.getAllPodIds(kubernetesClient);
-            final List<NodePool> activePools = poolManager.getActivePools();
-            final Set<String> occupiedShareableNodeNames =
-                    kubernetesManager.findOccupiedShareableNodeNames(kubernetesClient, availableNodes, activePools);
-            activePools.forEach(pool -> {
-                try {
-                    adjustPoolSize(pool, availableNodes, activePodIds, occupiedShareableNodeNames);
-                } catch (Exception e) {
-                    log.error("Pool {} size adjustment has failed.", pool.getId(), e);
-                }
-            });
+            poolManager.getActivePools()
+                    .forEach(pool -> {
+                        try {
+                            adjustPoolSize(pool, availableNodes, activePodIds);
+                        } catch (Exception e) {
+                            log.error("Pool {} size adjustment has failed.", pool.getId(), e);
+                        }
+                    });
         }
     }
 
     private void adjustPoolSize(final NodePool pool,
                                 final List<Node> availableNodes,
-                                final Set<String> activePodIds,
-                                final Set<String> occupiedShareableNodeNames) {
+                                final Set<String> activePodIds) {
         if (!pool.isAutoscaled() || pool.isCapacityReservation()) {
             return;
         }
-        final long activePoolNodes = determineActiveNodesCount(availableNodes, activePodIds,
-                occupiedShareableNodeNames, pool.getId());
+        final long activePoolNodes = determineActiveNodesCount(availableNodes, activePodIds, pool.getId());
         final double occupiedPercent = pool.getCount() == 0 ? PERCENT_MULTIPLIER :
                 (double)activePoolNodes / pool.getCount() * PERCENT_MULTIPLIER;
         log.debug("{} occupied node(s) match pool[{}] with total size {}, {}% is occupied",

@@ -98,32 +98,35 @@ public class KubernetesPoolServiceTest {
         verify(kubernetesManager, never()).hasActivePodsOnNode(any(), any());
     }
 
+    /**
+     * Having a run on it makes a shareable node occupied, not full - it may still have room for several more - so
+     * such a pool is never reported full, and no occupancy is queried to decide that.
+     */
     @Test
-    public void shouldTellAShareablePoolFullWhenItsOccupiedNodesReachMaxSize() {
+    public void shouldNeverTellAShareablePoolFullEvenWhenEveryNodeHasARunOnIt() {
         final NodePool pool = shareablePool();
         pool.setMaxSize(1);
         final Node occupied = poolNode("node-occupied", SHAREABLE_POOL_ID);
         doReturn(Collections.singletonList(occupied)).when(kubernetesManager).getNodes(client);
-        doReturn(true).when(kubernetesManager).hasActivePodsOnNode(client, "node-occupied");
-
-        final List<NodePool> result = kubernetesPoolService.filterFullNodePools(Collections.singletonList(pool));
-
-        assertThat(result).hasSize(1);
-    }
-
-    @Test
-    public void shouldNotTellAShareablePoolFullWhileItsOccupiedNodesAreBelowMaxSize() {
-        final NodePool pool = shareablePool();
-        pool.setMaxSize(2);
-        final Node occupied = poolNode("node-occupied", SHAREABLE_POOL_ID);
-        final Node idle = poolNode("node-idle", SHAREABLE_POOL_ID);
-        doReturn(Arrays.asList(occupied, idle)).when(kubernetesManager).getNodes(client);
-        doReturn(true).when(kubernetesManager).hasActivePodsOnNode(client, "node-occupied");
-        doReturn(false).when(kubernetesManager).hasActivePodsOnNode(client, "node-idle");
 
         final List<NodePool> result = kubernetesPoolService.filterFullNodePools(Collections.singletonList(pool));
 
         assertThat(result).isEmpty();
+        verify(kubernetesManager, never()).hasActivePodsOnNode(any(), any());
+    }
+
+    @Test
+    public void shouldStillTellAStandardPoolFullWhenItsClaimedNodesReachMaxSize() {
+        final NodePool pool = getPoolWithoutSchedule(STANDARD_POOL_ID);
+        pool.setMaxSize(1);
+        final Node claimed = poolNode("node-claimed", STANDARD_POOL_ID);
+        claimed.getMetadata().getLabels().put(KubernetesConstants.RUN_ID_LABEL, "42");
+        doReturn(Collections.singletonList(claimed)).when(kubernetesManager).getNodes(client);
+        doReturn(Collections.singleton("42")).when(kubernetesManager).getAllPodIds(client);
+
+        final List<NodePool> result = kubernetesPoolService.filterFullNodePools(Collections.singletonList(pool));
+
+        assertThat(result).hasSize(1);
     }
 
     /**
