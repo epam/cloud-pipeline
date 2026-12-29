@@ -95,7 +95,7 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 </details>
 
 <details>
-<summary><b>Cluster_nodes</b> (62 tests, 15 automated)</summary>
+<summary><b>Cluster_nodes</b> (65 tests, 15 automated)</summary>
 
 | Case ID | Description/name | Automated |
 | --- | --- | :---: |
@@ -161,6 +161,9 @@ This page lists all UI test cases from [docs/testcases/UI](.), grouped by folder
 | [**5024_1**](Cluster_nodes/Hot_node_pools/5024/5024_1.md) | "Fallback node types" are not offered for a node type from a pool |  |
 | [**5024_2**](Cluster_nodes/Hot_node_pools/5024/5024_2.md) | Resuming a run launched on a pool offers no "Fallback node types" |  |
 | [**5024_3**](Cluster_nodes/Hot_node_pools/5024/5024_3.md)| Run assigned to Capacity reservation pool node can't be paused|
+| [**5134_1**](Cluster_nodes/Hot_node_pools/5134/5134_1.md) | [MANUAL] A shareable pool's node-assigned count reflects a run on it, however many share the node | |
+| [**5134_2**](Cluster_nodes/Hot_node_pools/5134/5134_2.md) | [MANUAL] An occupied shareable pool node survives the pool being deleted, and is reclaimed once empty | |
+| [**5134_3**](Cluster_nodes/Hot_node_pools/5134/5134_3.md) | [MANUAL] [Negative] FULL_NODE_POOL notification is not sent for a shareable pool | |
 
 </details>
 
