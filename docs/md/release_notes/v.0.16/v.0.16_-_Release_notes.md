@@ -162,6 +162,7 @@
     - [Search: an entity that fails to load, e.g. a tool whose owner was deleted, is never indexed](#search-an-entity-that-fails-to-load-eg-a-tool-whose-owner-was-deleted-is-never-indexed)
     - [A tool with no versions in its docker registry shows an error, or its page does not open](#a-tool-with-no-versions-in-its-docker-registry-shows-an-error-or-its-page-does-not-open)
     - [The search Elasticsearch runs with 1 processor, and ignores `ES_JAVA_OPTS`](#the-search-elasticsearch-runs-with-1-processor-and-ignores-es_java_opts)
+    - [Search: the storages behind a TLS-intercepting proxy fail with `PKIX path building failed`](#search-the-storages-behind-a-tls-intercepting-proxy-fail-with-pkix-path-building-failed)
 
 ***
 
@@ -2095,3 +2096,12 @@ Now, `cp-search-elk` sets the `processors` of Elasticsearch to the CPUs of its c
 Also, the Java options of **`ES_JAVA_OPTS`** of the `cp-search-elk` pods did not reach Elasticsearch on AWS, GCP and Azure: the container start cleared this variable before Elasticsearch started. Now they are passed to Elasticsearch, except the heap size options `-Xms` and `-Xmx`, which are ignored: the heap is still set by **`CP_SEARCH_ELK_HEAP_SIZE`**, `4g` by default. The deployment templates no longer set the heap in `ES_JAVA_OPTS`. On a deployment without a cloud provider (`CP_CLOUD_PLATFORM` other than `aws`, `gcp` and `az`), `ES_JAVA_OPTS` did reach Elasticsearch, and its `-Xms` and `-Xmx` won over `CP_SEARCH_ELK_HEAP_SIZE`. There, the heap is now `CP_SEARCH_ELK_HEAP_SIZE` too: set it to the heap of `ES_JAVA_OPTS` before the update. See details in [12.17. Search indexing](../../manual/12_Manage_Settings/12.17._Search_indexing.md#the-search-elasticsearch).
 
 Please note: on the next start of `cp-search-elk` with this version, the other options of `ES_JAVA_OPTS` take effect, for the first time on these clouds. Check the value of `ES_JAVA_OPTS` of the `cp-search-elk` StatefulSet or Deployment before the update. Elasticsearch splits this value at the spaces and does not remove quotes: an option such as `-Dhttp.nonProxyHosts="a.com|b.com"` reaches Java with the quotes in its value, so write it without them.
+
+### Search: the storages behind a TLS-intercepting proxy fail with `PKIX path building failed`
+
+[#5236](https://github.com/epam/cloud-pipeline/issues/5236)
+
+The search services did not trust the CA certificates of the deployment. On a deployment where the calls of the search services to the cloud storages go through a proxy that intercepts TLS, e.g. the HTTPS proxy of `CP_SEARCH_JAVA_OPTS` for the S3 buckets of the regions that are not in its `-Dhttps.nonProxyHosts`, the indexing of these storages failed at every pass with `PKIX path building failed`. The billing service already trusted such a CA bundle (`CP_BILLING_CA_BUNDLE`).  
+Now, **`CP_SEARCH_CA_BUNDLE`** sets a file of CA certificates that the search services trust, e.g. `/opt/common/pki/all-trusted-root-certs.pem`, and the deployment templates of the search services mount the `/opt/common/pki` directory of the node. See details in [12.17. Search indexing](../../manual/12_Manage_Settings/12.17._Search_indexing.md#trusted-ca-certificates).
+
+Please note: set `CP_SEARCH_CA_BUNDLE` in the `cp-config-global` config map, and add the `/opt/common/pki` mount to the search deployments that were not created from the templates of this version.
