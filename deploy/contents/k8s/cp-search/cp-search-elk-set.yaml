@@ -28,7 +28,7 @@ spec:
           args: [ "-c", "/init.sh" ]
           env:
             - name: ES_JAVA_OPTS
-              value: "-Xms4g -Xmx4g -XX:+UseConcMarkSweepGC -XX:CMSInitiatingOccupancyFraction=75 -XX:+UseCMSInitiatingOccupancyOnly"
+              value: "-XX:+UseConcMarkSweepGC -XX:CMSInitiatingOccupancyFraction=75 -XX:+UseCMSInitiatingOccupancyOnly"
             - name: ES_NODE_NAME
               valueFrom:
                 fieldRef:

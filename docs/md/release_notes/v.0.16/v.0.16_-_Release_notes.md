@@ -79,6 +79,7 @@
 - [Apptainer run capability](#apptainer-run-capability)
 - [An administrator of the whole Library](#an-administrator-of-the-whole-library)
 - [Favourite storage folders](#favourite-storage-folders)
+- [Nextflow run view with the Nextflow tool image](#nextflow-run-view-with-the-nextflow-tool-image)
 
 ***
 
@@ -160,6 +161,8 @@
     - [VS Code extension: the remote window loses its connection when the window that opened it is closed](#vs-code-extension-the-remote-window-loses-its-connection-when-the-window-that-opened-it-is-closed)
     - [Search: an entity that fails to load, e.g. a tool whose owner was deleted, is never indexed](#search-an-entity-that-fails-to-load-eg-a-tool-whose-owner-was-deleted-is-never-indexed)
     - [A tool with no versions in its docker registry shows an error, or its page does not open](#a-tool-with-no-versions-in-its-docker-registry-shows-an-error-or-its-page-does-not-open)
+    - [The search Elasticsearch runs with 1 processor, and ignores `ES_JAVA_OPTS`](#the-search-elasticsearch-runs-with-1-processor-and-ignores-es_java_opts)
+    - [Search: the storages behind a TLS-intercepting proxy fail with `PKIX path building failed`](#search-the-storages-behind-a-tls-intercepting-proxy-fail-with-pkix-path-building-failed)
     - [Git synchronization: a user leaves and joins a project on every cycle when another, blocked account has the same email](#git-synchronization-a-user-leaves-and-joins-a-project-on-every-cycle-when-another-blocked-account-has-the-same-email)
     - [Git synchronization: pipelines on the same repository remove the members of each other](#git-synchronization-pipelines-on-the-same-repository-remove-the-members-of-each-other)
 
@@ -854,16 +857,18 @@ Previously, a run took Python 2 for the platform's scripts and the `pipeline` pa
 
 Now, the runs use Python 3.12 only, as `pipe-common` requires it (see [pipe-common requires Python 3.12](#pipe-common-requires-python-312)):
 
-- When a run starts, it installs the platform's Python 3.12 distribution into `/usr/local/python3.12`. It no longer looks for Python 2, or installs it. The distribution is downloaded from the `tools/python/3/python3.12.tar.gz` file of `GLOBAL_DISTRIBUTION_URL` (by default, the public Cloud Pipeline bucket), with `wget`, or with `curl` if `wget` fails, and without a check of the server certificate, as the other downloads of a run. The new `CP_PYTHON3_DISTRO_URL` parameter sets another location.
-- If the download fails, the run uses the Python 3.12 that the tool image already has: the one in `/usr/local/python3.12` (e.g. of a committed run), or else a `python3.12` in `PATH`. If the image has neither, the run fails at startup. Previously, a run without Python 2 installed it from the OS repositories. Now, an image without Python 3.12 needs `GLOBAL_DISTRIBUTION_URL` (or `CP_PYTHON3_DISTRO_URL`) reachable from the run.
+- When a run starts, it installs the platform's Python 3.12 distribution into `/usr/local/python3.12`, unless the tool image has a usable one there (see `CP_PYTHON3_KEEP_PREINSTALLED` below). It no longer looks for Python 2, or installs it. The distribution is downloaded from the `tools/python/3/python3.12.tar.gz` file of `GLOBAL_DISTRIBUTION_URL` (by default, the public Cloud Pipeline bucket), with `wget`, or with `curl` if `wget` fails, and without a check of the server certificate, as the other downloads of a run. The new `CP_PYTHON3_DISTRO_URL` parameter sets another location.
+- If the download fails, the run uses the Python 3.12 that the tool image already has, even one that is not kept as below: the one in `/usr/local/python3.12`, or else a `python3.12` in `PATH`. If the image has neither, the run fails at startup. Previously, a run without Python 2 installed it from the OS repositories. Now, an image without Python 3.12 needs `GLOBAL_DISTRIBUTION_URL` (or `CP_PYTHON3_DISTRO_URL`) reachable from the run.
 - A `python3.12` from `PATH` must have `pip` and accept packages: e.g. the one of the `python:3.12` images from Docker Hub. A Python of the OS packages, e.g. `/usr/bin/python3.12` of Ubuntu 24.04, does not do: it has no `pip`, or its `pip` refuses to install into it (PEP 668), so the run fails when it installs `pipe-common`. `pipe-common` is installed into such a Python with `pip install -I`, which replaces the versions of the packages it needs that the image has there, e.g. `requests`, `urllib3`, `cryptography`, `setuptools` and `click`.
 - `CP_PYTHON_PATH` points to this Python 3.12. `pipe-common`, the platform's scripts and the shell commands of a run (e.g. `pipe_log`, the cluster and grid engine setup, the NICE DCV and NoMachine desktops) run with it.
 - `CP_PYTHON2_PATH` is kept for the user scripts that call it. It points to the same Python 3.12, so such a script must run on Python 3.
+- A usable Python 3.12 that the tool image has in `/usr/local/python3.12` is kept, with its packages, and the distribution is not downloaded, as a run did with the Python 2 of the image before. Usable means that it runs, reports version 3.12, and has `pip`, with `bin/pip3.12`. This includes the images committed from a run. The new `CP_PYTHON3_KEEP_PREINSTALLED` parameter set to `false` replaces it with the distribution at every start. A kept Python 3.12 is not upgraded with the platform. [#5232](https://github.com/epam/cloud-pipeline/issues/5232)
+- `CP_PIPE_COMMON_ENABLED` set to `false` skips the install of `pipe-common` only if the platform's Python 3.12 has the `pipeline` package already, i.e. a Python 3.12 kept from the image with `pipe-common` installed into it. Otherwise, the run installs `pipe-common` all the same, and logs a warning about it. Previously, a tool image with `pipe-common` preinstalled for its Python 2 and `CP_PIPE_COMMON_ENABLED` set to `false` had no `pipeline` package for Python 3.12, and its runs failed at startup with `No module named 'pipeline'`: `pipe_log`, the storage mounts and the NFS setup failed. The install also unpacks the platform scripts of `pipe-common` into the `COMMON_REPO_DIR` of the run, over the Python 2 ones that such an image may have there. A file that the current `pipe-common` no longer has stays there. `CP_PIPE_COMMON_ENABLED` set to `false` still skips the install of the extra packages (`CP_CAP_EXTRA_PKG`). [#5232](https://github.com/epam/cloud-pipeline/issues/5232)
 - The platform's Python 3.12 comes before the Python of the tool image:
-    - `/usr/local/python3.12/bin` goes first in `PATH`, for the command of the run and for its SSH sessions (`/etc/cp_env.sh`). `/usr/local/bin/python3` and `/usr/local/bin/pip3` are links to the platform's Python 3.12. The `/usr/local/python3.12` of the tool image, if it has one, is replaced at every run start.
+    - `/usr/local/python3.12/bin` goes first in `PATH`, for the command of the run and for its SSH sessions (`/etc/cp_env.sh`). `/usr/local/bin/python3` and `/usr/local/bin/pip3` are links to the platform's Python 3.12. The `/usr/local/python3.12` of the tool image is replaced at every run start, unless it is kept (see above).
     - So the image's own `python3` and `pip3` are shadowed in a run and in its SSH sessions, including those of conda (e.g. `/opt/conda/bin`) and of the `python` images from Docker Hub (`/usr/local/bin`). So are the commands of the packages installed into the platform's Python 3.12, e.g. `luigi`. `python` and `pip` are not linked: they stay the ones of the image.
     - A tool that starts with `#!/usr/bin/env python3` runs on the platform's Python 3.12, and does not see the modules of the image's own Python.
-    - Packages installed with `pip3` go into the platform's Python 3.12, and are lost at the next run start, also in an image committed from the run. Install them into the image's own Python by its full path (e.g. `/opt/conda/bin/pip`), or into a virtual environment (e.g. `python3 -m venv /opt/venv`), instead.
+    - Packages installed with `pip3` go into the platform's Python 3.12. In an image committed from the run, they stay as long as that Python 3.12 is kept, but the install of `pipe-common` may replace the versions of the packages it needs. With `CP_PYTHON3_KEEP_PREINSTALLED` set to `false`, they are lost at the next run start. Install them into the image's own Python by its full path (e.g. `/opt/conda/bin/pip`), or into a virtual environment (e.g. `python3 -m venv /opt/venv`), instead.
     - To call the Python of the image, use its full path (e.g. `/opt/conda/bin/python3`) or its version (e.g. `python3.11`). A user script that imports the `pipeline` package must run with `$CP_PYTHON_PATH`.
 - The run keeps the `/usr/local/openssl` of the image, unless the distribution has one of its own: `python3.12.tar.gz` has none, the previous `python3.12.0.tar.gz` has one.
 - The `CP_CAP_INSTALL_PRIVATE_DEPS` and `CP_CONDA_DISTRO_URL` parameters no longer have an effect. A run with `CP_CAP_INSTALL_PRIVATE_DEPS` set to `true` logs a warning about it.
@@ -1141,6 +1146,7 @@ The Java services of the platform - the API (`cp-api-srv`), the billing service 
 - **`CP_API_FLYWAY_IGNORE_MISSING`** now sets the Flyway ignore patterns (`spring.flyway.ignore-migration-patterns`), e.g. `*:missing`. It is empty by default. It no longer takes `true`: with that value, the API does not start. Flyway keeps its history in the `schema_version` table, as before.
 - The API keeps the web sessions in new tables (`spring_3_session`) and does not read the sessions of the earlier version, so the users sign in again after the update. Update all the API replicas together.
 - The `application.properties` files of the service images use the Spring Boot 3 property names, e.g. `server.servlet.context-path` and `spring.flyway.*`. A deployment that replaces these files needs the new names. The environment variables of the services stay the same, with three exceptions: `CP_API_SRV_SESSION_STORE_TYPE` no longer has an effect, the API always keeps the web sessions in its database; `CP_REDIS_EXPOSE_CONNECTION` is no longer read; the default of `CP_NOTIFIER_DB_POOL_SIZE` is 3, not 1.
+- **`CP_API_SECURITY_CORS_ALLOWED_ORIGINS`** is new: the origins whose web pages may call the API from a browser with the user's credentials, e.g. a web application on a custom domain of EDGE. It is a comma-separated list of origin patterns, e.g. `https://*.example.com,https://app.example.org`. The default, `*`, allows any origin, as the API on Spring Boot 1.5 did. Set it to the domains of the deployment to keep the other sites out. Without this setting, Spring Boot 3 would answer such calls with `Access-Control-Allow-Origin: *` and no credentials, which the browsers reject.
 - A new service, the storage task service (`cp-storage-async-task-service`), performs the archive downloads and the archive extractions of the data storages (see [Download storage contents as an archive](#download-storage-contents-as-an-archive)). The installer deploys it on the node that **`CP_STORAGE_ASYNC_TASK_SERVICE_KUBE_NODE_NAME`** names, the master node by default. Its pod is privileged, as it mounts the NFS shares itself, and it needs disk space on the node for the archives it prepares. It reaches a storage through a role of the storage's cloud region, so the node of this service must be able to assume the roles of the regions. The archive downloads also need a data storage for the finished archives: set its ID in `tasks.storageDownloadAsArchive.destinationStorageId` of the **`system.async.tasks.config`** preference. Until then, the archive downloads stay pending.
 
 ***
@@ -1257,7 +1263,7 @@ The **Cloud Data** application - the file commander that copies and moves data b
 - the application signs in through the browser, as `pipe configure --login` does: in the **Configuration** pop-up, the **Automatic** tab needs only the API server address, which the **Sign in** button asks for if it is not specified. The button opens the Cloud Pipeline sign-in page in the browser, and the user name, the access token and the data server address are filled in after the sign-in. The **Manual** tab keeps the fields for the access token entered by hand ([#5129](https://github.com/epam/cloud-pipeline/issues/5129))
 - an FTP, SFTP or FTPS server can be opened in a panel of the application, as a source or a destination of a copy or a move. The servers are added in the **Configuration** pop-up, where the **TEST** button checks each connection
 - a copy or a move that fails, e.g. on a network error, offers to retry
-- the application for macOS (Apple silicon) is built by the distribution build, as the `pipe` CLI for macOS is, and signed and notarized when the `pipe` CLI is. The API server provides it at `/pipeline/cloud-data-macos-arm64.zip`
+- the application for macOS (Apple silicon) is built by the distribution build, as the `pipe` CLI for macOS is, and signed and notarized when the `pipe` CLI is. The API server provides it at `/pipeline/cloud-data-macos-arm64.zip`. A deployment that names the application with `CP_CLOUD_DATA_APP_NAME` also provides it at `/pipeline/<name>-macos-arm64.zip`, next to `/pipeline/<name>-win64.zip` ([#5224](https://github.com/epam/cloud-pipeline/issues/5224))
 
 The new **Cloud Data CLI** does the same from a command line: `ls`, `cp`, `mv`, `rm` and `mkdir` over local, Cloud data and FTP paths. A copy or a move that stops can be continued later. It is a single executable for Linux, macOS (Intel, or Rosetta 2 on Apple silicon) and Windows, which the API server provides at `/pipeline/cloud-data-cli-linux`, `/pipeline/cloud-data-cli-macos` and `/pipeline/cloud-data-cli-win.exe`. It uses the configuration of the application, or the one of the `pipe` CLI.
 
@@ -1402,6 +1408,16 @@ For more details see [here](../../manual/13_Permissions/13._Permissions.md#libra
 [#5171](https://github.com/epam/cloud-pipeline/issues/5171)
 
 A star to the left of a storage path adds the folder, or at the root the storage itself, to the favourites. Favourites are listed first on the **All storages** page, which can also show only them, and in the Dashboard **Data** widget, where a favourite beyond the first page is no longer hidden. See [Manage Data Storage](../../manual/08_Manage_Data_Storage/8._Manage_Data_Storage.md#favourite-folders).
+
+## Nextflow run view with the Nextflow tool image
+
+[#5234](https://github.com/epam/cloud-pipeline/issues/5234)
+
+Previously, a pipeline on the `library/nextflow` tool image filled the Nextflow view of its runs only if it set the `CP_NF_WEBLOG_HANDLER_*` and `CP_SYNC_TO_STORAGE_BATCH_MODE` parameters and started `nf-weblog-handler` in its command, or used the `NF_EVENT_HANDLER` custom capability.
+
+In the current version, the image sets `CP_NF_WEBLOG_HANDLER_ENABLED=1` and `CP_SYNC_TO_STORAGE_BATCH_MODE=1`, and its `nextflow` wrapper starts `nf-weblog-handler` for `nextflow run` if nothing started it before. So a pipeline on this image needs only the `CP_RUN_ENGINE_TYPE=NEXTFLOW` parameter and a plain `nextflow run` command. That parameter stays a run parameter, as the GUI opens the Nextflow view from the parameters of the run. A run parameter `CP_NF_WEBLOG_HANDLER_ENABLED=0` runs Nextflow without the weblog. The tool command and the capability that start the handler keep working: the wrapper starts it only when it is not running. The image has to be rebuilt to get the change.
+
+For more details see `deploy/docker/cp-tools/base/nextflow/howto.md`.
 
 ***
 
@@ -2071,6 +2087,26 @@ Where a version of such a tool is chosen, it is reported as having no versions:
 - the launch of a versioned storage shows "No versions found" for the tool. Previously, it showed `Cannot read properties of undefined (reading 'length')`. If the versions could not be loaded, it showed nothing at all, and now it shows the error
 - `pipe view-tools` prints `No versions found.`
 - `pipe run` warns that the Docker image has no versions in its registry, and continues the launch
+
+### The search Elasticsearch runs with 1 processor, and ignores `ES_JAVA_OPTS`
+
+[#5225](https://github.com/epam/cloud-pipeline/issues/5225)
+
+The search Elasticsearch (`cp-search-elk`) runs without a CPU request or limit. On a node with cgroup v1, the Java of Elasticsearch 6.8 counts 1 processor in such a pod, whatever the CPUs of the node, so Elasticsearch had a single thread to write documents, with a queue of 200 requests. Under the load of the search services, Elasticsearch rejected the documents (`es_rejected_execution_exception`), and the search services failed the indexing of storages with `30,000 milliseconds timeout on connection`.  
+Now, `cp-search-elk` sets the `processors` of Elasticsearch to the CPUs of its container: the CPU limit of the pod if it has one, otherwise the CPUs of the node. **`CP_SEARCH_ELK_PROCESSORS`** sets another number, and so does `-XX:ActiveProcessorCount` in `ES_JAVA_OPTS`, if `CP_SEARCH_ELK_PROCESSORS` is not set. An Elasticsearch `processors` environment variable of the pod, if set, is used as before, in place of all of them. Java gets the same number with `-XX:ActiveProcessorCount`, for its garbage collector and compiler threads, unless `ES_JAVA_OPTS` sets this option already.
+
+Also, the Java options of **`ES_JAVA_OPTS`** of the `cp-search-elk` pods did not reach Elasticsearch on AWS, GCP and Azure: the container start cleared this variable before Elasticsearch started. Now they are passed to Elasticsearch, except the heap size options `-Xms` and `-Xmx`, which are ignored: the heap is still set by **`CP_SEARCH_ELK_HEAP_SIZE`**, `4g` by default. The deployment templates no longer set the heap in `ES_JAVA_OPTS`. On a deployment without a cloud provider (`CP_CLOUD_PLATFORM` other than `aws`, `gcp` and `az`), `ES_JAVA_OPTS` did reach Elasticsearch, and its `-Xms` and `-Xmx` won over `CP_SEARCH_ELK_HEAP_SIZE`. There, the heap is now `CP_SEARCH_ELK_HEAP_SIZE` too: set it to the heap of `ES_JAVA_OPTS` before the update. See details in [12.17. Search indexing](../../manual/12_Manage_Settings/12.17._Search_indexing.md#the-search-elasticsearch).
+
+Please note: on the next start of `cp-search-elk` with this version, the other options of `ES_JAVA_OPTS` take effect, for the first time on these clouds. Check the value of `ES_JAVA_OPTS` of the `cp-search-elk` StatefulSet or Deployment before the update. Elasticsearch splits this value at the spaces and does not remove quotes: an option such as `-Dhttp.nonProxyHosts="a.com|b.com"` reaches Java with the quotes in its value, so write it without them.
+
+### Search: the storages behind a TLS-intercepting proxy fail with `PKIX path building failed`
+
+[#5236](https://github.com/epam/cloud-pipeline/issues/5236)
+
+The search services did not trust the CA certificates of the deployment. On a deployment where the calls of the search services to the cloud storages go through a proxy that intercepts TLS, e.g. the HTTPS proxy of `CP_SEARCH_JAVA_OPTS` for the S3 buckets of the regions that are not in its `-Dhttps.nonProxyHosts`, the indexing of these storages failed at every pass with `PKIX path building failed`. The billing service already trusted such a CA bundle (`CP_BILLING_CA_BUNDLE`).  
+Now, **`CP_SEARCH_CA_BUNDLE`** sets a file of CA certificates that the search services trust, e.g. `/opt/common/pki/all-trusted-root-certs.pem`, and the deployment templates of the search services mount the `/opt/common/pki` directory of the node. See details in [12.17. Search indexing](../../manual/12_Manage_Settings/12.17._Search_indexing.md#trusted-ca-certificates).
+
+Please note: set `CP_SEARCH_CA_BUNDLE` in the `cp-config-global` config map, and add the `/opt/common/pki` mount to the search deployments that were not created from the templates of this version.
 
 ### Git synchronization: a user leaves and joins a project on every cycle when another, blocked account has the same email
 

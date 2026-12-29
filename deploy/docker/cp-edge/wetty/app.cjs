@@ -258,7 +258,8 @@ const opts = require('optimist')
         },
     }).boolean('allow_discovery').argv;
 
-const sshport = opts.sshport ? opts.sshport : 22;
+// node-pty's native spawn aborts the whole process (free(): invalid pointer) on a non-string argument
+const sshport = String(opts.sshport ? opts.sshport : 22);
 
 process.on('uncaughtException', function(e) {
     console_error('Error: ' + e);

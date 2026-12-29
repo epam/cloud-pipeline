@@ -33,6 +33,9 @@ spec:
           volumeMounts:
             - mountPath: /opt/search/logs
               name: search-logs
+            - mountPath: /opt/common/pki
+              name: common-pki
+              readOnly: true
           readinessProbe:
             tcpSocket:
               port: 8080
@@ -42,5 +45,8 @@ spec:
         - name: search-logs
           hostPath:
             path: /opt/search/logs
+        - name: common-pki
+          hostPath:
+            path: /opt/common/pki
       imagePullSecrets:
         - name: cp-distr-docker-registry-secret

@@ -43,5 +43,6 @@ COPY pipelines /etc/search-elk/pipelines
 COPY templates /etc/search-elk/templates
 COPY policies /etc/search-elk/policies
 
+COPY elk-config.sh /
 COPY init.sh /
 RUN chmod +x /init.sh

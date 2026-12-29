@@ -37,10 +37,28 @@ done
 _CONFIG_ARGS=('-c' "$CP_NF_DEFAULT_CONFIG")
 
 # Nextflow run view: the events of the tasks go to nf-weblog-handler, which sends them to the API, and the
-# trace file and the task files are synced to the storage of the run by the handler
+# trace file and the task files are synced to the storage of the run by the handler.
+# The handler is started here if nothing started it before, e.g. the command of the tool or the NF_EVENT_HANDLER
+# capability, so that a pipeline needs no command of its own for it
+_HANDLER_RUNNING=
+if [ "$_IS_RUN_COMMAND" == "1" ] && [ "$CP_NF_WEBLOG_HANDLER_ENABLED" == "1" ]; then
+    if "$CP_NF_WEBLOG_HANDLER" --check; then
+        _HANDLER_RUNNING="1"
+    else
+        echo "[INFO] Starting the Nextflow weblog handler for the Nextflow run view ..."
+        # --check whatever --start answers: --start fails if the runtime data sync is still running from an earlier
+        # start, after it has started the handler
+        "$CP_NF_WEBLOG_HANDLER" --start --enable-runtime-data -p "${CP_NF_WEBLOG_HANDLER_PORT:-8080}"
+        if "$CP_NF_WEBLOG_HANDLER" --check; then
+            _HANDLER_RUNNING="1"
+        else
+            echo "[WARN] Cannot start the Nextflow weblog handler, running Nextflow without the weblog"
+        fi
+    fi
+fi
+
 _WEBLOG_ENABLED=
-if [ "$_IS_RUN_COMMAND" == "1" ] && [ "$CP_NF_WEBLOG_HANDLER_ENABLED" == "1" ] \
-        && "$CP_NF_WEBLOG_HANDLER" --check; then
+if [ "$_HANDLER_RUNNING" == "1" ]; then
     _WEBLOG_ENABLED="1"
     CP_NF_WORKDIR=$(_expand "${CP_NF_WORKDIR:-${ANALYSIS_DIR}/work}")
     CP_NF_TRACE_FILE=$(_expand "${CP_NF_TRACE_FILE_DIR:-$CP_NF_WORKDIR}/trace.txt")

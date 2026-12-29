@@ -247,6 +247,22 @@ EOF
     rm -rf ${_cloud_data_name}-win32-x64
 }
 
+# The macOS app is signed and notarized: any change inside the archive breaks its signature,
+# so it is published byte for byte, only under the deployment specific name
+function publish_cloud_data_macos_distribution() {
+    local _jar_path="$1"
+    local _output_dir="$2"
+    if [ -z "$CP_CLOUD_DATA_APP_NAME" ]; then
+        return
+    fi
+    local _bundled_path="BOOT-INF/classes/static/cloud-data-macos-arm64.zip"
+    if ! unzip -Z1 "$_jar_path" "$_bundled_path" >/dev/null 2>&1; then
+        echo "Cloud Data for macOS is not found in $_jar_path, it will not be published as ${CP_CLOUD_DATA_APP_NAME}-macos-arm64.zip"
+        return
+    fi
+    unzip -p "$_jar_path" "$_bundled_path" > "$_output_dir/${CP_CLOUD_DATA_APP_NAME}-macos-arm64.zip"
+}
+
 # Validate SSO and SSL certificates
 if [ -z "$CP_API_SRV_CERT_DIR" ]; then
     export CP_API_SRV_CERT_DIR="/opt/api/pki"
@@ -353,6 +369,7 @@ fi
 # - Application name
 echo "Configuring Cloud Data with the deployment specific settings"
 configure_and_publish_cloud_data_win_distribution "$CP_API_HOME/pipeline.jar" "$CP_API_SRV_STATIC_DIR"
+publish_cloud_data_macos_distribution "$CP_API_HOME/pipeline.jar" "$CP_API_SRV_STATIC_DIR"
 
 echo "Configuring VS Code extension with the deployment specific settings"
 configure_vscode_extension "$CP_API_HOME/pipeline.jar" "$CP_API_SRV_STATIC_DIR"

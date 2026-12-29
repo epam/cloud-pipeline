@@ -328,6 +328,23 @@ function check_python_module_installed {
       return $?
 }
 
+# Whether pipe-common (the "pipeline" package) shall be installed into the platform's Python (CP_PYTHON_PATH).
+# CP_PIPE_COMMON_ENABLED other than "true" skips the install only where that Python has the package already. The
+# distribution has none, so that is only the case where the run kept the image's Python 3.12 (CP_PYTHON3_KEEP_PREINSTALLED,
+# or a failed download) and it has the package. An image that has pipe-common for another Python only (e.g. Python 2,
+# before 0.16) gets it installed all the same, as every platform script of the run needs it.
+# The check runs isolated (-I), so a "pipeline" folder in the current folder or in PYTHONPATH is not taken for it.
+function check_pipe_common_install_needed {
+      if [ "$CP_PIPE_COMMON_ENABLED" == "true" ]; then
+            return 0
+      fi
+      if "$CP_PYTHON_PATH" -I -c "import pipeline" >/dev/null 2>&1; then
+            return 1
+      fi
+      echo "[WARN] CP_PIPE_COMMON_ENABLED is set to '$CP_PIPE_COMMON_ENABLED', but $CP_PYTHON_PATH has no 'pipeline' package: pipe-common will be installed"
+      return 0
+}
+
 # Time limits of the apt-get, yum and apk calls: a call that hangs fails, and its caller's retries take over.
 # E.g. "apt-get update" can stall for good after a delayed retry (Launchpad bug 2003851, seen with the apt of Ubuntu
 # 22.04, 24.04 and Debian 12; apt 3.0.3 fixes one cause only).
@@ -914,14 +931,36 @@ function initialise_wrappers {
     export PATH="$_WRAPPERS_PATH_BKP"
 }
 
+# Whether a python3.12 is usable as the platform's Python: it runs, its version is 3.12, and it has pip, with the
+# pip3.12 command next to it (/usr/local/bin/pip3 is linked to it). The version is read from its output, so a binary
+# that exits with 0 whatever it is asked is not taken for it
+function check_python3_preinstalled {
+      local _python="$1"
+      [ -x "$_python" ] && [ -x "${_python%/*}/pip3.12" ] || return 1
+      [ "$("$_python" -I -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null)" == "3.12" ] || return 1
+      "$_python" -I -m pip --version &>/dev/null
+}
+
 # Installs the platform's Python 3.12 distribution into <install path>/python3.12, and links <install path>/bin/python3
 # and pip3 to it
 function install_python3_packages {
       local _install_path="$1"
       CP_PYTHON3_DISTRO_URL="${CP_PYTHON3_DISTRO_URL:-"${GLOBAL_DISTRIBUTION_URL}tools/python/3/python3.12.tar.gz"}"
 
+      # CP_PYTHON3_KEEP_PREINSTALLED (true by default): a usable python3.12 that the image already has in
+      # ${_install_path}/python3.12 is kept, with the packages it has (e.g. pipe-common built into the image or left by
+      # a committed run), and no distro is downloaded. "false" replaces it with the distro, as does an unusable one
+      if [ "$CP_PYTHON3_KEEP_PREINSTALLED" != "false" ] \
+            && check_python3_preinstalled "${_install_path}/python3.12/bin/python3.12"; then
+            ln -sf "${_install_path}/python3.12/bin/python3.12" "${_install_path}/bin/python3"
+            ln -sf "${_install_path}/python3.12/bin/pip3.12"    "${_install_path}/bin/pip3"
+            echo "Python3 of the image is kept in ${_install_path}/python3.12, set CP_PYTHON3_KEEP_PREINSTALLED=false to replace it with the distro"
+            return 0
+      fi
+
       # The distro is unpacked next to its place and swapped in only when it is complete: a failed download or unpack
-      # keeps the python3.12, python3 and pip3 the image already has (e.g. a committed run, or a python:3.x image).
+      # keeps the python3.12, python3 and pip3 the image already has (e.g. one that is not kept above, as
+      # CP_PYTHON3_KEEP_PREINSTALLED is "false" or it has no pip, or a python:3.x image).
       # A folder left by an init that was killed during the download is removed first, so a commit doesn't keep it
       rm -rf "${_install_path}"/.cp-python3.*
       local _tmp_install_dir
@@ -1259,12 +1298,13 @@ if [ -z "$CP_USR_BIN" ]; then
 fi
 create_sys_dir $CP_USR_BIN
 if [ "$CP_CAP_INSTALL_PRIVATE_DEPS" == "true" ]; then
-      echo "[WARN] CP_CAP_INSTALL_PRIVATE_DEPS no longer has an effect: every run installs the platform's Python 3.12"
+      echo "[WARN] CP_CAP_INSTALL_PRIVATE_DEPS no longer has an effect: the runs use the platform's Python 3.12 (CP_PYTHON_PATH)"
 fi
 
-# The platform's Python 3.12 (CP_PYTHON_PATH) runs pipe-common and the platform scripts of the run. It is installed
-# into /usr/local/python3.12 at every run start. If that fails, the python3.12 that the image already has is used: the
-# one in /usr/local/python3.12 (e.g. a committed run), or else the one in PATH. If the image has neither, the run fails
+# The platform's Python 3.12 (CP_PYTHON_PATH) runs pipe-common and the platform scripts of the run. A usable one that
+# the image has in /usr/local/python3.12 is kept, unless CP_PYTHON3_KEEP_PREINSTALLED is "false". Otherwise the distro
+# is installed there. If that fails, the python3.12 that the image already has is used all the same: the one in
+# /usr/local/python3.12, or else the one in PATH. If the image has neither, the run fails
 install_python3_packages "/usr/local"
 
 export CP_PYTHON_PATH="/usr/local/python3.12/bin/python3.12"
@@ -1686,7 +1726,7 @@ log "Installing pipeline packages and code"
 echo "-"
 ######################################################
 CP_PIPE_COMMON_ENABLED=${CP_PIPE_COMMON_ENABLED:-"true"}
-if [ "$CP_PIPE_COMMON_ENABLED" == "true" ]; then
+if check_pipe_common_install_needed; then
       if [ -z "$DISTRIBUTION_URL" ]; then
             echo "[ERROR] Distribution URL is not defined. Exiting"
             exit_init 1

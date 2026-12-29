@@ -15,7 +15,9 @@
 # Covers deploy/docker/cp-tools/base/nextflow/nextflow, the nextflow wrapper of the Nextflow tool image: the command
 # it runs, and the Nextflow run view configuration it adds when nf-weblog-handler is enabled. Runs the wrapper with
 # bash. $NXF_HOME/nextflow is a stub, which records its arguments, NXF_WORK and the configs it is given, and
-# nf-weblog-handler.sh is a stub, which records its calls and answers --check with STUB_HANDLER_RUNNING.
+# nf-weblog-handler.sh is a stub, which records its calls and answers --check with STUB_HANDLER_RUNNING, or with
+# true once --start started it: with STUB_HANDLER_STARTS=true, or with STUB_HANDLER_STARTS=but-fails, where --start
+# still exits with an error, as it does when the runtime data sync of an earlier start is still running.
 
 import os
 import subprocess
@@ -44,8 +46,14 @@ exit "${STUB_NEXTFLOW_EXIT_CODE:-0}"
 HANDLER_STUB = '''#!/bin/bash
 printf '%s\\n' "$*" >> "$HANDLER_CALLS"
 if [ "$1" == "--check" ]; then
-    [ "$STUB_HANDLER_RUNNING" == "true" ]
+    [ "$STUB_HANDLER_RUNNING" == "true" ] || [ -f "$HANDLER_CALLS.started" ]
     exit $?
+fi
+if [ "$1" == "--start" ]; then
+    if [ "$STUB_HANDLER_STARTS" == "true" ] || [ "$STUB_HANDLER_STARTS" == "but-fails" ]; then
+        touch "$HANDLER_CALLS.started"
+    fi
+    [ "$STUB_HANDLER_STARTS" == "true" ] || exit 14
 fi
 exit 0
 '''
@@ -118,11 +126,55 @@ def test_runs_nextflow_with_the_default_config(wrapper):
     assert wrapper.handler_calls() == []
 
 
-def test_does_not_enable_the_weblog_if_the_handler_is_not_running(wrapper):
-    wrapper.run('run', 'main.nf', CP_NF_WEBLOG_HANDLER_ENABLED='1', STUB_HANDLER_RUNNING='false')
+def test_does_not_enable_the_weblog_if_the_handler_cannot_be_started(wrapper):
+    result = wrapper.run('run', 'main.nf', CP_NF_WEBLOG_HANDLER_ENABLED='1', STUB_HANDLER_RUNNING='false',
+                         STUB_HANDLER_STARTS='false', STUB_NEXTFLOW_EXIT_CODE='3')
+
+    assert result.returncode == 3
+    assert wrapper.args() == ['-c', '/etc/nextflow/default.config', 'run', 'main.nf']
+    assert wrapper.handler_calls() == ['--check', '--start --enable-runtime-data -p 8080', '--check']
+    assert 'Cannot start the Nextflow weblog handler' in result.stdout
+
+
+def test_starts_the_handler_if_it_is_not_running_and_enables_the_weblog(wrapper):
+    workdir = str(wrapper.tmpdir.join('analysis', 'work'))
+
+    result = wrapper.run('run', 'main.nf', CP_NF_WEBLOG_HANDLER_ENABLED='1', STUB_HANDLER_RUNNING='false',
+                         STUB_HANDLER_STARTS='true', CP_NF_WEBLOG_HANDLER_PORT='8081')
+
+    assert result.returncode == 0
+    assert wrapper.handler_calls() == ['--check', '--start --enable-runtime-data -p 8081', '--check',
+                                       '--wait-runtime-data -tf {}/trace.txt'.format(workdir)]
+    assert "weblog.url = 'http://localhost:8081/nextflow/event'" in wrapper.configs()
+
+
+def test_enables_the_weblog_if_the_handler_runs_although_its_start_failed(wrapper):
+    result = wrapper.run('run', 'main.nf', CP_NF_WEBLOG_HANDLER_ENABLED='1', STUB_HANDLER_RUNNING='false',
+                         STUB_HANDLER_STARTS='but-fails')
+
+    assert result.returncode == 0
+    assert wrapper.handler_calls()[:3] == ['--check', '--start --enable-runtime-data -p 8080', '--check']
+    assert "weblog.enabled = true" in wrapper.configs()
+    assert 'Cannot start the Nextflow weblog handler' not in result.stdout
+
+
+def test_does_not_start_the_handler_if_it_is_already_running(wrapper):
+    wrapper.run('run', 'main.nf', CP_NF_WEBLOG_HANDLER_ENABLED='1', STUB_HANDLER_RUNNING='true',
+                STUB_HANDLER_STARTS='true')
+
+    assert not [call for call in wrapper.handler_calls() if call.startswith('--start')]
+
+
+@pytest.mark.parametrize('enabled', [None, '0'])
+def test_does_not_start_the_handler_if_it_is_not_enabled(wrapper, enabled):
+    env = {'STUB_HANDLER_STARTS': 'true'}
+    if enabled is not None:
+        env['CP_NF_WEBLOG_HANDLER_ENABLED'] = enabled
+
+    wrapper.run('run', 'main.nf', **env)
 
     assert wrapper.args() == ['-c', '/etc/nextflow/default.config', 'run', 'main.nf']
-    assert wrapper.handler_calls() == ['--check']
+    assert wrapper.handler_calls() == []
 
 
 def test_does_not_enable_the_weblog_for_other_commands(wrapper):
