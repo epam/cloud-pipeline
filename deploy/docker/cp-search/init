@@ -18,6 +18,12 @@ SEARCH_RUN_TIME_LOG=$CP_SEARCH_HOME/logs/runtime.log
 mkdir -p $(dirname $SEARCH_RUN_TIME_LOG)
 touch $SEARCH_RUN_TIME_LOG
 
+# The CA certificates of the deployment, e.g. of a TLS-intercepting proxy in front of the cloud storages
+if [ "$CP_SEARCH_CA_BUNDLE" ]; then
+    echo "[INFO] Setting up trust to $CP_SEARCH_CA_BUNDLE defined via CP_SEARCH_CA_BUNDLE"
+    trust-ca-bundle "$CP_SEARCH_CA_BUNDLE"
+fi
+
 cd $CP_SEARCH_HOME
 nohup java $CP_SEARCH_JAVA_OPTS -jar elasticsearch-agent.jar &> $SEARCH_RUN_TIME_LOG &
 APP_PID="$!"

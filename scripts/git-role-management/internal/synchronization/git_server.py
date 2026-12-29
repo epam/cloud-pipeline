@@ -140,13 +140,15 @@ class GitServer(object):
                             pipeline_user.email
                         ))
                         continue
-                    permission = find_user_permission(pipeline_user.username)
+                    # A blocked user loses the access to the repository, whatever the pipeline permissions say
+                    permission = None if pipeline_user.blocked else find_user_permission(pipeline_user.username)
                     if permission is None:
                         try:
                             self.__api__.remove_user_from_project(project, member.id)
-                            print('User {} ({}) removed from project'.format(
+                            print('User {} ({}) removed from project{}'.format(
                                 pipeline_user.friendly_name,
-                                git_user.email
+                                git_user.email,
+                                ' (blocked)' if pipeline_user.blocked else ''
                             ))
                         except GitLabException as error:
                             print('Error removing user {} ({}) from project: {}'.format(
@@ -297,6 +299,12 @@ class GitServer(object):
                 else:
                     pipeline_user = self.__pipeline_server_.find_user_by_username(permission.name)
                     if pipeline_user is not None:
+                        if pipeline_user.blocked:
+                            print('User {} ({}) is blocked and wont be added to project'.format(
+                                pipeline_user.friendly_name,
+                                pipeline_user.email
+                            ))
+                            continue
                         if self.__pipeline_server_.user_skipped(pipeline_user.email):
                             print('User {} ({}) has duplicated email set and wont be synchornized'.format(
                                 pipeline_user.friendly_name,
@@ -457,6 +465,12 @@ class GitServer(object):
                 return None
             if pipeline_user.email is None:
                 print('User {} has no email set and wont be created'.format(username))
+                return None
+            if pipeline_user.blocked:
+                print('User {} ({}) is blocked and wont be synchronized'.format(
+                    pipeline_user.friendly_name,
+                    pipeline_user.email
+                ))
                 return None
             if self.__pipeline_server_.user_skipped(pipeline_user.email):
                 print('User {} ({}) has duplicated email set and wont be created'.format(
@@ -642,6 +656,14 @@ class GitServer(object):
             return None
         if pipeline_user.email is None:
             print('User {} has no email set'.format(username))
+            return None
+        if pipeline_user.blocked:
+            # Not returning the GitLab user's id leaves them among the members to remove from the group
+            print('User {} ({}) is blocked and wont be appended to group {}'.format(
+                pipeline_user.friendly_name,
+                pipeline_user.email,
+                group_friendly_name
+            ))
             return None
         if self.__pipeline_server_.user_skipped(pipeline_user.email):
             print('User {} ({}) has duplicated email set'.format(

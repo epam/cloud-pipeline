@@ -13,6 +13,7 @@
 # limitations under the License.
 
 from .permission_model import PermissionModel
+from ..compat import urlparse
 
 
 class PipelineModel(object):
@@ -43,6 +44,39 @@ class PipelineModel(object):
                 permission_exists = len([x for x in instance.permissions if x.principal == permission.principal and x.name.lower() == permission.name.lower()]) > 0
                 if not permission_exists and permission.access_level > 0:
                     instance.permissions.append(permission)
+        return instance
+
+    def repository_key(self):
+        # The same repository may be written with another case, a trailing slash or without .git
+        if not self.repository:
+            return None
+        parse_result = urlparse(self.repository.strip())
+        path = parse_result.path.rstrip('/')
+        if path.lower().endswith('.git'):
+            path = path[:-4]
+        return '{}://{}{}'.format(parse_result.scheme, parse_result.netloc, path).lower()
+
+    @classmethod
+    def merge(cls, pipelines):
+        # Several pipelines on one repository: their permissions apply to the one GitLab project, so they are
+        # synchronized together. Synchronized one by one, each pipeline would remove the users the others add.
+        instance = PipelineModel()
+        instance.identifier = pipelines[0].identifier
+        instance.name = ', '.join(x.name for x in pipelines)
+        instance.repository = pipelines[0].repository
+        for pipeline in pipelines:
+            for permission in pipeline.permissions:
+                matches = [x for x in instance.permissions
+                           if x.principal == permission.principal and x.name.lower() == permission.name.lower()]
+                if len(matches) > 0:
+                    matches[0].access_level = max(matches[0].access_level, permission.access_level)
+                    continue
+                merged = PermissionModel()
+                merged.name = permission.name
+                merged.principal = permission.principal
+                merged.mask = permission.mask
+                merged.access_level = permission.access_level
+                instance.permissions.append(merged)
         return instance
 
     def add_group_permission(self, name, access_level):

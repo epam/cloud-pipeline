@@ -1,0 +1,85 @@
+#!/bin/bash
+# Copyright 2017-2026 EPAM Systems, Inc. (https://www.epam.com/)
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#    http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Usage: trust-ca-bundle <PEM bundle>
+# Makes the search service trust the CA certificates of the bundle, e.g. the CA of a TLS-intercepting proxy. The
+# bundle is copied to the anchors of the system trust (Rocky Linux), and update-ca-trust regenerates the trust store,
+# which is also the CA certificates of Java (lib/security/cacerts links to it).
+# The copy of a previous start of the container is replaced, and removed when the bundle is not a file or has no
+# certificates. A failure is logged, and the service starts anyway: only the requests that need these CAs fail then.
+# CP_SEARCH_CA_ANCHORS_DIR and CP_SEARCH_CA_TRUST_OUTPUT_DIR (update-ca-trust extract -o) are for the tests.
+
+_bundle="$1"
+_anchors="${CP_SEARCH_CA_ANCHORS_DIR:-/etc/pki/ca-trust/source/anchors}"
+_anchor="$_anchors/cp-search-ca-bundle.pem"
+_output="$CP_SEARCH_CA_TRUST_OUTPUT_DIR"
+_extracted="${_output:-/etc/pki/ca-trust/extracted}/pem/tls-ca-bundle.pem"
+_certificate_line='^-----BEGIN (TRUSTED )?CERTIFICATE-----'
+
+function trusted_count() {
+    if [ -f "$_extracted" ]; then
+        grep -cE "$_certificate_line" "$_extracted"
+    else
+        echo 0
+    fi
+}
+
+function update_trust() {
+    if [ "$_output" ]; then
+        update-ca-trust extract -o "$_output" 2>&1
+    else
+        update-ca-trust extract 2>&1
+    fi
+}
+
+# Without a bundle, a copy of a previous start of the container is not to stay trusted
+function remove_previous_copy() {
+    if [ -f "$_anchor" ]; then
+        rm -f "$_anchor"
+        if _update="$(update_trust)"; then
+            echo "[INFO] Removed the CA certificates of a previous start from the trust store"
+        else
+            echo "[ERROR] Unable to remove the CA certificates of a previous start from the trust store: $_update"
+        fi
+    fi
+}
+
+if [ -z "$_bundle" ] || [ ! -f "$_bundle" ]; then
+    echo "[WARN] The CA bundle [$_bundle] is not a file, no CA certificates are added"
+    remove_previous_copy
+    exit 0
+fi
+
+_certificates="$(grep -cE "$_certificate_line" "$_bundle")"
+if [ "$_certificates" -eq 0 ]; then
+    echo "[WARN] The CA bundle $_bundle has no certificates, no CA certificates are added"
+    remove_previous_copy
+    exit 0
+fi
+
+if ! mkdir -p "$_anchors" || ! cp -f "$_bundle" "$_anchor"; then
+    echo "[ERROR] Unable to copy the CA bundle $_bundle to $_anchor, no CA certificates are added"
+    exit 0
+fi
+
+if ! _update="$(update_trust)"; then
+    echo "[ERROR] Unable to update the trust store with the CA bundle $_bundle: $_update"
+    exit 0
+fi
+
+# update-ca-trust skips a certificate it cannot read, and does not count twice one that is trusted already
+echo "[INFO] Added the CA bundle $_bundle ($_certificates certificates) to the trust store:" \
+    "it has $(trusted_count) CA certificates"
+exit 0

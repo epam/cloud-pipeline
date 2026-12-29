@@ -18,6 +18,7 @@ from ..api.pipeline_api import Pipeline
 from ..api.metadata_api import Metadata
 from ..compat import urlparse, to_bytes
 from .git_server import GitServer
+from ..model.pipeline_model import PipelineModel
 import sys
 import traceback
 from requests.exceptions import ConnectionError
@@ -34,26 +35,29 @@ class PipelineServer(object):
         self.__groups__ = []
         self.__git_servers__ = {}
 
+    def __load_users__(self):
+        self.__users__ = self.__users_api__.list()
+        # A blocked account does not count: a user who got a new account keeps the old one blocked, with the same email
+        __users_with_email__ = list(filter(lambda x: x.email is not None and not x.blocked, self.__users__))
+        emails = list(map(lambda x: x.email.lower(), __users_with_email__))
+        self.__duplicated_users__ = list(set(filter(lambda x: emails.count(x) > 1, emails)))
+        if len(self.__duplicated_users__) > 0:
+            print('Following users wont be synchronized:')
+            for duplicate in self.__duplicated_users__:
+                duplicates = map(
+                    lambda x: '{} ({})'.format(x.friendly_name, x.username),
+                    list(filter(lambda x: x.email.lower() == duplicate, __users_with_email__))
+                )
+                print('{}: duplicated email \'{}\'.'.format(', '.join(duplicates), duplicate))
+
     def synchronize(self, pipeline_ids=[]):
         try:
-            self.__users__ = self.__users_api__.list()
-            __users_with_email__ = list(filter(lambda x: x.email is not None, self.__users__))
-            emails = list(map(lambda x: x.email.lower(), __users_with_email__))
-            self.__duplicated_users__ = list(set(filter(lambda x: emails.count(x) > 1, emails)))
-            if len(self.__duplicated_users__) > 0:
-                print('Following users wont be synchronized:')
-                for duplicate in self.__duplicated_users__:
-                    duplicates = map(
-                        lambda x: '{} ({})'.format(x.friendly_name, x.username),
-                        list(filter(lambda x: x.email.lower() == duplicate, __users_with_email__))
-                    )
-                    print('{}: duplicated email \'{}\'.'.format(', '.join(duplicates), duplicate))
+            self.__load_users__()
             self.__groups__ = PipelineServer.__create_group_users_map__(self.__users__)
             self.__git_servers__ = {}
-            for pipeline in self.list_pipelines():
-                if pipeline_ids is None or len(pipeline_ids) == 0 or pipeline.identifier in pipeline_ids:
-                    self.synchronize_pipeline(pipeline)
-                    print('')
+            for pipeline in self.__group_by_repository__(self.list_pipelines(), pipeline_ids):
+                self.synchronize_pipeline(pipeline)
+                print('')
         except RuntimeError as error:
             print(str(error))
         except KeyboardInterrupt:
@@ -61,20 +65,35 @@ class PipelineServer(object):
         except:
             print('Error: ', traceback.format_exc())
 
+    @classmethod
+    def __group_by_repository__(cls, pipelines, pipeline_ids=None):
+        # Pipelines on one repository are synchronized together, else each one removes the members the others add
+        groups = []
+        groups_by_key = {}
+        for pipeline in pipelines:
+            key = pipeline.repository_key()
+            if key is None:
+                groups.append([pipeline])
+            elif key in groups_by_key:
+                groups_by_key[key].append(pipeline)
+            else:
+                groups_by_key[key] = [pipeline]
+                groups.append(groups_by_key[key])
+        for group in groups:
+            if pipeline_ids and not [x for x in group if x.identifier in pipeline_ids]:
+                continue
+            if len(group) == 1:
+                yield group[0]
+                continue
+            print('Pipelines {} share the repository {}: their permissions are merged.'.format(
+                ', '.join('#{} {}'.format(x.identifier, x.name) for x in group),
+                group[0].repository
+            ))
+            yield PipelineModel.merge(group)
+
     def synchronize_users(self, git_servers=[]):
         try:
-            self.__users__ = self.__users_api__.list()
-            __users_with_email__ = list(filter(lambda x: x.email is not None, self.__users__))
-            emails = list(map(lambda x: x.email.lower(), __users_with_email__))
-            self.__duplicated_users__ = list(set(filter(lambda x: emails.count(x) > 1, emails)))
-            if len(self.__duplicated_users__) > 0:
-                print('Following users wont be synchronized:')
-                for duplicate in self.__duplicated_users__:
-                    duplicates = map(
-                        lambda x: '{} ({})'.format(x.friendly_name, x.username),
-                        list(filter(lambda x: x.email.lower() == duplicate, __users_with_email__))
-                    )
-                    print('{}: duplicated email \'{}\'.'.format(', '.join(duplicates), duplicate))
+            self.__load_users__()
             for git_server_url in git_servers:
                 git_server = GitServer(git_server_url, self)
                 git_server.initialize()
@@ -152,13 +171,16 @@ class PipelineServer(object):
         return matches[0]
 
     def find_user_by_email(self, email):
+        # An active account wins over a blocked one with the same email. A blocked one is returned only when it is the
+        # only match, so the caller can tell a blocked user from an unknown one
         matches = [x for x in self.__users__ if x.email is not None and x.email.lower() == email.lower()]
         if len(matches) == 0:
             return None
-        return matches[0]
+        active = [x for x in matches if not x.blocked]
+        return active[0] if len(active) > 0 else matches[0]
 
     def user_skipped(self, email):
-        return self.__duplicated_users__.count(email) > 0
+        return email is not None and self.__duplicated_users__.count(email.lower()) > 0
 
     def update_user_keys(self, pipeline_user, private_key, public_key):
         metadata = {
