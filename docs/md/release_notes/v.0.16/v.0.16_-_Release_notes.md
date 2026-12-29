@@ -160,6 +160,8 @@
     - [VS Code extension: the remote window loses its connection when the window that opened it is closed](#vs-code-extension-the-remote-window-loses-its-connection-when-the-window-that-opened-it-is-closed)
     - [Search: an entity that fails to load, e.g. a tool whose owner was deleted, is never indexed](#search-an-entity-that-fails-to-load-eg-a-tool-whose-owner-was-deleted-is-never-indexed)
     - [A tool with no versions in its docker registry shows an error, or its page does not open](#a-tool-with-no-versions-in-its-docker-registry-shows-an-error-or-its-page-does-not-open)
+    - [Git synchronization: a user leaves and joins a project on every cycle when another, blocked account has the same email](#git-synchronization-a-user-leaves-and-joins-a-project-on-every-cycle-when-another-blocked-account-has-the-same-email)
+    - [Git synchronization: pipelines on the same repository remove the members of each other](#git-synchronization-pipelines-on-the-same-repository-remove-the-members-of-each-other)
 
 ***
 
@@ -2069,3 +2071,17 @@ Where a version of such a tool is chosen, it is reported as having no versions:
 - the launch of a versioned storage shows "No versions found" for the tool. Previously, it showed `Cannot read properties of undefined (reading 'length')`. If the versions could not be loaded, it showed nothing at all, and now it shows the error
 - `pipe view-tools` prints `No versions found.`
 - `pipe run` warns that the Docker image has no versions in its registry, and continues the launch
+
+### Git synchronization: a user leaves and joins a project on every cycle when another, blocked account has the same email
+
+[#5238](https://github.com/epam/cloud-pipeline/issues/5238)
+
+Previously, the Git synchronization service (`cp-git-sync`) found the platform user of a GitLab project member by the email. When a user had an old, blocked account and a new one with the same email, it found the blocked account. That account has no permission on the pipeline, so the service removed the member from the GitLab project. The next cycle added the member back, as the new account has the permission. So the user left and joined the project about every 5 minutes, and the project activity filled up with these events. Also, a blocked user kept the access to the GitLab projects and groups that the synchronization had given before.
+Now, the synchronization ignores a blocked account when a user is found by the email, so only the active account counts. A blocked user is removed from the GitLab projects and groups of the synchronization, and is not added to them again. See details in [12.4. Edit/delete a user](../../manual/12_Manage_Settings/12.4._Edit_delete_a_user.md#blockunblock-a-user).
+
+### Git synchronization: pipelines on the same repository remove the members of each other
+
+[#5238](https://github.com/epam/cloud-pipeline/issues/5238)
+
+Previously, the Git synchronization service (`cp-git-sync`) synchronized each pipeline on its own. When two pipelines used the same repository, a user allowed on only one of them was added to the GitLab project by that pipeline, and removed by the other one, on every cycle.
+Now, the pipelines on the same repository are synchronized together: the GitLab project gets the permissions of all of them, and the highest access level of a user or a group wins.
