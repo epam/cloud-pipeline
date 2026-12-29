@@ -17,6 +17,7 @@
 package com.epam.pipeline.elasticsearchagent.utils;
 
 import com.epam.pipeline.elasticsearchagent.service.BulkRequestCreator;
+import com.epam.pipeline.elasticsearchagent.service.impl.DocumentFailures;
 import lombok.extern.slf4j.Slf4j;
 import org.elasticsearch.action.DocWriteRequest;
 import org.elasticsearch.action.bulk.BulkItemResponse;
@@ -32,8 +33,11 @@ import java.util.stream.IntStream;
 /**
  * Sends a bulk of documents, and sends again the documents Elasticsearch rejected because it was overloaded
  * ({@code 429}, {@code es_rejected_execution}): those were not applied, so sending them again adds no duplicate.
- * A whole bulk that fails is not sent again: the file documents have no id, and a bulk that timed out may have
- * been applied.
+ * A whole bulk that failed for a transient reason - it timed out, could not connect, or lost its connection - is sent
+ * again too: the storage file documents have fixed ids (storage, storage class and path), so a bulk that Elasticsearch
+ * applied before the failure only writes the same documents again. A bulk that failed for another reason is not sent
+ * again, and fails the storage. The resends of rejected documents are not sent again this way: a bulk is sent at most
+ * {@code attempts} times as a whole, and its rejected documents {@code attempts - 1} more times.
  */
 @Slf4j
 public final class BulkRetry {
@@ -48,7 +52,7 @@ public final class BulkRetry {
 
     public static BulkResponse send(final BulkRequestCreator creator, final List<? extends DocWriteRequest> requests,
                                     final int attempts, final Duration delay) {
-        final BulkResponse response = creator.sendRequest(requests);
+        final BulkResponse response = sendWhole(creator, requests, attempts, delay);
         if (response == null || response.getItems() == null) {
             return response;
         }
@@ -71,6 +75,13 @@ public final class BulkRetry {
             rejected = rejected(items, rejected);
         }
         return new BulkResponse(items, response.getTook().millis());
+    }
+
+    private static BulkResponse sendWhole(final BulkRequestCreator creator,
+                                          final List<? extends DocWriteRequest> requests,
+                                          final int attempts, final Duration delay) {
+        return Retry.call(attempts, delay, String.format("send a bulk of %d documents", requests.size()),
+                DocumentFailures::isTransient, () -> creator.sendRequest(requests));
     }
 
     private static List<Integer> rejected(final BulkItemResponse[] items, final List<Integer> positions) {
