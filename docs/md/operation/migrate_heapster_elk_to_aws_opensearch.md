@@ -129,6 +129,8 @@ heapster-2026.12.29                 green 1 1 3160
 
 The fourth column is the number of replicas: `0` on a domain with one data node. `cp-gpu-monitor-*` is there only if the **`monitoring.gpu.usage.enable`** preference is on, and `cp-network-events-*` only if `CP_TP_NETWORK_EVENT_SCRAPPER_ENABLED` is `true`.
 
+The last column is the number of documents. It can stay at `0` until something searches the index: for the exact number, use `https://$OS_HOST/<index>/_count`. Network events are written only with `CP_TP_LOG_LEVEL` set to `Connect` or `Info`; the default is `Error`.
+
 Then, in the GUI:
 
 - the **Monitor** page of a node and of a run shows the CPU, memory, network and disk charts from the time of the switch;
