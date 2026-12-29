@@ -23,6 +23,7 @@ class UserModel(object):
         self.git_username = None
         self.email = None
         self.friendly_name = None
+        self.blocked = False
         self.roles = []
         self.groups = []
         self.attributes = {}
@@ -34,6 +35,7 @@ class UserModel(object):
         instance.identifier = json['id']
         instance.username = json['userName']
         instance.git_username = UserModel.get_username_safe(json['userName'])
+        instance.blocked = bool(json.get('blocked', False))
         if 'email' in json:
             instance.email = json['email']
         if 'roles' in json:

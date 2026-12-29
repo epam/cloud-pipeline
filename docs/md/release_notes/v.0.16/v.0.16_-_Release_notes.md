@@ -163,6 +163,8 @@
     - [A tool with no versions in its docker registry shows an error, or its page does not open](#a-tool-with-no-versions-in-its-docker-registry-shows-an-error-or-its-page-does-not-open)
     - [The search Elasticsearch runs with 1 processor, and ignores `ES_JAVA_OPTS`](#the-search-elasticsearch-runs-with-1-processor-and-ignores-es_java_opts)
     - [Search: the storages behind a TLS-intercepting proxy fail with `PKIX path building failed`](#search-the-storages-behind-a-tls-intercepting-proxy-fail-with-pkix-path-building-failed)
+    - [Git synchronization: a user leaves and joins a project on every cycle when another, blocked account has the same email](#git-synchronization-a-user-leaves-and-joins-a-project-on-every-cycle-when-another-blocked-account-has-the-same-email)
+    - [Git synchronization: pipelines on the same repository remove the members of each other](#git-synchronization-pipelines-on-the-same-repository-remove-the-members-of-each-other)
 
 ***
 
@@ -2105,3 +2107,17 @@ The search services did not trust the CA certificates of the deployment. On a de
 Now, **`CP_SEARCH_CA_BUNDLE`** sets a file of CA certificates that the search services trust, e.g. `/opt/common/pki/all-trusted-root-certs.pem`, and the deployment templates of the search services mount the `/opt/common/pki` directory of the node. See details in [12.17. Search indexing](../../manual/12_Manage_Settings/12.17._Search_indexing.md#trusted-ca-certificates).
 
 Please note: set `CP_SEARCH_CA_BUNDLE` in the `cp-config-global` config map, and add the `/opt/common/pki` mount to the search deployments that were not created from the templates of this version.
+
+### Git synchronization: a user leaves and joins a project on every cycle when another, blocked account has the same email
+
+[#5238](https://github.com/epam/cloud-pipeline/issues/5238)
+
+Previously, the Git synchronization service (`cp-git-sync`) found the platform user of a GitLab project member by the email. When a user had an old, blocked account and a new one with the same email, it found the blocked account. That account has no permission on the pipeline, so the service removed the member from the GitLab project. The next cycle added the member back, as the new account has the permission. So the user left and joined the project about every 5 minutes, and the project activity filled up with these events. Also, a blocked user kept the access to the GitLab projects and groups that the synchronization had given before.
+Now, the synchronization ignores a blocked account when a user is found by the email, so only the active account counts. A blocked user is removed from the GitLab projects and groups of the synchronization, and is not added to them again. See details in [12.4. Edit/delete a user](../../manual/12_Manage_Settings/12.4._Edit_delete_a_user.md#blockunblock-a-user).
+
+### Git synchronization: pipelines on the same repository remove the members of each other
+
+[#5238](https://github.com/epam/cloud-pipeline/issues/5238)
+
+Previously, the Git synchronization service (`cp-git-sync`) synchronized each pipeline on its own. When two pipelines used the same repository, a user allowed on only one of them was added to the GitLab project by that pipeline, and removed by the other one, on every cycle.
+Now, the pipelines on the same repository are synchronized together: the GitLab project gets the permissions of all of them, and the highest access level of a user or a group wins.
