@@ -53,6 +53,7 @@ RUN cd /tmp && \
 ADD config $CP_SEARCH_HOME/config
 
 ADD init /init
-RUN chmod +x /init
+ADD trust-ca-bundle /usr/local/bin/trust-ca-bundle
+RUN chmod +x /init /usr/local/bin/trust-ca-bundle
 
 CMD ["/init"]
