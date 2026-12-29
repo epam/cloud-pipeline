@@ -170,6 +170,29 @@ export function displayDurationMs (durationMs) {
   return displayDurationInSeconds(Math.round(durationMs / 1000));
 }
 
+/**
+ * The duration of a storage's indexing, as the storages table shows it. While the storage is
+ * being indexed, the search service keeps the duration of its previous indexing until this one
+ * ends: the table shows how long the current one has been running instead, and the previous
+ * duration in the tooltip.
+ * @param {object} storage - the storage's index status from the API
+ * @returns {{text: string, tooltip: string|undefined}}
+ */
+export function getStorageDuration (storage) {
+  const {displayStatus, lastStarted, durationMs} = storage || {};
+  if (displayStatus !== 'INDEXING' || !lastStarted) {
+    return {text: displayDurationMs(durationMs)};
+  }
+  // a server clock ahead of the browser's would give a negative duration
+  const runningMs = Math.max(0, moment().diff(moment.utc(lastStarted)));
+  const previous = displayDurationMs(durationMs);
+  return {
+    text: `running for ${displayDurationMs(runningMs)}`,
+    tooltip: `Started ${displayTime(lastStarted)}.` +
+      (previous ? ` The previous indexing took ${previous}.` : '')
+  };
+}
+
 /** The sync types, as the search services name them, in words. */
 const SYNC_TYPE_NAMES = {
   S3_FILE: 'S3 files',

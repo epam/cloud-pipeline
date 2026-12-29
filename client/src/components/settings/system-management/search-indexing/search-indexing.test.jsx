@@ -514,6 +514,45 @@ test('links the status of a failed storage only, not the old error of another st
     expect(screen.getByText('Indexing').tagName).toBe('SPAN');
   });
 
+test('shows how long a storage being indexed has been running, not its previous duration',
+  async () => {
+    const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+    stubApi({
+      '/search/index/status': SUMMARY,
+      '/search/index/status/storages': {
+        elements: [{
+          ...STORAGES.elements[1],
+          displayStatus: 'INDEXING',
+          lastStarted: twoHoursAgo,
+          durationMs: 248368,
+          consecutiveFailures: 8
+        }],
+        totalCount: 1
+      }
+    });
+    renderSection();
+    await openSection('Storages');
+
+    const duration = await screen.findByText('running for 2 hours');
+    expect(screen.queryByText('4 minutes')).toBeNull();
+    await hover(duration);
+    expect(await screen.findByText(/The previous indexing took 4 minutes\./)).toBeTruthy();
+  });
+
+test('shows the duration of the last indexing of a storage that is not being indexed', async () => {
+  stubApi({
+    '/search/index/status': SUMMARY,
+    '/search/index/status/storages': {
+      elements: [{...STORAGES.elements[1], durationMs: 248368}],
+      totalCount: 1
+    }
+  });
+  renderSection();
+  await openSection('Storages');
+
+  expect(await screen.findByText('4 minutes')).toBeTruthy();
+});
+
 test('opens the full error of a failed entity from its error, and closes it', async () => {
   stubApi({
     '/search/index/status': {
