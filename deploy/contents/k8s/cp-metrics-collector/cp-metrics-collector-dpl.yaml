@@ -1,7 +1,8 @@
 # The heapster-compatible collector. It runs where heapster runs (the cloud-pipeline/cp-heapster
-# node label) and writes into cp-heapster-elk. CP_METRICS_COLLECTOR_INDEX empty means `heapster`,
-# the indices the platform reads; set another name, not starting with `heapster-`, to run it beside
-# heapster for a comparison (deploy/docker/cp-metrics-collector/README.md).
+# node label) and writes into cp-heapster-elk, or into the OpenSearch domain that takes its place.
+# CP_METRICS_COLLECTOR_INDEX empty means `heapster`, the indices the platform reads; set another
+# name, not starting with `heapster-`, to run it beside heapster for a comparison
+# (deploy/docker/cp-metrics-collector/README.md).
 apiVersion: apps/v1
 kind: Deployment
 metadata:

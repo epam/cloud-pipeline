@@ -53,6 +53,10 @@ if ! validate_cloud_config; then
     print_err "Some of the configuration parameters are not set, or not set correctly, refusing to proceed. Please review any output above"
     exit 1
 fi
+if ! configure_heapster_elk; then
+    print_err "The cp-heapster-elk configuration is not correct, exiting"
+    exit 1
+fi
 
 ##########
 # Install kube master
@@ -414,7 +418,23 @@ if is_service_requested cp-heapster; then
     delete_deployment_and_service   "cp-heapster" \
                                     "/opt/heapster"
 
-    if is_install_requested; then
+    if [ "$CP_HEAPSTER_ELK_TYPE" == "opensearch" ]; then
+        print_info "-> Deleting existing instance of Metrics collector"
+        delete_deployment_and_service   "cp-metrics-collector"
+        kubectl delete -f $K8S_SPECS_HOME/cp-metrics-collector/cp-metrics-collector-sa.yaml --ignore-not-found
+    fi
+
+    if is_install_requested && [ "$CP_HEAPSTER_ELK_TYPE" == "opensearch" ]; then
+        print_info "-> Deploying Metrics collector, cp-heapster-elk and cp-heapster are not deployed"
+        create_kube_resource $K8S_SPECS_HOME/cp-metrics-collector/cp-metrics-collector-sa.yaml
+        create_kube_resource $K8S_SPECS_HOME/cp-metrics-collector/cp-metrics-collector-dpl.yaml
+
+        print_info "-> Waiting for Metrics collector to initialize"
+        wait_for_deployment "cp-metrics-collector"
+
+        CP_INSTALL_SUMMARY="$CP_INSTALL_SUMMARY\ncp-metrics-collector:"
+        CP_INSTALL_SUMMARY="$CP_INSTALL_SUMMARY\nOpenSearch: $CP_HEAPSTER_ELK_INTERNAL_SCHEME://$CP_HEAPSTER_ELK_INTERNAL_HOST:$CP_HEAPSTER_ELK_INTERNAL_PORT"
+    elif is_install_requested; then
         print_info "-> Deploying Heapster ELK service"
         create_kube_resource $K8S_SPECS_HOME/cp-heapster/cp-heapster-elk-dpl.yaml
         create_kube_resource $K8S_SPECS_HOME/cp-heapster/cp-heapster-elk-svc.yaml

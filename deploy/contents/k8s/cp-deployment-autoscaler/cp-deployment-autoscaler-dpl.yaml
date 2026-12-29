@@ -34,6 +34,8 @@ spec:
           envFrom:
             # The global configuration exists in the default namespace only. In another namespace
             # the heapster elasticsearch address defaults to cp-heapster-elk.default.svc.cluster.local:30094
+            # over http, without a login. For an OpenSearch domain, add CP_HEAPSTER_ELK_INTERNAL_SCHEME, _HOST
+            # and _PORT, and CP_HEAPSTER_ELK_AUTH_SECRET, to env
             - configMapRef:
                 name: cp-config-global
                 optional: true
