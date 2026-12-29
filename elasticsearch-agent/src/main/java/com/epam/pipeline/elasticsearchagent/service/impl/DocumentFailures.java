@@ -16,6 +16,7 @@
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
 import org.apache.commons.lang3.StringUtils;
+import org.apache.http.ConnectionClosedException;
 import org.elasticsearch.ElasticsearchStatusException;
 import org.elasticsearch.action.bulk.BulkItemResponse;
 import org.elasticsearch.client.ResponseException;
@@ -59,6 +60,31 @@ public final class DocumentFailures {
             brokenConnection |= error instanceof IOException && isBrokenConnection(error.getMessage());
         }
         return brokenConnection;
+    }
+
+    /**
+     * A request that timed out, could not connect, or lost its connection, e.g. closed by Elasticsearch while it
+     * restarts: sent again later, it may succeed.
+     * Elasticsearch may have applied such a request anyway, so only a request that can be applied twice, e.g. a bulk
+     * of documents with fixed ids, is to be sent again.
+     */
+    public static boolean isTransient(final Throwable requestError) {
+        for (Throwable error = requestError; Objects.nonNull(error); error = error.getCause()) {
+            if (error instanceof SocketTimeoutException || error instanceof ConnectException
+                    || error instanceof ConnectionClosedException) {
+                return true;
+            }
+            if (error instanceof IOException
+                    && (isBrokenConnection(error.getMessage()) || isListenerTimeout(error.getMessage()))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // The REST client of Elasticsearch 6 fails a request that takes longer than its max retry timeout this way
+    private static boolean isListenerTimeout(final String message) {
+        return StringUtils.contains(StringUtils.lowerCase(message), "listener timeout after waiting for");
     }
 
     private static boolean isBrokenConnection(final String message) {

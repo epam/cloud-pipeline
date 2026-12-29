@@ -15,6 +15,7 @@
  */
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
+import org.apache.http.ConnectionClosedException;
 import org.elasticsearch.ElasticsearchException;
 import org.elasticsearch.ElasticsearchStatusException;
 import org.elasticsearch.action.DocWriteRequest;
@@ -81,6 +82,36 @@ class DocumentFailuresTest {
     void shouldNotAttributeOtherErrorsToDocument() {
         assertFalse(DocumentFailures.isCausedByDocument(new ElasticsearchException("Failed")));
         assertFalse(DocumentFailures.isCausedByDocument(new IllegalArgumentException("Failed")));
+    }
+
+    @Test
+    void shouldSeeTimeoutsAndLostConnectionsAsTransient() {
+        assertTrue(DocumentFailures.isTransient(new ElasticsearchException("Failed to insert Elasticsearch documents",
+                new SocketTimeoutException("30,000 milliseconds timeout on connection http-outgoing-2 [ACTIVE]"))));
+        assertTrue(DocumentFailures.isTransient(
+                new ElasticsearchException("Failed to insert", new ConnectException("Connection refused"))));
+        assertTrue(DocumentFailures.isTransient(
+                new ElasticsearchException("Failed to insert", new IOException("Broken pipe"))));
+        assertTrue(DocumentFailures.isTransient(
+                new ElasticsearchException("Failed to insert", new IOException("Connection reset by peer"))));
+        assertTrue(DocumentFailures.isTransient(new ElasticsearchException("Failed to insert",
+                new IOException("listener timeout after waiting for [90000] ms"))));
+        // httpcore-nio, when Elasticsearch closes the connection before it answers, e.g. while it restarts
+        assertTrue(DocumentFailures.isTransient(new ElasticsearchException("Failed to insert",
+                new ConnectionClosedException("Connection closed unexpectedly"))));
+        assertTrue(DocumentFailures.isTransient(new IllegalStateException("wrapped",
+                new ElasticsearchException("Failed to insert", new SocketTimeoutException("Read timed out")))));
+    }
+
+    @Test
+    void shouldNotSeeOtherErrorsAsTransient() {
+        assertFalse(DocumentFailures.isTransient(status(RestStatus.BAD_REQUEST)));
+        assertFalse(DocumentFailures.isTransient(status(RestStatus.TOO_MANY_REQUESTS)));
+        assertFalse(DocumentFailures.isTransient(new ElasticsearchException("Failed")));
+        assertFalse(DocumentFailures.isTransient(
+                new ElasticsearchException("Failed to insert", new IOException("Unexpected end of stream"))));
+        assertFalse(DocumentFailures.isTransient(new IllegalArgumentException("Failed")));
+        assertFalse(DocumentFailures.isTransient(null));
     }
 
     @Test

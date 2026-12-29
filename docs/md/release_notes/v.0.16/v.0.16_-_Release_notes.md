@@ -165,6 +165,7 @@
     - [Search: the storages behind a TLS-intercepting proxy fail with `PKIX path building failed`](#search-the-storages-behind-a-tls-intercepting-proxy-fail-with-pkix-path-building-failed)
     - [Git synchronization: a user leaves and joins a project on every cycle when another, blocked account has the same email](#git-synchronization-a-user-leaves-and-joins-a-project-on-every-cycle-when-another-blocked-account-has-the-same-email)
     - [Git synchronization: pipelines on the same repository remove the members of each other](#git-synchronization-pipelines-on-the-same-repository-remove-the-members-of-each-other)
+    - [Search: a bulk that takes longer than 30 seconds fails the whole storage](#search-a-bulk-that-takes-longer-than-30-seconds-fails-the-whole-storage)
 
 ***
 
@@ -2121,3 +2122,10 @@ Now, the synchronization ignores a blocked account when a user is found by the e
 
 Previously, the Git synchronization service (`cp-git-sync`) synchronized each pipeline on its own. When two pipelines used the same repository, a user allowed on only one of them was added to the GitLab project by that pipeline, and removed by the other one, on every cycle.
 Now, the pipelines on the same repository are synchronized together: the GitLab project gets the permissions of all of them, and the highest access level of a user or a group wins.
+
+### Search: a bulk that takes longer than 30 seconds fails the whole storage
+
+[#5237](https://github.com/epam/cloud-pipeline/issues/5237)
+
+The search service waited at most 30 seconds for the answer of Elasticsearch to a request, the default of the Elasticsearch client. While Elasticsearch was slow to write, e.g. after a restart, or with several storages indexed at once, a bulk of documents of a storage failed with `30,000 milliseconds timeout on connection`, and such a failure was not retried, so the whole storage failed. A storage that is indexed into a new index, e.g. because its alias points to several indices, then started the build of the new index from the beginning at the next pass, so a large storage could fail at every pass, and keep its old indices.  
+Now, a request of the search service to Elasticsearch waits 2 minutes without receiving data (**`CP_SEARCH_ELK_SOCKET_TIMEOUT`**, in milliseconds), and 4 minutes at most in all, before it fails. A bulk that fails for a transient reason - a timeout, Elasticsearch cannot be reached, or it closes the connection, e.g. while it restarts - is sent again, up to 3 times in all, 5 seconds apart, before the storage fails. The documents of the storage files have fixed ids, so a bulk that is sent again writes the same documents. See details in [12.17. Search indexing](../../manual/12_Manage_Settings/12.17._Search_indexing.md#indexing-schedules).

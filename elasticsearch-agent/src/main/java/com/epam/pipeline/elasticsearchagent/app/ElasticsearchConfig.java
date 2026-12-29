@@ -35,6 +35,12 @@ public class ElasticsearchConfig {
     /** The connections to Elasticsearch: the storages are indexed at once, each with its bulk requests. */
     @Value("${elasticsearch.client.max.connections:50}")
     private int maxConnections;
+    /**
+     * How long a request waits for data from Elasticsearch, in milliseconds; 0 is no limit. The client's own default
+     * is 30 seconds, which a bulk of a storage can take while Elasticsearch is slow to write.
+     */
+    @Value("${elasticsearch.client.socket.timeout:120000}")
+    private int socketTimeout;
 
     @Bean
     public RestHighLevelClient elasticsearchClient() {
@@ -46,11 +52,21 @@ public class ElasticsearchConfig {
         return getRestClientBuilder().build();
     }
 
-    private RestClientBuilder getRestClientBuilder() {
+    @SuppressWarnings("deprecation")
+    RestClientBuilder getRestClientBuilder() {
         return RestClient.builder(new HttpHost(elasticsearchUrl, elasticsearchPort, elasticsearchScheme))
                 .setHttpClientConfigCallback(builder -> builder
                         .setMaxConnTotal(maxConnections)
-                        .setMaxConnPerRoute(maxConnections));
+                        .setMaxConnPerRoute(maxConnections))
+                .setRequestConfigCallback(config -> config.setSocketTimeout(socketTimeout))
+                // The client of Elasticsearch 6 also gives up on a request after its max retry timeout, 90 seconds by
+                // default: above the socket timeout, it leaves the socket timeout to end a request that hangs
+                .setMaxRetryTimeoutMillis(maxRetryTimeout(socketTimeout));
+    }
+
+    /** 0 or less is no socket timeout: the client then has to wait without a limit too. */
+    static int maxRetryTimeout(final int socketTimeout) {
+        return socketTimeout <= 0 || socketTimeout > Integer.MAX_VALUE / 2 ? Integer.MAX_VALUE : socketTimeout * 2;
     }
 }
 
