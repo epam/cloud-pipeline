@@ -16,6 +16,7 @@
 
 import React from 'react';
 import {observable} from 'mobx';
+import moment from 'moment-timezone';
 import {
   renderWithStores,
   screen,
@@ -32,9 +33,14 @@ import {
 } from '@test';
 import EditHotNodePool from './index';
 import {buildCapacityBlockOfferingRequest, formatCapacityBlockInstanceType} from './helpers';
-import {ML_BLOCK_OFFERINGS_FETCH_DELAY_MS} from './constants';
+import {COMMITMENT_DATE_ONLY_FORMAT, ML_BLOCK_OFFERINGS_FETCH_DELAY_MS} from './constants';
 import CapacityBlockInstanceTypes from '../../../../models/cluster/CapacityBlockInstanceTypes';
 import styles from '../edit-hot-node-pool.css';
+
+// ML Block mode accepts a start day from tomorrow up to 8 weeks ahead.
+const inDays = (days) => moment().add(days, 'days').format(COMMITMENT_DATE_ONLY_FORMAT);
+const SEARCH_FROM = inDays(7);
+const LATER_SEARCH_FROM = inDays(8);
 
 // The catalogue cache is a module-level singleton, so one test's fetch would otherwise be
 // served from another's cache.
@@ -2171,7 +2177,7 @@ test('picking a type for a freshly added row searches with its default count of 
     await click(within(mlBlockCandidateRow()).getByRole('combobox'));
     await click(screen.getByText(formatCapacityBlockInstanceType(mlBlockInstanceTypeInfo)));
     await change(within(row('Duration (days):')).getByRole('textbox'), '1');
-    await act(() => instance().onChangeField('commitmentStart', '2026-12-25'));
+    await act(() => instance().onChangeField('commitmentStart', SEARCH_FROM));
 
     await waitFor(() => expect(offeringsCalls(api)).toHaveLength(1), {
       timeout: ML_BLOCK_SEARCH_TIMEOUT
@@ -2199,7 +2205,7 @@ test(
     await click(screen.getByText(formatCapacityBlockInstanceType(mlBlockInstanceTypeInfo)));
     await change(within(mlBlockCandidateRow()).getByRole('textbox'), '2');
     await change(within(row('Duration (days):')).getByRole('textbox'), '1');
-    await act(() => instance().onChangeField('commitmentStart', '2026-12-25'));
+    await act(() => instance().onChangeField('commitmentStart', SEARCH_FROM));
 
     await waitFor(() => expect(offeringsCalls(api)).toHaveLength(1), {
       timeout: ML_BLOCK_SEARCH_TIMEOUT
@@ -2208,7 +2214,7 @@ test(
     const body = JSON.parse(offeringsCalls(api)[0].body);
     const expectedBody = buildCapacityBlockOfferingRequest({
       region: '1',
-      commitmentStart: '2026-12-25',
+      commitmentStart: SEARCH_FROM,
       commitmentEnd: undefined,
       commitmentDurationDays: '1',
       mlBlockCandidates: [{id: 1, instanceType: 'p5.48xlarge', instanceCount: 2}]
@@ -2233,7 +2239,7 @@ test('a second edit shortly after the first still issues one search, for its lat
     await click(within(mlBlockCandidateRow()).getByRole('combobox'));
     await click(screen.getByText(formatCapacityBlockInstanceType(mlBlockInstanceTypeInfo)));
     await change(within(row('Duration (days):')).getByRole('textbox'), '1');
-    await act(() => instance().onChangeField('commitmentStart', '2026-12-25'));
+    await act(() => instance().onChangeField('commitmentStart', SEARCH_FROM));
 
     // Two edits back to back, well inside the debounce delay: each resets it, so only
     // the second is ever still pending when it finally elapses.
@@ -2271,7 +2277,7 @@ async function renderMlBlockPoolWithOffering (props = {}) {
   await click(screen.getByText(formatCapacityBlockInstanceType(mlBlockInstanceTypeInfo)));
   await change(within(mlBlockCandidateRow()).getByRole('textbox'), '2');
   await change(within(row('Duration (days):')).getByRole('textbox'), '1');
-  await act(() => instance().onChangeField('commitmentStart', '2026-12-25'));
+  await act(() => instance().onChangeField('commitmentStart', SEARCH_FROM));
 
   await waitFor(() => expect(offeringsCalls(api)).toHaveLength(1), {
     timeout: ML_BLOCK_SEARCH_TIMEOUT
@@ -2303,7 +2309,7 @@ test('selecting an offering fills instanceType and count, enables CREATE',
     await click(screen.getByText(formatCapacityBlockInstanceType(mlBlockInstanceTypeInfo)));
     await change(within(mlBlockCandidateRow()).getByRole('textbox'), '2');
     await change(within(row('Duration (days):')).getByRole('textbox'), '1');
-    await act(() => instance().onChangeField('commitmentStart', '2026-12-25'));
+    await act(() => instance().onChangeField('commitmentStart', SEARCH_FROM));
 
     expect(screen.getByRole('button', {name: 'CREATE'})).toBeDisabled();
 
@@ -2395,7 +2401,7 @@ test('a failed search shows its error and keeps the rest of the form usable', as
   await click(screen.getByText(formatCapacityBlockInstanceType(mlBlockInstanceTypeInfo)));
   await change(within(mlBlockCandidateRow()).getByRole('textbox'), '2');
   await change(within(row('Duration (days):')).getByRole('textbox'), '1');
-  await act(() => instance().onChangeField('commitmentStart', '2026-12-25'));
+  await act(() => instance().onChangeField('commitmentStart', SEARCH_FROM));
 
   await waitFor(() => expect(
     screen.getByText('The offering search failed')
@@ -2424,7 +2430,7 @@ test('CREATE on a complete ML Block pool sends the capacity-block payload helper
     await change(within(row('Pool name:')).getByRole('textbox'), 'ml-block-pool');
     await change(within(row('Disk:')).getByRole('textbox'), '50');
     await change(within(row('Duration (days):')).getByRole('textbox'), '1');
-    await act(() => instance().onChangeField('commitmentStart', '2026-12-25'));
+    await act(() => instance().onChangeField('commitmentStart', SEARCH_FROM));
 
     await click(screen.getByRole('button', {name: 'Add instance type'}));
     await click(within(mlBlockCandidateRow()).getByRole('combobox'));
@@ -2577,7 +2583,7 @@ test(
     await click(screen.getByText(formatCapacityBlockInstanceType(mlBlockInstanceTypeInfo)));
     await change(within(mlBlockCandidateRow()).getByRole('textbox'), '2');
     await change(within(row('Duration (days):')).getByRole('textbox'), '1');
-    await act(() => instance().onChangeField('commitmentStart', '2026-12-25'));
+    await act(() => instance().onChangeField('commitmentStart', SEARCH_FROM));
 
     await waitFor(() => expect(offeringsCalls(api)).toHaveLength(1), {
       timeout: ML_BLOCK_SEARCH_TIMEOUT
@@ -2619,7 +2625,7 @@ test(
     await click(within(mlBlockCandidateRow()).getByRole('combobox'));
     await click(screen.getByText(formatCapacityBlockInstanceType(mlBlockInstanceTypeInfo)));
     await change(within(row('Duration (days):')).getByRole('textbox'), '1');
-    await act(() => instance().onChangeField('commitmentStart', '2026-12-25'));
+    await act(() => instance().onChangeField('commitmentStart', SEARCH_FROM));
 
     await waitFor(() => expect(offeringsCalls(api)).toHaveLength(1), {
       timeout: ML_BLOCK_SEARCH_TIMEOUT
@@ -2660,7 +2666,7 @@ test(
     await click(within(mlBlockCandidateRow()).getByRole('combobox'));
     await click(screen.getByText(formatCapacityBlockInstanceType(mlBlockInstanceTypeInfo)));
     await change(within(row('Duration (days):')).getByRole('textbox'), '1');
-    await act(() => instance().onChangeField('commitmentStart', '2026-12-25'));
+    await act(() => instance().onChangeField('commitmentStart', SEARCH_FROM));
 
     await waitFor(() => expect(offeringsCalls(api)).toHaveLength(1), {
       timeout: ML_BLOCK_SEARCH_TIMEOUT
@@ -2704,7 +2710,7 @@ test(
     await click(within(mlBlockCandidateRow()).getByRole('combobox'));
     await click(screen.getByText(formatCapacityBlockInstanceType(mlBlockInstanceTypeInfo)));
     await change(within(row('Duration (days):')).getByRole('textbox'), '1');
-    await act(() => instance().onChangeField('commitmentStart', '2026-12-25'));
+    await act(() => instance().onChangeField('commitmentStart', SEARCH_FROM));
 
     await waitFor(() => expect(offeringsCalls(api)).toHaveLength(1), {
       timeout: ML_BLOCK_SEARCH_TIMEOUT
@@ -2740,7 +2746,7 @@ test(
     await click(within(mlBlockCandidateRow()).getByRole('combobox'));
     await click(screen.getByText(formatCapacityBlockInstanceType(mlBlockInstanceTypeInfo)));
     await change(within(row('Duration (days):')).getByRole('textbox'), '1');
-    await act(() => instance().onChangeField('commitmentStart', '2026-12-25'));
+    await act(() => instance().onChangeField('commitmentStart', SEARCH_FROM));
 
     await waitFor(() => expect(offeringsCalls(api)).toHaveLength(1), {
       timeout: ML_BLOCK_SEARCH_TIMEOUT
@@ -2774,7 +2780,7 @@ test(
     await click(within(mlBlockCandidateRow()).getByRole('combobox'));
     await click(screen.getByText(formatCapacityBlockInstanceType(mlBlockInstanceTypeInfo)));
     await change(within(row('Duration (days):')).getByRole('textbox'), '1');
-    await act(() => instance().onChangeField('commitmentStart', '2026-12-25'));
+    await act(() => instance().onChangeField('commitmentStart', SEARCH_FROM));
 
     await waitFor(() => expect(offeringsCalls(api)).toHaveLength(1), {
       timeout: ML_BLOCK_SEARCH_TIMEOUT
@@ -2784,7 +2790,7 @@ test(
     await new Promise((resolve) => setTimeout(resolve, ML_BLOCK_SEARCH_TIMEOUT));
     expect(offeringsCalls(api)).toHaveLength(1);
 
-    await act(() => instance().onChangeField('commitmentStart', '2026-12-26'));
+    await act(() => instance().onChangeField('commitmentStart', LATER_SEARCH_FROM));
     await waitFor(() => expect(offeringsCalls(api)).toHaveLength(2), {
       timeout: ML_BLOCK_SEARCH_TIMEOUT
     });
@@ -2893,7 +2899,7 @@ test(
     await click(screen.getByText(formatCapacityBlockInstanceType(mlBlockInstanceTypeInfo)));
     await change(within(mlBlockCandidateRow()).getByRole('textbox'), '2');
     await change(within(row('Duration (days):')).getByRole('textbox'), '1');
-    await act(() => instance().onChangeField('commitmentStart', '2026-12-25'));
+    await act(() => instance().onChangeField('commitmentStart', SEARCH_FROM));
 
     await waitFor(() => expect(offeringsCalls(api)).toHaveLength(1), {
       timeout: ML_BLOCK_SEARCH_TIMEOUT
@@ -2944,7 +2950,7 @@ describe('per-candidate offering search', () => {
         screen.getByRole('button', {name: 'Add instance type'})
       ).not.toBeDisabled());
       await change(within(row('Duration (days):')).getByRole('textbox'), '1');
-      await act(() => instance().onChangeField('commitmentStart', '2026-12-25'));
+      await act(() => instance().onChangeField('commitmentStart', SEARCH_FROM));
 
       await addMlBlockCandidate(instance, 'p5.48xlarge', 2);
       await waitFor(() => expect(offeringsCalls(api)).toHaveLength(1), {
@@ -2979,7 +2985,7 @@ describe('per-candidate offering search', () => {
         screen.getByRole('button', {name: 'Add instance type'})
       ).not.toBeDisabled());
       await change(within(row('Duration (days):')).getByRole('textbox'), '1');
-      await act(() => instance().onChangeField('commitmentStart', '2026-12-25'));
+      await act(() => instance().onChangeField('commitmentStart', SEARCH_FROM));
 
       const firstId = await addMlBlockCandidate(instance, 'p5.48xlarge', 2);
       await waitFor(() => expect(offeringsCalls(api)).toHaveLength(1), {
@@ -3034,7 +3040,7 @@ describe('per-candidate offering search', () => {
         screen.getByRole('button', {name: 'Add instance type'})
       ).not.toBeDisabled());
       await change(within(row('Duration (days):')).getByRole('textbox'), '1');
-      await act(() => instance().onChangeField('commitmentStart', '2026-12-25'));
+      await act(() => instance().onChangeField('commitmentStart', SEARCH_FROM));
 
       const oldId = await addMlBlockCandidate(instance, 'p5.48xlarge', 2);
       await waitFor(() => expect(offeringsCalls(api)).toHaveLength(1), {
@@ -3087,7 +3093,7 @@ describe('per-candidate offering search', () => {
         screen.getByRole('button', {name: 'Add instance type'})
       ).not.toBeDisabled());
       await change(within(row('Duration (days):')).getByRole('textbox'), '1');
-      await act(() => instance().onChangeField('commitmentStart', '2026-12-25'));
+      await act(() => instance().onChangeField('commitmentStart', SEARCH_FROM));
 
       await addMlBlockCandidate(instance, 'p5.48xlarge', 2);
       await waitFor(() => expect(offeringsCalls(api)).toHaveLength(1), {
@@ -3132,7 +3138,7 @@ describe('per-candidate offering search', () => {
       ).not.toBeDisabled());
       await addMlBlockCandidate(instance, 'p5.48xlarge', 2);
       await change(within(row('Duration (days):')).getByRole('textbox'), '1');
-      await act(() => instance().onChangeField('commitmentStart', '2026-12-25'));
+      await act(() => instance().onChangeField('commitmentStart', SEARCH_FROM));
 
       // The first search's request goes out and is held open.
       await waitFor(() => expect(offeringsCalls(api)).toHaveLength(1), {
@@ -3142,7 +3148,7 @@ describe('per-candidate offering search', () => {
 
       // The window moves on before that request resolves - a later search for the same
       // candidate is dispatched under the new generation, and it settles first.
-      await act(() => instance().onChangeField('commitmentStart', '2026-12-26'));
+      await act(() => instance().onChangeField('commitmentStart', LATER_SEARCH_FROM));
       await waitFor(() => expect(offeringsCalls(api)).toHaveLength(2), {
         timeout: ML_BLOCK_SEARCH_TIMEOUT
       });
@@ -3182,7 +3188,7 @@ describe('per-candidate offering search', () => {
         screen.getByRole('button', {name: 'Add instance type'})
       ).not.toBeDisabled());
       await change(within(row('Duration (days):')).getByRole('textbox'), '1');
-      await act(() => instance().onChangeField('commitmentStart', '2026-12-25'));
+      await act(() => instance().onChangeField('commitmentStart', SEARCH_FROM));
 
       const candidateAId = await addMlBlockCandidate(instance, 'p5.48xlarge', 2);
       await waitFor(() => expect(offeringsCalls(api)).toHaveLength(1), {
@@ -3226,7 +3232,7 @@ describe('per-candidate offering search', () => {
         screen.getByRole('button', {name: 'Add instance type'})
       ).not.toBeDisabled());
       await change(within(row('Duration (days):')).getByRole('textbox'), '1');
-      await act(() => instance().onChangeField('commitmentStart', '2026-12-25'));
+      await act(() => instance().onChangeField('commitmentStart', SEARCH_FROM));
 
       // Two candidates, each already settled.
       const firstId = await addMlBlockCandidate(instance, 'p5.48xlarge', 2);
@@ -3303,7 +3309,7 @@ describe('per-candidate offering search', () => {
         screen.getByRole('button', {name: 'Add instance type'})
       ).not.toBeDisabled());
       await change(within(row('Duration (days):')).getByRole('textbox'), '1');
-      await act(() => instance().onChangeField('commitmentStart', '2026-12-25'));
+      await act(() => instance().onChangeField('commitmentStart', SEARCH_FROM));
 
       const id = await addMlBlockCandidate(instance, 'p5.48xlarge', 2);
       await waitFor(() => expect(offeringsCalls(api)).toHaveLength(1), {

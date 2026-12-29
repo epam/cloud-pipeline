@@ -638,6 +638,12 @@ test('Future dated mode keeps its own Search from hint', async () => {
   expect(await screen.findByText(/Must be between 6 and 121 days/)).toBeInTheDocument();
 });
 
+test('the Pool type hint says a Shareable node pool cannot be autoscaled', async () => {
+  renderForm();
+  await hoverHint('Pool type:');
+  expect(await screen.findByText(/Such a pool cannot be autoscaled/)).toBeInTheDocument();
+});
+
 test('ML Block mode hides the Autoscaled checkbox', () => {
   renderForm({values: baseValues({mode: 'ML_BLOCK'})});
   expect(screen.queryByText('Autoscaled:')).not.toBeInTheDocument();
