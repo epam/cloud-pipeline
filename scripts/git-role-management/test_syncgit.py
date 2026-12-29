@@ -303,6 +303,180 @@ class SyncgitFlowTest(unittest.TestCase):
         return sorted((x.name, x.access_level) for x in pipeline.permissions if not x.principal)
 
 
+class BlockedUsersAndSharedRepositoriesTest(unittest.TestCase):
+
+    REPOSITORY = 'https://git.example.com/research/shared.git'
+    PROJECT = 'research%2Fshared'
+
+    def setUp(self):
+        self.preferences = [
+            PreferenceModel.load({'name': 'git.token', 'value': 'glpat-xxx'}),
+            PreferenceModel.load({'name': 'git.user.name', 'value': 'root'}),
+            PreferenceModel.load({'name': 'git.gitlab.api.version', 'value': 'v4'}),
+        ]
+        # The same person: an old blocked account and the new active one, with the same email in another case
+        self.old_account = self._user(1, 'OLD001', 'Jane.Doe@example.com', blocked=True, name='Jane Doe')
+        self.new_account = self._user(2, 'NEW002', 'jane.doe@example.com', name='Jane Doe')
+        self.git_jane = GitUser.load({'id': 100, 'username': 'NEW002', 'name': 'Jane Doe',
+                                      'email': 'jane.doe@example.com', 'access_level': 20})
+        self.git_project = GitProject.load({'id': 7, 'name': 'shared', 'path_with_namespace': 'research/shared',
+                                            'shared_with_groups': []})
+
+    @staticmethod
+    def _user(identifier, username, email, blocked=False, groups=None, name=None):
+        return UserModel.load({'id': identifier, 'userName': username, 'email': email, 'blocked': blocked,
+                               'attributes': {'Name': name or username}, 'roles': [], 'groups': groups or []})
+
+    @classmethod
+    def _pipeline(cls, identifier, permissions, repository=REPOSITORY, owner=None):
+        json_data = {'id': identifier, 'name': 'pipeline-{}'.format(identifier), 'repository': repository,
+                     'permissions': [{'sid': {'name': name, 'principal': principal}, 'mask': mask}
+                                     for name, principal, mask in permissions]}
+        if owner:
+            json_data['owner'] = owner
+        return PipelineModel.load(json_data)
+
+    def _pipeline_server(self, users):
+        with mock.patch('internal.api.users_api.Users.list', return_value=users):
+            server = PipelineServer()
+            server.__load_users__()
+        return server
+
+    def _sync_project(self, users, pipeline, members):
+        server = self._pipeline_server(users)
+        with mock.patch('internal.synchronization.git_server.Preference.list', return_value=self.preferences), \
+             mock.patch.object(GitLab, 'list_users', return_value=[self.git_jane]), \
+             mock.patch.object(GitLab, 'list_groups', return_value=[]), \
+             mock.patch.object(GitLab, 'get_project', return_value=self.git_project), \
+             mock.patch.object(GitLab, 'get_project_members', return_value=members), \
+             mock.patch.object(GitLab, 'get_user_ssh_keys', return_value=[]), \
+             mock.patch('internal.api.metadata_api.Metadata.load', return_value={}), \
+             mock.patch('internal.api.metadata_api.Metadata.update_keys'), \
+             mock.patch.object(GitLab, 'add_user_ssh_key'), \
+             mock.patch.object(GitLab, 'create_user') as create_user, \
+             mock.patch.object(GitLab, 'remove_user_from_project') as remove_user_from_project, \
+             mock.patch.object(GitLab, 'add_user_to_project') as add_user_to_project:
+            git_server = GitServer('https://git.example.com', server)
+            git_server.initialize()
+            git_server.synchronize(pipeline)
+        return create_user, remove_user_from_project, add_user_to_project
+
+    def test_user_model_loads_the_blocked_flag(self):
+        self.assertTrue(self.old_account.blocked)
+        self.assertFalse(self.new_account.blocked)
+        self.assertFalse(UserModel.load({'id': 3, 'userName': 'x'}).blocked)
+
+    def test_repository_key_ignores_case_trailing_slash_and_git_suffix(self):
+        keys = {self._pipeline(i, [], repository=r).repository_key() for i, r in enumerate([
+            'https://git.example.com/research/shared.git',
+            'https://GIT.example.com/Research/Shared',
+            'https://git.example.com/research/shared.git/',
+            ' https://git.example.com/research/shared/ '])}
+        self.assertEqual(keys, {'https://git.example.com/research/shared'})
+        self.assertIsNone(self._pipeline(9, [], repository=None).repository_key())
+
+    def test_merge_keeps_every_permission_once_with_the_highest_level(self):
+        first = self._pipeline(1, [('NEW002', True, 1), ('ANALYSTS', False, 5)], owner='OWNER1')
+        second = self._pipeline(2, [('new002', True, 5), ('READERS', False, 1)], owner='OWNER2')
+
+        merged = PipelineModel.merge([first, second])
+
+        self.assertEqual(merged.identifier, 1)
+        self.assertEqual(merged.repository, self.REPOSITORY)
+        self.assertEqual(sorted((x.name.lower(), x.principal, x.access_level) for x in merged.permissions), [
+            ('analysts', False, 40), ('new002', True, 40), ('owner1', True, 40), ('owner2', True, 40),
+            ('readers', False, 20)])
+        # The pipelines themselves are not changed
+        self.assertEqual([x.access_level for x in first.permissions if x.name == 'NEW002'], [20])
+
+    def test_find_user_by_email_prefers_the_active_account(self):
+        server = self._pipeline_server([self.old_account, self.new_account])
+        self.assertEqual(server.find_user_by_email('JANE.DOE@example.com').username, 'NEW002')
+
+        only_blocked = self._pipeline_server([self.old_account])
+        self.assertEqual(only_blocked.find_user_by_email('jane.doe@example.com').username, 'OLD001')
+
+    def test_only_active_accounts_count_as_a_duplicated_email(self):
+        server = self._pipeline_server([self.old_account, self.new_account])
+        self.assertFalse(server.user_skipped('Jane.Doe@example.com'))
+
+        twin = self._user(3, 'TWIN003', 'JANE.DOE@EXAMPLE.COM')
+        server = self._pipeline_server([self.old_account, self.new_account, twin])
+        # The emails differ in case only: both forms are skipped
+        self.assertTrue(server.user_skipped('Jane.Doe@example.com'))
+        self.assertTrue(server.user_skipped('jane.doe@example.com'))
+        self.assertFalse(server.user_skipped(None))
+
+    def test_synchronize_merges_the_pipelines_sharing_a_repository(self):
+        first = self._pipeline(1, [('NEW002', True, 1)])
+        second = self._pipeline(2, [('OTHER', True, 5)], repository='https://git.example.com/research/SHARED')
+        alone = self._pipeline(3, [('NEW002', True, 1)], repository='https://git.example.com/research/alone.git')
+        with mock.patch('internal.api.users_api.Users.list', return_value=[self.new_account]), \
+             mock.patch('internal.api.pipeline_api.Pipeline.list', return_value=([first, second, alone], 3)), \
+             mock.patch.object(PipelineServer, 'synchronize_pipeline') as synchronize_pipeline:
+            PipelineServer().synchronize()
+            synced = [call[0][0] for call in synchronize_pipeline.call_args_list]
+            self.assertEqual([x.identifier for x in synced], [1, 3])
+            self.assertEqual(sorted(x.name for x in synced[0].permissions if x.principal), ['NEW002', 'OTHER'])
+
+            # Asked for one of the two, the sync still applies the permissions of both
+            synchronize_pipeline.reset_mock()
+            PipelineServer().synchronize([2])
+            synced = [call[0][0] for call in synchronize_pipeline.call_args_list]
+            self.assertEqual(len(synced), 1)
+            self.assertEqual(sorted(x.name for x in synced[0].permissions if x.principal), ['NEW002', 'OTHER'])
+
+    def test_a_blocked_account_with_the_same_email_does_not_remove_the_member(self):
+        pipeline = self._pipeline(1, [('NEW002', True, 1)])
+        _, remove_user_from_project, add_user_to_project = self._sync_project(
+            [self.old_account, self.new_account], pipeline, [self.git_jane])
+
+        remove_user_from_project.assert_not_called()
+        add_user_to_project.assert_not_called()
+
+    def test_a_blocked_user_is_removed_from_the_project_and_not_added_back(self):
+        # The blocked user still has the permission on the pipeline
+        pipeline = self._pipeline(1, [('OLD001', True, 1)])
+        create_user, remove_user_from_project, add_user_to_project = self._sync_project(
+            [self.old_account], pipeline, [self.git_jane])
+
+        remove_user_from_project.assert_called_once_with(self.PROJECT, 100)
+        add_user_to_project.assert_not_called()
+        create_user.assert_not_called()
+
+    def test_a_blocked_user_who_is_not_a_member_is_not_added(self):
+        pipeline = self._pipeline(1, [('OLD001', True, 1)], owner='OLD001')
+        create_user, remove_user_from_project, add_user_to_project = self._sync_project(
+            [self.old_account], pipeline, [])
+
+        add_user_to_project.assert_not_called()
+        create_user.assert_not_called()
+        remove_user_from_project.assert_not_called()
+
+    def test_a_blocked_user_is_removed_from_a_group(self):
+        server = self._pipeline_server([self.old_account])
+        git_active = GitUser.load({'id': 101, 'username': 'ACTIVE', 'name': 'Active',
+                                   'email': 'active@example.com', 'access_level': 40})
+        server.__users__.append(self._user(4, 'ACTIVE', 'active@example.com', name='Active'))
+        with mock.patch('internal.synchronization.git_server.Preference.list', return_value=self.preferences), \
+             mock.patch.object(GitLab, 'list_users', return_value=[self.git_jane, git_active]), \
+             mock.patch.object(GitLab, 'list_groups',
+                               return_value=[GitGroup.load({'id': 5, 'name': 'PIPELINE-ANALYSTS'})]), \
+             mock.patch.object(GitLab, 'get_group_members', return_value=[self.git_jane, git_active]), \
+             mock.patch('internal.api.metadata_api.Metadata.load', return_value={}), \
+             mock.patch('internal.api.metadata_api.Metadata.update_keys'), \
+             mock.patch.object(GitLab, 'add_user_ssh_key'), \
+             mock.patch.object(GitLab, 'get_user_ssh_keys', return_value=[]), \
+             mock.patch.object(GitLab, 'append_user_to_group') as append_user_to_group, \
+             mock.patch.object(GitLab, 'remove_user_from_group') as remove_user_from_group:
+            git_server = GitServer('https://git.example.com', server)
+            git_server.initialize()
+            git_server.synchronize_group('ANALYSTS', ['OLD001', 'ACTIVE'])
+
+        remove_user_from_group.assert_called_once_with(5, 100)
+        append_user_to_group.assert_not_called()
+
+
 class GenerateSshKeysTest(unittest.TestCase):
 
     def test_keys_are_text(self):
