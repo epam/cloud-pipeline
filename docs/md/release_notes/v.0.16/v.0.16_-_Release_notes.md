@@ -162,6 +162,7 @@
     - [Search: an entity that fails to load, e.g. a tool whose owner was deleted, is never indexed](#search-an-entity-that-fails-to-load-eg-a-tool-whose-owner-was-deleted-is-never-indexed)
     - [A tool with no versions in its docker registry shows an error, or its page does not open](#a-tool-with-no-versions-in-its-docker-registry-shows-an-error-or-its-page-does-not-open)
     - [The search Elasticsearch runs with 1 processor, and ignores `ES_JAVA_OPTS`](#the-search-elasticsearch-runs-with-1-processor-and-ignores-es_java_opts)
+    - [Search: a bulk that takes longer than 30 seconds fails the whole storage](#search-a-bulk-that-takes-longer-than-30-seconds-fails-the-whole-storage)
 
 ***
 
@@ -2095,3 +2096,10 @@ Now, `cp-search-elk` sets the `processors` of Elasticsearch to the CPUs of its c
 Also, the Java options of **`ES_JAVA_OPTS`** of the `cp-search-elk` pods did not reach Elasticsearch on AWS, GCP and Azure: the container start cleared this variable before Elasticsearch started. Now they are passed to Elasticsearch, except the heap size options `-Xms` and `-Xmx`, which are ignored: the heap is still set by **`CP_SEARCH_ELK_HEAP_SIZE`**, `4g` by default. The deployment templates no longer set the heap in `ES_JAVA_OPTS`. On a deployment without a cloud provider (`CP_CLOUD_PLATFORM` other than `aws`, `gcp` and `az`), `ES_JAVA_OPTS` did reach Elasticsearch, and its `-Xms` and `-Xmx` won over `CP_SEARCH_ELK_HEAP_SIZE`. There, the heap is now `CP_SEARCH_ELK_HEAP_SIZE` too: set it to the heap of `ES_JAVA_OPTS` before the update. See details in [12.17. Search indexing](../../manual/12_Manage_Settings/12.17._Search_indexing.md#the-search-elasticsearch).
 
 Please note: on the next start of `cp-search-elk` with this version, the other options of `ES_JAVA_OPTS` take effect, for the first time on these clouds. Check the value of `ES_JAVA_OPTS` of the `cp-search-elk` StatefulSet or Deployment before the update. Elasticsearch splits this value at the spaces and does not remove quotes: an option such as `-Dhttp.nonProxyHosts="a.com|b.com"` reaches Java with the quotes in its value, so write it without them.
+
+### Search: a bulk that takes longer than 30 seconds fails the whole storage
+
+[#5237](https://github.com/epam/cloud-pipeline/issues/5237)
+
+The search service waited at most 30 seconds for the answer of Elasticsearch to a request, the default of the Elasticsearch client. While Elasticsearch was slow to write, e.g. after a restart, or with several storages indexed at once, a bulk of documents of a storage failed with `30,000 milliseconds timeout on connection`, and such a failure was not retried, so the whole storage failed. A storage that is indexed into a new index, e.g. because its alias points to several indices, then started the build of the new index from the beginning at the next pass, so a large storage could fail at every pass, and keep its old indices.  
+Now, a request of the search service to Elasticsearch waits 2 minutes without receiving data (**`CP_SEARCH_ELK_SOCKET_TIMEOUT`**, in milliseconds), and 4 minutes at most in all, before it fails. A bulk that fails for a transient reason - a timeout, Elasticsearch cannot be reached, or it closes the connection, e.g. while it restarts - is sent again, up to 3 times in all, 5 seconds apart, before the storage fails. The documents of the storage files have fixed ids, so a bulk that is sent again writes the same documents. See details in [12.17. Search indexing](../../manual/12_Manage_Settings/12.17._Search_indexing.md#indexing-schedules).
