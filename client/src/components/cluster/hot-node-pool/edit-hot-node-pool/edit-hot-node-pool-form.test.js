@@ -638,6 +638,12 @@ test('Future dated mode keeps its own Search from hint', async () => {
   expect(await screen.findByText(/Must be between 6 and 121 days/)).toBeInTheDocument();
 });
 
+test('the Pool type hint says a Shareable node pool cannot be autoscaled', async () => {
+  renderForm();
+  await hoverHint('Pool type:');
+  expect(await screen.findByText(/Such a pool cannot be autoscaled/)).toBeInTheDocument();
+});
+
 test('ML Block mode hides the Autoscaled checkbox', () => {
   renderForm({values: baseValues({mode: 'ML_BLOCK'})});
   expect(screen.queryByText('Autoscaled:')).not.toBeInTheDocument();
@@ -968,6 +974,18 @@ test('clicking Autoscaled calls onChange with the plain boolean', async () => {
   await click(within(row('Autoscaled:')).getByRole('checkbox'));
 
   expect(onChange).toHaveBeenLastCalledWith('autoscaled', true);
+});
+
+test('a Shareable node pool disables an unticked Autoscaled', () => {
+  renderForm({values: {...baseValues(), poolType: 'SHAREABLE_NODE', autoscaled: false}});
+
+  expect(within(row('Autoscaled:')).getByRole('checkbox')).toBeDisabled();
+});
+
+test('a Shareable node pool stored autoscaled keeps the checkbox enabled to untick it', () => {
+  renderForm({values: {...baseValues(), poolType: 'SHAREABLE_NODE', autoscaled: true}});
+
+  expect(within(row('Autoscaled:')).getByRole('checkbox')).toBeEnabled();
 });
 
 test('Add docker image calls onChange with an add action', async () => {

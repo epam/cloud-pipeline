@@ -427,6 +427,32 @@ test('admin: Create offers Default, Future dated and ML Block, the full allowedM
     await click(screen.getByText('CANCEL'));
   });
 
+test('admin: Create shows the AMI Configuration tab', async () => {
+  await renderCluster(admin);
+
+  await click(screen.getByText('Create'));
+  await waitFor(() => expect(screen.getByText('Pool type:')).toBeInTheDocument());
+
+  expect(screen.getByText('AMI Configuration')).toBeInTheDocument();
+
+  await click(screen.getByText('CANCEL'));
+});
+
+test('NODE_POOL_MANAGER: Create shows neither configuration tab, even for Shareable node',
+  async () => {
+    await renderCluster(nodePoolManager);
+
+    await click(screen.getByText('Create'));
+    await waitFor(() => expect(screen.getByText('Pool type:')).toBeInTheDocument());
+    await click(within(row('Pool type:')).getByRole('combobox'));
+    await click(screen.getByText('Shareable node'));
+
+    expect(screen.queryByText('AMI Configuration')).not.toBeInTheDocument();
+    expect(screen.queryByText('Launch configuration')).not.toBeInTheDocument();
+
+    await click(screen.getByText('CANCEL'));
+  });
+
 test('a Default-mode pool shows no reservation badge', async () => {
   await renderCluster(admin);
 

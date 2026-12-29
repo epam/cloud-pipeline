@@ -74,7 +74,7 @@ const poolTypeHint = (
   <div>
     <b>Standard</b> - a pool node runs one job at a time, as every pool does today.<br />
     <b>Shareable node</b> - several jobs may share one pool node, which the platform<br />
-    divides between them.<br />
+    divides between them. Such a pool cannot be autoscaled.<br />
     Changing the type of an existing pool away from <b>Shareable node</b> drops its<br />
     launch configuration.
   </div>

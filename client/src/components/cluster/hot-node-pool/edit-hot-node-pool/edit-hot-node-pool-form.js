@@ -51,7 +51,8 @@ import {
   MODE_DEFAULT,
   MODE_FUTURE_DATED,
   MODE_ML_BLOCK,
-  POOL_TYPE_STANDARD
+  POOL_TYPE_STANDARD,
+  POOL_TYPE_SHAREABLE
 } from './constants';
 import styles from '../edit-hot-node-pool.css';
 
@@ -456,7 +457,8 @@ function EditHotNodePoolForm ({
             label="Autoscaled:"
             checked={autoscaled}
             onChange={e => onChange('autoscaled', e.target.checked)}
-            disabled={disabled}
+            // A shareable pool cannot be autoscaled; one stored that way may still be unchecked.
+            disabled={disabled || (poolType === POOL_TYPE_SHAREABLE && !autoscaled)}
             hint={hints.autoScaledHint}
           />
         )

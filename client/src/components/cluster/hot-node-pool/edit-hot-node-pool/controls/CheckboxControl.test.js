@@ -43,16 +43,16 @@ test('disables the checkbox', () => {
   expect(screen.getByRole('checkbox')).toBeDisabled();
 });
 
-test('shifts the checkbox left margin only when checked', () => {
+test('keeps the checkbox in place whether checked or not', () => {
   const {rerender} = render(<CheckboxControl label="Autoscaled:" checked={false} />);
   const unchecked = within(row('Autoscaled:')).getByRole('checkbox')
     .closest('label');
-  expect(unchecked).not.toHaveStyle({marginLeft: '11px'});
+  const uncheckedStyle = unchecked.getAttribute('style');
 
   rerender(<CheckboxControl label="Autoscaled:" checked />);
   const checked = within(row('Autoscaled:')).getByRole('checkbox')
     .closest('label');
-  expect(checked).toHaveStyle({marginLeft: '11px'});
+  expect(checked.getAttribute('style')).toBe(uncheckedStyle);
 });
 
 test('shows a hint when given', async () => {

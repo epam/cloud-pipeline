@@ -1015,6 +1015,9 @@ class EditHotNodePool extends React.Component {
       [key]: value,
       touched: {...touched, [key]: true}
     };
+    if (key === 'poolType' && value === POOL_TYPE_SHAREABLE) {
+      newState.autoscaled = false;
+    }
     // A reservation pool holds a fixed block of capacity, so it can never be autoscaled.
     if (nextMode === MODE_FUTURE_DATED || nextMode === MODE_ML_BLOCK) {
       newState.autoscaled = false;
@@ -1455,7 +1458,8 @@ class EditHotNodePool extends React.Component {
       visible,
       disabled,
       viewOnly,
-      canEditPermissions
+      canEditPermissions,
+      canEditConfiguration
     } = this.props;
     const {activeTab, mode, poolType, mlBlockOfferingId} = this.state;
     const isNew = !pool;
@@ -1463,7 +1467,8 @@ class EditHotNodePool extends React.Component {
     // the platform's generic ACL endpoints, which know nothing of it.
     const permissionsAvailable = !isNew && !!canEditPermissions;
     // `resolveLaunchConfig` keeps a launch configuration for SHAREABLE_NODE alone.
-    const launchConfigAvailable = (poolType || POOL_TYPE_STANDARD) === POOL_TYPE_SHAREABLE;
+    const launchConfigAvailable = canEditConfiguration &&
+      (poolType || POOL_TYPE_STANDARD) === POOL_TYPE_SHAREABLE;
     const onPermissionsTab = permissionsAvailable && activeTab === TAB_PERMISSIONS;
     // PermissionsForm applies its own changes, and a viewer without WRITE has nothing to save.
     const saveAvailable = !onPermissionsTab && !viewOnly;
@@ -1511,9 +1516,13 @@ class EditHotNodePool extends React.Component {
           <Tabs.TabPane key={TAB_INFO} tab="Info">
             {this.renderForm()}
           </Tabs.TabPane>
-          <Tabs.TabPane key={TAB_AMI_CONFIGURATION} tab="AMI Configuration">
-            {this.renderAmiConfigurationTab()}
-          </Tabs.TabPane>
+          {
+            canEditConfiguration ? (
+              <Tabs.TabPane key={TAB_AMI_CONFIGURATION} tab="AMI Configuration">
+                {this.renderAmiConfigurationTab()}
+              </Tabs.TabPane>
+            ) : null
+          }
           {
             launchConfigAvailable ? (
               <Tabs.TabPane key={TAB_LAUNCH_CONFIG} tab="Launch configuration">
@@ -1549,6 +1558,7 @@ EditHotNodePool.propTypes = {
   // locks the fields any created pool fixes.
   viewOnly: PropTypes.bool,
   canEditPermissions: PropTypes.bool,
+  canEditConfiguration: PropTypes.bool,
   currentUserName: PropTypes.string,
   allowedModes: PropTypes.arrayOf(PropTypes.string),
   reservations: PropTypes.array
