@@ -83,6 +83,7 @@ class MonitoringSearchServersTest {
 
     private final List<String> requests = Collections.synchronizedList(new ArrayList<>());
     private final List<String> bodies = Collections.synchronizedList(new ArrayList<>());
+    private final List<String> contentTypes = Collections.synchronizedList(new ArrayList<>());
     private final List<String> credentials = Collections.synchronizedList(new ArrayList<>());
     private int headStatus = HttpStatus.SC_NOT_FOUND;
     private int bulkStatus = HttpStatus.SC_OK;
@@ -209,6 +210,7 @@ class MonitoringSearchServersTest {
             bodies.add(new String(body.readAllBytes(), StandardCharsets.UTF_8));
         }
         requests.add(exchange.getRequestMethod() + " " + exchange.getRequestURI());
+        contentTypes.add(exchange.getRequestHeaders().getFirst(HttpHeaders.CONTENT_TYPE));
         credentials.add(String.valueOf(exchange.getRequestHeaders().getFirst(HttpHeaders.AUTHORIZATION)));
         exchange.getResponseHeaders().add(HttpHeaders.CONTENT_TYPE, "application/json; charset=UTF-8");
         switch (exchange.getRequestMethod()) {
@@ -235,6 +237,7 @@ class MonitoringSearchServersTest {
         assertThat(requests.get(0)).matches("HEAD /cp-gpu-monitor-\\d{4}\\.\\d{2}\\.\\d{2}");
         assertThat(requests.get(1)).isEqualTo(requests.get(0).replace("HEAD", "PUT"));
         assertThat(requests.get(2)).isEqualTo("POST /_bulk");
+        assertThat(contentTypes.get(2)).isEqualTo("application/x-ndjson");
     }
 
     private List<JsonNode> bulkActions() {

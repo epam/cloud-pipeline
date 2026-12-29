@@ -747,8 +747,10 @@ function parse_options {
 
 function configure_heapster_elk {
     # Pods get the raw line of the config file, bash sources it: only the characters that both read the same are allowed
-    if grep '^[[:space:]]*CP_HEAPSTER_ELK_AUTH_SECRET=' "$CP_INSTALL_CONFIG_FILE" \
-        | grep -qvE '=([A-Za-z0-9._@%+-]+:[A-Za-z0-9._@%+-]+)?$'; then
+    # The -env options are checked too, as they were given: parse_env_option drops a "=" at the end of a value
+    if printf '%s\n' "${EXPLICIT_ENV_OPTIONS[@]}" | cat - "$CP_INSTALL_CONFIG_FILE" \
+        | grep '^[[:space:]]*CP_HEAPSTER_ELK_AUTH_SECRET=' \
+        | grep -qvE '^[^=]*=([A-Za-z0-9._@%+-]+:[A-Za-z0-9._@%+-]+)?$'; then
         print_err "CP_HEAPSTER_ELK_AUTH_SECRET shall be user:password, each of letters, digits and -_.@%+ only, without quotes"
         return 1
     fi

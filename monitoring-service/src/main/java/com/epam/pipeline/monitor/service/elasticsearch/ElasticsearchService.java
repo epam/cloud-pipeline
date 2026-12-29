@@ -23,8 +23,8 @@ import org.apache.commons.collections4.ListUtils;
 import org.apache.http.client.methods.HttpHead;
 import org.apache.http.client.methods.HttpPost;
 import org.apache.http.client.methods.HttpPut;
+import org.apache.http.entity.ByteArrayEntity;
 import org.apache.http.entity.ContentType;
-import org.apache.http.entity.StringEntity;
 import org.elasticsearch.ElasticsearchException;
 import org.elasticsearch.action.index.IndexRequest;
 import org.elasticsearch.client.Request;
@@ -45,7 +45,8 @@ import java.util.stream.Collectors;
 @Slf4j
 public class ElasticsearchService {
 
-    private static final ContentType NDJSON = ContentType.create("application/x-ndjson", StandardCharsets.UTF_8);
+    // Without a charset: Elasticsearch 5 logs a deprecation warning for each request that has one
+    private static final ContentType NDJSON = ContentType.create("application/x-ndjson");
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final RestHighLevelClient elasticsearchClient;
@@ -90,9 +91,9 @@ public class ElasticsearchService {
      */
     private void insertDocuments(final List<IndexRequest> indexRequests) {
         final Request request = new Request(HttpPost.METHOD_NAME, "/_bulk");
-        request.setEntity(new StringEntity(indexRequests.stream()
+        request.setEntity(new ByteArrayEntity(indexRequests.stream()
                 .map(this::toBulkLines)
-                .collect(Collectors.joining()), NDJSON));
+                .collect(Collectors.joining()).getBytes(StandardCharsets.UTF_8), NDJSON));
         try (InputStream response = elasticsearchClient.getLowLevelClient().performRequest(request)
                 .getEntity().getContent()) {
             MAPPER.readTree(response).path("items").findValues("index").stream()
