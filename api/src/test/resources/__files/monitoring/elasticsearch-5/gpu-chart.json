@@ -1,0 +1,228 @@
+{
+  "took": 3,
+  "timed_out": false,
+  "_shards": {
+    "total": 1,
+    "successful": 1,
+    "skipped": 0,
+    "failed": 0
+  },
+  "hits": {
+    "total": 20,
+    "max_score": 0.0,
+    "hits": [
+      {
+        "_index": "cp-gpu-monitor-2026.12.29",
+        "_type": "gpu_aggs",
+        "_id": "1e3bee1a-0da5-46aa-83ab-226ca7fd43a8",
+        "_score": 0.0,
+        "_source": {
+          "GpuAggsMetricsTimestamp": "2026-12-29T10:00:00.000Z",
+          "Metrics": {
+            "gpu_aggs/active_gpus": {
+              "value": 100
+            },
+            "gpu_aggs/avg_utilization_gpu": {
+              "value": 5
+            },
+            "gpu_aggs/avg_utilization_memory": {
+              "value": 10
+            },
+            "gpu_aggs/avg_used_memory": {
+              "value": 100
+            },
+            "gpu_aggs/min_utilization_gpu": {
+              "value": 0
+            },
+            "gpu_aggs/min_utilization_memory": {
+              "value": 10
+            },
+            "gpu_aggs/min_used_memory": {
+              "value": 100
+            },
+            "gpu_aggs/max_utilization_gpu": {
+              "value": 10
+            },
+            "gpu_aggs/max_utilization_memory": {
+              "value": 11
+            },
+            "gpu_aggs/max_used_memory": {
+              "value": 120
+            }
+          },
+          "MetricsTags": {
+            "nodename": "gpu-node",
+            "type": "node",
+            "device_name": "Tesla T4"
+          }
+        }
+      }
+    ]
+  },
+  "aggregations": {
+    "date_histogram#charts_histogram": {
+      "buckets": [
+        {
+          "key_as_string": "2026-12-29T10:00:00.000Z",
+          "key": 1798538400000,
+          "doc_count": 4,
+          "avg#avg_avg_gpu_utilization": {
+            "value": 6.5
+          },
+          "avg#avg_active_gpus": {
+            "value": 100.0
+          },
+          "max#max_max_memory_utilization": {
+            "value": 11.0
+          },
+          "avg#avg_avg_memory_utilization": {
+            "value": 10.0
+          },
+          "min#min_min_gpu_utilization": {
+            "value": 0.0
+          },
+          "max#max_active_gpus": {
+            "value": 100.0
+          },
+          "max#max_max_gpu_utilization": {
+            "value": 13.0
+          },
+          "min#min_min_memory_utilization": {
+            "value": 10.0
+          },
+          "min#min_active_gpus": {
+            "value": 100.0
+          }
+        },
+        {
+          "key_as_string": "2026-12-29T10:02:00.000Z",
+          "key": 1798538520000,
+          "doc_count": 4,
+          "avg#avg_avg_gpu_utilization": {
+            "value": 10.5
+          },
+          "avg#avg_active_gpus": {
+            "value": 100.0
+          },
+          "max#max_max_memory_utilization": {
+            "value": 11.0
+          },
+          "avg#avg_avg_memory_utilization": {
+            "value": 10.0
+          },
+          "min#min_min_gpu_utilization": {
+            "value": 4.0
+          },
+          "max#max_active_gpus": {
+            "value": 100.0
+          },
+          "max#max_max_gpu_utilization": {
+            "value": 17.0
+          },
+          "min#min_min_memory_utilization": {
+            "value": 10.0
+          },
+          "min#min_active_gpus": {
+            "value": 100.0
+          }
+        },
+        {
+          "key_as_string": "2026-12-29T10:04:00.000Z",
+          "key": 1798538640000,
+          "doc_count": 4,
+          "avg#avg_avg_gpu_utilization": {
+            "value": 14.5
+          },
+          "avg#avg_active_gpus": {
+            "value": 100.0
+          },
+          "max#max_max_memory_utilization": {
+            "value": 11.0
+          },
+          "avg#avg_avg_memory_utilization": {
+            "value": 10.0
+          },
+          "min#min_min_gpu_utilization": {
+            "value": 8.0
+          },
+          "max#max_active_gpus": {
+            "value": 100.0
+          },
+          "max#max_max_gpu_utilization": {
+            "value": 21.0
+          },
+          "min#min_min_memory_utilization": {
+            "value": 10.0
+          },
+          "min#min_active_gpus": {
+            "value": 100.0
+          }
+        },
+        {
+          "key_as_string": "2026-12-29T10:06:00.000Z",
+          "key": 1798538760000,
+          "doc_count": 4,
+          "avg#avg_avg_gpu_utilization": {
+            "value": 18.5
+          },
+          "avg#avg_active_gpus": {
+            "value": 100.0
+          },
+          "max#max_max_memory_utilization": {
+            "value": 11.0
+          },
+          "avg#avg_avg_memory_utilization": {
+            "value": 10.0
+          },
+          "min#min_min_gpu_utilization": {
+            "value": 12.0
+          },
+          "max#max_active_gpus": {
+            "value": 100.0
+          },
+          "max#max_max_gpu_utilization": {
+            "value": 25.0
+          },
+          "min#min_min_memory_utilization": {
+            "value": 10.0
+          },
+          "min#min_active_gpus": {
+            "value": 100.0
+          }
+        },
+        {
+          "key_as_string": "2026-12-29T10:08:00.000Z",
+          "key": 1798538880000,
+          "doc_count": 4,
+          "avg#avg_avg_gpu_utilization": {
+            "value": 22.5
+          },
+          "avg#avg_active_gpus": {
+            "value": 100.0
+          },
+          "max#max_max_memory_utilization": {
+            "value": 11.0
+          },
+          "avg#avg_avg_memory_utilization": {
+            "value": 10.0
+          },
+          "min#min_min_gpu_utilization": {
+            "value": 16.0
+          },
+          "max#max_active_gpus": {
+            "value": 100.0
+          },
+          "max#max_max_gpu_utilization": {
+            "value": 29.0
+          },
+          "min#min_min_memory_utilization": {
+            "value": 10.0
+          },
+          "min#min_active_gpus": {
+            "value": 100.0
+          }
+        }
+      ]
+    }
+  }
+}

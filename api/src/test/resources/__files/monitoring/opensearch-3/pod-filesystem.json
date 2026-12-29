@@ -1,0 +1,158 @@
+{
+  "took": 19,
+  "timed_out": false,
+  "_shards": {
+    "total": 1,
+    "successful": 1,
+    "skipped": 0,
+    "failed": 0
+  },
+  "hits": {
+    "total": {
+      "value": 40,
+      "relation": "eq"
+    },
+    "max_score": null,
+    "hits": [
+      {
+        "_index": "heapster-2026.12.29",
+        "_id": "RxfGwaIBWYDrOMKB9uxz",
+        "_score": null,
+        "_source": {
+          "FilesystemMetricsTimestamp": "2026-12-29T10:00:00Z",
+          "MetricsTags": {
+            "nodename": "ip-10-0-0-10.ec2.internal",
+            "hostname": "ip-10-0-0-10.ec2.internal",
+            "host_id": "",
+            "type": "pod_container",
+            "pod_name": "mc-load",
+            "namespace_name": "default",
+            "pod_id": "b2765179-d64c-40c9-a3f9-da4872f64601",
+            "labels": "app:mc-load,runid:12345",
+            "namespace_id": "b4fda0c0-5695-4396-b1b9-88a2f6b3f36d",
+            "container_name": "burn",
+            "container_base_image": "busybox:1.36",
+            "cluster_name": "default",
+            "resource_id": "/dev/nvme0n1p1"
+          },
+          "Metrics": {
+            "filesystem/usage": {
+              "value": 31457280.0
+            },
+            "filesystem/limit": {
+              "value": 32132542464
+            }
+          }
+        },
+        "sort": [
+          1798538400000
+        ]
+      },
+      {
+        "_index": "heapster-2026.12.29",
+        "_id": "ShfGwaIBWYDrOMKB9uxz",
+        "_score": null,
+        "_source": {
+          "FilesystemMetricsTimestamp": "2026-12-29T10:00:00Z",
+          "MetricsTags": {
+            "nodename": "ip-10-0-0-10.ec2.internal",
+            "hostname": "ip-10-0-0-10.ec2.internal",
+            "host_id": "",
+            "type": "pod_container",
+            "pod_name": "mc-load",
+            "namespace_name": "default",
+            "pod_id": "b2765179-d64c-40c9-a3f9-da4872f64601",
+            "labels": "app:mc-load,runid:12345",
+            "namespace_id": "b4fda0c0-5695-4396-b1b9-88a2f6b3f36d",
+            "container_name": "chatty",
+            "container_base_image": "busybox:1.36",
+            "cluster_name": "default",
+            "resource_id": "/dev/nvme0n1p1"
+          },
+          "Metrics": {
+            "filesystem/usage": {
+              "value": 0.0
+            },
+            "filesystem/limit": {
+              "value": 32132542464
+            }
+          }
+        },
+        "sort": [
+          1798538400000
+        ]
+      }
+    ]
+  },
+  "aggregations": {
+    "sterms#disk_name": {
+      "doc_count_error_upper_bound": 0,
+      "sum_other_doc_count": 0,
+      "buckets": [
+        {
+          "key": "/dev/nvme0n1p1",
+          "doc_count": 40,
+          "date_histogram#disks_histogram": {
+            "buckets": [
+              {
+                "key_as_string": "2026-12-29T10:00:00.000Z",
+                "key": 1798538400000,
+                "doc_count": 8,
+                "avg#avg_limit": {
+                  "value": 32132542464.0
+                },
+                "avg#avg_usage": {
+                  "value": 16908288.0
+                }
+              },
+              {
+                "key_as_string": "2026-12-29T10:02:00.000Z",
+                "key": 1798538520000,
+                "doc_count": 8,
+                "avg#avg_limit": {
+                  "value": 32132542464.0
+                },
+                "avg#avg_usage": {
+                  "value": 20054016.0
+                }
+              },
+              {
+                "key_as_string": "2026-12-29T10:04:00.000Z",
+                "key": 1798538640000,
+                "doc_count": 8,
+                "avg#avg_limit": {
+                  "value": 32132542464.0
+                },
+                "avg#avg_usage": {
+                  "value": 23199744.0
+                }
+              },
+              {
+                "key_as_string": "2026-12-29T10:06:00.000Z",
+                "key": 1798538760000,
+                "doc_count": 8,
+                "avg#avg_limit": {
+                  "value": 32132542464.0
+                },
+                "avg#avg_usage": {
+                  "value": 26345472.0
+                }
+              },
+              {
+                "key_as_string": "2026-12-29T10:08:00.000Z",
+                "key": 1798538880000,
+                "doc_count": 8,
+                "avg#avg_limit": {
+                  "value": 32132542464.0
+                },
+                "avg#avg_usage": {
+                  "value": 29491200.0
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

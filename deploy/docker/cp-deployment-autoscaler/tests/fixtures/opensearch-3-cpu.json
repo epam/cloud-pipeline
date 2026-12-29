@@ -1,0 +1,26 @@
+{
+  "took": 13,
+  "timed_out": false,
+  "_shards": {
+    "total": 1,
+    "successful": 1,
+    "skipped": 0,
+    "failed": 0
+  },
+  "hits": {
+    "total": {
+      "value": 20,
+      "relation": "eq"
+    },
+    "max_score": null,
+    "hits": []
+  },
+  "aggregations": {
+    "avg_cpu_utilization": {
+      "value": 0.12131875
+    },
+    "avg_cpu_capacity": {
+      "value": 4000.0
+    }
+  }
+}

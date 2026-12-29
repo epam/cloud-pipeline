@@ -44,7 +44,7 @@ public class HeapsterElasticRestHighLevelClient extends RestHighLevelClient {
     }
 
     private Request convertToRequest(final SearchRequest searchRequest) throws IOException {
-        final String endpoint = endpoint(searchRequest.indices(), searchRequest.types(), "_search");
+        final String endpoint = endpoint(searchRequest.indices(), "_search");
         Request request = new Request(HttpPost.METHOD_NAME, endpoint);
         request.addParameter("typed_keys", "true");
         request.addParameter("allow_no_indices", "true");
@@ -58,10 +58,9 @@ public class HeapsterElasticRestHighLevelClient extends RestHighLevelClient {
         return request;
     }
 
-    private String endpoint(final String[] indices, final String[] types, final String endpoint) {
+    private String endpoint(final String[] indices, final String endpoint) {
         final StringJoiner joiner = new StringJoiner(PATH_DELIMITER, PATH_DELIMITER, EMPTY_STRING);
         add(joiner, indices);
-        add(joiner, types);
         joiner.add(endpoint);
         return joiner.toString();
     }

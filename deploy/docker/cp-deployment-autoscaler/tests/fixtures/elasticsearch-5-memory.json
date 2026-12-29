@@ -1,0 +1,23 @@
+{
+  "took": 2,
+  "timed_out": false,
+  "_shards": {
+    "total": 5,
+    "successful": 5,
+    "skipped": 0,
+    "failed": 0
+  },
+  "hits": {
+    "total": 20,
+    "max_score": 0.0,
+    "hits": []
+  },
+  "aggregations": {
+    "avg_memory_capacity": {
+      "value": 16472256512.0
+    },
+    "avg_memory_utilization": {
+      "value": 1632857190.4
+    }
+  }
+}

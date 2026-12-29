@@ -70,7 +70,6 @@ public abstract class AbstractMetricRequester implements MetricRequester, Monito
     protected static final String FIELD_METRICS_TAGS = "MetricsTags";
     protected static final String FIELD_NAMESPACE_NAME = "namespace_name";
     protected static final String FIELD_TYPE = "type";
-    protected static final String FIELD_DOCUMENT_TYPE = "_type";
 
     protected static final String USAGE = "usage";
     protected static final String USAGE_RATE = "usage_rate";
@@ -204,7 +203,6 @@ public abstract class AbstractMetricRequester implements MetricRequester, Monito
     protected SearchRequest request(final LocalDateTime from, final LocalDateTime to,
                                     final SearchSourceBuilder builder) {
         return new SearchRequest(getIndexNames(from, to))
-                .types(metric().getName())
                 .source(builder)
                 .indicesOptions(INDICES_OPTIONS);
     }
@@ -246,7 +244,6 @@ public abstract class AbstractMetricRequester implements MetricRequester, Monito
         final BoolQueryBuilder queryBuilder = QueryBuilders.boolQuery()
                 .filter(QueryBuilders.termsQuery(path(FIELD_METRICS_TAGS, FIELD_NODENAME_RAW), nodeName))
                 .filter(QueryBuilders.termQuery(path(FIELD_METRICS_TAGS, FIELD_TYPE), type))
-                .filter(QueryBuilders.termQuery(path(FIELD_DOCUMENT_TYPE), metric().getName()))
                 .filter(QueryBuilders.rangeQuery(metric().getTimestamp())
                         .from(from.toInstant(ZoneOffset.UTC).toEpochMilli())
                         .to(to.toInstant(ZoneOffset.UTC).toEpochMilli()));

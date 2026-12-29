@@ -83,6 +83,17 @@ def elastic_url_from_env(env):
         _first(env, 'CP_HEAPSTER_ELK_INTERNAL_PORT', default='30094'))
 
 
+def elastic_auth_from_env(env):
+    """(user, password) of CP_HEAPSTER_ELK_AUTH_SECRET, `user:password`; None where it is not set."""
+    secret = _first(env, 'CP_HEAPSTER_ELK_AUTH_SECRET')
+    if not secret:
+        return None
+    user, separator, password = secret.partition(':')
+    if not (user and separator and password):
+        raise ConfigError('CP_HEAPSTER_ELK_AUTH_SECRET must be user:password')
+    return user, password
+
+
 def from_env(env):
     resolution = parse_duration(_first(env, 'CP_METRICS_COLLECTOR_RESOLUTION', 'CP_HEAPSTER_METRIC_RESOLUTION',
                                        default='30s'))

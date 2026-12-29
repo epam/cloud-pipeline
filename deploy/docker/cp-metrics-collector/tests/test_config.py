@@ -88,3 +88,19 @@ def test_durations(text, seconds):
 @pytest.mark.parametrize('text, seconds', [('0', 0), ('15s', 15), ('1m', 60)])
 def test_rate_delay(text, seconds):
     assert config.from_env(dict(POD, CP_METRICS_COLLECTOR_RATE_DELAY=text)).rate_delay == seconds
+
+
+@pytest.mark.parametrize('env, auth', [
+    ({}, None),
+    ({'CP_HEAPSTER_ELK_AUTH_SECRET': ''}, None),
+    ({'CP_HEAPSTER_ELK_AUTH_SECRET': 'user:pa:ss'}, ('user', 'pa:ss')),
+])
+def test_elastic_auth(env, auth):
+    assert config.elastic_auth_from_env(env) == auth
+
+
+@pytest.mark.parametrize('secret', ['topsecret', ':topsecret', 'topsecret:'])
+def test_invalid_elastic_auth_is_refused_without_showing_it(secret):
+    with pytest.raises(config.ConfigError) as e:
+        config.elastic_auth_from_env({'CP_HEAPSTER_ELK_AUTH_SECRET': secret})
+    assert 'topsecret' not in str(e.value)

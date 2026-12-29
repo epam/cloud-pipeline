@@ -19,7 +19,7 @@ import pytest
 
 from metrics_collector import compare
 
-from conftest import FakeResponse, FakeSession
+from conftest import FakeResponse, FakeSession, load_json
 
 START = datetime(2026, 11, 19, 23, 50, tzinfo=timezone.utc)
 END = datetime(2026, 11, 20, 0, 20, tzinfo=timezone.utc)
@@ -41,7 +41,7 @@ def test_index_names_span_the_days():
 
 
 def test_query_filters_the_type_and_window_and_groups_by_raw_tags():
-    session = FakeSession({('POST', 'http://es:9200/heapster-2026.11.19,heapster-2026.11.20/filesystem/_search'):
+    session = FakeSession({('POST', 'http://es:9200/heapster-2026.11.19,heapster-2026.11.20/_search'):
                            FakeResponse(body={'aggregations': {}})})
     assert compare.averages(session, 'http://es:9200/', 'heapster', NODE_DISK, START, END) == {}
     _, _, kwargs = session.calls[0]
@@ -62,7 +62,7 @@ def test_nested_buckets_are_flattened():
     body = {'aggregations': {'nodename': {'buckets': [{'key': 'n1', 'resource_id': {'buckets': [
         {'key': '/dev/sda1', 'avg_filesystem/usage': {'value': 5.0}, 'avg_filesystem/limit': {'value': 10.0},
          'samples': {'value': 2}}]}}]}}}
-    session = FakeSession({('POST', 'http://es/c-2026.11.19,c-2026.11.20/filesystem/_search'): FakeResponse(body=body)})
+    session = FakeSession({('POST', 'http://es/c-2026.11.19,c-2026.11.20/_search'): FakeResponse(body=body)})
     assert compare.averages(session, 'http://es', 'c', NODE_DISK, START, END) == {
         ('n1', '/dev/sda1'): {'filesystem/usage': 5.0, 'filesystem/limit': 10.0, 'samples': 2}}
 
@@ -74,7 +74,7 @@ def test_difference(left, right, diff):
 
 
 def test_compare_and_render():
-    path = 'http://es/%s-2026.11.19,%s-2026.11.20/cpu/_search'
+    path = 'http://es/%s-2026.11.19,%s-2026.11.20/_search'
     session = FakeSession({
         ('POST', path % ('heapster', 'heapster')): FakeResponse(body={'aggregations': _node_buckets({
             'n1': {'cpu/usage_rate': 100, 'cpu/node_utilization': 0.025, 'cpu/node_capacity': 4000},
@@ -104,10 +104,32 @@ def test_main_uses_the_collector_settings(capsys):
     now = datetime(2026, 11, 20, 12, 0, tzinfo=timezone.utc)
     assert compare.main(['--right', 'cmp', '--minutes', '10'], env={'CP_HEAPSTER_ELK_INTERNAL_HOST': 'elk'},
                         session=Session(), now=now) == 0
-    assert calls[0] == 'http://elk:30094/heapster-2026.11.20/cpu/_search'
+    assert calls[0] == 'http://elk:30094/heapster-2026.11.20/_search'
     assert len(calls) == 2 * len(compare.VIEWS)
     out = capsys.readouterr().out
     assert out.startswith('2026-11-20T11:49:00+00:00 .. 2026-11-20T11:59:00+00:00, cmp against heapster')
+
+
+@pytest.mark.parametrize('arguments, auth', [([], ('user', 'pass')), (['--elastic', 'http://other:9200'], None)])
+def test_main_sends_the_secret_only_to_the_configured_server(capsys, arguments, auth):
+    session = FakeSession({})
+    session.request = lambda *args, **kwargs: FakeResponse(body={'aggregations': {}})
+    assert compare.main(['--right', 'cmp'] + arguments, env={'CP_HEAPSTER_ELK_AUTH_SECRET': 'user:pass'},
+                        session=session) == 0
+    assert session.auth == auth
+    assert 'pass' not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('server', ['elasticsearch-5', 'opensearch-3'])
+def test_averages_are_read_from_both_servers(server):
+    """The responses saved from Elasticsearch 5.6.6 and OpenSearch 3.9.0, which held the same documents."""
+    body = load_json('search', server + '-node-cpu.json')
+    session = FakeSession({('POST', 'http://es/c-2026.11.19,c-2026.11.20/_search'): FakeResponse(body=body)})
+    values = compare.averages(session, 'http://es', 'c', NODE_CPU, START, END)
+    assert len(values) == 3
+    assert values[('ip-10-0-0-10.ec2.internal',)] == {
+        'cpu/usage_rate': pytest.approx(485.275), 'cpu/node_utilization': pytest.approx(0.12131875),
+        'cpu/node_capacity': 4000.0, 'samples': 20}
 
 
 POD_NETWORK = compare.VIEWS[6]
@@ -123,7 +145,7 @@ POD_NETWORK_BODY = {'aggregations': {'nodename': {'buckets': [{'key': 'n1', 'pod
 
 def test_network_views_give_each_counters_change_over_the_window():
     assert POD_NETWORK[0] == 'pod network'
-    session = FakeSession({('POST', 'http://es/c-2026.11.19,c-2026.11.20/network/_search'):
+    session = FakeSession({('POST', 'http://es/c-2026.11.19,c-2026.11.20/_search'):
                            FakeResponse(body=POD_NETWORK_BODY)})
     values = compare.averages(session, 'http://es', 'c', POD_NETWORK, START, END)
     # 180000 bytes over the 30 minutes between the first and the last document.
@@ -137,7 +159,7 @@ def test_network_views_give_each_counters_change_over_the_window():
 
 
 def test_compare_lists_the_counter_rates_after_the_averages():
-    path = 'http://es/%s-2026.11.19,%s-2026.11.20/network/_search'
+    path = 'http://es/%s-2026.11.19,%s-2026.11.20/_search'
     session = FakeSession({('POST', path % (index, index)): FakeResponse(body=POD_NETWORK_BODY)
                            for index in ('heapster', 'cmp')})
     rows = compare.compare(session, 'http://es', 'heapster', 'cmp', START, END, views=[POD_NETWORK])

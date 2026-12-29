@@ -217,6 +217,7 @@ if __name__ == '__main__':
     elastic_scheme = os.getenv('CP_HEAPSTER_ELK_INTERNAL_SCHEME', default='http')
     elastic_host = os.getenv('CP_HEAPSTER_ELK_INTERNAL_HOST', default='cp-heapster-elk.default.svc.cluster.local')
     elastic_port = os.getenv('CP_HEAPSTER_ELK_INTERNAL_PORT', default='30094')
+    elastic_auth = os.getenv('CP_HEAPSTER_ELK_AUTH_SECRET')
 
     logging_formatter = logging.Formatter(logging_format)
 
@@ -256,7 +257,8 @@ if __name__ == '__main__':
         deployment_scaler = DeploymentScaler(configuration=configuration, timer=timer,
                                              deployment_provider=deployment_provider)
 
-        elastic_client = ElasticSearchClient(protocol=elastic_scheme, host=elastic_host, port=elastic_port)
+        elastic_client = ElasticSearchClient(protocol=elastic_scheme, host=elastic_host, port=elastic_port,
+                                             auth=elastic_auth)
 
         rules = [
             LostTransientInstancesRule(configuration=configuration, instance_provider=instance_provider),
