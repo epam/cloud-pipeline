@@ -41,9 +41,13 @@ import io.fabric8.kubernetes.api.model.ObjectMeta;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodList;
 import io.fabric8.kubernetes.client.KubernetesClient;
+import io.fabric8.kubernetes.client.dsl.FilterWatchListDeletable;
+import io.fabric8.kubernetes.client.dsl.NonNamespaceOperation;
+import io.fabric8.kubernetes.client.dsl.Resource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -297,6 +301,115 @@ public class ScaleDownHandlerTest {
         checkFreeNodes();
 
         verify(cloudFacade, never()).scaleDownNode(FREE_NODE_RUN_ID);
+    }
+
+    /**
+     * {@code scaleDownPoolNodeIfNotRequired} scales down a node of a deleted pool immediately, with no further
+     * check at all - the one trigger an occupied node had no protection against before this fix.
+     */
+    @Test
+    public void shouldKeepAnOccupiedPoolNodeWhenItsPoolHasBeenDeleted() {
+        final String poolNodeLabel = AutoscaleContants.NODE_POOL_PREFIX + "5";
+        final NodeList nodes = new NodeList();
+        nodes.setItems(Collections.singletonList(getNode(poolNodeLabel)));
+        doReturn(nodes).when(kubernetesManager).getAvailableNodes(client);
+        doReturn(Optional.empty()).when(autoscalerService).findPool(poolNodeLabel, client);
+        doReturn(true).when(kubernetesManager).hasActivePodsOnNode(client, poolNodeLabel);
+
+        checkFreeNodes();
+
+        verify(cloudFacade, never()).scaleDownPoolNode(anyString());
+    }
+
+    /**
+     * The other half of the deleted-pool case: once such a node is idle it still has to be torn down, and this is
+     * the only place that ever does it. Routing it to {@code scaleDownRunNodeIfNotRequired} instead would parse
+     * its {@code p-} label as a run id and throw, leaving the node in the cluster for good.
+     */
+    @Test
+    public void shouldScaleDownAnIdlePoolNodeWhenItsPoolHasBeenDeleted() {
+        final String poolNodeLabel = AutoscaleContants.NODE_POOL_PREFIX + "5";
+        final NodeList nodes = new NodeList();
+        nodes.setItems(Collections.singletonList(getNode(poolNodeLabel)));
+        doReturn(nodes).when(kubernetesManager).getAvailableNodes(client);
+        doReturn(Optional.empty()).when(autoscalerService).findPool(poolNodeLabel, client);
+        doReturn(false).when(kubernetesManager).hasActivePodsOnNode(client, poolNodeLabel);
+
+        checkFreeNodes();
+
+        verify(cloudFacade).scaleDownPoolNode(poolNodeLabel);
+    }
+
+    /**
+     * A shareable pool is never autoscaled, but its schedule window can still close or its {@code endDate} pass,
+     * which {@code NodePool#isActive} treats the same as a pool with no nodes wanted at all - the default
+     * {@link #mockShareablePoolNode} pool, whose {@code count} is left at 0.
+     */
+    @Test
+    public void shouldKeepAnOccupiedShareablePoolsNodeWhenItsPoolIsInactive() {
+        final String poolNodeLabel = AutoscaleContants.NODE_POOL_PREFIX + "5";
+        mockShareablePoolNode(poolNodeLabel, Collections.singletonList(getNode(poolNodeLabel)));
+        doReturn(true).when(kubernetesManager).hasActivePodsOnNode(client, poolNodeLabel);
+
+        checkFreeNodes();
+
+        verify(cloudFacade, never()).scaleDownPoolNode(anyString());
+    }
+
+    @Test
+    public void shouldKeepAnOccupiedShareablePoolsNodeWhenItsCountHasBeenLowered() {
+        final String poolNodeLabel = AutoscaleContants.NODE_POOL_PREFIX + "5";
+        final NodePool pool = new NodePool();
+        pool.setId(5L);
+        pool.setPoolType(NodePoolType.SHAREABLE_NODE);
+        pool.setCount(1);
+        final NodeList nodes = new NodeList();
+        nodes.setItems(Collections.singletonList(getNode(poolNodeLabel)));
+        doReturn(nodes).when(kubernetesManager).getAvailableNodes(client);
+        doReturn(Optional.of(pool)).when(autoscalerService).findPool(poolNodeLabel, client);
+        doReturn(true).when(autoscalerService)
+                .requirementsMatch(any(RunningInstance.class), any(InstanceRequest.class));
+        doReturn(true).when(kubernetesManager).hasActivePodsOnNode(client, poolNodeLabel);
+        mockClusterPoolNodeCount(5L, 2);
+
+        checkFreeNodes();
+
+        verify(cloudFacade, never()).scaleDownPoolNode(anyString());
+    }
+
+    /**
+     * A standard pool's still-free node is the common steady-state case, and must not cost a pod query: its pool,
+     * once resolved, is enough on its own to tell the node is not shareable.
+     */
+    @Test
+    public void shouldNotQueryPodsForAStandardPoolsFreeNodeWhosePoolIsKnown() {
+        final String poolNodeLabel = AutoscaleContants.NODE_POOL_PREFIX + "5";
+        final NodePool pool = new NodePool();
+        pool.setId(5L);
+        final NodeList nodes = new NodeList();
+        nodes.setItems(Collections.singletonList(getNode(poolNodeLabel)));
+        doReturn(nodes).when(kubernetesManager).getAvailableNodes(client);
+        doReturn(Optional.of(pool)).when(autoscalerService).findPool(poolNodeLabel, client);
+        doReturn(true).when(autoscalerService)
+                .requirementsMatch(any(RunningInstance.class), any(InstanceRequest.class));
+
+        checkFreeNodes();
+
+        verify(kubernetesManager, never()).hasActivePodsOnNode(any(), anyString());
+    }
+
+    @SuppressWarnings("unchecked")
+    private void mockClusterPoolNodeCount(final Long poolId, final int existingNodeCount) {
+        final NonNamespaceOperation<Node, NodeList, Resource<Node>> nodes = mock(NonNamespaceOperation.class);
+        final FilterWatchListDeletable<Node, NodeList, Resource<Node>> filtered =
+                mock(FilterWatchListDeletable.class);
+        doReturn(nodes).when(client).nodes();
+        doReturn(filtered).when(nodes).withLabel(KubernetesConstants.NODE_POOL_ID_LABEL, String.valueOf(poolId));
+        final List<Node> items = new ArrayList<>();
+        for (int i = 0; i < existingNodeCount; i++) {
+            items.add(new Node());
+        }
+        doReturn(new NodeList("", items, "", null)).when(filtered).list();
     }
 
     @Test

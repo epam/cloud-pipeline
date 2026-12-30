@@ -48,6 +48,8 @@
     - [#5127 A run that never asked to share a node could be given a shareable pool's node, whole](#5127-a-run-that-never-asked-to-share-a-node-could-be-given-a-shareable-pools-node-whole)
     - [#5153 Pools usage counted no runs on a shareable node pool](#5153-pools-usage-counted-no-runs-on-a-shareable-node-pool)
     - [#5132 A cluster run could be committed, and a committed image kept the Grid Engine of its run](#5132-a-cluster-run-could-be-committed-and-a-committed-image-kept-the-grid-engine-of-its-run)
+    - [#5137 A shareable node pool's Filters restricted no run](#5137-a-shareable-node-pools-filters-restricted-no-run)
+    - [#5134 A shareable node pool's node was scaled down while its runs were still using it, and the pool reported no usage](#5134-a-shareable-node-pools-node-was-scaled-down-while-its-runs-were-still-using-it-and-the-pool-reported-no-usage)
 
 ***
 
@@ -574,3 +576,11 @@ Now the pool's filters are checked when a run bound to a pool is launched - by t
 Please note: this supersedes what [Node pools backed by an AWS capacity reservation or capacity block](../v.0.25/v.0.25_-_Release_notes.md#node-pools-backed-by-an-aws-capacity-reservation-or-capacity-block) says in the **v.0.25** notes, where a run bound to a pool whose "own filter rejects the run" fails on the autoscaler's cycle, among the reasons a free pool node still cannot take it. That was so in 0.25. From this version the filters are met at launch, so a run the filters reject never starts, and the two reasons that remain on the autoscaler's side are the pool's reservation window having ended and the pool's end date having passed.  
 Please also note: a run bound to a **Shareable node** pool whose nodes have no room for it waits indefinitely - its container is placed by the Kubernetes scheduler, so **`cluster.occupied.node.pool.wait.sec`** does not apply to it and the run is never failed. The repeating **LONG\_INIT** notification is the only sign of it. This is unchanged behaviour, previously undocumented.  
 See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#guaranteeing-a-runs-capacity).
+
+### #5134 A shareable node pool's node was scaled down while its runs were still using it, and the pool reported no usage
+
+[#5134](https://github.com/epam/cloud-pipeline/issues/5134)
+
+Every part of the platform that measures how busy a node is read its own `runid` label and matched it against the runs that currently have a pod: that works for an ordinary node, and for a node a **Standard** pool's run claims, because either way the node is relabelled with that run's own id. A **Shareable node** pool's node keeps one `runid` label of its own, unique to that node, for its whole life - it is never relabelled, whichever of the pool's runs lands on it - so the match was never true for such a node, however many jobs were on it. The autoscaler therefore scaled it down with those runs still on it, whatever had happened to the pool meanwhile - deleted, past its schedule or its end date, or with its node count lowered - and the pool's **HOT NODE POOLS** card always showed `0` nodes assigned to jobs.  
+Now a node is told occupied by the pods Kubernetes has actually scheduled onto it, not by its own label. A shareable pool's node with a run still on it is kept until it is actually empty, whatever has become of its pool, and the card's node-assigned count sees such a node correctly, counting it once no matter how many runs share it. The **FULL NODE POOL** notification is deliberately left alone: having a run on a shared node does not mean the node is out of room, so that pool type is not reported full.  
+See details in [9.1. Hot node pools](../../manual/09_Manage_Cluster_nodes/9.1._Hot_node_pools.md#shareable-pool-runs-configuration).

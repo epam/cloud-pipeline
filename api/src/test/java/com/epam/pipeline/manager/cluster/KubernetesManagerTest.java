@@ -21,16 +21,20 @@ import io.fabric8.kubernetes.api.model.NodeCondition;
 import io.fabric8.kubernetes.api.model.NodeList;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodCondition;
+import io.fabric8.kubernetes.api.model.PodList;
 import io.fabric8.kubernetes.api.model.PodStatus;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.dsl.FilterWatchListDeletable;
+import io.fabric8.kubernetes.client.dsl.MixedOperation;
 import io.fabric8.kubernetes.client.dsl.NonNamespaceOperation;
+import io.fabric8.kubernetes.client.dsl.PodResource;
 import io.fabric8.kubernetes.client.dsl.Resource;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 
 import static com.epam.pipeline.test.creator.cluster.NodeCreatorUtils.getEmptyNode;
@@ -53,6 +57,7 @@ public class KubernetesManagerTest {
     private static final String NODE_STATUS_UNKNOWN = "NodeStatusUnknown";
     private static final String NODE_STATUS_NEVER_UPDATED = "NodeStatusNeverUpdated";
     private static final String CONTAINERS_NOT_READY = "ContainersNotReady";
+    private static final String NODE_NAME = "ip-10-0-0-1";
 
     private final KubernetesManager kubernetesManager = new KubernetesManager();
 
@@ -194,6 +199,66 @@ public class KubernetesManagerTest {
         final Pod pod = getPendingPod();
 
         assertThat(kubernetesManager.isPodUnscheduled(pod)).isFalse();
+    }
+
+    @Test
+    public void shouldTellNodeHasRunPodsWhenAnAlivePodIsOnIt() {
+        final Pod pod = getPodWithPhase(KubernetesConstants.POD_RUNNING_PHASE);
+        final KubernetesClient client = getPodsClient(Collections.singletonList(pod));
+
+        assertThat(kubernetesManager.hasActivePodsOnNode(client, NODE_NAME)).isTrue();
+    }
+
+    @Test
+    public void shouldNotTellNodeHasRunPodsWhenEveryPodOnItHasFinished() {
+        final Pod succeeded = getPodWithPhase(KubernetesConstants.POD_SUCCEEDED_PHASE);
+        final Pod failed = getPodWithPhase(KubernetesConstants.POD_FAILED_PHASE);
+        final KubernetesClient client = getPodsClient(Arrays.asList(succeeded, failed));
+
+        assertThat(kubernetesManager.hasActivePodsOnNode(client, NODE_NAME)).isFalse();
+    }
+
+    @Test
+    public void shouldNotTellNodeHasRunPodsWithNoPodsOnIt() {
+        final KubernetesClient client = getPodsClient(Collections.emptyList());
+
+        assertThat(kubernetesManager.hasActivePodsOnNode(client, NODE_NAME)).isFalse();
+    }
+
+    /**
+     * A pod that has only just been created may report no status at all yet - not provably finished, so treated
+     * as still alive rather than risking the node it sits on being scaled down under it.
+     */
+    @Test
+    public void shouldTellNodeHasRunPodsWhenAPodHasNoStatusYet() {
+        final KubernetesClient client = getPodsClient(Collections.singletonList(new Pod()));
+
+        assertThat(kubernetesManager.hasActivePodsOnNode(client, NODE_NAME)).isTrue();
+    }
+
+
+    private Pod getPodWithPhase(final String phase) {
+        final PodStatus status = new PodStatus();
+        status.setPhase(phase);
+        final Pod pod = new Pod();
+        pod.setStatus(status);
+        return pod;
+    }
+
+    @SuppressWarnings("unchecked")
+    private KubernetesClient getPodsClient(final List<Pod> pods) {
+        final KubernetesClient client = mock(KubernetesClient.class);
+        final MixedOperation<Pod, PodList, PodResource> podsOp = mock(MixedOperation.class);
+        final NonNamespaceOperation<Pod, PodList, PodResource> namespaced = mock(NonNamespaceOperation.class);
+        final FilterWatchListDeletable<Pod, PodList, PodResource> byField = mock(FilterWatchListDeletable.class);
+        final FilterWatchListDeletable<Pod, PodList, PodResource> byFieldAndLabel =
+                mock(FilterWatchListDeletable.class);
+        doReturn(podsOp).when(client).pods();
+        doReturn(namespaced).when(podsOp).inNamespace(null);
+        doReturn(byField).when(namespaced).withField(KubernetesConstants.POD_NODE_SELECTOR, NODE_NAME);
+        doReturn(byFieldAndLabel).when(byField).withLabel(KubernetesConstants.RUN_ID_LABEL);
+        doReturn(new PodList("", pods, "", null)).when(byFieldAndLabel).list();
+        return client;
     }
 
     private Pod getPendingPod(final PodCondition... conditions) {
