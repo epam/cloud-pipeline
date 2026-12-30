@@ -32,7 +32,12 @@
                         heartbeat,
                         cycle_started,
                         cycle_finished,
-                        activity
+                        activity,
+                        storage_min_documents,
+                        storage_max_documents,
+                        storage_include,
+                        storage_exclude,
+                        storage_unsized
                     ) VALUES (
                         :SERVICE_NAME,
                         :POD_NAME,
@@ -43,7 +48,12 @@
                         :HEARTBEAT,
                         :CYCLE_STARTED,
                         :CYCLE_FINISHED,
-                        :ACTIVITY
+                        :ACTIVITY,
+                        :STORAGE_MIN_DOCUMENTS,
+                        :STORAGE_MAX_DOCUMENTS,
+                        :STORAGE_INCLUDE,
+                        :STORAGE_EXCLUDE,
+                        :STORAGE_UNSIZED
                     )
                     ON CONFLICT (service_name, pod_name) DO UPDATE SET
                         version = EXCLUDED.version,
@@ -53,7 +63,12 @@
                         heartbeat = EXCLUDED.heartbeat,
                         cycle_started = EXCLUDED.cycle_started,
                         cycle_finished = EXCLUDED.cycle_finished,
-                        activity = EXCLUDED.activity
+                        activity = EXCLUDED.activity,
+                        storage_min_documents = EXCLUDED.storage_min_documents,
+                        storage_max_documents = EXCLUDED.storage_max_documents,
+                        storage_include = EXCLUDED.storage_include,
+                        storage_exclude = EXCLUDED.storage_exclude,
+                        storage_unsized = EXCLUDED.storage_unsized
                 ]]>
             </value>
         </property>

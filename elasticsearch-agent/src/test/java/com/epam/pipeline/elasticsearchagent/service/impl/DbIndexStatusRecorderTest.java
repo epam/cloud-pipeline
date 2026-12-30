@@ -19,6 +19,7 @@ package com.epam.pipeline.elasticsearchagent.service.impl;
 import com.epam.pipeline.elasticsearchagent.dao.IndexStatusDao;
 import com.epam.pipeline.elasticsearchagent.model.status.IndexSyncStatus;
 import com.epam.pipeline.elasticsearchagent.model.status.SyncTypeStatus;
+import com.epam.pipeline.elasticsearchagent.utils.StorageFilter;
 import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -61,11 +62,22 @@ class DbIndexStatusRecorderTest {
             Clock.fixed(NOW.toInstant(ZoneOffset.UTC), ZoneOffset.UTC));
 
     @Test
+    void shouldRecordTheStorageFilter() {
+        final StorageFilter filter = StorageFilter.of(0L, "1000", "", "", "");
+        recorder.setStorageFilter(filter);
+
+        recorder.register(Collections.singletonList("S3_FILE"), DELAY);
+
+        verify(dao).upsertService(SERVICE, POD, VERSION, Collections.singletonList("S3_FILE"), DELAY,
+                NOW, NOW, null, null, null, filter);
+    }
+
+    @Test
     void shouldRegisterSortedSynchronizers() {
         recorder.register(Arrays.asList("S3_FILE", "PIPELINE_RUN"), DELAY);
 
         verify(dao).upsertService(SERVICE, POD, VERSION, Arrays.asList("PIPELINE_RUN", "S3_FILE"), DELAY,
-                NOW, NOW, null, null, null);
+                NOW, NOW, null, null, null, StorageFilter.ALL);
     }
 
     @Test
@@ -80,7 +92,8 @@ class DbIndexStatusRecorderTest {
         recorder.heartbeat();
 
         verify(dao).upsertService(SERVICE, POD, VERSION, Collections.singletonList("S3_FILE"), DELAY,
-                NOW, NOW, NOW, null, "PIPELINE_RUN: loading events; S3_FILE: 1 of 2 storages");
+                NOW, NOW, NOW, null, "PIPELINE_RUN: loading events; S3_FILE: 1 of 2 storages",
+                StorageFilter.ALL);
         verify(dao).deleteStalePods(SERVICE, POD, NOW.minusMinutes(STALE_POD_MINUTES));
         verify(dao).deleteStaleFailedEntities(NOW.minusDays(DROPPED_DAYS), NOW.minusMinutes(RETRIED_MINUTES));
     }
@@ -88,7 +101,8 @@ class DbIndexStatusRecorderTest {
     @Test
     void shouldNotThrowWhenWritesFail() {
         doThrow(new IllegalStateException("DB is down")).when(dao)
-                .upsertService(anyString(), anyString(), any(), any(), any(), any(), any(), any(), any(), any());
+                .upsertService(anyString(), anyString(), any(), any(), any(), any(), any(), any(), any(), any(),
+                        any());
         doThrow(new IllegalStateException("DB is down")).when(dao).startStorage(anyLong(), any(), any(), any());
         when(dao.loadReindexRequested()).thenThrow(new IllegalStateException("DB is down"));
 
@@ -175,6 +189,6 @@ class DbIndexStatusRecorderTest {
         withoutVersion.register(Collections.emptyList(), DELAY);
 
         verify(dao).upsertService(eq(SERVICE), eq(POD), isNull(), eq(Collections.emptyList()), eq(DELAY),
-                any(), any(), isNull(), isNull(), isNull());
+                any(), any(), isNull(), isNull(), isNull(), eq(StorageFilter.ALL));
     }
 }

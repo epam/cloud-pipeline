@@ -1383,7 +1383,7 @@ Now, several services can split the storages of a type:
 
 Each service deletes the indexes left behind of its own storages only. See details in [12.17. Search indexing](../../manual/12_Manage_Settings/12.17._Search_indexing.md#splitting-the-storages-of-a-type).
 
-Please note: the **Search indexing** section still warns that a type is handled by several services when they split it this way, and the last pass of the type shows the service that finished last.
+The **Search indexing** section shows the storages each service takes, and warns when the running services of a type overlap or leave some storages to none of them. Please note: the last pass of the type shows the service that finished last, and the API shall be updated before the search services.
 
 ## Read-only access to all the Settings
 

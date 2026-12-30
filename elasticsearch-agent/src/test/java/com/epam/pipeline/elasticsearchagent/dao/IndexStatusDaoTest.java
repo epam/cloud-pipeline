@@ -20,6 +20,7 @@ import com.epam.pipeline.elasticsearchagent.AbstractSpringApplicationTest;
 import com.epam.pipeline.elasticsearchagent.model.status.IndexSyncStatus;
 import com.epam.pipeline.elasticsearchagent.model.status.StorageIndexState;
 import com.epam.pipeline.elasticsearchagent.model.status.SyncTypeStatus;
+import com.epam.pipeline.elasticsearchagent.utils.StorageFilter;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -45,6 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class IndexStatusDaoTest extends AbstractSpringApplicationTest {
 
+    private static final long MIN_DOCUMENTS = 1000L;
     private static final String SERVICE = "cp-search-srv";
     private static final String POD = "pod-1";
     private static final String S3_FILE = "S3_FILE";
@@ -84,7 +86,7 @@ class IndexStatusDaoTest extends AbstractSpringApplicationTest {
     void shouldWriteOutsideOfTheCallersTransaction() {
         new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
             indexStatusDao.upsertService(SERVICE, POD, "0.16", Collections.emptyList(), DELAY,
-                    TIME, TIME, TIME, null, null);
+                    TIME, TIME, TIME, null, null, StorageFilter.ALL);
             // another connection sees the row before the caller's transaction ends, so the row is not locked
             assertEquals(1, loadServicesFromAnotherConnection());
             transaction.setRollbackOnly();
@@ -96,11 +98,12 @@ class IndexStatusDaoTest extends AbstractSpringApplicationTest {
     @Test
     void shouldUpsertServiceAndDeleteStalePods() {
         indexStatusDao.upsertService(SERVICE, POD, "0.16", Arrays.asList("PIPELINE_RUN", S3_FILE), DELAY,
-                TIME, TIME, null, null, null);
+                TIME, TIME, null, null, null, StorageFilter.ALL);
         indexStatusDao.upsertService(SERVICE, POD, "0.16", Collections.singletonList(S3_FILE), DELAY,
-                TIME, TIME.plusMinutes(1), TIME, null, "S3_FILE: 1 of 2");
+                TIME, TIME.plusMinutes(1), TIME, null, "S3_FILE: 1 of 2",
+                StorageFilter.of(MIN_DOCUMENTS, "", "tier=large", "", ""));
         indexStatusDao.upsertService(SERVICE, "pod-0", "0.16", Collections.emptyList(), DELAY,
-                TIME, TIME.minusHours(1), null, null, null);
+                TIME, TIME.minusHours(1), null, null, null, null);
 
         final List<Map<String, Object>> rows = loadServices();
         assertEquals(2, rows.size());
@@ -109,6 +112,12 @@ class IndexStatusDaoTest extends AbstractSpringApplicationTest {
         assertEquals("{S3_FILE}", pod.get("synchronizers"));
         assertEquals("S3_FILE: 1 of 2", pod.get("activity"));
         assertEquals(DELAY, ((Number) pod.get("scheduler_delay")).longValue());
+        assertEquals(MIN_DOCUMENTS, ((Number) pod.get("storage_min_documents")).longValue());
+        assertNull(pod.get("storage_max_documents"));
+        assertEquals("tier=large", pod.get("storage_include"));
+        assertNull(pod.get("storage_exclude"));
+        assertEquals(Boolean.FALSE, pod.get("storage_unsized"));
+        assertEquals(Boolean.TRUE, rows.get(0).get("storage_unsized"));
         assertEquals("{}", rows.get(0).get("synchronizers"));
 
         indexStatusDao.deleteStalePods(SERVICE, POD, TIME);

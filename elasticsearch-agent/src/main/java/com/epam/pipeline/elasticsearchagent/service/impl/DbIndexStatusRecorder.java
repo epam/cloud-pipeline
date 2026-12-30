@@ -20,6 +20,7 @@ import com.epam.pipeline.elasticsearchagent.dao.IndexStatusDao;
 import com.epam.pipeline.elasticsearchagent.model.status.StorageIndexState;
 import com.epam.pipeline.elasticsearchagent.model.status.SyncTypeStatus;
 import com.epam.pipeline.elasticsearchagent.service.IndexStatusRecorder;
+import com.epam.pipeline.elasticsearchagent.utils.StorageFilter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -66,6 +67,8 @@ public class DbIndexStatusRecorder implements IndexStatusRecorder {
     private final Map<String, String> activities = Collections.synchronizedMap(new TreeMap<>());
 
     private volatile List<String> synchronizers = Collections.emptyList();
+    /** The storages of its file types the service takes: the API tells a split of a type from a duplicate. */
+    private volatile StorageFilter storageFilter = StorageFilter.ALL;
     private volatile Long schedulerDelay;
     private volatile LocalDateTime cycleStarted;
     private volatile LocalDateTime cycleFinished;
@@ -100,6 +103,11 @@ public class DbIndexStatusRecorder implements IndexStatusRecorder {
         this.retriedEntityMinutes = retriedEntityMinutes;
         this.clock = clock;
         this.started = now();
+    }
+
+    @Autowired(required = false)
+    public void setStorageFilter(final StorageFilter storageFilter) {
+        this.storageFilter = storageFilter;
     }
 
     @Override
@@ -272,7 +280,8 @@ public class DbIndexStatusRecorder implements IndexStatusRecorder {
 
     private void writeService() {
         safely("service heartbeat", () -> indexStatusDao.upsertService(serviceName, podName, version,
-                synchronizers, schedulerDelay, started, now(), cycleStarted, cycleFinished, activity()));
+                synchronizers, schedulerDelay, started, now(), cycleStarted, cycleFinished, activity(),
+                storageFilter));
     }
 
     private String activity() {

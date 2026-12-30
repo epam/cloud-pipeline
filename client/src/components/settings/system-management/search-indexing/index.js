@@ -116,6 +116,38 @@ function ErrorText ({error}) {
   );
 }
 
+function displayCount (count) {
+  return Number(count).toLocaleString('en-US');
+}
+
+/**
+ * The storages of its file types a service takes, or null for all of them.
+ */
+export function displayStorageFilter (filter) {
+  if (!filter) {
+    return null;
+  }
+  const {minDocuments = 0, maxDocuments, include, exclude, unsized} = filter;
+  const parts = [];
+  if (maxDocuments !== undefined && maxDocuments !== null) {
+    parts.push(`${displayCount(minDocuments)} to ${displayCount(maxDocuments - 1)} documents`);
+  } else if (minDocuments > 0) {
+    parts.push(`${displayCount(minDocuments)} documents or more`);
+  }
+  if (parts.length > 0) {
+    parts.push(unsized ? 'or not indexed yet' : 'indexed before');
+  } else if (!unsized) {
+    parts.push('indexed before');
+  }
+  if (include) {
+    parts.push(`with ${include}`);
+  }
+  if (exclude) {
+    parts.push(`without ${exclude}`);
+  }
+  return `Storages: ${parts.join(', ')}`;
+}
+
 /**
  * The warnings about the coverage of the sync types by the running search services.
  */
@@ -132,11 +164,24 @@ export function coverageWarnings (summary) {
   coverage.forEach(item => {
     const name = displaySyncType(item.syncType);
     const handled = (item.services || []).length > 0 || (item.incrementalServices || []).length > 0;
-    if (item.duplicated) {
+    if (item.duplicated && item.split) {
+      warnings.push({
+        type: 'warning',
+        message: `${name}: some storages are taken by more than one running pod ` +
+          `(${item.services.join(', ')}): they are indexed twice.`
+      });
+    } else if (item.duplicated) {
       warnings.push({
         type: 'warning',
         message: `${name} are indexed by more than one running pod ` +
           `(${item.services.join(', ')}): the work is done twice.`
+      });
+    }
+    if (item.uncovered) {
+      warnings.push({
+        type: 'warning',
+        message: `${name}: the storage filters of the running pods ` +
+          `(${item.services.join(', ')}) leave some storages to none of them: they are not indexed.`
       });
     }
     if (!handled && (item.downServices || []).length > 0) {
@@ -238,7 +283,16 @@ class SearchIndexing extends React.Component {
       {
         key: 'synchronizers',
         title: 'Indexes',
-        render: (service) => (<Indexes synchronizers={service.synchronizers} />)
+        render: (service) => (
+          <div>
+            <Indexes synchronizers={service.synchronizers} />
+            {service.storageFilter ? (
+              <div className="cp-text-not-important">
+                {displayStorageFilter(service.storageFilter)}
+              </div>
+            ) : null}
+          </div>
+        )
       },
       {
         key: 'schedule',
