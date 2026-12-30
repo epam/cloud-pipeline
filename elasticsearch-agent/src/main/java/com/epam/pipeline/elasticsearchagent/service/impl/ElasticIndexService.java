@@ -16,6 +16,7 @@
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
 import com.epam.pipeline.elasticsearchagent.exception.ElasticClientException;
+import com.epam.pipeline.elasticsearchagent.utils.IndexShards;
 import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
@@ -57,6 +58,16 @@ public class ElasticIndexService {
     public void createIndexIfNotExist(final String indexName, final String settingsFilePath)
             throws ElasticClientException {
         elasticsearchServiceClient.createIndex(indexName, readMapping(settingsFilePath));
+    }
+
+    /**
+     * Creates an index from the mappings and settings of the JSON file at the path, with the given shards: the file
+     * itself is not changed.
+     */
+    public void createIndexIfNotExist(final String indexName, final String settingsFilePath, final int shards)
+            throws ElasticClientException {
+        elasticsearchServiceClient.createIndex(indexName,
+                IndexShards.withShards(readMapping(settingsFilePath), shards));
     }
 
     /**

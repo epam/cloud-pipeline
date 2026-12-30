@@ -33,6 +33,11 @@ public interface ElasticsearchServiceClient {
     BulkResponse sendRequests(String indexName, List<? extends DocWriteRequest> docWriteRequests);
     void deleteIndex(String indexName);
     boolean isIndexExists(String indexName);
+
+    /**
+     * @return the documents of an index, as its last refresh shows them
+     */
+    long countDocuments(String indexName);
     void createIndexAlias(String indexName, String indexAlias);
 
     /**

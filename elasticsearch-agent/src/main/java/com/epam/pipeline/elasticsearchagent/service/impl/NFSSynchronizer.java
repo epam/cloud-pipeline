@@ -26,6 +26,7 @@ import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
 import com.epam.pipeline.elasticsearchagent.utils.BulkRetry;
 import com.epam.pipeline.elasticsearchagent.utils.StoragePass;
 import com.epam.pipeline.elasticsearchagent.utils.StorageFileIds;
+import com.epam.pipeline.elasticsearchagent.utils.IndexShards;
 import com.epam.pipeline.elasticsearchagent.utils.StorageIndexCleanup;
 import com.epam.pipeline.elasticsearchagent.utils.StorageQueue;
 import com.epam.pipeline.entity.datastorage.NFSDataStorage;
@@ -104,6 +105,8 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
     private boolean indexCleanup;
     /** The indexes left behind created more recently are kept: a build may still be running. */
     private Duration indexCleanupMinAge = StorageIndexCleanup.MIN_AGE;
+    /** The shards of a new index, from the size of the index it replaces. */
+    private IndexShards indexShards = IndexShards.DEFAULT;
 
     public NFSSynchronizer(@Value("${sync.nfs-file.index.mapping}") String indexSettingsPath,
                            @Value("${sync.nfs-file.root.mount.point}") String rootMountPoint,
@@ -162,6 +165,11 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
     @Autowired
     public void setIndexCleanupMinAgeHours(final @Value(StorageIndexCleanup.MIN_AGE_HOURS) long hours) {
         this.indexCleanupMinAge = Duration.ofHours(hours);
+    }
+
+    @Autowired(required = false)
+    public void setIndexShards(final IndexShards indexShards) {
+        this.indexShards = indexShards;
     }
 
     @Autowired
@@ -263,7 +271,8 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
             }
 
             final long documents = new StorageIndexWriter(elasticsearchServiceClient, elasticIndexService,
-                    () -> indexStatusRecorder).write(dataStorage.getId(), alias, indexSettingsPath, getSyncType(),
+                    () -> indexStatusRecorder, indexShards)
+                    .write(dataStorage.getId(), alias, indexSettingsPath, getSyncType(),
                         (index, resumeFrom) -> createDocuments(index, mountFolder, dataStorage, regionCode,
                             permissionsContainer, resumeFrom));
             indexStatusRecorder.storageSucceeded(dataStorage.getId(), getSyncType(), started, documents);

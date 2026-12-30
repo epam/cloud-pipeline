@@ -46,6 +46,7 @@ import org.elasticsearch.action.search.SearchResponse;
 import org.elasticsearch.action.search.SearchScrollRequest;
 import org.elasticsearch.client.RequestOptions;
 import org.elasticsearch.client.RestHighLevelClient;
+import org.elasticsearch.client.core.CountRequest;
 import org.elasticsearch.common.xcontent.XContentType;
 import org.elasticsearch.rest.RestStatus;
 import org.elasticsearch.search.Scroll;
@@ -155,6 +156,16 @@ public class ElasticsearchServiceClientImpl implements ElasticsearchServiceClien
             return client.indices().exists(request, RequestOptions.DEFAULT);
         } catch (IOException e) {
             throw new ElasticsearchException("Failed to send the request to checks index " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public long countDocuments(final String indexName) {
+        try {
+            return client.count(new CountRequest(indexName), RequestOptions.DEFAULT).getCount();
+        } catch (IOException e) {
+            throw new ElasticsearchException("Failed to count the documents of index " + indexName + ": "
+                    + e.getMessage(), e);
         }
     }
 
