@@ -9,6 +9,11 @@
     # Server block shared configuration for all the "Endpoints"
     include /etc/nginx/endpoints-config/server.common.conf;
 
+    # monitoring_whitelist (needed for cp-git's readinessProbe) would let this public server block through too.
+    location ~ ^/-/(readiness|liveness|metrics)$ {
+        return 403;
+    }
+
     location / {
         resolver         ${CP_EDGE_CLUSTER_RESOLVER} valid=${CP_EDGE_CLUSTER_RESOLVER_TIMEOUT_SEC}s ipv6=off;
         set              ${CP_DOLLAR}cp_git_backend "https://${CP_GITLAB_INTERNAL_HOST}:${CP_GITLAB_INTERNAL_PORT}";
