@@ -2,8 +2,9 @@
 
 The replacement of heapster (`k8s.gcr.io/heapster-amd64:v1.5.4`, the `cp-heapster` deployment). It
 reads each kubelet's `/stats/summary` and `/metrics/cadvisor` and writes the documents heapster
-wrote into `cp-heapster-elk` (Elasticsearch 5), in the same `heapster-YYYY.MM.dd` indices. The
-platform's readers of those indices need no change:
+wrote into `cp-heapster-elk` (Elasticsearch 5), in the same `heapster-YYYY.MM.dd` indices. It can
+write them into an AWS OpenSearch domain instead (tested with OpenSearch 3.9.0). The platform's
+readers of those indices need no change:
 
 - the API's `dao/monitoring/metricrequester/`: the node and pod charts, the idle, network and overload
   run monitors, the free disk check before a commit or a pause;
@@ -18,9 +19,9 @@ Kubernetes or Elasticsearch client library ties it to one version.
 Every `CP_HEAPSTER_METRIC_RESOLUTION` (30 s), at the end of the window plus 5 s, one batch stamped
 with the window's end, as heapster did.
 
-- One document per metric family (`cpu`, `memory`, `network`, `filesystem`, the Elasticsearch type)
-  for each `node`, `pod` and `pod_container` (`MetricsTags.type`), and one `filesystem` document per
-  device (`MetricsTags.resource_id`).
+- One document per metric family (`cpu`, `memory`, `network`, `filesystem`; the Elasticsearch type,
+  which OpenSearch does not have) for each `node`, `pod` and `pod_container` (`MetricsTags.type`),
+  and one `filesystem` document per device (`MetricsTags.resource_id`).
 - `<Family>MetricsTimestamp`: the batch time, an RFC 3339 string in UTC. `Metrics.<name>.value`.
 - `MetricsTags`: `nodename`, `hostname`, `host_id`, `cluster_name` (`default`), `labels` (the node's
   or pod's labels, `key:value` sorted and joined by `,`), `schedulable` for a node; `pod_name`,
@@ -133,6 +134,9 @@ The `CP_HEAPSTER_*` and `CP_KUBE_*` ones come from `cp-config-global`.
 |---|---|---|
 | `CP_METRICS_COLLECTOR_RESOLUTION` | `CP_HEAPSTER_METRIC_RESOLUTION`, else `30s` | the batch interval: `30`, `30s`, `1m` |
 | `CP_METRICS_COLLECTOR_ELASTIC_URL` | `CP_HEAPSTER_ELK_INTERNAL_SCHEME`://`CP_HEAPSTER_ELK_INTERNAL_HOST`:`CP_HEAPSTER_ELK_INTERNAL_PORT` | |
+| `CP_HEAPSTER_ELK_TYPE` | `elasticsearch` | `elasticsearch` or `opensearch` |
+| `CP_HEAPSTER_ELK_AUTH_SECRET` | none: no login | `user:password` for the basic authentication |
+| `CP_HEAPSTER_ELK_MAX_REPLICAS` | `1` | `opensearch` only: how many replicas a new index gets at most, one per further data node |
 | `CP_METRICS_COLLECTOR_INDEX` | `heapster` | the indices are `<index>-YYYY.MM.dd`; a name that reaches `heapster-*`, `cp-gpu-monitor-*` or `cp-network-events-*` is refused |
 | `CP_METRICS_COLLECTOR_CLUSTER_NAME` | `default` | `MetricsTags.cluster_name` |
 | `CP_METRICS_COLLECTOR_KUBELET_PORT` | `CP_KUBE_KUBELET_PORT`, else `10250` | for a node that reports no port |
@@ -152,13 +156,18 @@ The image is `lifescience/cloud-pipeline:metrics-collector-<version>`, built by
 `deploy/docker/build-dockers.sh` and the `Build-Pipectl-And-Dockers` workflow. Its specs are in
 `deploy/contents/k8s/cp-metrics-collector/`. They take the same variables as the `cp-heapster-elk`
 spec (`CP_DOCKER_DIST_SRV`, and `CP_VERSION` for the tag) and run the collector where heapster
-runs, on the node labelled `cloud-pipeline/cp-heapster=true`. `pipectl` does not install it yet.
+runs, on the node labelled `cloud-pipeline/cp-heapster=true`.
 
-The steps, with the commands and their expected results, for a deployment that runs heapster and
-for one that does not: `docs/md/operation/migrate_heapster_to_metrics_collector.md`. In short, the
-collector runs beside heapster under another index name first (`cp-metrics-collector`), the compare
-tool checks it against heapster, and then `cp-heapster` is scaled to 0 and the collector writes into
-`heapster-*`. The two must never write to the same indices: the API would average both.
+With `CP_HEAPSTER_ELK_TYPE=opensearch`, `pipectl install -s cp-heapster` installs it in place of
+`cp-heapster` and `cp-heapster-elk`: `docs/md/operation/migrate_heapster_elk_to_aws_opensearch.md`.
+Otherwise `pipectl` does not install it.
+
+The steps for `cp-heapster-elk`, with the commands and their expected results, for a deployment that
+runs heapster and for one that does not:
+`docs/md/operation/migrate_heapster_to_metrics_collector.md`. In short, the collector runs beside
+heapster under another index name first (`cp-metrics-collector`), the compare tool checks it against
+heapster, and then `cp-heapster` is scaled to 0 and the collector writes into `heapster-*`. The two
+must never write to the same indices: the API would average both.
 
 The collector refuses an index name that starts with `heapster-`: the API takes every such index for
 a day of heapster's and parses the rest of its name as the date, which would stop its index
@@ -186,4 +195,5 @@ No CI job runs them on `release/0.16`: run them by hand.
 `1.37` from a kind 1.37.0 cluster on containerd (two nodes), each recorded twice, 30 s or more
 apart, with a pod of two containers, with and without requests and limits, that burns CPU, writes
 64 MiB to its root filesystem and talks on the network. The API lists keep only the fields the
-collector reads.
+collector reads. `search` holds the answers of Elasticsearch 5.6.6 and OpenSearch 3.9.0 to the
+compare tool.

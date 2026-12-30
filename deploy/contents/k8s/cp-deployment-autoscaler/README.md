@@ -322,8 +322,11 @@ Deployment autoscaler parameter descriptions can be found in the following code 
   for example with the pod anti-affinity by `kubernetes.io/hostname`. Otherwise a new replica can be
   scheduled to an existing node, and the new node stays unused.
 - The scaling triggers are the target nodes' pressure conditions and cpu and memory utilization
-  from `cp-heapster-elk` (written by heapster or by `cp-metrics-collector`). Pending pods do not
-  trigger scaling.
+  from `cp-heapster-elk` (written by heapster or by `cp-metrics-collector`), or from the AWS OpenSearch
+  domain that takes its place. Pending pods do not trigger scaling.
+- The address of `cp-heapster-elk` or the domain comes from `cp-config-global`, which exists in the `default`
+  namespace only. In another namespace, set `CP_HEAPSTER_ELK_INTERNAL_SCHEME`, `CP_HEAPSTER_ELK_INTERNAL_HOST`,
+  `CP_HEAPSTER_ELK_INTERNAL_PORT` and `CP_HEAPSTER_ELK_AUTH_SECRET` in the `env` of the deployment to use a domain.
 
 ## Instance init script
 

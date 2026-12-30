@@ -1,0 +1,74 @@
+{
+  "took": 64,
+  "timed_out": false,
+  "_shards": {
+    "total": 1,
+    "successful": 1,
+    "skipped": 0,
+    "failed": 0
+  },
+  "hits": {
+    "total": {
+      "value": 60,
+      "relation": "eq"
+    },
+    "max_score": null,
+    "hits": []
+  },
+  "aggregations": {
+    "nodename": {
+      "doc_count_error_upper_bound": 0,
+      "sum_other_doc_count": 0,
+      "buckets": [
+        {
+          "key": "cp-mc-137-control-plane",
+          "doc_count": 20,
+          "avg_cpu/usage_rate": {
+            "value": 135.7
+          },
+          "avg_cpu/node_utilization": {
+            "value": 0.022616666666666663
+          },
+          "samples": {
+            "value": 20
+          },
+          "avg_cpu/node_capacity": {
+            "value": 6000.0
+          }
+        },
+        {
+          "key": "cp-mc-137-worker",
+          "doc_count": 20,
+          "avg_cpu/usage_rate": {
+            "value": 295.0
+          },
+          "avg_cpu/node_utilization": {
+            "value": 0.049166666666666664
+          },
+          "samples": {
+            "value": 20
+          },
+          "avg_cpu/node_capacity": {
+            "value": 6000.0
+          }
+        },
+        {
+          "key": "ip-10-0-0-10.ec2.internal",
+          "doc_count": 20,
+          "avg_cpu/usage_rate": {
+            "value": 485.275
+          },
+          "avg_cpu/node_utilization": {
+            "value": 0.12131875
+          },
+          "samples": {
+            "value": 20
+          },
+          "avg_cpu/node_capacity": {
+            "value": 4000.0
+          }
+        }
+      ]
+    }
+  }
+}

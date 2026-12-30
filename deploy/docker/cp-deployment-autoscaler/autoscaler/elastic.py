@@ -23,10 +23,12 @@ from autoscaler.model import Node
 
 class ElasticSearchClient:
 
-    def __init__(self, protocol, host, port):
+    def __init__(self, protocol, host, port, auth=None):
+        """auth is `user:password` for the basic authentication, or empty for none."""
         self._elastic_protocol = protocol
         self._elastic_host = host
         self._elastic_port = port
+        self._elastic_auth = tuple(auth.split(':', 1)) if auth else None
         self._headers = {
             'Content-Type': 'application/json'
         }
@@ -138,7 +140,6 @@ class ElasticSearchClient:
                             }
                         }
                     ],
-                    "disable_coord": False,
                     "adjust_pure_negative": True,
                     "boost": 1
                 }
@@ -150,7 +151,7 @@ class ElasticSearchClient:
         indices = ','.join(self._get_indices(from_timestamp, to_timestamp))
         url = f'{self._elastic_protocol}://{self._elastic_host}:{self._elastic_port}/{indices}/_search' \
               f'?ignore_unavailable=true'
-        response = requests.request('GET', url, headers=self._headers, data=data)
+        response = requests.request('GET', url, headers=self._headers, data=data, auth=self._elastic_auth)
         if response.status_code != 200:
             logging.warning('Unexpected response HTTP status code %s.', response.status_code)
             raise HeapsterElasticHTTPError(response.status_code)

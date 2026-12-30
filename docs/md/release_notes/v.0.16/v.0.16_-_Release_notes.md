@@ -80,6 +80,7 @@
 - [An administrator of the whole Library](#an-administrator-of-the-whole-library)
 - [Favourite storage folders](#favourite-storage-folders)
 - [Nextflow run view with the Nextflow tool image](#nextflow-run-view-with-the-nextflow-tool-image)
+- [AWS OpenSearch for the monitoring data](#aws-opensearch-for-the-monitoring-data)
 
 ***
 
@@ -1256,7 +1257,7 @@ The monitoring data behind the node and run charts, the idle, network and overlo
 
 In the current version, a new service, `cp-metrics-collector`, reads each kubelet's stats summary and cAdvisor metrics and writes documents of heapster's shape into the same `heapster-*` indices of `cp-heapster-elk`, so the platform reads them unchanged. Over 30 minutes side by side with heapster on a Kubernetes **1.15.4** deployment, the CPU, memory, network and disk averages that the platform's monitors, charts and autoscaler read agreed within 1% on the 5 nodes that ran the whole time. The collector's rates cover even 30-second steps: for the network series of 1 KB/s or more on those nodes, its averages match the traffic counters within 2%, where heapster's were off by up to 16%. A pod's memory is lower by its pause container's few hundred KB. The service's README lists where its documents still differ from heapster's. It works on Kubernetes **1.15** and on current releases (checked on **1.15.4** and **1.37.0**).
 
-Before heapster is removed, the collector can run beside it under another index name, and its compare tool shows, per node and pod, how the two differ. `pipectl` does not install it yet: see [Replace heapster with cp-metrics-collector](../../operation/migrate_heapster_to_metrics_collector.md) for the steps, and `deploy/docker/cp-metrics-collector/README.md` for the service.
+Before heapster is removed, the collector can run beside it under another index name, and its compare tool shows, per node and pod, how the two differ. `pipectl` installs it only with an [AWS OpenSearch domain](#aws-opensearch-for-the-monitoring-data): in other deployments, see [Replace heapster with cp-metrics-collector](../../operation/migrate_heapster_to_metrics_collector.md) for the steps, and `deploy/docker/cp-metrics-collector/README.md` for the service.
 
 ## Cloud Data application update and Cloud Data CLI
 
@@ -1420,6 +1421,12 @@ Previously, a pipeline on the `library/nextflow` tool image filled the Nextflow 
 In the current version, the image sets `CP_NF_WEBLOG_HANDLER_ENABLED=1` and `CP_SYNC_TO_STORAGE_BATCH_MODE=1`, and its `nextflow` wrapper starts `nf-weblog-handler` for `nextflow run` if nothing started it before. So a pipeline on this image needs only the `CP_RUN_ENGINE_TYPE=NEXTFLOW` parameter and a plain `nextflow run` command. That parameter stays a run parameter, as the GUI opens the Nextflow view from the parameters of the run. A run parameter `CP_NF_WEBLOG_HANDLER_ENABLED=0` runs Nextflow without the weblog. The tool command and the capability that start the handler keep working: the wrapper starts it only when it is not running. The image has to be rebuilt to get the change.
 
 For more details see `deploy/docker/cp-tools/base/nextflow/howto.md`.
+
+## AWS OpenSearch for the monitoring data
+
+[#5242](https://github.com/epam/cloud-pipeline/issues/5242)
+
+The node and run metrics, the GPU statistics and the network events can now be kept in an Amazon OpenSearch Service domain (OpenSearch 3.9) in place of `cp-heapster-elk`, set by `CP_HEAPSTER_ELK_TYPE=opensearch`. How to move a deployment and roll it back: [Move the monitoring Elasticsearch to AWS OpenSearch](../../operation/migrate_heapster_elk_to_aws_opensearch.md).
 
 ***
 

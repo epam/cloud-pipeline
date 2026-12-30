@@ -12,10 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Writes the documents to Elasticsearch 5 as heapster's sink did (common/elasticsearch/elasticsearch.go).
+"""Writes the documents to Elasticsearch 5 as heapster's sink did (common/elasticsearch/elasticsearch.go),
+or to OpenSearch.
 
 The index is `<index>-YYYY.MM.dd` of the batch time in UTC, created with heapster's mapping when it
-does not exist, and carries the aliases `<index>-<family>`. The family is the document type.
+does not exist, and carries the aliases `<index>-<family>`. The family is the document type, except in
+OpenSearch, which has no types: each family has its own timestamp field there too.
 
 As heapster did, the index is checked before every batch. A missing one, a new day's or one that an
 Elasticsearch which lost its data no longer has, is created again, after the index template for
@@ -28,7 +30,7 @@ import json
 import logging
 from datetime import datetime, timezone
 
-from metrics_collector.mapping import FAMILIES, index_mapping
+from metrics_collector.mapping import FAMILIES, index_mapping, opensearch_index_mapping
 
 logger = logging.getLogger(__name__)
 
@@ -43,10 +45,12 @@ def template_name(index):
     return 'cp-metrics-collector-' + index
 
 
-def index_template(index):
-    """The body of the template request, in Elasticsearch 5 terms (`template`, not `index_patterns`)."""
-    return dict(index_mapping(), template=index + '-*', order=0,
-                aliases={'%s-%s' % (index, family): {} for family in FAMILIES})
+def index_template(index, opensearch=False, max_replicas=1):
+    """The body of the template request. Elasticsearch 5 names the pattern `template`, OpenSearch `index_patterns`."""
+    pattern = index + '-*'
+    body = (dict(opensearch_index_mapping(max_replicas), index_patterns=[pattern]) if opensearch
+            else dict(index_mapping(), template=pattern))
+    return dict(body, order=0, aliases={'%s-%s' % (index, family): {} for family in FAMILIES})
 
 
 def index_name(index, epoch_seconds):
@@ -55,12 +59,14 @@ def index_name(index, epoch_seconds):
 
 class ElasticWriter:
 
-    def __init__(self, url, index, session, timeout, bulk_size=2000):
+    def __init__(self, url, index, session, timeout, bulk_size=2000, opensearch=False, max_replicas=1):
         self._url = url.rstrip('/')
         self._index = index
         self._session = session
         self._timeout = timeout
         self._bulk_size = bulk_size
+        self._opensearch = opensearch
+        self._max_replicas = max_replicas
         self._ready = set()
         self._template_ready = False
 
@@ -77,7 +83,7 @@ class ElasticWriter:
 
     def _put_template(self):
         response = self._request('PUT', '/_template/' + template_name(self._index),
-                                 data=json.dumps(index_template(self._index)))
+                                 data=json.dumps(index_template(self._index, self._opensearch, self._max_replicas)))
         if response.status_code >= 300:
             raise ElasticError('Cannot put the index template %s: %s %s' % (
                 template_name(self._index), response.status_code, response.text[:500]))
@@ -88,7 +94,8 @@ class ElasticWriter:
         if response.status_code == 404:
             self._put_template()
             self._ready.discard(name)
-            response = self._request('PUT', '/' + name, data=json.dumps(index_mapping()))
+            body = opensearch_index_mapping(self._max_replicas) if self._opensearch else index_mapping()
+            response = self._request('PUT', '/' + name, data=json.dumps(body))
             if response.status_code < 300:
                 logger.info('Created the index %s', name)
             elif not any(text in response.text for text in _ALREADY_EXISTS):
@@ -122,7 +129,8 @@ class ElasticWriter:
     def _bulk(self, name, docs):
         lines = []
         for family, doc in docs:
-            lines.append(json.dumps({'index': {'_index': name, '_type': family}}))
+            action = {'_index': name} if self._opensearch else {'_index': name, '_type': family}
+            lines.append(json.dumps({'index': action}))
             lines.append(json.dumps(doc, separators=(',', ':')))
         response = self._request('POST', '/_bulk', data='\n'.join(lines) + '\n',
                                  content_type='application/x-ndjson')

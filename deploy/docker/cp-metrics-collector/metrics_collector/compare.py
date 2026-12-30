@@ -116,7 +116,7 @@ def _flatten(aggregations, tags, metrics, counters=(), key=()):
 def averages(session, url, index, view, start, end, timeout=30):
     """{(tag values): {metric: average, 'samples': documents}} of one view in one set of indices."""
     _, family, set_type, tags, metrics, counters = view
-    path = '%s/%s/%s/_search' % (url.rstrip('/'), ','.join(index_names(index, start, end)), family)
+    path = '%s/%s/_search' % (url.rstrip('/'), ','.join(index_names(index, start, end)))
     response = session.request('POST', path,
                                params={'ignore_unavailable': 'true', 'allow_no_indices': 'true'},
                                data=json.dumps(_query(family, set_type, tags, metrics, start, end, counters)),
@@ -173,7 +173,8 @@ def main(argv=None, env=None, session=None, now=None):
     env = os.environ if env is None else env
     parser = argparse.ArgumentParser(prog='python -m metrics_collector.compare',
                                      description=__doc__.split('\n\n')[0])
-    parser.add_argument('--elastic', help='Elasticsearch URL; by default the collector\'s own setting')
+    parser.add_argument('--elastic', help='Elasticsearch or OpenSearch URL, read without authentication; '
+                                          'by default the collector\'s own settings')
     parser.add_argument('--left', default='heapster', help='the reference indices (default: heapster)')
     parser.add_argument('--right', required=True, help='the indices to check')
     parser.add_argument('--minutes', type=int, default=30, help='the window, ending now (default: 30)')
@@ -186,6 +187,7 @@ def main(argv=None, env=None, session=None, now=None):
     end = (now or datetime.now(timezone.utc)) - timedelta(minutes=args.skip_minutes)
     start = end - timedelta(minutes=args.minutes)
     session = session or new_session(2)
+    session.auth = None if args.elastic else config_module.elastic_auth_from_env(env)
     rows = compare(session, url, args.left, args.right, start, end)
     print('%s .. %s, %s against %s, at %s' % (start.isoformat(), end.isoformat(), args.right, args.left, url))
     print(render(rows, args.left, args.right, args.threshold))

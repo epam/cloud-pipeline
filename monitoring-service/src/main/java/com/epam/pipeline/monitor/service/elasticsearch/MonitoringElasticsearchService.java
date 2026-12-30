@@ -41,19 +41,27 @@ import java.util.stream.Collectors;
 @Slf4j
 public class MonitoringElasticsearchService {
 
+    private static final String MAX_REPLICAS_PLACEHOLDER = "${MAX_REPLICAS}";
     private static final DateTimeFormatter INDEX_FORMATTER = DateTimeFormatter.ofPattern("yyyy.MM.dd");
 
     private final ElasticsearchService elasticsearchService;
     private final String indexNamePrefix;
     private final String indexMappingsFile;
+    private final int maxReplicas;
 
     public MonitoringElasticsearchService(final ElasticsearchService elasticsearchService,
                                           @Value("${es.gpu.monitor.index.prefix:cp-gpu-monitor-}")
                                          final String indexNamePrefix,
-                                          @Value("${es.gpu.monitor.index.mappings}") final String indexMappingsFile) {
+                                          @Value("${es.gpu.monitor.index.mappings}") final String indexMappingsFile,
+                                          @Value("${es.gpu.monitor.index.opensearch.mappings}")
+                                          final String openSearchIndexMappingsFile,
+                                          @Value("${es.type:elasticsearch}") final ElasticsearchType type,
+                                          @Value("${es.max.replicas:1}") final int maxReplicas) {
         this.elasticsearchService = elasticsearchService;
         this.indexNamePrefix = indexNamePrefix;
-        this.indexMappingsFile = indexMappingsFile;
+        this.indexMappingsFile = type == ElasticsearchType.OPENSEARCH
+                ? openSearchIndexMappingsFile : indexMappingsFile;
+        this.maxReplicas = maxReplicas;
     }
 
     public void saveGpuUsages(final List<GpuUsages> usages) {
@@ -71,7 +79,8 @@ public class MonitoringElasticsearchService {
 
     private String readMappingsJson() {
         try (InputStream fileStream = openJsonMapping(indexMappingsFile);) {
-            return IOUtils.toString(fileStream, Charset.defaultCharset());
+            return IOUtils.toString(fileStream, Charset.defaultCharset())
+                    .replace(MAX_REPLICAS_PLACEHOLDER, String.valueOf(maxReplicas));
         } catch (IOException e) {
             throw new IllegalArgumentException("Cannot read mappings file: " + indexMappingsFile);
         }

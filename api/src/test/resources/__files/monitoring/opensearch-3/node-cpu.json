@@ -1,0 +1,40 @@
+{
+  "took": 7,
+  "timed_out": false,
+  "_shards": {
+    "total": 1,
+    "successful": 1,
+    "skipped": 0,
+    "failed": 0
+  },
+  "hits": {
+    "total": {
+      "value": 40,
+      "relation": "eq"
+    },
+    "max_score": null,
+    "hits": []
+  },
+  "aggregations": {
+    "sterms#nodename": {
+      "doc_count_error_upper_bound": 0,
+      "sum_other_doc_count": 0,
+      "buckets": [
+        {
+          "key": "cp-mc-137-worker",
+          "doc_count": 20,
+          "avg#avg_usage_rate": {
+            "value": 295.0
+          }
+        },
+        {
+          "key": "ip-10-0-0-10.ec2.internal",
+          "doc_count": 20,
+          "avg#avg_usage_rate": {
+            "value": 485.275
+          }
+        }
+      ]
+    }
+  }
+}

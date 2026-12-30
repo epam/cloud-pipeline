@@ -489,7 +489,7 @@ function parse_env_option {
     IFS="=" read -r key value <<< "${key_value}"
     
     key=${key//[^a-zA-Z_0-9]/_}
-    if [ -z $value ]; then
+    if [ -z "$value" ]; then
         value="1"
     fi
 
@@ -743,6 +743,43 @@ function parse_options {
                         "$CP_DEPLOYMENT_ID"
     
     return 0
+}
+
+function configure_heapster_elk {
+    # Pods get the raw line of the config file, bash sources it: only the characters that both read the same are allowed
+    # The -env options are checked too, as they were given: parse_env_option drops a "=" at the end of a value
+    if printf '%s\n' "${EXPLICIT_ENV_OPTIONS[@]}" | cat - "$CP_INSTALL_CONFIG_FILE" \
+        | grep '^[[:space:]]*CP_HEAPSTER_ELK_AUTH_SECRET=' \
+        | grep -qvE '^[^=]*=([A-Za-z0-9._@%+-]+:[A-Za-z0-9._@%+-]+)?$'; then
+        print_err "CP_HEAPSTER_ELK_AUTH_SECRET shall be user:password, each of letters, digits and -_.@%+ only, without quotes"
+        return 1
+    fi
+
+    export CP_HEAPSTER_ELK_TYPE="${CP_HEAPSTER_ELK_TYPE:-elasticsearch}"
+    export CP_HEAPSTER_ELK_INTERNAL_SCHEME="${CP_HEAPSTER_ELK_INTERNAL_SCHEME:-http}"
+    export CP_HEAPSTER_ELK_MAX_REPLICAS="${CP_HEAPSTER_ELK_MAX_REPLICAS:-1}"
+    case "$CP_HEAPSTER_ELK_TYPE" in
+        elasticsearch)
+        export CP_VM_MONITOR_DEPLOY_HEAPSTER_NAMES="cp-heapster-elk,cp-heapster"
+        ;;
+        opensearch)
+        export CP_VM_MONITOR_DEPLOY_HEAPSTER_NAMES="cp-metrics-collector"
+        ;;
+        *)
+        print_err "CP_HEAPSTER_ELK_TYPE is \"$CP_HEAPSTER_ELK_TYPE\", but only elasticsearch and opensearch are supported"
+        return 1
+        ;;
+    esac
+    if ! [[ "$CP_HEAPSTER_ELK_MAX_REPLICAS" =~ ^[0-9]+$ ]]; then
+        print_err "CP_HEAPSTER_ELK_MAX_REPLICAS is \"$CP_HEAPSTER_ELK_MAX_REPLICAS\", but it shall be a whole number, 0 or more"
+        return 1
+    fi
+
+    local option
+    for option in CP_HEAPSTER_ELK_TYPE CP_HEAPSTER_ELK_INTERNAL_SCHEME CP_HEAPSTER_ELK_MAX_REPLICAS \
+                  CP_VM_MONITOR_DEPLOY_HEAPSTER_NAMES; do
+        update_config_value "$CP_INSTALL_CONFIG_FILE" "$option" "${!option}"
+    done
 }
 
 function get_kube_node_ip_list {

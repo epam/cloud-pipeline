@@ -144,8 +144,15 @@ CP_SEARCH_INTERNAL_HOST=cp-search-srv.default.svc.cluster.local
 CP_SEARCH_INTERNAL_PORT=30093
 
 # cp-heapster-elk
+## Possible values: elasticsearch (cp-heapster-elk in the cluster), opensearch (an external domain, cp-metrics-collector writes the metrics)
+CP_HEAPSTER_ELK_TYPE=elasticsearch
+CP_HEAPSTER_ELK_INTERNAL_SCHEME=http
 CP_HEAPSTER_ELK_INTERNAL_HOST=cp-heapster-elk.default.svc.cluster.local
 CP_HEAPSTER_ELK_INTERNAL_PORT=30094
+## user:password for the basic authentication, empty for none
+CP_HEAPSTER_ELK_AUTH_SECRET=
+## opensearch only: the most replicas an index may have
+CP_HEAPSTER_ELK_MAX_REPLICAS=1
 
 # cp-heapster
 CP_HEAPSTER_INTERNAL_HOST=cp-heapster.default.svc.cluster.local
