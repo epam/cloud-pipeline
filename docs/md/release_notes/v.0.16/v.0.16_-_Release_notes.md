@@ -166,6 +166,7 @@
     - [Git synchronization: a user leaves and joins a project on every cycle when another, blocked account has the same email](#git-synchronization-a-user-leaves-and-joins-a-project-on-every-cycle-when-another-blocked-account-has-the-same-email)
     - [Git synchronization: pipelines on the same repository remove the members of each other](#git-synchronization-pipelines-on-the-same-repository-remove-the-members-of-each-other)
     - [Search: a bulk that takes longer than 30 seconds fails the whole storage](#search-a-bulk-that-takes-longer-than-30-seconds-fails-the-whole-storage)
+    - [Search: the index of a large storage is built on one node](#search-the-index-of-a-large-storage-is-built-on-one-node)
 
 ***
 
@@ -2129,3 +2130,10 @@ Now, the pipelines on the same repository are synchronized together: the GitLab 
 
 The search service waited at most 30 seconds for the answer of Elasticsearch to a request, the default of the Elasticsearch client. While Elasticsearch was slow to write, e.g. after a restart, or with several storages indexed at once, a bulk of documents of a storage failed with `30,000 milliseconds timeout on connection`, and such a failure was not retried, so the whole storage failed. A storage that is indexed into a new index, e.g. because its alias points to several indices, then started the build of the new index from the beginning at the next pass, so a large storage could fail at every pass, and keep its old indices.  
 Now, a request of the search service to Elasticsearch waits 2 minutes without receiving data (**`CP_SEARCH_ELK_SOCKET_TIMEOUT`**, in milliseconds), and 4 minutes at most in all, before it fails. A bulk that fails for a transient reason - a timeout, Elasticsearch cannot be reached, or it closes the connection, e.g. while it restarts - is sent again, up to 3 times in all, 5 seconds apart, before the storage fails. The documents of the storage files have fixed ids, so a bulk that is sent again writes the same documents. See details in [12.17. Search indexing](../../manual/12_Manage_Settings/12.17._Search_indexing.md#indexing-schedules).
+
+### Search: the index of a large storage is built on one node
+
+[#5245](https://github.com/epam/cloud-pipeline/issues/5245)
+
+The search service built the index of every storage with one shard. The build of a large storage then ran on the one Elasticsearch node that held that shard, and several builds could land on the same node while the others had spare capacity. The shard of a storage with tens of millions of files also grew to 30-50 GB and more, the most Elasticsearch recommends for one shard.  
+Now, a new storage index gets one shard per 20 million documents of the index it replaces (**`CP_SEARCH_FILE_INDEX_SHARD_DOCUMENTS`**), at most 5 (**`CP_SEARCH_FILE_INDEX_MAX_SHARDS`**). Elasticsearch spreads them across its nodes; as the storage indexes have no replicas, a node that is down then takes away the files of the shards it holds. An index updated in place keeps its shards; a storage gets the new count from its next build into a new index. See details in [12.17. Search indexing](../../manual/12_Manage_Settings/12.17._Search_indexing.md#storage-index-updates).
