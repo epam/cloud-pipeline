@@ -30,7 +30,9 @@ import com.epam.pipeline.elasticsearchagent.utils.ListingCheckpoint;
 import com.epam.pipeline.elasticsearchagent.utils.ListingPosition;
 import com.epam.pipeline.elasticsearchagent.utils.BulkRetry;
 import com.epam.pipeline.elasticsearchagent.utils.IndexShards;
+import com.epam.pipeline.elasticsearchagent.utils.StorageFilter;
 import com.epam.pipeline.elasticsearchagent.utils.StorageIndexCleanup;
+import com.epam.pipeline.elasticsearchagent.utils.StorageSelection;
 import com.epam.pipeline.elasticsearchagent.utils.StoragePass;
 import com.epam.pipeline.elasticsearchagent.utils.StorageQueue;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorage;
@@ -125,6 +127,9 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
     /** The shards of a new index, from the size of the index it replaces. */
     @Setter
     private IndexShards indexShards = IndexShards.DEFAULT;
+    /** The storages of the type the service takes, when several services split them. */
+    @Setter
+    private StorageFilter storageFilter = StorageFilter.ALL;
     private IndexStatusRecorder indexStatusRecorder = IndexStatusRecorder.NOOP;
 
     @Autowired(required = false)
@@ -147,9 +152,19 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
         log.debug("Started {} files synchronization", getStorageType());
         final LocalDateTime started = IndexStatusUtils.now();
         final Set<Long> excludeStorageIds = loadExcludedStorageIds();
-        final List<AbstractDataStorage> storages = cloudPipelineAPIClient.loadAllDataStorages()
+        final List<AbstractDataStorage> allStorages = cloudPipelineAPIClient.loadAllDataStorages()
                 .stream()
                 .filter(dataStorage -> dataStorage.getType() == getStorageType())
+                .collect(Collectors.toList());
+        final Optional<Set<Long>> taken = StorageSelection.taken(allStorages, AbstractDataStorage::getId,
+                storageFilter, indexStatusRecorder, this::loadStorageIds);
+        if (!taken.isPresent()) {
+            log.warn("The {} pass is skipped: the documents of the storages cannot be read, they decide which "
+                    + "storages this service takes ({})", getSyncType(), storageFilter);
+            return;
+        }
+        final List<AbstractDataStorage> storages = allStorages.stream()
+                .filter(dataStorage -> taken.get().contains(dataStorage.getId()))
                 .collect(Collectors.toList());
         indexStatusRecorder.storageExcluded(storages.stream()
                 .map(AbstractDataStorage::getId)
@@ -165,11 +180,16 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
                         AbstractDataStorage::getId),
                 AbstractDataStorage::getId, indexStatusRecorder::reindexRequested);
         final StoragePass.Result result = StoragePass.run(queue, indexThreads, getSyncType(), indexStatusRecorder,
-                AbstractDataStorage::getName, this::index);
-        if (indexCleanup) {
+                AbstractDataStorage::getName, this::indexIfStillTaken);
+        // the storages taken now: one may have moved to another service during the pass, which may be building it
+        final Optional<Set<Long>> takenNow = indexCleanup
+                ? StorageSelection.taken(allStorages, AbstractDataStorage::getId, storageFilter, indexStatusRecorder,
+                        this::loadStorageIds)
+                : Optional.empty();
+        if (takenNow.isPresent()) {
             StorageIndexCleanup.run(elasticsearchServiceClient, indexPrefix,
-                    storages.stream().map(AbstractDataStorage::getId).collect(Collectors.toSet()),
-                    System.currentTimeMillis(), indexCleanupMinAge);
+                    allStorages.stream().map(AbstractDataStorage::getId).collect(Collectors.toSet()),
+                    takenNow.get(), storageFilter.isUnsized(), System.currentTimeMillis(), indexCleanupMinAge);
         }
         indexStatusRecorder.typeFinished(SyncTypeStatus.builder()
                 .syncType(getSyncType())
@@ -181,6 +201,30 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
                         ? String.format("%d of %d storages failed", result.getFailed(), result.getStorages())
                         : null)
                 .build());
+    }
+
+    OptionalLong indexIfStillTaken(final AbstractDataStorage dataStorage) {
+        final Optional<Boolean> taken = StorageSelection.stillTaken(dataStorage.getId(), storageFilter,
+                indexStatusRecorder);
+        if (!taken.isPresent()) {
+            log.warn("Storage {} is not indexed: its documents cannot be read, they decide whether this service "
+                    + "takes it", dataStorage.getId());
+            return OptionalLong.empty();
+        }
+        if (!taken.get()) {
+            log.info("Storage {} is skipped: its documents moved it to another service since the pass started",
+                    dataStorage.getId());
+            return OptionalLong.of(0);
+        }
+        return index(dataStorage);
+    }
+
+    private Set<Long> loadStorageIds(final StorageFilter.Attribute attribute) {
+        return ListUtils.emptyIfNull(cloudPipelineAPIClient.searchEntriesByMetadata(AclClass.DATA_STORAGE,
+                        attribute.getKey(), attribute.getValue()))
+                .stream()
+                .map(EntityVO::getEntityId)
+                .collect(Collectors.toSet());
     }
 
     private Set<Long> loadExcludedStorageIds() {

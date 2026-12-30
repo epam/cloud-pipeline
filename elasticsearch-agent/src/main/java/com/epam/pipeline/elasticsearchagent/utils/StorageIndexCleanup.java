@@ -51,9 +51,24 @@ public final class StorageIndexCleanup {
      * @param storageIds the storages of the type that exist
      * @return the deleted indexes
      */
-    @SuppressWarnings("PMD.AvoidCatchingGenericException")
     public static List<String> run(final ElasticsearchServiceClient client, final String aliasPrefix,
                                    final Collection<Long> storageIds, final long now, final Duration minAge) {
+        return run(client, aliasPrefix, storageIds, storageIds, true, now, minAge);
+    }
+
+    /**
+     * Deletes the indexes left behind of the storages the service takes, and, if {@code deletedStorages}, the indexes
+     * of the storages that no longer exist: a service that splits a type with others does not delete a build another
+     * one is running.
+     * @param storageIds the storages of the type that exist
+     * @param ownStorageIds the storages of the type the service takes
+     * @param deletedStorages whether the indexes of the storages that no longer exist are deleted
+     * @return the deleted indexes
+     */
+    @SuppressWarnings({"PMD.AvoidCatchingGenericException", "checkstyle:ParameterNumber"})
+    public static List<String> run(final ElasticsearchServiceClient client, final String aliasPrefix,
+                                   final Collection<Long> storageIds, final Collection<Long> ownStorageIds,
+                                   final boolean deletedStorages, final long now, final Duration minAge) {
         final Pattern pattern = Pattern.compile("(?:^|-)" + Pattern.quote(aliasPrefix) + "-(\\d+)$");
         if (CollectionUtils.isEmpty(storageIds)) {
             return Collections.emptyList();
@@ -61,7 +76,9 @@ public final class StorageIndexCleanup {
         final List<String> deleted = client.listIndices("*" + aliasPrefix + "-*").stream()
                 .filter(index -> index.getCreated() > 0 && now - index.getCreated() > minAge.toMillis())
                 .filter(index -> storageId(pattern, index.getName())
-                        .map(id -> !storageIds.contains(id) || isUnaliasedBuild(index, aliasPrefix + "-" + id))
+                        .map(id -> storageIds.contains(id)
+                                ? ownStorageIds.contains(id) && isUnaliasedBuild(index, aliasPrefix + "-" + id)
+                                : deletedStorages)
                         .orElse(false))
                 .map(IndexInfo::getName)
                 .collect(Collectors.toList());
