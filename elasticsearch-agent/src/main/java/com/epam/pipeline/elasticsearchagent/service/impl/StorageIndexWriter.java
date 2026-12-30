@@ -144,7 +144,24 @@ public class StorageIndexWriter {
             deleteFilesGone(storageId, indexName, passStarted, written.getIndexed());
         }
         recorder.get().passFinished(storageId);
-        return written.getIndexed();
+        // a resumed pass wrote the documents after its listing position only: the storage has the ones of its index
+        return state.getPassStarted() == null ? written.getIndexed()
+                : indexDocuments(storageId, indexName, written.getIndexed());
+    }
+
+    /**
+     * @return the documents of the index, or the given ones when they cannot be counted
+     */
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    private long indexDocuments(final Long storageId, final String indexName, final long written) {
+        try {
+            client.refreshIndex(indexName);
+            return client.countDocuments(indexName);
+        } catch (RuntimeException e) {
+            log.warn("Failed to count the documents of index {} of storage {} after a resumed pass, {} recorded: {}",
+                    indexName, storageId, written, e.getMessage());
+            return written;
+        }
     }
 
     /**

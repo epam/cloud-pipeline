@@ -50,6 +50,7 @@ public class IndexStatusDao extends NamedParameterJdbcDaoSupport {
     private String updateStorageQuery;
     private String loadReindexRequestedQuery;
     private String loadLastSuccessQuery;
+    private String loadLastDocumentsQuery;
     private String loadIndexStateQuery;
     private String saveIndexBuiltQuery;
     private String startPassQuery;
@@ -144,6 +145,17 @@ public class IndexStatusDao extends NamedParameterJdbcDaoSupport {
                             .atZoneSameInstant(ZoneOffset.UTC).toLocalDateTime());
         });
         return lastSuccess;
+    }
+
+    /**
+     * @return the documents the last successful indexing of each storage recorded
+     */
+    public Map<Long, Long> loadLastDocuments() {
+        final Map<Long, Long> documents = new HashMap<>();
+        getJdbcTemplate().query(loadLastDocumentsQuery, rs -> {
+            documents.put(rs.getLong(Parameters.DATASTORAGE_ID.name()), rs.getLong(Parameters.DOCUMENTS.name()));
+        });
+        return documents;
     }
 
     public Optional<StorageIndexState> loadIndexState(final Long storageId) {
@@ -334,6 +346,10 @@ public class IndexStatusDao extends NamedParameterJdbcDaoSupport {
 
     public void setLoadLastSuccessQuery(final String loadLastSuccessQuery) {
         this.loadLastSuccessQuery = loadLastSuccessQuery;
+    }
+
+    public void setLoadLastDocumentsQuery(final String loadLastDocumentsQuery) {
+        this.loadLastDocumentsQuery = loadLastDocumentsQuery;
     }
 
     public void setLoadIndexStateQuery(final String loadIndexStateQuery) {

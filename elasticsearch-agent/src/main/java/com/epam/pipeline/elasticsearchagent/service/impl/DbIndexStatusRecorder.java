@@ -203,6 +203,16 @@ public class DbIndexStatusRecorder implements IndexStatusRecorder {
     }
 
     @Override
+    public Optional<Map<Long, Long>> lastDocuments() {
+        try {
+            return Optional.of(indexStatusDao.loadLastDocuments());
+        } catch (RuntimeException e) {
+            log.warn("Failed to load the documents of the storages: {}", e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    @Override
     public void typeFinished(final SyncTypeStatus status) {
         safely("sync type status", () -> indexStatusDao.upsertType(SyncTypeStatus.builder()
                 .syncType(status.getSyncType())

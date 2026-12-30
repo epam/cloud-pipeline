@@ -175,6 +175,15 @@
                 ]]>
             </value>
         </property>
+        <property name="loadLastDocumentsQuery">
+            <value>
+                <![CDATA[
+                    SELECT datastorage_id, documents
+                    FROM pipeline.search_index_storage_status
+                    WHERE last_success IS NOT NULL AND documents IS NOT NULL
+                ]]>
+            </value>
+        </property>
         <property name="loadIndexStateQuery">
             <value>
                 <![CDATA[

@@ -177,6 +177,36 @@ class StorageIndexWriterTest {
         verify(indexService).createIndexIfNotExist(anyString(), eq(MAPPING));
     }
 
+    @Test
+    void shouldGiveTheDocumentsOfTheIndexAfterAResumedPass() {
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(state(mappingHash,
+                LocalDateTime.now(ZoneOffset.UTC).minusHours(1), "a/position")));
+        when(client.countDocuments(CURRENT)).thenReturn(DOCUMENTS * DOCUMENTS);
+
+        final long indexed = writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> WRITTEN);
+
+        // the pass wrote the documents after the position only
+        assertEquals(DOCUMENTS * DOCUMENTS, indexed);
+        verify(client).refreshIndex(CURRENT);
+    }
+
+    @Test
+    void shouldGiveTheWrittenDocumentsWhenTheIndexCannotBeCountedAfterAResumedPass() {
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(state(mappingHash,
+                LocalDateTime.now(ZoneOffset.UTC).minusHours(1), "a/position")));
+        when(client.countDocuments(CURRENT)).thenThrow(new IllegalStateException("timeout"));
+
+        assertEquals(DOCUMENTS, writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> WRITTEN));
+    }
+
+    @Test
+    void shouldNotCountTheIndexAfterAPassFromTheStart() {
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(state(mappingHash, null, null)));
+
+        assertEquals(DOCUMENTS, writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> WRITTEN));
+        verify(client, never()).countDocuments(anyString());
+    }
+
     /** One shard per 10 documents, at most 5. */
     private StorageIndexWriter shardedWriter() {
         return new StorageIndexWriter(client, indexService, () -> recorder,

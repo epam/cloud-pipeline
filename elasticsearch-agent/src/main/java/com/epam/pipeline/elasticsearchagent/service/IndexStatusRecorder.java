@@ -77,6 +77,15 @@ public interface IndexStatusRecorder {
         return Collections.emptyMap();
     }
 
+    /**
+     * @return the documents the last successful indexing of each storage recorded; a storage never indexed has no
+     * entry; empty if the status cannot be read, or is not recorded at all: a service that splits a type with others
+     * cannot tell its storages then
+     */
+    default Optional<Map<Long, Long>> lastDocuments() {
+        return Optional.empty();
+    }
+
     default void typeFinished(SyncTypeStatus status) { }
 
     /**

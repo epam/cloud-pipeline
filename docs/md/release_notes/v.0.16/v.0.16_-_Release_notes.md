@@ -75,6 +75,7 @@
 - [Search indexing status](#search-indexing-status)
 - [Search indexing: separate schedules and several storages at once](#search-indexing-separate-schedules-and-several-storages-at-once)
 - [Search indexing: storage indexes updated in place](#search-indexing-storage-indexes-updated-in-place)
+- [Search indexing: several services split the storages of a type](#search-indexing-several-services-split-the-storages-of-a-type)
 - [Read-only access to all the Settings](#read-only-access-to-all-the-settings)
 - [Apptainer run capability](#apptainer-run-capability)
 - [An administrator of the whole Library](#an-administrator-of-the-whole-library)
@@ -1367,6 +1368,22 @@ In the current version:
 - the file indexes left behind, the ones no alias points to and the ones of deleted storages, are deleted at the end of a pass once created more than 24 hours ago (`CP_SEARCH_FILE_INDEX_CLEANUP_MIN_AGE_HOURS`; `CP_SEARCH_FILE_INDEX_CLEANUP=false` keeps them)
 
 For details see [Storage index updates](../../manual/12_Manage_Settings/12.17._Search_indexing.md#storage-index-updates).
+
+## Search indexing: several services split the storages of a type
+
+[#5250](https://github.com/epam/cloud-pipeline/issues/5250)
+
+A search service indexes the storages of a type with a few workers, and a worker keeps a storage until it is indexed. A large storage takes hours, even when its index is updated in place: e.g. an NFS pass walks its whole tree. While the workers of a type were all on large storages, the small ones waited, e.g. 200+ home folders behind 2 large file systems. Several search services could split the types between them, but not the storages of one type.
+
+Now, several services can split the storages of a type:
+
+- by the documents the last successful indexing of a storage recorded (**`CP_SEARCH_FILE_STORAGE_MIN_DOCUMENTS`**, **`CP_SEARCH_FILE_STORAGE_MAX_DOCUMENTS`**), e.g. one service for the storages under 5 million documents, one for 5 to 50 million, and one above
+- by an attribute the storages have or not (**`CP_SEARCH_FILE_STORAGE_INCLUDE_METADATA`**, **`CP_SEARCH_FILE_STORAGE_EXCLUDE_METADATA`**)
+- by whether the storages were indexed yet (**`CP_SEARCH_FILE_STORAGE_UNSIZED`**): the storages never indexed go to the service whose range starts at 0, by default
+
+Each service deletes the indexes left behind of its own storages only. See details in [12.17. Search indexing](../../manual/12_Manage_Settings/12.17._Search_indexing.md#splitting-the-storages-of-a-type).
+
+Please note: the **Search indexing** section still warns that a type is handled by several services when they split it this way, and the last pass of the type shows the service that finished last.
 
 ## Read-only access to all the Settings
 

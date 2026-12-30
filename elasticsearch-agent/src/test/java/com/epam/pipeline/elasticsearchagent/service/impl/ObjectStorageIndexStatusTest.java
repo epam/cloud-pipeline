@@ -32,6 +32,7 @@ import com.epam.pipeline.entity.security.acl.AclClass;
 import com.epam.pipeline.exception.PipelineResponseApiException;
 import com.epam.pipeline.vo.EntityPermissionVO;
 import com.epam.pipeline.vo.EntityVO;
+import com.epam.pipeline.elasticsearchagent.utils.StorageFilter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -40,6 +41,9 @@ import org.mockito.InOrder;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Optional;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.OptionalLong;
 import java.util.stream.Stream;
 
@@ -53,6 +57,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -67,6 +72,7 @@ class ObjectStorageIndexStatusTest {
     private static final String EXCLUDE_KEY = "key";
     private static final String EXCLUDE_VALUE = "value";
     private static final long DOCUMENTS = 5L;
+    private static final long LARGE = 100L;
     private static final int BULK_SIZE = 1000;
 
     private final CloudPipelineAPIClient apiClient = mock(CloudPipelineAPIClient.class);
@@ -111,6 +117,74 @@ class ObjectStorageIndexStatusTest {
         assertEquals(0L, status.getFailed());
         assertNull(status.getError());
         verify(recorder).activity(S3_FILE, null);
+    }
+
+    @Test
+    void shouldIndexOnlyTheStoragesOfItsRange() {
+        doReturn(OptionalLong.of(DOCUMENTS)).when(index).index(any());
+        // the first storage is large: another service indexes it; the excluded one was never indexed
+        final Map<Long, Long> documents = new HashMap<>();
+        documents.put(first.getId(), LARGE);
+        documents.put(requested.getId(), DOCUMENTS);
+        doReturn(Optional.of(documents)).when(recorder).lastDocuments();
+        index.setStorageFilter(StorageFilter.of(0, String.valueOf(LARGE), null, null, null));
+
+        index.synchronize(LocalDateTime.now(), LocalDateTime.now());
+
+        verify(index).index(requested);
+        verify(index, never()).index(first);
+        verify(recorder).storageExcluded(Collections.singletonList(excluded.getId()), S3_FILE);
+        assertEquals(DOCUMENTS, typeStatus().getDocuments());
+    }
+
+    @Test
+    void shouldSkipAStorageThatMovedToAnotherServiceDuringThePass() {
+        final Map<Long, Long> documents = new HashMap<>();
+        documents.put(first.getId(), DOCUMENTS);
+        documents.put(requested.getId(), DOCUMENTS);
+        doReturn(Optional.of(documents)).when(recorder).lastDocuments();
+        index.setStorageFilter(StorageFilter.of(0, String.valueOf(LARGE), null, null, null));
+        // while the requested storage is indexed, another pass records the first one as large
+        doAnswer(invocation -> {
+            documents.put(first.getId(), LARGE);
+            return OptionalLong.of(DOCUMENTS);
+        }).when(index).index(requested);
+
+        index.synchronize(LocalDateTime.now(), LocalDateTime.now());
+
+        verify(index).index(requested);
+        verify(index, never()).index(first);
+        assertEquals(0L, typeStatus().getFailed());
+    }
+
+    @Test
+    void shouldFailAStorageWhoseDocumentsCannotBeReadRightBeforeItIsIndexed() {
+        final Map<Long, Long> documents = new HashMap<>();
+        documents.put(first.getId(), DOCUMENTS);
+        documents.put(requested.getId(), DOCUMENTS);
+        // the pass reads them, the check before the requested storage too, then the database is gone
+        doReturn(Optional.of(documents), Optional.of(documents), Optional.empty()).when(recorder).lastDocuments();
+        index.setStorageFilter(StorageFilter.of(0, String.valueOf(LARGE), null, null, null));
+        doReturn(OptionalLong.of(DOCUMENTS)).when(index).index(requested);
+
+        index.synchronize(LocalDateTime.now(), LocalDateTime.now());
+
+        verify(index).index(requested);
+        verify(index, never()).index(first);
+        final SyncTypeStatus status = typeStatus();
+        assertEquals(IndexSyncStatus.FAILED, status.getStatus());
+        assertEquals(1L, status.getFailed());
+    }
+
+    @Test
+    void shouldSkipThePassWhenTheDocumentsOfTheStoragesCannotBeRead() {
+        doReturn(Optional.empty()).when(recorder).lastDocuments();
+        index.setStorageFilter(StorageFilter.of(0, String.valueOf(LARGE), null, null, null));
+
+        index.synchronize(LocalDateTime.now(), LocalDateTime.now());
+
+        verify(index, never()).index(any());
+        verify(recorder, never()).typeFinished(any());
     }
 
     @Test
