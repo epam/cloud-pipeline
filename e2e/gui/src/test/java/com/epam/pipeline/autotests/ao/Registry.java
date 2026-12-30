@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import static com.codeborne.selenide.Condition.cssClass;
 import static com.codeborne.selenide.Condition.exist;
 import static com.codeborne.selenide.Condition.text;
 import static com.codeborne.selenide.Condition.visible;
@@ -68,6 +69,53 @@ public class Registry implements AccessObject<Registry> {
             get(GROUPS_LIST).find(button(groupName)).shouldBe(visible).click();
             ensure(GROUP, text(groupName));
         }
+    }
+
+    /**
+     * Opens the groups dropdown of the header, unless it is open already: a click would close it then.
+     */
+    public Registry openGroupsList() {
+        sleep(1, SECONDS);
+        if (!get(GROUPS_LIST).isDisplayed()) {
+            click(GROUP);
+        }
+        return ensure(GROUPS_LIST, visible);
+    }
+
+    /**
+     * The card of an entry of the "ui.tools.filters" preference in the groups dropdown
+     * (client/.../tools/DockerRegistriesGroupsList.js renders it with the id "group-<entry id>-filter").
+     */
+    public SelenideElement filterCard(final String entryId) {
+        return get(GROUPS_LIST).find(By.id(String.format("group-%s-filter", entryId)));
+    }
+
+    /**
+     * The button of a tool group in the groups dropdown, "group-<group id>-button".
+     */
+    public SelenideElement groupButton(final long groupId) {
+        return get(GROUPS_LIST).find(By.id(String.format("group-%d-button", groupId)));
+    }
+
+    public Registry selectFilter(final String entryId) {
+        openGroupsList();
+        filterCard(entryId).shouldBe(visible).click();
+        return this;
+    }
+
+    /**
+     * Expands the "All groups" panel of the dropdown, which opens collapsed while the entries of "ui.tools.filters"
+     * are shown.
+     */
+    public Registry expandAllGroups() {
+        openGroupsList();
+        final SelenideElement panel = get(GROUPS_LIST).find(By.className("ant-collapse-item"));
+        panel.shouldBe(visible).shouldHave(text("All groups"));
+        if (!panel.has(cssClass("ant-collapse-item-active"))) {
+            panel.find(By.className("ant-collapse-header")).click();
+        }
+        panel.shouldHave(cssClass("ant-collapse-item-active"));
+        return this;
     }
 
     public Registry edit(final Consumer<RegistryEditionPopup> registry) {
