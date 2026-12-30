@@ -53,6 +53,10 @@ CP_GITLAB_SSO_ENDPOINT_ID="${CP_GITLAB_SSO_ENDPOINT_ID:-https://${CP_GITLAB_EXTE
 CP_GITLAB_SAML_USER_ATTRIBUTES="${CP_GITLAB_SAML_USER_ATTRIBUTES:-email: ['email']}"
 CP_GITLAB_CA_CERT_PATH="${CP_GITLAB_CA_CERT_PATH:-/opt/common/pki/ca-public-cert.pem}"
 CP_GITLAB_SSL_CIPHERS="${CP_GITLAB_SSL_CIPHERS:-ECDHE-RSA-AES256-GCM-SHA384:ECDHE-RSA-AES128-GCM-SHA256:EECDH+AESGCM:EDH+AESGCM:AES256+EECDH:AES256+EDH:EECDH+AESGCM:EDH+AESGCM:ECDHE-RSA-AES128-GCM-SHA256:AES256+EECDH:DHE-RSA-AES128-GCM-SHA256:AES256+EDH:ECDHE-RSA-AES256-GCM-SHA384:DHE-RSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-SHA384:ECDHE-RSA-AES128-SHA256:ECDHE-RSA-AES256-SHA:ECDHE-RSA-AES128-SHA:DHE-RSA-AES256-SHA256:DHE-RSA-AES128-SHA256:DHE-RSA-AES256-SHA:DHE-RSA-AES128-SHA:ECDHE-RSA-DES-CBC3-SHA:EDH-RSA-DES-CBC3-SHA:AES256-GCM-SHA384:AES128-GCM-SHA256:AES256-SHA256:AES128-SHA256:AES256-SHA}"
+# kubelet probes from the node's own IP, not a pod IP, so the default must keep loopback and add CP_GITLAB_HOST_IP.
+CP_GITLAB_MONITORING_WHITELIST="${CP_GITLAB_MONITORING_WHITELIST:-127.0.0.0/8,::1/128,$CP_KUBE_FLANNEL_CIDR,$CP_GITLAB_HOST_IP/32}"
+# Drops blank entries (e.g. a bare "/32" when CP_GITLAB_HOST_IP is unset) -- GitLab's IPAddr.new('') on one otherwise crashes the whole check.
+CP_GITLAB_MONITORING_WHITELIST_RUBY="$(echo "$CP_GITLAB_MONITORING_WHITELIST" | tr ',' '\n' | sed -e '/^$/d' -e '/^\//d' -e "s/.*/'&'/" | paste -sd, -)"
 
 if [ -f "$CP_GITLAB_CA_CERT_PATH" ]; then
   \cp "$CP_GITLAB_CA_CERT_PATH" /etc/gitlab/trusted-certs/
@@ -194,6 +198,7 @@ nginx['ssl_certificate_key'] = "/opt/gitlab/pki/ssl-private-key.pem"
 nginx['ssl_ciphers'] = "${CP_GITLAB_SSL_CIPHERS}"
 nginx['listen_port'] = ${CP_GITLAB_INTERNAL_PORT}
 prometheus_monitoring['enable'] = false
+gitlab_rails['monitoring_whitelist'] = [${CP_GITLAB_MONITORING_WHITELIST_RUBY}]
 
 gitlab_rails['omniauth_enabled'] = true
 gitlab_rails['omniauth_allow_single_sign_on'] = ['saml']
