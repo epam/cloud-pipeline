@@ -43,6 +43,8 @@ public class SearchIndexService {
     private LocalDateTime cycleStarted;
     private LocalDateTime cycleFinished;
     private String activity;
+    /** The storages of its file types the service takes, or {@code null}: all of them. */
+    private SearchIndexServiceStorages storageFilter;
     /** Computed by the API: the heartbeat is within the timeout. */
     private boolean alive;
 }

@@ -20,6 +20,7 @@ import com.epam.pipeline.entity.datastorage.DataStorageType;
 import com.epam.pipeline.entity.search.index.SearchIndexCoverage;
 import com.epam.pipeline.entity.search.index.SearchIndexDisplayStatus;
 import com.epam.pipeline.entity.search.index.SearchIndexService;
+import com.epam.pipeline.entity.search.index.SearchIndexServiceStorages;
 import com.epam.pipeline.entity.search.index.SearchIndexStorageStatus;
 import com.epam.pipeline.entity.search.index.SearchIndexSyncStatus;
 import org.junit.jupiter.api.Test;
@@ -73,6 +74,49 @@ public class SearchIndexStatusResolverTest {
 
         assertThat(s3.getServices()).containsExactly(MAIN);
         assertThat(s3.isDuplicated()).isTrue();
+        assertThat(s3.isSplit()).isFalse();
+        assertThat(s3.isUncovered()).isFalse();
+    }
+
+    @Test
+    public void shouldNotShowDuplicatedCoverageWhenServicesSplitTheStorages() {
+        final SearchIndexService large = service("cp-search-srv-large", "large-1", NOW.minusSeconds(10),
+                "S3_FILE").toBuilder().storageFilter(filter(1000L, null, false)).build();
+        final SearchIndexService small = mainService.toBuilder()
+                .storageFilter(filter(0L, 1000L, true)).build();
+
+        final SearchIndexCoverage s3 = coverage(resolver(small, large), "S3_FILE");
+
+        assertThat(s3.getServices()).containsExactly(MAIN, "cp-search-srv-large");
+        assertThat(s3.isDuplicated()).isFalse();
+        assertThat(s3.isSplit()).isTrue();
+        assertThat(s3.isUncovered()).isFalse();
+        // the other types of the main service are not split
+        assertThat(coverage(resolver(small, large), "PIPELINE_RUN").isSplit()).isFalse();
+    }
+
+    @Test
+    public void shouldShowOverlappingAndUncoveredSplits() {
+        final SearchIndexService large = service("cp-search-srv-large", "large-1", NOW.minusSeconds(10),
+                "S3_FILE").toBuilder().storageFilter(filter(500L, null, false)).build();
+        final SearchIndexService small = mainService.toBuilder()
+                .storageFilter(filter(0L, 1000L, false)).build();
+
+        final SearchIndexCoverage s3 = coverage(resolver(small, large), "S3_FILE");
+
+        assertThat(s3.isDuplicated()).isTrue();
+        // no service takes the storages not indexed yet
+        assertThat(s3.isUncovered()).isTrue();
+    }
+
+    @Test
+    public void shouldIgnoreTheSplitOfServicesThatAreDown() {
+        final SearchIndexService large = service("cp-search-srv-large", "large-1", NOW.minusDays(1),
+                "S3_FILE").toBuilder().storageFilter(filter(1000L, null, false)).build();
+        final SearchIndexService small = mainService.toBuilder()
+                .storageFilter(filter(0L, 1000L, true)).build();
+
+        assertThat(coverage(resolver(small, large), "S3_FILE").isUncovered()).isTrue();
     }
 
     @Test
@@ -194,6 +238,10 @@ public class SearchIndexStatusResolverTest {
                 .serviceName(MAIN)
                 .lastSuccess(lastSuccess)
                 .build();
+    }
+
+    private static SearchIndexServiceStorages filter(final long min, final Long max, final boolean unsized) {
+        return SearchIndexServiceStorages.builder().minDocuments(min).maxDocuments(max).unsized(unsized).build();
     }
 
     private static SearchIndexService service(final String name, final String pod, final LocalDateTime heartbeat,

@@ -32,7 +32,12 @@
                         heartbeat,
                         cycle_started,
                         cycle_finished,
-                        activity
+                        activity,
+                        storage_min_documents,
+                        storage_max_documents,
+                        storage_include,
+                        storage_exclude,
+                        storage_unsized
                     FROM pipeline.search_index_service
                     ORDER BY service_name, pod_name
                 ]]>

@@ -21,6 +21,7 @@ import com.epam.pipeline.entity.search.SearchDocumentType;
 import com.epam.pipeline.entity.search.index.SearchIndexCoverage;
 import com.epam.pipeline.entity.search.index.SearchIndexDisplayStatus;
 import com.epam.pipeline.entity.search.index.SearchIndexService;
+import com.epam.pipeline.entity.search.index.SearchIndexServiceStorages;
 import com.epam.pipeline.entity.search.index.SearchIndexStorageStatus;
 import com.epam.pipeline.entity.search.index.SearchIndexSyncStatus;
 import org.apache.commons.collections4.ListUtils;
@@ -136,6 +137,10 @@ public class SearchIndexStatusResolver {
                 .filter(full)
                 .collect(Collectors.toList());
         final List<String> fullServices = names(fullPods);
+        final List<SearchIndexServiceStorages> filters = isFileSyncType(syncType)
+                ? fullPods.stream().map(SearchIndexService::getStorageFilter).collect(Collectors.toList())
+                : fullPods.stream().map(pod -> (SearchIndexServiceStorages) null).collect(Collectors.toList());
+        final StorageFilterCoverage storages = new StorageFilterCoverage(filters);
         final List<String> incrementalServices = names(services.stream()
                 .filter(SearchIndexService::isAlive)
                 .filter(incremental)
@@ -155,7 +160,9 @@ public class SearchIndexStatusResolver {
                 .services(fullServices)
                 .incrementalServices(incrementalServices)
                 .downServices(downServices)
-                .duplicated(fullPods.size() > 1)
+                .duplicated(storages.isOverlapping())
+                .split(filters.stream().anyMatch(Objects::nonNull))
+                .uncovered(storages.isUncovered())
                 .build();
     }
 
@@ -170,6 +177,10 @@ public class SearchIndexStatusResolver {
                 .anyMatch(service -> Objects.isNull(service.getStarted())
                         || Objects.isNull(status.getLastStarted())
                         || !service.getStarted().isAfter(status.getLastStarted()));
+    }
+
+    private static boolean isFileSyncType(final String syncType) {
+        return FILE_SYNC_TYPES.containsValue(syncType);
     }
 
     private static boolean handles(final SearchIndexService service, final String syncType) {
