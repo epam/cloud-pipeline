@@ -167,6 +167,7 @@
     - [Git synchronization: pipelines on the same repository remove the members of each other](#git-synchronization-pipelines-on-the-same-repository-remove-the-members-of-each-other)
     - [Search: a bulk that takes longer than 30 seconds fails the whole storage](#search-a-bulk-that-takes-longer-than-30-seconds-fails-the-whole-storage)
     - [Search: the index of a large storage is built on one node](#search-the-index-of-a-large-storage-is-built-on-one-node)
+    - ["My tools" shows no tools, and no button to create the personal tool group, to a user who has none](#my-tools-shows-no-tools-and-no-button-to-create-the-personal-tool-group-to-a-user-who-has-none)
 
 ***
 
@@ -2137,3 +2138,19 @@ Now, a request of the search service to Elasticsearch waits 2 minutes without re
 
 The search service built the index of every storage with one shard. The build of a large storage then ran on the one Elasticsearch node that held that shard, and several builds could land on the same node while the others had spare capacity. The shard of a storage with tens of millions of files also grew to 30-50 GB and more, the most Elasticsearch recommends for one shard.  
 Now, a new storage index gets one shard per 20 million documents of the index it replaces (**`CP_SEARCH_FILE_INDEX_SHARD_DOCUMENTS`**), at most 5 (**`CP_SEARCH_FILE_INDEX_MAX_SHARDS`**). Elasticsearch spreads them across its nodes; as the storage indexes have no replicas, a node that is down then takes away the files of the shards it holds. An index updated in place keeps its shards; a storage gets the new count from its next build into a new index. See details in [12.17. Search indexing](../../manual/12_Manage_Settings/12.17._Search_indexing.md#storage-index-updates).
+
+### "My tools" shows no tools, and no button to create the personal tool group, to a user who has none
+
+[#5248](https://github.com/epam/cloud-pipeline/issues/5248)
+
+An entry of the **`ui.tools.filters`** preference, such as "My tools" with `"filters": {"my": true}`, only collected the tools of the existing tool groups. A user who had no personal tool group yet saw "No tools found" there, with no button to create the group. A user who had one got its tools, but not the attributes, the issues and the actions of the group.  
+Now, an entry with `"personalGroup": true` is the personal tool group of the user: it shows that group, or the **Create personal tool group** button when the user has none. Its `filters` are ignored, its title is shown in the header, and the "Personal" item is not listed under "All groups" next to it. The entry is not shown for a registry that allows no personal groups. For example:
+
+```json
+{
+  "id": "personal",
+  "title": "My tools",
+  "description": "Tools from a personal repository",
+  "personalGroup": true
+}
+```

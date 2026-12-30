@@ -26,6 +26,22 @@ export const DEFAULT_FILTER = {
   showTopUsed: true
 };
 
+/**
+ * An entry of the "ui.tools.filters" preference marked with "personalGroup": true
+ * is the personal tool group of the user, not a filter over the tools.
+ */
+export function isPersonalGroupFilter (filter) {
+  return !!filter && filter.personalGroup === true;
+}
+
+export function getPersonalGroupFilter (filters) {
+  return ((filters && filters.groups) || []).find(isPersonalGroupFilter);
+}
+
+export function findPersonalGroup (groups) {
+  return (groups || []).find((group) => group.privateGroup);
+}
+
 function isPersonalGroup (group) {
   const {
     name = '',
