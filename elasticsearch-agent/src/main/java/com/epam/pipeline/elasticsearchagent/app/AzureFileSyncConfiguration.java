@@ -17,6 +17,7 @@
 package com.epam.pipeline.elasticsearchagent.app;
 
 import java.time.Duration;
+import com.epam.pipeline.elasticsearchagent.utils.FileIndexSettings;
 import com.epam.pipeline.elasticsearchagent.utils.IndexShards;
 import com.epam.pipeline.elasticsearchagent.utils.StorageFilter;
 import com.epam.pipeline.elasticsearchagent.utils.StorageIndexCleanup;
@@ -74,6 +75,7 @@ public class AzureFileSyncConfiguration {
             final @Value("${sync.file.index.cleanup:true}") boolean indexCleanup,
             final @Value(StorageIndexCleanup.MIN_AGE_HOURS) long indexCleanupMinAgeHours,
             final IndexShards indexShards,
+            final FileIndexSettings fileIndexSettings,
             final StorageFilter storageFilter) {
         final ObjectStorageIndexImpl index = new ObjectStorageIndexImpl(apiClient, esClient, indexService,
                 azFileManager, indexPrefix + indexName,
@@ -86,6 +88,7 @@ public class AzureFileSyncConfiguration {
         index.setIndexCleanup(indexCleanup);
         index.setIndexCleanupMinAge(Duration.ofHours(indexCleanupMinAgeHours));
         index.setIndexShards(indexShards);
+        index.setFileIndexSettings(fileIndexSettings);
         index.setStorageFilter(storageFilter);
         return index;
     }

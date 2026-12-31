@@ -17,6 +17,8 @@ package com.epam.pipeline.elasticsearchagent.service.impl;
 
 import com.epam.pipeline.elasticsearchagent.AbstractSpringApplicationTest;
 import com.epam.pipeline.elasticsearchagent.model.status.IndexInfo;
+import com.epam.pipeline.elasticsearchagent.utils.FileIndexSettings;
+import com.epam.pipeline.elasticsearchagent.utils.IndexSource;
 import com.epam.pipeline.entity.utils.DateUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.http.HttpHost;
@@ -47,10 +49,12 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -166,6 +170,26 @@ public class ElasticsearchClientTest extends AbstractSpringApplicationTest {
         serviceClient.updateRefreshInterval(newIndex, null);
         serviceClient.refreshIndex(newIndex);
         assertNull(refreshInterval(newIndex));
+        serviceClient.deleteIndex(newIndex);
+    }
+
+    @Test
+    public void shouldCreateAnIndexWithTheFileIndexSettingsAndUpdateThemOpen() {
+        final ElasticsearchServiceClientImpl serviceClient = new ElasticsearchServiceClientImpl(highLevelClient);
+        final String newIndex = "io-" + indexName;
+        final Map<String, Object> settings = new HashMap<>(
+                FileIndexSettings.of("30s", "async", "30s").forNewIndex());
+        serviceClient.createIndex(newIndex, IndexSource.withIndexSettings("{}", settings));
+
+        final Map<String, String> created = serviceClient.getIndexSettings(newIndex);
+        assertEquals("30s", created.get("index.refresh_interval"));
+        assertEquals("async", created.get("index.translog.durability").toLowerCase(Locale.ROOT));
+        assertEquals("30s", created.get("index.translog.sync_interval"));
+
+        serviceClient.updateIndexSettings(newIndex, FileIndexSettings.of("5s", "request", "").forOpenIndex());
+        final Map<String, String> updated = serviceClient.getIndexSettings(newIndex);
+        assertEquals("5s", updated.get("index.refresh_interval"));
+        assertEquals("request", updated.get("index.translog.durability").toLowerCase(Locale.ROOT));
         serviceClient.deleteIndex(newIndex);
     }
 

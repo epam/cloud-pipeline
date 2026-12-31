@@ -26,6 +26,7 @@ import org.elasticsearch.search.Scroll;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 public interface ElasticsearchServiceClient {
 
@@ -45,6 +46,17 @@ public interface ElasticsearchServiceClient {
      * {@code null} restores the default.
      */
     void updateRefreshInterval(String indexName, String refreshInterval);
+
+    /**
+     * @return the settings set on an index, by their full keys, e.g. {@code index.refresh_interval}: the ones left
+     * to the defaults of Elasticsearch are not there
+     */
+    Map<String, String> getIndexSettings(String indexName);
+
+    /**
+     * Sets dynamic settings of an open index, by their full keys.
+     */
+    void updateIndexSettings(String indexName, Map<String, String> settings);
     void refreshIndex(String indexName);
 
     /**

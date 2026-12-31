@@ -20,6 +20,7 @@ import com.epam.pipeline.elasticsearchagent.exception.ElasticClientException;
 import com.epam.pipeline.elasticsearchagent.model.status.StorageIndexState;
 import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
 import com.epam.pipeline.elasticsearchagent.service.IndexStatusRecorder;
+import com.epam.pipeline.elasticsearchagent.utils.FileIndexSettings;
 import com.epam.pipeline.elasticsearchagent.utils.IndexRefresh;
 import com.epam.pipeline.elasticsearchagent.utils.IndexShards;
 import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
@@ -36,6 +37,7 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.List;
@@ -52,7 +54,8 @@ import static com.epam.pipeline.utils.PasswordGenerator.generateRandomString;
  * In place, the documents get stable ids and overwrite their previous versions; after a complete listing, the
  * documents written before the pass started are the files gone since, and are deleted. A pass that fails deletes
  * nothing: the documents in the index stay valid.
- * A new index gets more shards when the index it replaces is large, see {@link IndexShards}.
+ * A new index gets more shards when the index it replaces is large, see {@link IndexShards}; it gets the
+ * {@link FileIndexSettings} too, and an index updated in place gets the ones that can be changed on an open index.
  */
 @Slf4j
 @RequiredArgsConstructor
@@ -61,6 +64,7 @@ public class StorageIndexWriter {
     /** The documents written this long before a pass started are kept: the clocks of the pods may differ. */
     static final Duration CLOCK_MARGIN = Duration.ofMinutes(1);
     private static final int RANDOM_PREFIX_LENGTH = 5;
+    private static final String NUMBER_OF_SHARDS = "number_of_shards";
     private static final Map<String, String> MAPPING_HASHES = new ConcurrentHashMap<>();
 
     private final ElasticsearchServiceClient client;
@@ -68,10 +72,17 @@ public class StorageIndexWriter {
     private final Supplier<IndexStatusRecorder> recorder;
     /** The shards of a new index, from the size of the index it replaces. */
     private final IndexShards indexShards;
+    /** How often the writes of the index go to the disk. */
+    private final FileIndexSettings fileIndexSettings;
 
     public StorageIndexWriter(final ElasticsearchServiceClient client, final ElasticIndexService indexService,
                               final Supplier<IndexStatusRecorder> recorder) {
         this(client, indexService, recorder, IndexShards.DEFAULT);
+    }
+
+    public StorageIndexWriter(final ElasticsearchServiceClient client, final ElasticIndexService indexService,
+                              final Supplier<IndexStatusRecorder> recorder, final IndexShards indexShards) {
+        this(client, indexService, recorder, indexShards, FileIndexSettings.ELASTICSEARCH_DEFAULTS);
     }
 
     /**
@@ -134,6 +145,7 @@ public class StorageIndexWriter {
         } else {
             log.info("Resuming the indexing of storage {}, started at {}", storageId, passStarted);
         }
+        applyOpenIndexSettings(storageId, indexName);
         final Written written = documents.write(indexName, state.getPassStarted() == null
                 ? null : state.getListingPosition());
         if (written.getFailed() > 0) {
@@ -195,7 +207,7 @@ public class StorageIndexWriter {
             // a pending in-place pass is dropped: its position would be moved by this listing, into another index
             recorder.get().passFinished(storageId);
             indexed = documents.write(indexName, null).getIndexed();
-            IndexRefresh.restore(client, indexName);
+            IndexRefresh.restore(client, indexName, fileIndexSettings.getRefreshInterval());
             // in one request: the alias never points to two indexes, nor to none
             client.moveIndexAlias(alias, indexName, currentIndexes);
         } catch (RuntimeException e) {
@@ -244,12 +256,64 @@ public class StorageIndexWriter {
 
     private void createIndex(final String indexName, final String mappingFile, final int shards) {
         try {
-            if (shards > 1 && createIndexWithShards(indexName, mappingFile, shards)) {
+            if (fileIndexSettings.isEmpty()) {
+                if (shards > 1 && createIndexWithShards(indexName, mappingFile, shards)) {
+                    return;
+                }
+            } else if (createIndexWithSettings(indexName, mappingFile, shards)) {
                 return;
             }
             indexService.createIndexIfNotExist(indexName, mappingFile);
         } catch (ElasticClientException e) {
             throw new IllegalStateException(e.getMessage(), e);
+        }
+    }
+
+    /**
+     * @return false when the settings cannot be set in the mapping, e.g. a custom one that Elasticsearch reads but
+     * Jackson does not: the index gets the settings of the mapping then
+     */
+    private boolean createIndexWithSettings(final String indexName, final String mappingFile, final int shards)
+            throws ElasticClientException {
+        final Map<String, Object> settings = new LinkedHashMap<>(fileIndexSettings.forNewIndex());
+        if (shards > 1) {
+            settings.put(NUMBER_OF_SHARDS, shards);
+        }
+        try {
+            indexService.createIndexIfNotExist(indexName, mappingFile, settings);
+            return true;
+        } catch (IllegalArgumentException e) {
+            log.warn("Failed to set the settings {} in the mapping {}, the index {} gets the settings of the mapping: "
+                    + "{}", settings, mappingFile, indexName, e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * An index built before these settings, or by another version, gets them at its next pass. A failure does not
+     * fail the storage: its documents are written with the settings it has.
+     */
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    private void applyOpenIndexSettings(final Long storageId, final String indexName) {
+        final Map<String, String> wanted = fileIndexSettings.forOpenIndex();
+        if (wanted.isEmpty()) {
+            return;
+        }
+        try {
+            final Map<String, String> current = client.getIndexSettings(indexName);
+            final Map<String, String> changed = new LinkedHashMap<>();
+            wanted.forEach((key, value) -> {
+                if (!value.equalsIgnoreCase(current.get(key))) {
+                    changed.put(key, value);
+                }
+            });
+            if (!changed.isEmpty()) {
+                client.updateIndexSettings(indexName, changed);
+                log.info("Index {} of storage {} gets the settings {}", indexName, storageId, changed);
+            }
+        } catch (RuntimeException e) {
+            log.warn("Failed to set the settings {} of index {} of storage {}, it is indexed with the ones it has: {}",
+                    wanted, indexName, storageId, e.getMessage());
         }
     }
 

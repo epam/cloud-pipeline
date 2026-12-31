@@ -25,6 +25,8 @@ import org.elasticsearch.index.query.QueryBuilders;
 import org.elasticsearch.index.reindex.BulkByScrollResponse;
 import org.elasticsearch.index.reindex.DeleteByQueryRequest;
 import org.elasticsearch.action.admin.indices.refresh.RefreshRequest;
+import org.elasticsearch.action.admin.indices.settings.get.GetSettingsRequest;
+import org.elasticsearch.action.admin.indices.settings.get.GetSettingsResponse;
 import org.elasticsearch.action.admin.indices.settings.put.UpdateSettingsRequest;
 import org.elasticsearch.action.support.master.AcknowledgedResponse;
 import org.elasticsearch.common.settings.Settings;
@@ -60,7 +62,9 @@ import java.util.Collection;
 import java.util.stream.Collectors;
 import java.util.Arrays;
 import java.io.IOException;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @Slf4j
@@ -181,6 +185,41 @@ public class ElasticsearchServiceClientImpl implements ElasticsearchServiceClien
             client.indices().updateAliases(request, RequestOptions.DEFAULT);
         } catch (IOException e) {
             throw new ElasticsearchException("Failed to send create alias request" + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public Map<String, String> getIndexSettings(final String indexName) {
+        try {
+            final GetSettingsResponse response = client.indices().getSettings(
+                    new GetSettingsRequest().indices(indexName), RequestOptions.DEFAULT);
+            final Settings settings = response.getIndexToSettings().get(indexName);
+            if (settings == null) {
+                return Collections.emptyMap();
+            }
+            final Map<String, String> values = new HashMap<>();
+            settings.keySet().forEach(key -> values.put(key, settings.get(key)));
+            return values;
+        } catch (IOException e) {
+            throw new ElasticsearchException("Failed to get the settings of index " + indexName + ": "
+                    + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public void updateIndexSettings(final String indexName, final Map<String, String> settings) {
+        final Settings.Builder builder = Settings.builder();
+        settings.forEach(builder::put);
+        try {
+            final AcknowledgedResponse response = client.indices().putSettings(
+                    new UpdateSettingsRequest(indexName).settings(builder), RequestOptions.DEFAULT);
+            if (!response.isAcknowledged()) {
+                // the master applies the settings, only not every node confirmed them within the timeout
+                log.warn("The update of the settings {} of index {} is not acknowledged yet", settings, indexName);
+            }
+        } catch (IOException e) {
+            throw new ElasticsearchException("Failed to update the settings of index " + indexName + ": "
+                    + e.getMessage(), e);
         }
     }
 

@@ -50,7 +50,15 @@ public final class IndexRefresh {
      * refresh would never show its documents.
      */
     public static void restore(final ElasticsearchServiceClient client, final String indexName) {
-        client.updateRefreshInterval(indexName, null);
+        restore(client, indexName, null);
+    }
+
+    /**
+     * @param refreshInterval the interval the index gets, or {@code null} for the default of Elasticsearch
+     */
+    public static void restore(final ElasticsearchServiceClient client, final String indexName,
+                               final String refreshInterval) {
+        client.updateRefreshInterval(indexName, refreshInterval);
         client.refreshIndex(indexName);
     }
 }
