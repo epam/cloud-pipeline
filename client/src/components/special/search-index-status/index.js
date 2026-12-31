@@ -61,6 +61,8 @@ class StorageIndexStatus extends React.Component {
     storage: PropTypes.object,
     /** Changing it reloads the status, e.g. after a re-index request. */
     version: PropTypes.number,
+    /** Called with the loaded status, or with undefined when there is none to show. */
+    onStatusLoaded: PropTypes.func,
     className: PropTypes.string,
     style: PropTypes.object
   };
@@ -96,11 +98,11 @@ class StorageIndexStatus extends React.Component {
     this.loadToken = (this.loadToken || 0) + 1;
     const token = this.loadToken;
     await preferences.fetchIfNeededOrWait();
-    if (token !== this.loadToken) {
+    if (this.unmounted || token !== this.loadToken) {
       return;
     }
     if (storageId === undefined || !preferences.searchEnabled) {
-      this.status = undefined;
+      this.setStatus(undefined);
       return;
     }
     const request = new DataStorageIndexStatus(storageId);
@@ -108,7 +110,15 @@ class StorageIndexStatus extends React.Component {
     if (this.unmounted || token !== this.loadToken) {
       return;
     }
-    this.status = request.error ? undefined : request.value;
+    this.setStatus(request.error ? undefined : request.value);
+  };
+
+  setStatus = (status) => {
+    const {onStatusLoaded} = this.props;
+    this.status = status;
+    if (onStatusLoaded) {
+      onStatusLoaded(status);
+    }
   };
 
   render () {
