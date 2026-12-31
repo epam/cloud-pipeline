@@ -25,6 +25,7 @@ import {
   Collapse
 } from 'antd';
 import {observer} from 'mobx-react';
+import {getPersonalGroupFilter} from './utils/extractTools';
 import styles from './DockerRegistryGroupsList.css';
 
 const MODES = {
@@ -133,8 +134,13 @@ class DockerRegistryGroupsList extends React.Component {
   }
 
   renderGroupsSelector = () => {
-    const {groups} = this.props;
-    const filteredGroups = groups.filter(this.groupsFilter)
+    const {groups, filters, groupSearch} = this.props;
+    // a "personalGroup" entry shows the personal group already; while searching
+    // the entries are hidden, so the personal group stays in the list then
+    const hidePersonalGroup = !groupSearch && !!getPersonalGroupFilter(filters);
+    const filteredGroups = groups
+      .filter((group) => !hidePersonalGroup || !group.privateGroup)
+      .filter(this.groupsFilter)
       .map(group => {
         return (
           <Row key={group.id} type="flex">

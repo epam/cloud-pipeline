@@ -19,6 +19,7 @@ package com.epam.pipeline.elasticsearchagent.service.impl;
 import com.epam.pipeline.elasticsearchagent.model.status.StorageIndexState;
 import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
 import com.epam.pipeline.elasticsearchagent.service.IndexStatusRecorder;
+import com.epam.pipeline.elasticsearchagent.utils.IndexShards;
 import com.epam.pipeline.elasticsearchagent.utils.StorageFileIds;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -38,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -57,6 +59,8 @@ class StorageIndexWriterTest {
     private static final String MAPPING = "classpath:/templates/storage_file.json";
     private static final String SYNC_TYPE = "S3_FILE";
     private static final long DOCUMENTS = 42L;
+    private static final int DOCUMENTS_PER_SHARD = 10;
+    private static final int MAX_SHARDS = 5;
     private static final StorageIndexWriter.Written WRITTEN = new StorageIndexWriter.Written(DOCUMENTS, 0);
 
     private final ElasticsearchServiceClient client = mock(ElasticsearchServiceClient.class);
@@ -97,6 +101,116 @@ class StorageIndexWriterTest {
         order.verify(recorder).indexBuilt(STORAGE_ID, SYNC_TYPE, written.get(), mappingHash);
         order.verify(client).deleteIndex(CURRENT);
         verify(client, never()).deleteDocumentsBefore(anyString(), anyString(), anyLong());
+    }
+
+    @Test
+    void shouldBuildTheNewIndexOfALargeStorageWithMoreShards() throws Exception {
+        when(client.countDocuments(CURRENT)).thenReturn(2L * DOCUMENTS_PER_SHARD + 1);
+        final AtomicReference<String> written = new AtomicReference<>();
+
+        shardedWriter().write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> {
+            written.set(index);
+            return WRITTEN;
+        });
+
+        verify(indexService).createIndexIfNotExist(written.get(), MAPPING, 3);
+        verify(indexService, never()).createIndexIfNotExist(anyString(), anyString());
+        verify(client).moveIndexAlias(ALIAS, written.get(), Collections.singletonList(CURRENT));
+    }
+
+    @Test
+    void shouldBuildTheNewIndexOfASmallStorageWithTheShardsOfTheMapping() throws Exception {
+        when(client.countDocuments(CURRENT)).thenReturn((long) DOCUMENTS_PER_SHARD);
+
+        shardedWriter().write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> WRITTEN);
+
+        verify(indexService).createIndexIfNotExist(anyString(), eq(MAPPING));
+        verify(indexService, never()).createIndexIfNotExist(anyString(), anyString(), anyInt());
+    }
+
+    @Test
+    void shouldGiveTheShardsOfTheLargestIndexWhenTheAliasPointsToSeveral() throws Exception {
+        final List<String> indexes = Arrays.asList("aaaaa-" + ALIAS, "bbbbb-" + ALIAS);
+        when(client.getIndexNamesByAlias(ALIAS)).thenReturn(indexes);
+        when(client.countDocuments(indexes.get(0))).thenReturn(1L);
+        when(client.countDocuments(indexes.get(1))).thenReturn(3L * DOCUMENTS_PER_SHARD + 1);
+
+        shardedWriter().write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> WRITTEN);
+
+        verify(indexService).createIndexIfNotExist(anyString(), eq(MAPPING), eq(4));
+    }
+
+    @Test
+    void shouldBuildWithTheShardsOfTheMappingWhenTheCountFails() throws Exception {
+        when(client.countDocuments(CURRENT)).thenThrow(new IllegalStateException("timeout"));
+
+        final long indexed = shardedWriter().write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE,
+            (index, resumeFrom) -> WRITTEN);
+
+        assertEquals(DOCUMENTS, indexed);
+        verify(indexService).createIndexIfNotExist(anyString(), eq(MAPPING));
+        verify(client).deleteIndex(CURRENT);
+    }
+
+    @Test
+    void shouldNotCountTheDocumentsOfANewStorageNorOfAnInPlacePass() {
+        when(client.getIndexNamesByAlias(ALIAS)).thenReturn(Collections.emptyList());
+        shardedWriter().write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> WRITTEN);
+
+        when(client.getIndexNamesByAlias(ALIAS)).thenReturn(Collections.singletonList(CURRENT));
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(state(mappingHash, null, null)));
+        shardedWriter().write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> WRITTEN);
+
+        verify(client, never()).countDocuments(anyString());
+    }
+
+    @Test
+    void shouldBuildWithTheShardsOfTheMappingWhenTheyCannotBeSetInIt() throws Exception {
+        when(client.countDocuments(CURRENT)).thenReturn(2L * DOCUMENTS_PER_SHARD + 1);
+        doThrow(new IllegalArgumentException("not JSON")).when(indexService)
+                .createIndexIfNotExist(anyString(), anyString(), anyInt());
+
+        final long indexed = shardedWriter().write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE,
+            (index, resumeFrom) -> WRITTEN);
+
+        assertEquals(DOCUMENTS, indexed);
+        verify(indexService).createIndexIfNotExist(anyString(), eq(MAPPING));
+    }
+
+    @Test
+    void shouldGiveTheDocumentsOfTheIndexAfterAResumedPass() {
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(state(mappingHash,
+                LocalDateTime.now(ZoneOffset.UTC).minusHours(1), "a/position")));
+        when(client.countDocuments(CURRENT)).thenReturn(DOCUMENTS * DOCUMENTS);
+
+        final long indexed = writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> WRITTEN);
+
+        // the pass wrote the documents after the position only
+        assertEquals(DOCUMENTS * DOCUMENTS, indexed);
+        verify(client).refreshIndex(CURRENT);
+    }
+
+    @Test
+    void shouldGiveTheWrittenDocumentsWhenTheIndexCannotBeCountedAfterAResumedPass() {
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(state(mappingHash,
+                LocalDateTime.now(ZoneOffset.UTC).minusHours(1), "a/position")));
+        when(client.countDocuments(CURRENT)).thenThrow(new IllegalStateException("timeout"));
+
+        assertEquals(DOCUMENTS, writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> WRITTEN));
+    }
+
+    @Test
+    void shouldNotCountTheIndexAfterAPassFromTheStart() {
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(state(mappingHash, null, null)));
+
+        assertEquals(DOCUMENTS, writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> WRITTEN));
+        verify(client, never()).countDocuments(anyString());
+    }
+
+    /** One shard per 10 documents, at most 5. */
+    private StorageIndexWriter shardedWriter() {
+        return new StorageIndexWriter(client, indexService, () -> recorder,
+                new IndexShards(DOCUMENTS_PER_SHARD, MAX_SHARDS));
     }
 
     @Test

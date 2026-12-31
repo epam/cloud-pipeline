@@ -19,6 +19,7 @@ package com.epam.pipeline.elasticsearchagent.dao;
 import com.epam.pipeline.elasticsearchagent.model.status.IndexSyncStatus;
 import com.epam.pipeline.elasticsearchagent.model.status.StorageIndexState;
 import com.epam.pipeline.elasticsearchagent.model.status.SyncTypeStatus;
+import com.epam.pipeline.elasticsearchagent.utils.StorageFilter;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcDaoSupport;
 import org.springframework.transaction.annotation.Propagation;
@@ -50,6 +51,7 @@ public class IndexStatusDao extends NamedParameterJdbcDaoSupport {
     private String updateStorageQuery;
     private String loadReindexRequestedQuery;
     private String loadLastSuccessQuery;
+    private String loadLastDocumentsQuery;
     private String loadIndexStateQuery;
     private String saveIndexBuiltQuery;
     private String startPassQuery;
@@ -65,7 +67,8 @@ public class IndexStatusDao extends NamedParameterJdbcDaoSupport {
                               final List<String> synchronizers, final Long schedulerDelay,
                               final LocalDateTime started, final LocalDateTime heartbeat,
                               final LocalDateTime cycleStarted, final LocalDateTime cycleFinished,
-                              final String activity) {
+                              final String activity, final StorageFilter storageFilter) {
+        final StorageFilter filter = Optional.ofNullable(storageFilter).orElse(StorageFilter.ALL);
         final MapSqlParameterSource params = service(serviceName, podName)
                 .addValue(Parameters.VERSION.name(), version)
                 .addValue(Parameters.SYNCHRONIZERS.name(), String.join(",", synchronizers))
@@ -74,7 +77,12 @@ public class IndexStatusDao extends NamedParameterJdbcDaoSupport {
                 .addValue(Parameters.HEARTBEAT.name(), utc(heartbeat))
                 .addValue(Parameters.CYCLE_STARTED.name(), utc(cycleStarted))
                 .addValue(Parameters.CYCLE_FINISHED.name(), utc(cycleFinished))
-                .addValue(Parameters.ACTIVITY.name(), activity);
+                .addValue(Parameters.ACTIVITY.name(), activity)
+                .addValue(Parameters.STORAGE_MIN_DOCUMENTS.name(), filter.getMinDocuments())
+                .addValue(Parameters.STORAGE_MAX_DOCUMENTS.name(), filter.getMaxDocuments())
+                .addValue(Parameters.STORAGE_INCLUDE.name(), Objects.toString(filter.getInclude(), null))
+                .addValue(Parameters.STORAGE_EXCLUDE.name(), Objects.toString(filter.getExclude(), null))
+                .addValue(Parameters.STORAGE_UNSIZED.name(), filter.isUnsized());
         getNamedParameterJdbcTemplate().update(upsertServiceQuery, params);
     }
 
@@ -144,6 +152,17 @@ public class IndexStatusDao extends NamedParameterJdbcDaoSupport {
                             .atZoneSameInstant(ZoneOffset.UTC).toLocalDateTime());
         });
         return lastSuccess;
+    }
+
+    /**
+     * @return the documents the last successful indexing of each storage recorded
+     */
+    public Map<Long, Long> loadLastDocuments() {
+        final Map<Long, Long> documents = new HashMap<>();
+        getJdbcTemplate().query(loadLastDocumentsQuery, rs -> {
+            documents.put(rs.getLong(Parameters.DATASTORAGE_ID.name()), rs.getLong(Parameters.DOCUMENTS.name()));
+        });
+        return documents;
     }
 
     public Optional<StorageIndexState> loadIndexState(final Long storageId) {
@@ -274,6 +293,11 @@ public class IndexStatusDao extends NamedParameterJdbcDaoSupport {
         CYCLE_STARTED,
         CYCLE_FINISHED,
         ACTIVITY,
+        STORAGE_MIN_DOCUMENTS,
+        STORAGE_MAX_DOCUMENTS,
+        STORAGE_INCLUDE,
+        STORAGE_EXCLUDE,
+        STORAGE_UNSIZED,
         BEFORE,
         RETRIED_BEFORE,
         DATASTORAGE_ID,
@@ -334,6 +358,10 @@ public class IndexStatusDao extends NamedParameterJdbcDaoSupport {
 
     public void setLoadLastSuccessQuery(final String loadLastSuccessQuery) {
         this.loadLastSuccessQuery = loadLastSuccessQuery;
+    }
+
+    public void setLoadLastDocumentsQuery(final String loadLastDocumentsQuery) {
+        this.loadLastDocumentsQuery = loadLastDocumentsQuery;
     }
 
     public void setLoadIndexStateQuery(final String loadIndexStateQuery) {

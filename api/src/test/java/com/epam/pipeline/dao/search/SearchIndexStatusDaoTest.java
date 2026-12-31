@@ -23,6 +23,7 @@ import com.epam.pipeline.entity.datastorage.aws.S3bucketDataStorage;
 import com.epam.pipeline.entity.region.AwsRegion;
 import com.epam.pipeline.entity.search.index.SearchIndexFailedEntity;
 import com.epam.pipeline.entity.search.index.SearchIndexService;
+import com.epam.pipeline.entity.search.index.SearchIndexServiceStorages;
 import com.epam.pipeline.entity.search.index.SearchIndexStorageStatus;
 import com.epam.pipeline.entity.search.index.SearchIndexSyncStatus;
 import com.epam.pipeline.entity.search.index.SearchIndexTypeStatus;
@@ -154,6 +155,24 @@ public class SearchIndexStatusDaoTest extends AbstractJdbcTest {
         assertThat(service.getHeartbeat()).isEqualTo(TIME);
         assertThat(service.getCycleFinished()).isNull();
         assertThat(service.getActivity()).isEqualTo("S3_FILE 1 of 2");
+        // a service that does not record its storage filter takes all storages
+        assertThat(service.getStorageFilter()).isNull();
+    }
+
+    @Test
+    public void shouldLoadTheStorageFilterOfAService() {
+        jdbcTemplate.update("INSERT INTO pipeline.search_index_service (service_name, pod_name, synchronizers, "
+                        + "storage_min_documents, storage_max_documents, storage_include, storage_exclude, "
+                        + "storage_unsized) VALUES (?, ?, ARRAY['S3_FILE'], ?, ?, ?, ?, ?), "
+                        + "(?, ?, ARRAY['S3_FILE'], 0, NULL, NULL, NULL, TRUE)",
+                SERVICE, POD, 1000L, null, "tier=large", null, false, "cp-search-srv-all", POD);
+
+        final List<SearchIndexService> services = searchIndexStatusDao.loadServices();
+
+        assertThat(services).hasSize(2);
+        assertThat(services.get(0).getStorageFilter()).isEqualTo(SearchIndexServiceStorages.builder()
+                .minDocuments(1000L).include("tier=large").unsized(false).build());
+        assertThat(services.get(1).getStorageFilter()).isNull();
     }
 
     @Test

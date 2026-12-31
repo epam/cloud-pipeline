@@ -20,6 +20,7 @@ import com.epam.pipeline.dao.DaoHelper;
 import com.epam.pipeline.entity.datastorage.DataStorageType;
 import com.epam.pipeline.entity.search.index.SearchIndexFailedEntity;
 import com.epam.pipeline.entity.search.index.SearchIndexService;
+import com.epam.pipeline.entity.search.index.SearchIndexServiceStorages;
 import com.epam.pipeline.entity.search.index.SearchIndexStorageStatus;
 import com.epam.pipeline.entity.search.index.SearchIndexSyncStatus;
 import com.epam.pipeline.entity.search.index.SearchIndexTypeStatus;
@@ -103,6 +104,11 @@ public class SearchIndexStatusDao extends NamedParameterJdbcDaoSupport {
         CYCLE_STARTED,
         CYCLE_FINISHED,
         ACTIVITY,
+        STORAGE_MIN_DOCUMENTS,
+        STORAGE_MAX_DOCUMENTS,
+        STORAGE_INCLUDE,
+        STORAGE_EXCLUDE,
+        STORAGE_UNSIZED,
         SYNC_TYPE,
         STATUS,
         LAST_STARTED,
@@ -139,7 +145,26 @@ public class SearchIndexStatusDao extends NamedParameterJdbcDaoSupport {
                     .cycleStarted(DaoHelper.parseTimestamp(rs, CYCLE_STARTED.name()))
                     .cycleFinished(DaoHelper.parseTimestamp(rs, CYCLE_FINISHED.name()))
                     .activity(rs.getString(ACTIVITY.name()))
+                    .storageFilter(parseStorageFilter(rs))
                     .build();
+        }
+
+        /**
+         * @return the filter, or {@code null} for a service that takes all storages, or that does not record it
+         */
+        private static SearchIndexServiceStorages parseStorageFilter(final ResultSet rs) throws SQLException {
+            final Long minDocuments = parseLong(rs, STORAGE_MIN_DOCUMENTS.name());
+            if (minDocuments == null) {
+                return null;
+            }
+            final SearchIndexServiceStorages filter = SearchIndexServiceStorages.builder()
+                    .minDocuments(minDocuments)
+                    .maxDocuments(parseLong(rs, STORAGE_MAX_DOCUMENTS.name()))
+                    .include(rs.getString(STORAGE_INCLUDE.name()))
+                    .exclude(rs.getString(STORAGE_EXCLUDE.name()))
+                    .unsized(!Boolean.FALSE.equals(rs.getObject(STORAGE_UNSIZED.name(), Boolean.class)))
+                    .build();
+            return filter.isAll() ? null : filter;
         }
 
         static RowMapper<SearchIndexTypeStatus> getTypeRowMapper() {

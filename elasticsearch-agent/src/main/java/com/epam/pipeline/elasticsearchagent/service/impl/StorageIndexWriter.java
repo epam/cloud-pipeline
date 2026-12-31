@@ -21,6 +21,7 @@ import com.epam.pipeline.elasticsearchagent.model.status.StorageIndexState;
 import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
 import com.epam.pipeline.elasticsearchagent.service.IndexStatusRecorder;
 import com.epam.pipeline.elasticsearchagent.utils.IndexRefresh;
+import com.epam.pipeline.elasticsearchagent.utils.IndexShards;
 import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
 import com.epam.pipeline.elasticsearchagent.utils.StorageFileIds;
 import lombok.RequiredArgsConstructor;
@@ -51,6 +52,7 @@ import static com.epam.pipeline.utils.PasswordGenerator.generateRandomString;
  * In place, the documents get stable ids and overwrite their previous versions; after a complete listing, the
  * documents written before the pass started are the files gone since, and are deleted. A pass that fails deletes
  * nothing: the documents in the index stay valid.
+ * A new index gets more shards when the index it replaces is large, see {@link IndexShards}.
  */
 @Slf4j
 @RequiredArgsConstructor
@@ -64,6 +66,13 @@ public class StorageIndexWriter {
     private final ElasticsearchServiceClient client;
     private final ElasticIndexService indexService;
     private final Supplier<IndexStatusRecorder> recorder;
+    /** The shards of a new index, from the size of the index it replaces. */
+    private final IndexShards indexShards;
+
+    public StorageIndexWriter(final ElasticsearchServiceClient client, final ElasticIndexService indexService,
+                              final Supplier<IndexStatusRecorder> recorder) {
+        this(client, indexService, recorder, IndexShards.DEFAULT);
+    }
 
     /**
      * Writes the documents of a storage, given the index and the listing position to resume from.
@@ -135,7 +144,24 @@ public class StorageIndexWriter {
             deleteFilesGone(storageId, indexName, passStarted, written.getIndexed());
         }
         recorder.get().passFinished(storageId);
-        return written.getIndexed();
+        // a resumed pass wrote the documents after its listing position only: the storage has the ones of its index
+        return state.getPassStarted() == null ? written.getIndexed()
+                : indexDocuments(storageId, indexName, written.getIndexed());
+    }
+
+    /**
+     * @return the documents of the index, or the given ones when they cannot be counted
+     */
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    private long indexDocuments(final Long storageId, final String indexName, final long written) {
+        try {
+            client.refreshIndex(indexName);
+            return client.countDocuments(indexName);
+        } catch (RuntimeException e) {
+            log.warn("Failed to count the documents of index {} of storage {} after a resumed pass, {} recorded: {}",
+                    indexName, storageId, written, e.getMessage());
+            return written;
+        }
     }
 
     /**
@@ -161,9 +187,10 @@ public class StorageIndexWriter {
                          final String mappingFile, final String mappingHash, final String syncType,
                          final Documents documents) {
         final String indexName = generateRandomString(RANDOM_PREFIX_LENGTH).toLowerCase() + "-" + alias;
+        final int shards = indexShards.forDocuments(currentDocuments(storageId, currentIndexes));
         final long indexed;
         try {
-            createIndex(indexName, mappingFile);
+            createIndex(indexName, mappingFile, shards);
             IndexRefresh.disable(client, indexName);
             // a pending in-place pass is dropped: its position would be moved by this listing, into another index
             recorder.get().passFinished(storageId);
@@ -179,7 +206,8 @@ public class StorageIndexWriter {
         }
         recorder.get().indexBuilt(storageId, syncType, indexName, mappingHash);
         currentIndexes.forEach(this::deleteFormerIndex);
-        log.info("Storage {} indexed into the new index {}: {} documents", storageId, indexName, indexed);
+        log.info("Storage {} indexed into the new index {}: {} documents, {} shards", storageId, indexName, indexed,
+                shards);
         return indexed;
     }
 
@@ -195,11 +223,49 @@ public class StorageIndexWriter {
         }
     }
 
-    private void createIndex(final String indexName, final String mappingFile) {
+    /**
+     * @return the documents of the largest index the alias points to, or 0 when it points to none, or they cannot be
+     * counted: the new index gets the shards of the mapping then
+     */
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    private long currentDocuments(final Long storageId, final List<String> currentIndexes) {
+        long documents = 0;
+        for (String currentIndex : currentIndexes) {
+            try {
+                documents = Math.max(documents, client.countDocuments(currentIndex));
+            } catch (RuntimeException e) {
+                log.warn("Failed to count the documents of index {} of storage {}, its new index gets the shards "
+                        + "of the mapping: {}", currentIndex, storageId, e.getMessage());
+                return 0;
+            }
+        }
+        return documents;
+    }
+
+    private void createIndex(final String indexName, final String mappingFile, final int shards) {
         try {
+            if (shards > 1 && createIndexWithShards(indexName, mappingFile, shards)) {
+                return;
+            }
             indexService.createIndexIfNotExist(indexName, mappingFile);
         } catch (ElasticClientException e) {
             throw new IllegalStateException(e.getMessage(), e);
+        }
+    }
+
+    /**
+     * @return false when the shards cannot be set in the mapping, e.g. a custom one that Elasticsearch reads but
+     * Jackson does not: the index gets the shards of the mapping then
+     */
+    private boolean createIndexWithShards(final String indexName, final String mappingFile, final int shards)
+            throws ElasticClientException {
+        try {
+            indexService.createIndexIfNotExist(indexName, mappingFile, shards);
+            return true;
+        } catch (IllegalArgumentException e) {
+            log.warn("Failed to set {} shards in the mapping {}, the index {} gets the shards of the mapping: {}",
+                    shards, mappingFile, indexName, e.getMessage());
+            return false;
         }
     }
 

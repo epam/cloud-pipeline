@@ -17,6 +17,8 @@
 package com.epam.pipeline.elasticsearchagent.app;
 
 import java.time.Duration;
+import com.epam.pipeline.elasticsearchagent.utils.IndexShards;
+import com.epam.pipeline.elasticsearchagent.utils.StorageFilter;
 import com.epam.pipeline.elasticsearchagent.utils.StorageIndexCleanup;
 import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
 import com.epam.pipeline.elasticsearchagent.service.ObjectStorageFileManager;
@@ -70,7 +72,9 @@ public class AzureFileSyncConfiguration {
             final @Value("${sync.file.bulk.concurrent.requests:2}") int bulkConcurrentRequests,
             final @Value("${sync.file.min.reindex.minutes:60}") long minReindexMinutes,
             final @Value("${sync.file.index.cleanup:true}") boolean indexCleanup,
-            final @Value(StorageIndexCleanup.MIN_AGE_HOURS) long indexCleanupMinAgeHours) {
+            final @Value(StorageIndexCleanup.MIN_AGE_HOURS) long indexCleanupMinAgeHours,
+            final IndexShards indexShards,
+            final StorageFilter storageFilter) {
         final ObjectStorageIndexImpl index = new ObjectStorageIndexImpl(apiClient, esClient, indexService,
                 azFileManager, indexPrefix + indexName,
                 indexSettingsPath, bulkInsertSize, DataStorageType.AZ, SearchDocumentType.AZ_BLOB_FILE,
@@ -81,6 +85,8 @@ public class AzureFileSyncConfiguration {
         index.setMinReindexAge(Duration.ofMinutes(minReindexMinutes));
         index.setIndexCleanup(indexCleanup);
         index.setIndexCleanupMinAge(Duration.ofHours(indexCleanupMinAgeHours));
+        index.setIndexShards(indexShards);
+        index.setStorageFilter(storageFilter);
         return index;
     }
 }

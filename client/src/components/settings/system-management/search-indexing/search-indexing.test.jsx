@@ -26,7 +26,7 @@ import {
   waitFor,
   stubApi
 } from '@test';
-import SearchIndexing, {Indexes, coverageWarnings} from './index';
+import SearchIndexing, {Indexes, coverageWarnings, displayStorageFilter} from './index';
 
 const SUMMARY = {
   now: '2026-12-10T12:00:00Z',
@@ -704,4 +704,50 @@ test('coverageWarnings reports a type indexed by more than one pod, and no servi
     type: 'warning',
     message: 'S3 files are indexed by more than one running pod (a): the work is done twice.'
   }]);
+});
+
+test('coverageWarnings reports the overlaps and the gaps of the storage filters of a split type', () => {
+  const services = [{serviceName: 'a'}, {serviceName: 'b'}];
+  expect(coverageWarnings({
+    services,
+    coverage: [{syncType: 'S3_FILE', services: ['a', 'b'], split: true}]
+  })).toEqual([]);
+  expect(coverageWarnings({
+    services,
+    coverage: [{syncType: 'S3_FILE', services: ['a', 'b'], split: true, duplicated: true, uncovered: true}]
+  })).toEqual([{
+    type: 'warning',
+    message: 'S3 files: some storages are taken by more than one running pod (a, b): they are indexed twice.'
+  }, {
+    type: 'warning',
+    message: 'S3 files: the storage filters of the running pods (a, b) leave some storages to none of them: ' +
+      'they are not indexed.'
+  }]);
+});
+
+test('displayStorageFilter describes the storages a service takes', () => {
+  expect(displayStorageFilter(null)).toBeNull();
+  expect(displayStorageFilter({minDocuments: 0, maxDocuments: 20000000, unsized: true}))
+    .toEqual('Storages: 0 to 19,999,999 documents, or not indexed yet');
+  expect(displayStorageFilter({minDocuments: 20000000, unsized: false}))
+    .toEqual('Storages: 20,000,000 documents or more, indexed before');
+  expect(displayStorageFilter({minDocuments: 0, include: 'tier=large', unsized: true}))
+    .toEqual('Storages: with tier=large');
+  expect(displayStorageFilter({minDocuments: 0, exclude: 'tier=large', unsized: false}))
+    .toEqual('Storages: indexed before, without tier=large');
+});
+
+test('shows the storage filter of a service under its indexes', async () => {
+  const [main] = SUMMARY.services;
+  stubApi({
+    '/search/index/status': {
+      ...SUMMARY,
+      services: [main, {...main, podName: 'large-1', storageFilter: {minDocuments: 20000000, unsized: false}}]
+    },
+    '/search/index/status/storages': STORAGES
+  });
+  renderSection();
+
+  expect(await screen.findByText('Storages: 20,000,000 documents or more, indexed before')).toBeTruthy();
+  expect(screen.getAllByText(/^Storages: /)).toHaveLength(1);
 });

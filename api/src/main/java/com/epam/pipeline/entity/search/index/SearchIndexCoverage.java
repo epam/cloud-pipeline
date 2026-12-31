@@ -38,6 +38,10 @@ public class SearchIndexCoverage {
     private List<String> incrementalServices;
     /** The services that handle the type, but whose heartbeat stopped. */
     private List<String> downServices;
-    /** More than one running pod indexes the type in full: the work is done twice. */
+    /** More than one running pod takes some storages of the type: the work is done twice. */
     private boolean duplicated;
+    /** The running services split the storages of the type by their storage filters. */
+    private boolean split;
+    /** The storage filters of the running services leave some storages of the type to none of them. */
+    private boolean uncovered;
 }

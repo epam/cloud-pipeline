@@ -26,7 +26,10 @@ import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
 import com.epam.pipeline.elasticsearchagent.utils.BulkRetry;
 import com.epam.pipeline.elasticsearchagent.utils.StoragePass;
 import com.epam.pipeline.elasticsearchagent.utils.StorageFileIds;
+import com.epam.pipeline.elasticsearchagent.utils.IndexShards;
+import com.epam.pipeline.elasticsearchagent.utils.StorageFilter;
 import com.epam.pipeline.elasticsearchagent.utils.StorageIndexCleanup;
+import com.epam.pipeline.elasticsearchagent.utils.StorageSelection;
 import com.epam.pipeline.elasticsearchagent.utils.StorageQueue;
 import com.epam.pipeline.entity.datastorage.NFSDataStorage;
 import com.epam.pipeline.entity.datastorage.AbstractDataStorage;
@@ -104,6 +107,10 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
     private boolean indexCleanup;
     /** The indexes left behind created more recently are kept: a build may still be running. */
     private Duration indexCleanupMinAge = StorageIndexCleanup.MIN_AGE;
+    /** The shards of a new index, from the size of the index it replaces. */
+    private IndexShards indexShards = IndexShards.DEFAULT;
+    /** The storages of the type the service takes, when several services split them. */
+    private StorageFilter storageFilter = StorageFilter.ALL;
 
     public NFSSynchronizer(@Value("${sync.nfs-file.index.mapping}") String indexSettingsPath,
                            @Value("${sync.nfs-file.root.mount.point}") String rootMountPoint,
@@ -164,6 +171,16 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
         this.indexCleanupMinAge = Duration.ofHours(hours);
     }
 
+    @Autowired(required = false)
+    public void setIndexShards(final IndexShards indexShards) {
+        this.indexShards = indexShards;
+    }
+
+    @Autowired(required = false)
+    public void setStorageFilter(final StorageFilter storageFilter) {
+        this.storageFilter = storageFilter;
+    }
+
     @Autowired
     public void setWalkThreads(final @Value("${sync.nfs-file.walk.threads:4}") int walkThreads) {
         this.walkThreads = walkThreads;
@@ -186,9 +203,20 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
         final LocalDateTime started = IndexStatusUtils.now();
         final Set<Long> excludedStorageIds = loadExcludedStorageIds();
 
-        final List<DataStorageWithShareMount> storages = cloudPipelineAPIClient.loadAllDataStoragesWithMounts()
+        final List<DataStorageWithShareMount> allStorages = cloudPipelineAPIClient.loadAllDataStoragesWithMounts()
                 .stream()
                 .filter(dataStorage -> dataStorage.getStorage().getType() == DataStorageType.NFS)
+                .collect(Collectors.toList());
+        final Optional<Set<Long>> taken = StorageSelection.taken(allStorages,
+                dataStorage -> dataStorage.getStorage().getId(), storageFilter, indexStatusRecorder,
+                this::loadStorageIds);
+        if (!taken.isPresent()) {
+            log.warn("The {} pass is skipped: the documents of the storages cannot be read, they decide which "
+                    + "storages this service takes ({})", getSyncType(), storageFilter);
+            return;
+        }
+        final List<DataStorageWithShareMount> storages = allStorages.stream()
+                .filter(dataStorage -> taken.get().contains(dataStorage.getStorage().getId()))
                 .collect(Collectors.toList());
         indexStatusRecorder.storageExcluded(storages.stream()
                 .map(dataStorage -> dataStorage.getStorage().getId())
@@ -204,15 +232,29 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
                 IndexStatusUtils.dueForIndexing(included, requested, lastSuccess, minReindexAge, getId),
                 getId, indexStatusRecorder::reindexRequested);
         final StoragePass.Result result = StoragePass.run(queue, indexThreads, getSyncType(), indexStatusRecorder,
-                dataStorage -> dataStorage.getStorage().getName(), this::createIndexAndDocuments);
-        if (indexCleanup) {
-            // the storages with mounts leave the sensitive ones out, though the observer indexes their events
-            StorageIndexCleanup.run(elasticsearchServiceClient, indexPrefix + indexName,
-                    cloudPipelineAPIClient.loadAllDataStorages().stream()
-                            .filter(dataStorage -> dataStorage.getType() == DataStorageType.NFS)
-                            .map(AbstractDataStorage::getId)
+                dataStorage -> dataStorage.getStorage().getName(), this::indexIfStillTaken);
+        // the storages taken now: one may have moved to another service during the pass, which may be building it
+        final Optional<Set<Long>> takenNow = indexCleanup
+                ? StorageSelection.taken(allStorages, dataStorage -> dataStorage.getStorage().getId(), storageFilter,
+                        indexStatusRecorder, this::loadStorageIds)
+                : Optional.empty();
+        if (takenNow.isPresent()) {
+            // the storages with mounts leave the sensitive ones out, though the observer indexes their events: their
+            // indexes are left to the services that take the unsized storages, as the ones of deleted storages
+            final Set<Long> existing = cloudPipelineAPIClient.loadAllDataStorages().stream()
+                    .filter(dataStorage -> dataStorage.getType() == DataStorageType.NFS)
+                    .map(AbstractDataStorage::getId)
+                    .collect(Collectors.toSet());
+            final Set<Long> mounted = allStorages.stream()
+                    .map(dataStorage -> dataStorage.getStorage().getId())
+                    .collect(Collectors.toSet());
+            StorageIndexCleanup.run(elasticsearchServiceClient, indexPrefix + indexName, existing,
+                    existing.stream()
+                            .filter(id -> mounted.contains(id)
+                                    ? takenNow.get().contains(id)
+                                    : storageFilter.isUnsized())
                             .collect(Collectors.toSet()),
-                    System.currentTimeMillis(), indexCleanupMinAge);
+                    storageFilter.isUnsized(), System.currentTimeMillis(), indexCleanupMinAge);
         }
         indexStatusRecorder.typeFinished(SyncTypeStatus.builder()
                 .syncType(getSyncType())
@@ -224,6 +266,30 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
                         ? String.format("%d of %d storages failed", result.getFailed(), result.getStorages())
                         : null)
                 .build());
+    }
+
+    OptionalLong indexIfStillTaken(final DataStorageWithShareMount dataStorage) {
+        final Optional<Boolean> taken = StorageSelection.stillTaken(dataStorage.getStorage().getId(), storageFilter,
+                indexStatusRecorder);
+        if (!taken.isPresent()) {
+            log.warn("Storage {} is not indexed: its documents cannot be read, they decide whether this service "
+                    + "takes it", dataStorage.getStorage().getId());
+            return OptionalLong.empty();
+        }
+        if (!taken.get()) {
+            log.info("Storage {} is skipped: its documents moved it to another service since the pass started",
+                    dataStorage.getStorage().getId());
+            return OptionalLong.of(0);
+        }
+        return createIndexAndDocuments(dataStorage);
+    }
+
+    private Set<Long> loadStorageIds(final StorageFilter.Attribute attribute) {
+        return ListUtils.emptyIfNull(cloudPipelineAPIClient.searchEntriesByMetadata(AclClass.DATA_STORAGE,
+                        attribute.getKey(), attribute.getValue()))
+                .stream()
+                .map(EntityVO::getEntityId)
+                .collect(Collectors.toSet());
     }
 
     protected Set<Long> loadExcludedStorageIds() {
@@ -263,7 +329,8 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
             }
 
             final long documents = new StorageIndexWriter(elasticsearchServiceClient, elasticIndexService,
-                    () -> indexStatusRecorder).write(dataStorage.getId(), alias, indexSettingsPath, getSyncType(),
+                    () -> indexStatusRecorder, indexShards)
+                    .write(dataStorage.getId(), alias, indexSettingsPath, getSyncType(),
                         (index, resumeFrom) -> createDocuments(index, mountFolder, dataStorage, regionCode,
                             permissionsContainer, resumeFrom));
             indexStatusRecorder.storageSucceeded(dataStorage.getId(), getSyncType(), started, documents);

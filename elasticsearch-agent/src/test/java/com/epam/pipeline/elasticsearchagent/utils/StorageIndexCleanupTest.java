@@ -63,6 +63,34 @@ class StorageIndexCleanupTest {
     }
 
     @Test
+    void shouldDeleteTheBuildsOfItsOwnStoragesOnly() {
+        when(client.listIndices("*" + PREFIX + "-*")).thenReturn(Arrays.asList(
+                index("fghij-cp-s3-file-1", OLD),
+                index("klmno-cp-s3-file-2", OLD),
+                index("pqrst-cp-s3-file-3", OLD, "cp-s3-file-3")));
+
+        // storage 2 belongs to another service, which may still be building it; 3 was deleted
+        final List<String> deleted = StorageIndexCleanup.run(client, PREFIX, STORAGES,
+                Collections.singletonList(1L), false, NOW, StorageIndexCleanup.MIN_AGE);
+
+        assertThat(deleted).containsExactly("fghij-cp-s3-file-1");
+        verify(client, never()).deleteIndex("klmno-cp-s3-file-2");
+        verify(client, never()).deleteIndex("pqrst-cp-s3-file-3");
+    }
+
+    @Test
+    void shouldDeleteTheIndexesOfDeletedStoragesWhenItTakesTheUnsizedStorages() {
+        when(client.listIndices("*" + PREFIX + "-*")).thenReturn(Arrays.asList(
+                index("klmno-cp-s3-file-2", OLD),
+                index("pqrst-cp-s3-file-3", OLD, "cp-s3-file-3")));
+
+        final List<String> deleted = StorageIndexCleanup.run(client, PREFIX, STORAGES,
+                Collections.singletonList(1L), true, NOW, StorageIndexCleanup.MIN_AGE);
+
+        assertThat(deleted).containsExactly("pqrst-cp-s3-file-3");
+    }
+
+    @Test
     void shouldDeleteNothingWhenTheTypeHasNoStorages() {
         assertThat(StorageIndexCleanup.run(client, PREFIX, Collections.emptyList(), NOW,
                 StorageIndexCleanup.MIN_AGE)).isEmpty();

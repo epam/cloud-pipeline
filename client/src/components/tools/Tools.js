@@ -45,7 +45,13 @@ import roleModel from '../../utils/roleModel';
 import ToolsGroupListWithIssues from '../../models/tools/ToolsGroupListWithIssues';
 import PipelineRunFilter from '../../models/pipelines/PipelineRunSingleFilter';
 import HiddenObjects from '../../utils/hidden-objects';
-import extractTools, {TOP_USED_FILTER, DEFAULT_FILTER} from './utils/extractTools';
+import extractTools, {
+  TOP_USED_FILTER,
+  DEFAULT_FILTER,
+  findPersonalGroup,
+  getPersonalGroupFilter,
+  isPersonalGroupFilter
+} from './utils/extractTools';
 import toolMatchesSearch from './utils/toolMatchesSearch';
 import styles from './Tools.css';
 
@@ -88,6 +94,7 @@ export default class Tools extends React.Component {
   @computed
   get isPrivate () {
     return this.props.groupId === PERSONAL_GROUP_ID ||
+    this.isPersonalGroupFilter ||
     (this.currentGroup && this.currentGroup.privateGroup);
   }
 
@@ -96,14 +103,25 @@ export default class Tools extends React.Component {
     const {preferences} = this.props;
     if (preferences.loaded && preferences.uiToolsFilters) {
       const {showTopUsed} = preferences.uiToolsFilters;
+      const personalGroupAllowed = !this.currentRegistry ||
+        this.currentRegistry.privateGroupAllowed;
       return {
         ...preferences.uiToolsFilters,
         groups: [showTopUsed ? TOP_USED_FILTER : undefined]
           .concat(preferences.uiToolsFilters.groups || [])
           .filter(Boolean)
+          .filter((group) => personalGroupAllowed || !isPersonalGroupFilter(group))
       };
     }
     return DEFAULT_FILTER;
+  }
+
+  @computed
+  get isPersonalGroupFilter () {
+    const personalGroupFilter = getPersonalGroupFilter(this.filters);
+    return !!this.filter &&
+      !!personalGroupFilter &&
+      this.filter === personalGroupFilter.id;
   }
 
   @computed
@@ -181,6 +199,10 @@ export default class Tools extends React.Component {
 
   @computed
   get currentGroup () {
+    if (this.isPersonalGroupFilter) {
+      // the existing personal group, or the "missing" one that offers to create it
+      return findPersonalGroup(this.groups);
+    }
     if (this.filter) {
       let tools;
       if (this.filter === TOP_USED_FILTER.id) {
@@ -334,7 +356,20 @@ export default class Tools extends React.Component {
     const props = propsReplace || this.props;
     if (props.groupId && +props.groupId > 0) {
       this._toolsWithIssues = new ToolsGroupListWithIssues(props.groupId);
+    } else if (!propsReplace) {
+      this.reloadPersonalGroupIssues(true);
     }
+  };
+
+  // a "personalGroup" entry has no group id in its URL, and its group is known
+  // only once the registries are loaded, or once the group is created
+  reloadPersonalGroupIssues = (force = false) => {
+    const group = this.isPersonalGroupFilter ? this.currentGroup : undefined;
+    const groupId = group && !group.missing ? group.id : undefined;
+    if (groupId && (force || groupId !== this._personalGroupIssuesId)) {
+      this._toolsWithIssues = new ToolsGroupListWithIssues(groupId);
+    }
+    this._personalGroupIssuesId = groupId;
   };
 
   renderContent = (content, isError) => {
@@ -738,6 +773,7 @@ export default class Tools extends React.Component {
 
   componentDidUpdate (prevProps) {
     this.redirectIfNeeded();
+    this.reloadPersonalGroupIssues();
   }
 
   componentWillReceiveProps (nextProps) {
