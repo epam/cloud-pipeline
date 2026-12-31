@@ -15,11 +15,14 @@
  */
 package com.epam.pipeline.elasticsearchagent.app;
 
+import com.epam.pipeline.elasticsearchagent.utils.FileIndexSettings;
 import com.epam.pipeline.elasticsearchagent.utils.IndexShards;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+@Slf4j
 @Configuration
 public class IndexShardsConfiguration {
 
@@ -28,5 +31,16 @@ public class IndexShardsConfiguration {
     public IndexShards fileIndexShards(final @Value(IndexShards.DOCUMENTS_PER_SHARD) long documentsPerShard,
                                        final @Value(IndexShards.MAX_SHARDS) int maxShards) {
         return new IndexShards(documentsPerShard, maxShards);
+    }
+
+    /** How often the writes of the storage file indexes go to the disk, for every file type. */
+    @Bean
+    public FileIndexSettings fileIndexSettings(final @Value(FileIndexSettings.REFRESH_INTERVAL) String refreshInterval,
+                                               final @Value(FileIndexSettings.TRANSLOG_DURABILITY) String durability,
+                                               final @Value(FileIndexSettings.TRANSLOG_SYNC_INTERVAL)
+                                                   String syncInterval) {
+        final FileIndexSettings settings = FileIndexSettings.of(refreshInterval, durability, syncInterval);
+        log.info("The storage file indexes get {}", settings);
+        return settings;
     }
 }

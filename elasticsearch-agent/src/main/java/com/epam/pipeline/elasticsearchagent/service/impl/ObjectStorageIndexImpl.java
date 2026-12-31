@@ -29,6 +29,7 @@ import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
 import com.epam.pipeline.elasticsearchagent.utils.ListingCheckpoint;
 import com.epam.pipeline.elasticsearchagent.utils.ListingPosition;
 import com.epam.pipeline.elasticsearchagent.utils.BulkRetry;
+import com.epam.pipeline.elasticsearchagent.utils.FileIndexSettings;
 import com.epam.pipeline.elasticsearchagent.utils.IndexShards;
 import com.epam.pipeline.elasticsearchagent.utils.StorageFilter;
 import com.epam.pipeline.elasticsearchagent.utils.StorageIndexCleanup;
@@ -127,6 +128,8 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
     /** The shards of a new index, from the size of the index it replaces. */
     @Setter
     private IndexShards indexShards = IndexShards.DEFAULT;
+    @Setter
+    private FileIndexSettings fileIndexSettings = FileIndexSettings.ELASTICSEARCH_DEFAULTS;
     /** The storages of the type the service takes, when several services split them. */
     @Setter
     private StorageFilter storageFilter = StorageFilter.ALL;
@@ -262,7 +265,7 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
                     cloudPipelineAPIClient.loadDataStorageRestoreHierarchy(
                             dataStorage.getId(), ROOT_PATH, StorageRestorePathType.FOLDER, true));
             final long indexed = new StorageIndexWriter(elasticsearchServiceClient, elasticIndexService,
-                    () -> indexStatusRecorder, indexShards)
+                    () -> indexStatusRecorder, indexShards, fileIndexSettings)
                     .write(dataStorage.getId(), alias, indexMappingFile, getSyncType(),
                         (indexName, resumeFrom) -> {
                             final IndexRequestContainer requestContainer =

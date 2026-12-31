@@ -16,12 +16,9 @@
 
 package com.epam.pipeline.elasticsearchagent.utils;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.Value;
 
-import java.io.IOException;
+import java.util.Collections;
 
 /**
  * The shards of a new storage file index: one per {@code documentsPerShard} documents of the index it replaces,
@@ -35,8 +32,6 @@ public class IndexShards {
     public static final String DOCUMENTS_PER_SHARD = "${sync.file.index.shard.documents:20000000}";
     public static final String MAX_SHARDS = "${sync.file.index.max.shards:5}";
     public static final IndexShards DEFAULT = new IndexShards(20_000_000L, 5);
-
-    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     long documentsPerShard;
     int maxShards;
@@ -62,24 +57,6 @@ public class IndexShards {
      * @return the source of an index, a mapping file's JSON, with {@code settings.index.number_of_shards} set
      */
     public static String withShards(final String source, final int shards) {
-        try {
-            final JsonNode root = MAPPER.readTree(source);
-            if (!(root instanceof ObjectNode)) {
-                throw new IllegalArgumentException("The index source is not a JSON object");
-            }
-            final ObjectNode settings = objectField((ObjectNode) root, "settings");
-            // the flat forms of the same setting: Elasticsearch would read two values
-            settings.remove("number_of_shards");
-            settings.remove("index.number_of_shards");
-            objectField(settings, "index").put("number_of_shards", shards);
-            return MAPPER.writeValueAsString(root);
-        } catch (IOException e) {
-            throw new IllegalArgumentException("Failed to set the shards of the index source: " + e.getMessage(), e);
-        }
-    }
-
-    private static ObjectNode objectField(final ObjectNode node, final String name) {
-        final JsonNode field = node.get(name);
-        return field instanceof ObjectNode ? (ObjectNode) field : node.putObject(name);
+        return IndexSource.withIndexSettings(source, Collections.singletonMap("number_of_shards", shards));
     }
 }

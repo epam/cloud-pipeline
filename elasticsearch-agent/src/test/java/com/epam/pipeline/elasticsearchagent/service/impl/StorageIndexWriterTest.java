@@ -19,6 +19,7 @@ package com.epam.pipeline.elasticsearchagent.service.impl;
 import com.epam.pipeline.elasticsearchagent.model.status.StorageIndexState;
 import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
 import com.epam.pipeline.elasticsearchagent.service.IndexStatusRecorder;
+import com.epam.pipeline.elasticsearchagent.utils.FileIndexSettings;
 import com.epam.pipeline.elasticsearchagent.utils.IndexShards;
 import com.epam.pipeline.elasticsearchagent.utils.StorageFileIds;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,7 +29,10 @@ import org.mockito.InOrder;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Collections;
 import java.util.Arrays;
 import java.util.Optional;
@@ -41,6 +45,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
@@ -62,6 +67,7 @@ class StorageIndexWriterTest {
     private static final int DOCUMENTS_PER_SHARD = 10;
     private static final int MAX_SHARDS = 5;
     private static final StorageIndexWriter.Written WRITTEN = new StorageIndexWriter.Written(DOCUMENTS, 0);
+    private static final FileIndexSettings SETTINGS = FileIndexSettings.of("30s", "async", "30s");
 
     private final ElasticsearchServiceClient client = mock(ElasticsearchServiceClient.class);
     private final ElasticIndexService indexService = mock(ElasticIndexService.class);
@@ -371,5 +377,107 @@ class StorageIndexWriterTest {
                 .passStarted(started)
                 .listingPosition(position)
                 .build();
+    }
+
+    @Test
+    void shouldBuildTheNewIndexWithTheFileIndexSettingsAndRestoreTheirRefresh() throws Exception {
+        when(client.countDocuments(CURRENT)).thenReturn(2L * DOCUMENTS_PER_SHARD + 1);
+        final AtomicReference<String> written = new AtomicReference<>();
+
+        settingsWriter().write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> {
+            written.set(index);
+            return WRITTEN;
+        });
+
+        final Map<String, Object> expected = new LinkedHashMap<>(SETTINGS.forNewIndex());
+        expected.put("number_of_shards", 3);
+        verify(indexService).createIndexIfNotExist(written.get(), MAPPING, expected);
+        verify(indexService, never()).createIndexIfNotExist(anyString(), anyString());
+        // the refresh of the mapping settings is off while the index is built
+        final InOrder order = inOrder(indexService, client);
+        order.verify(indexService).createIndexIfNotExist(written.get(), MAPPING, expected);
+        order.verify(client).updateRefreshInterval(written.get(), "-1");
+        order.verify(client).updateRefreshInterval(written.get(), "30s");
+        order.verify(client).moveIndexAlias(ALIAS, written.get(), Collections.singletonList(CURRENT));
+    }
+
+    @Test
+    void shouldBuildTheNewIndexOfASmallStorageWithTheFileIndexSettingsOnly() throws Exception {
+        when(client.countDocuments(CURRENT)).thenReturn((long) DOCUMENTS_PER_SHARD);
+
+        settingsWriter().write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> WRITTEN);
+
+        verify(indexService).createIndexIfNotExist(anyString(), eq(MAPPING),
+                eq(new LinkedHashMap<String, Object>(SETTINGS.forNewIndex())));
+        verify(indexService, never()).createIndexIfNotExist(anyString(), anyString(), anyInt());
+    }
+
+    @Test
+    void shouldBuildWithTheSettingsOfTheMappingWhenTheFileIndexSettingsCannotBeSetInIt() throws Exception {
+        doThrow(new IllegalArgumentException("not JSON")).when(indexService)
+                .createIndexIfNotExist(anyString(), anyString(), anyMap());
+
+        assertEquals(DOCUMENTS, settingsWriter().write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE,
+            (index, resumeFrom) -> WRITTEN));
+
+        verify(indexService).createIndexIfNotExist(anyString(), eq(MAPPING));
+    }
+
+    @Test
+    void shouldSetTheOpenIndexSettingsThatDifferBeforeAnInPlacePass() {
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(state(mappingHash, null, null)));
+        when(client.getIndexSettings(CURRENT)).thenReturn(Collections.singletonMap(
+                "index.translog.durability", "ASYNC"));
+        final AtomicReference<Boolean> setBeforeWrites = new AtomicReference<>(false);
+
+        settingsWriter().write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> {
+            verify(client).updateIndexSettings(CURRENT,
+                    Collections.singletonMap("index.refresh_interval", "30s"));
+            setBeforeWrites.set(true);
+            return WRITTEN;
+        });
+
+        assertTrue(setBeforeWrites.get());
+        verify(client, never()).updateRefreshInterval(anyString(), any());
+    }
+
+    @Test
+    void shouldNotUpdateTheSettingsOfAnIndexThatHasThem() {
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(state(mappingHash, null, null)));
+        final Map<String, String> current = new HashMap<>(SETTINGS.forOpenIndex());
+        current.put("index.number_of_shards", "1");
+        when(client.getIndexSettings(CURRENT)).thenReturn(current);
+
+        settingsWriter().write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> WRITTEN);
+
+        verify(client, never()).updateIndexSettings(anyString(), anyMap());
+    }
+
+    @Test
+    void shouldIndexInPlaceWhenTheSettingsCannotBeRead() {
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(state(mappingHash, null, null)));
+        when(client.getIndexSettings(CURRENT)).thenThrow(new IllegalStateException("timeout"));
+
+        assertEquals(DOCUMENTS, settingsWriter().write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE,
+            (index, resumeFrom) -> WRITTEN));
+
+        verify(client, never()).updateIndexSettings(anyString(), anyMap());
+        verify(recorder).passFinished(STORAGE_ID);
+    }
+
+    @Test
+    void shouldLeaveTheSettingsOfAnIndexToElasticsearchWithoutFileIndexSettings() {
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(state(mappingHash, null, null)));
+
+        writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> WRITTEN);
+
+        verify(client, never()).getIndexSettings(anyString());
+        verify(client, never()).updateIndexSettings(anyString(), anyMap());
+    }
+
+    /** One shard per 10 documents, at most 5, and the default file index settings. */
+    private StorageIndexWriter settingsWriter() {
+        return new StorageIndexWriter(client, indexService, () -> recorder,
+                new IndexShards(DOCUMENTS_PER_SHARD, MAX_SHARDS), SETTINGS);
     }
 }

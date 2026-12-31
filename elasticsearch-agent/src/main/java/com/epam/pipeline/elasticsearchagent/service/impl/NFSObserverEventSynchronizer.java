@@ -18,6 +18,7 @@ package com.epam.pipeline.elasticsearchagent.service.impl;
 
 import com.epam.pipeline.elasticsearchagent.model.status.IndexSyncStatus;
 import com.epam.pipeline.elasticsearchagent.model.status.SyncTypeStatus;
+import com.epam.pipeline.elasticsearchagent.utils.FileIndexSettings;
 import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
 import com.epam.pipeline.elasticsearchagent.utils.SyncTypes;
 import static com.epam.pipeline.utils.PasswordGenerator.generateRandomString;
@@ -71,6 +72,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -546,13 +548,32 @@ public class NFSObserverEventSynchronizer extends NFSSynchronizer {
         return permissionsContainer;
     }
 
+    /**
+     * The index gets the file index settings, as one a pass builds; with the settings of the mapping when they cannot
+     * be set in it.
+     */
+    private void createIndex(final String indexName) throws ElasticClientException {
+        final FileIndexSettings settings = getFileIndexSettings();
+        if (!settings.isEmpty()) {
+            try {
+                getElasticIndexService().createIndexIfNotExist(indexName, getIndexSettingsPath(),
+                        new LinkedHashMap<String, Object>(settings.forNewIndex()));
+                return;
+            } catch (IllegalArgumentException e) {
+                log.warn("Failed to set the settings {} in the mapping {}, the index {} gets the settings of the "
+                        + "mapping: {}", settings, getIndexSettingsPath(), indexName, e.getMessage());
+            }
+        }
+        getElasticIndexService().createIndexIfNotExist(indexName, getIndexSettingsPath());
+    }
+
     private String createIndexForStorageIfNotExists(final AbstractDataStorage dataStorage) {
         final String alias = getAlias(dataStorage);
         final String indexName = generateRandomString(5).toLowerCase() + "-" + alias;
         return Optional.ofNullable(getElasticsearchServiceClient().getIndexNameByAlias(alias))
             .orElseGet(() -> {
                 try {
-                    getElasticIndexService().createIndexIfNotExist(indexName, getIndexSettingsPath());
+                    createIndex(indexName);
                     getElasticsearchServiceClient().createIndexAlias(indexName, alias);
                     return indexName;
                 } catch (ElasticClientException e) {

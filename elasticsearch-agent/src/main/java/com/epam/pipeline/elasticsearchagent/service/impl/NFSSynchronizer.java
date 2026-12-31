@@ -26,6 +26,7 @@ import com.epam.pipeline.elasticsearchagent.utils.IndexStatusUtils;
 import com.epam.pipeline.elasticsearchagent.utils.BulkRetry;
 import com.epam.pipeline.elasticsearchagent.utils.StoragePass;
 import com.epam.pipeline.elasticsearchagent.utils.StorageFileIds;
+import com.epam.pipeline.elasticsearchagent.utils.FileIndexSettings;
 import com.epam.pipeline.elasticsearchagent.utils.IndexShards;
 import com.epam.pipeline.elasticsearchagent.utils.StorageFilter;
 import com.epam.pipeline.elasticsearchagent.utils.StorageIndexCleanup;
@@ -109,6 +110,7 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
     private Duration indexCleanupMinAge = StorageIndexCleanup.MIN_AGE;
     /** The shards of a new index, from the size of the index it replaces. */
     private IndexShards indexShards = IndexShards.DEFAULT;
+    private FileIndexSettings fileIndexSettings = FileIndexSettings.ELASTICSEARCH_DEFAULTS;
     /** The storages of the type the service takes, when several services split them. */
     private StorageFilter storageFilter = StorageFilter.ALL;
 
@@ -174,6 +176,11 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
     @Autowired(required = false)
     public void setIndexShards(final IndexShards indexShards) {
         this.indexShards = indexShards;
+    }
+
+    @Autowired(required = false)
+    public void setFileIndexSettings(final FileIndexSettings fileIndexSettings) {
+        this.fileIndexSettings = fileIndexSettings;
     }
 
     @Autowired(required = false)
@@ -329,7 +336,7 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
             }
 
             final long documents = new StorageIndexWriter(elasticsearchServiceClient, elasticIndexService,
-                    () -> indexStatusRecorder, indexShards)
+                    () -> indexStatusRecorder, indexShards, fileIndexSettings)
                     .write(dataStorage.getId(), alias, indexSettingsPath, getSyncType(),
                         (index, resumeFrom) -> createDocuments(index, mountFolder, dataStorage, regionCode,
                             permissionsContainer, resumeFrom));
