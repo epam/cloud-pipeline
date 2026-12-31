@@ -39,6 +39,9 @@ const STORAGE_DESCRIPTION = {
   DEEP_ARCHIVE: 'Deep archive'
 };
 
+/** A storage being indexed needs no request, and an excluded one shall not be indexed. */
+const REINDEX_HIDDEN_STATUSES = ['INDEXING', 'EXCLUDED'];
+
 const REFRESH_REQUESTED_MESSAGE =
   'Storage size refresh has been requested. Please wait a couple of minutes.';
 
@@ -90,7 +93,8 @@ function InfoTooltip ({sizes, isNFS}) {
 class StorageSize extends React.PureComponent {
   state = {
     showDetailedInfo: false,
-    indexStatusVersion: 0
+    indexStatusVersion: 0,
+    indexStatus: undefined
   };
 
   @observable info;
@@ -105,6 +109,7 @@ class StorageSize extends React.PureComponent {
       prevProps.storageId !== this.props.storageId
     ) {
       this.updateStorageSize();
+      this.reloadIndexStatus();
     }
   }
 
@@ -171,6 +176,18 @@ class StorageSize extends React.PureComponent {
     return (storage.type || '').toUpperCase() === 'NFS';
   }
 
+  get reindexAllowed () {
+    const {storageOperationsEnabled = true} = this.props;
+    const {indexStatus} = this.state;
+    return storageOperationsEnabled &&
+      !REINDEX_HIDDEN_STATUSES.includes(indexStatus?.displayStatus);
+  }
+
+  reloadIndexStatus = () =>
+    this.setState({indexStatusVersion: this.state.indexStatusVersion + 1});
+
+  onIndexStatusLoaded = (indexStatus) => this.setState({indexStatus});
+
   updateStorageSize = async () => {
     const {
       storage,
@@ -212,7 +229,7 @@ class StorageSize extends React.PureComponent {
         const disclaimer = preferences.storageSizeRequestDisclaimer || REFRESH_REQUESTED_MESSAGE;
         message.info(disclaimer, 7);
         // the re-index also requests the search reindex: the search index status shows it
-        this.setState({indexStatusVersion: this.state.indexStatusVersion + 1});
+        this.reloadIndexStatus();
       } catch (e) {
         message.error(e.message, 5);
       }
@@ -381,13 +398,13 @@ class StorageSize extends React.PureComponent {
       <StorageIndexStatus
         storage={indexedStorage}
         version={this.state.indexStatusVersion}
+        onStatusLoaded={this.onIndexStatusLoaded}
       />
     );
   };
 
   renderControls = () => {
-    const {storageOperationsEnabled = true} = this.props;
-    const showReindex = storageOperationsEnabled;
+    const showReindex = this.reindexAllowed;
     const showDetails = this.hasArchivedData && this.usageInfo?.details?.length > 0;
     if (!showDetails && !showReindex) {
       return null;
@@ -451,12 +468,14 @@ class StorageSize extends React.PureComponent {
         style={style}
       >
         {this.renderIndexStatus()}
-        <a
-          className={styles.refreshButton}
-          onClick={this.refreshSize}
-        >
-          Request storage re-index
-        </a>
+        {this.reindexAllowed ? (
+          <a
+            className={styles.refreshButton}
+            onClick={this.refreshSize}
+          >
+            Request storage re-index
+          </a>
+        ) : null}
       </div>
     );
   }
