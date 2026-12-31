@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import moment from 'moment-timezone';
 import {setSystemTime, useFakeTimers, useRealTimers} from '@test';
 import {
   displayDurationMs,
@@ -21,7 +22,8 @@ import {
   displaySyncType,
   getIndexStatus,
   getIndexStatusDescription,
-  getIndexStatusLine
+  getIndexStatusLine,
+  getStorageDuration
 } from './statuses';
 
 afterEach(() => {
@@ -93,4 +95,70 @@ test('getIndexStatusDescription tells when no successful indexing is recorded', 
   expect(getIndexStatusDescription({displayStatus: 'UP_TO_DATE'}))
     .toBe(getIndexStatus('UP_TO_DATE').description);
   expect(getIndexStatusDescription(undefined)).toBeUndefined();
+});
+
+test('getStorageDuration shows how long an indexing has been running, and the previous one',
+  () => {
+    useFakeTimers();
+    setSystemTime(new Date('2026-12-10T12:00:00Z'));
+
+    const duration = getStorageDuration({
+      displayStatus: 'INDEXING',
+      lastStarted: '2026-12-10T08:00:00Z',
+      durationMs: 248000
+    });
+
+    expect(duration.text).toBe('running for 4 hours');
+    expect(duration.tooltip).toMatch(/^Started .+\. The previous indexing took 4 minutes\.$/);
+  });
+
+test('getStorageDuration of a first indexing has no previous duration', () => {
+  useFakeTimers();
+  setSystemTime(new Date('2026-12-10T12:00:00Z'));
+
+  const duration = getStorageDuration({
+    displayStatus: 'INDEXING',
+    lastStarted: '2026-12-10T11:59:18Z'
+  });
+
+  expect(duration.text).toBe('running for 42 seconds');
+  expect(duration.tooltip).toMatch(/^Started .+\.$/);
+});
+
+test('getStorageDuration of a start ahead of the browser clock is not negative', () => {
+  useFakeTimers();
+  setSystemTime(new Date('2026-12-10T12:00:00Z'));
+
+  const duration = getStorageDuration({
+    displayStatus: 'INDEXING',
+    lastStarted: '2026-12-10T12:01:00Z'
+  });
+
+  expect(duration.text).toBe(`running for ${displayDurationMs(0)}`);
+});
+
+test('getStorageDuration shows the last duration of a storage that is not being indexed', () => {
+  const lastStarted = '2026-12-10T08:00:00Z';
+  expect(getStorageDuration({displayStatus: 'FAILED', lastStarted, durationMs: 248000}))
+    .toEqual({text: '4 minutes'});
+  expect(getStorageDuration({displayStatus: 'UP_TO_DATE', durationMs: 42000}))
+    .toEqual({text: '42 seconds'});
+  // an indexing with no start recorded keeps the last duration
+  expect(getStorageDuration({displayStatus: 'INDEXING', durationMs: 42000}))
+    .toEqual({text: '42 seconds'});
+  expect(getStorageDuration(undefined)).toEqual({text: ''});
+});
+
+test('getStorageDuration reads the start the API sends, with no zone, as UTC', () => {
+  useFakeTimers();
+  setSystemTime(new Date('2026-12-10T12:00:00Z'));
+  // a browser that is not in UTC: read as local time, the start would be ahead of the clock
+  const testTimezone = moment.defaultZone && moment.defaultZone.name;
+  moment.tz.setDefault('America/New_York');
+  try {
+    expect(getStorageDuration({displayStatus: 'INDEXING', lastStarted: '2026-12-10T08:00:00'}).text)
+      .toBe('running for 4 hours');
+  } finally {
+    moment.tz.setDefault(testTimezone);
+  }
 });

@@ -25,10 +25,10 @@ import {ErrorModal} from './failures-modal';
 import {
   INDEX_STATUS_ORDER,
   NOT_REINDEXABLE_STATUSES,
-  displayDurationMs,
   displayRelativeTime,
   displayTime,
-  getIndexStatus
+  getIndexStatus,
+  getStorageDuration
 } from '../../../special/search-index-status/statuses';
 import styles from './search-indexing.css';
 
@@ -234,7 +234,14 @@ export default class StoragesTable extends React.Component {
       {
         key: 'duration',
         title: 'Duration',
-        render: (storage) => displayDurationMs(storage.durationMs)
+        render: (storage) => {
+          const {text, tooltip} = getStorageDuration(storage);
+          return tooltip ? (
+            <Tooltip title={tooltip}>
+              <span>{text}</span>
+            </Tooltip>
+          ) : text;
+        }
       },
       {key: 'documents', title: 'Files', dataIndex: 'documents'},
       {key: 'failures', title: 'Failures in a row', dataIndex: 'consecutiveFailures'},
