@@ -91,6 +91,26 @@ class StorageIndexCleanupTest {
     }
 
     @Test
+    void shouldDeleteTheLiveIndexesOfTheExcludedStoragesItTakesWhateverTheirAge() {
+        when(client.listIndices("*" + PREFIX + "-*")).thenReturn(Arrays.asList(
+                index("abcde-cp-s3-file-1", RECENT, "cp-s3-file-1"),
+                index("cp-s3-file-1", RECENT),
+                index("fghij-cp-s3-file-1", RECENT),
+                index("klmno-cp-s3-file-1", OLD),
+                index("pqrst-cp-s3-file-2", OLD, "cp-s3-file-2"),
+                index("uvwxy-cp-s3-file-3", OLD, "cp-s3-file-3")));
+
+        // storage 1 is excluded and taken by the service; 2 is excluded and taken by another one; 3 is not excluded
+        final List<String> deleted = StorageIndexCleanup.run(client, PREFIX, Arrays.asList(1L, 2L, 3L),
+                Arrays.asList(1L, 3L), Arrays.asList(1L, 2L), false, NOW, StorageIndexCleanup.MIN_AGE);
+
+        // a build behind no alias created recently may still be running: it waits for the min age
+        assertThat(deleted).containsExactly("abcde-cp-s3-file-1", "cp-s3-file-1", "klmno-cp-s3-file-1");
+        deleted.forEach(name -> verify(client).deleteIndex(name));
+        verify(client, never()).deleteIndex("fghij-cp-s3-file-1");
+    }
+
+    @Test
     void shouldDeleteNothingWhenTheTypeHasNoStorages() {
         assertThat(StorageIndexCleanup.run(client, PREFIX, Collections.emptyList(), NOW,
                 StorageIndexCleanup.MIN_AGE)).isEmpty();

@@ -16,6 +16,7 @@
 
 package com.epam.pipeline.elasticsearchagent.service.impl;
 
+import com.epam.pipeline.elasticsearchagent.model.status.IndexInfo;
 import com.epam.pipeline.elasticsearchagent.model.status.IndexSyncStatus;
 import com.epam.pipeline.elasticsearchagent.model.status.SyncTypeStatus;
 import com.epam.pipeline.elasticsearchagent.service.ElasticsearchServiceClient;
@@ -248,6 +249,71 @@ class ObjectStorageIndexStatusTest {
         verify(recorder).storageFailed(eq(first.getId()), eq(S3_FILE), any(), error.capture());
         assertTrue(error.getValue().contains("entity with id '1' was not found"), error.getValue());
         verify(recorder, never()).storageSucceeded(any(), any(), any(), anyLong());
+    }
+
+    @Test
+    void shouldDeleteTheIndexOfAnExcludedStorageItTakesAtTheEndOfThePass() {
+        doReturn(OptionalLong.of(DOCUMENTS)).when(index).index(any());
+        index.setIndexCleanup(true);
+        // built a moment ago, behind the alias: the index the storage had before it was excluded
+        doReturn(Arrays.asList(live(first), live(excluded))).when(elasticsearchClient).listIndices(anyString());
+
+        index.synchronize(LocalDateTime.now(), LocalDateTime.now());
+
+        verify(elasticsearchClient).deleteIndex(liveName(excluded));
+        verify(elasticsearchClient, never()).deleteIndex(liveName(first));
+    }
+
+    @Test
+    void shouldNotDeleteTheIndexOfAnExcludedStorageAnotherServiceTakes() {
+        doReturn(OptionalLong.of(DOCUMENTS)).when(index).index(any());
+        index.setIndexCleanup(true);
+        // the excluded storage was large when it was last indexed: the service of the large storages takes it
+        final Map<Long, Long> documents = new HashMap<>();
+        documents.put(first.getId(), DOCUMENTS);
+        documents.put(excluded.getId(), LARGE);
+        doReturn(Optional.of(documents)).when(recorder).lastDocuments();
+        index.setStorageFilter(StorageFilter.of(0, String.valueOf(LARGE), null, null, null));
+        doReturn(Arrays.asList(live(first), live(excluded))).when(elasticsearchClient).listIndices(anyString());
+
+        index.synchronize(LocalDateTime.now(), LocalDateTime.now());
+
+        verify(recorder, never()).storageExcluded(Collections.singletonList(excluded.getId()), S3_FILE);
+        verify(elasticsearchClient, never()).deleteIndex(anyString());
+    }
+
+    @Test
+    void shouldNotDeleteTheIndexOfAStorageWhoseExclusionIsLiftedDuringThePass() {
+        doReturn(OptionalLong.of(DOCUMENTS)).when(index).index(any());
+        index.setIndexCleanup(true);
+        doReturn(Collections.singletonList(new EntityVO(excluded.getId(), AclClass.DATA_STORAGE)),
+                Collections.emptyList())
+                .when(apiClient).searchEntriesByMetadata(AclClass.DATA_STORAGE, EXCLUDE_KEY, EXCLUDE_VALUE);
+        doReturn(Collections.singletonList(live(excluded))).when(elasticsearchClient).listIndices(anyString());
+
+        index.synchronize(LocalDateTime.now(), LocalDateTime.now());
+
+        verify(elasticsearchClient, never()).deleteIndex(anyString());
+    }
+
+    @Test
+    void shouldKeepTheIndexOfAnExcludedStorageWithoutTheCleanup() {
+        doReturn(OptionalLong.of(DOCUMENTS)).when(index).index(any());
+        doReturn(Collections.singletonList(live(excluded))).when(elasticsearchClient).listIndices(anyString());
+
+        index.synchronize(LocalDateTime.now(), LocalDateTime.now());
+
+        verify(elasticsearchClient, never()).listIndices(anyString());
+        verify(elasticsearchClient, never()).deleteIndex(anyString());
+    }
+
+    private static IndexInfo live(final AbstractDataStorage storage) {
+        return new IndexInfo(liveName(storage), Collections.singletonList(TEST_NAME + "-" + storage.getId()),
+                System.currentTimeMillis());
+    }
+
+    private static String liveName(final AbstractDataStorage storage) {
+        return "abcde-" + TEST_NAME + "-" + storage.getId();
     }
 
     private SyncTypeStatus typeStatus() {
