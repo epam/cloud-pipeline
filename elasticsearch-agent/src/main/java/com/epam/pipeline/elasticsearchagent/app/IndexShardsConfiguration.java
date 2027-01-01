@@ -38,8 +38,11 @@ public class IndexShardsConfiguration {
     public FileIndexSettings fileIndexSettings(final @Value(FileIndexSettings.REFRESH_INTERVAL) String refreshInterval,
                                                final @Value(FileIndexSettings.TRANSLOG_DURABILITY) String durability,
                                                final @Value(FileIndexSettings.TRANSLOG_SYNC_INTERVAL)
-                                                   String syncInterval) {
-        final FileIndexSettings settings = FileIndexSettings.of(refreshInterval, durability, syncInterval);
+                                                   String syncInterval,
+                                               final @Value(FileIndexSettings.IN_PLACE_REFRESH_DISABLED)
+                                                   boolean inPlaceRefreshDisabled) {
+        final FileIndexSettings settings = FileIndexSettings.of(refreshInterval, durability, syncInterval,
+                inPlaceRefreshDisabled);
         log.info("The storage file indexes get {}", settings);
         return settings;
     }

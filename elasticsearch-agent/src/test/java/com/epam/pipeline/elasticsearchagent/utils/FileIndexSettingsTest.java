@@ -23,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -52,6 +53,19 @@ class FileIndexSettingsTest {
         assertTrue(settings.forNewIndex().isEmpty());
         assertTrue(settings.forOpenIndex().isEmpty());
         assertEquals("the Elasticsearch defaults", settings.toString());
+    }
+
+    @Test
+    void shouldDisableTheRefreshOfAnInPlacePassWhenAsked() {
+        final FileIndexSettings settings = FileIndexSettings.of("", "", "", true);
+
+        assertTrue(settings.isInPlaceRefreshDisabled());
+        // not an index setting: a new index gets the settings of the mapping
+        assertTrue(settings.isEmpty());
+        assertTrue(settings.forOpenIndex().isEmpty());
+        assertEquals("the Elasticsearch defaults, the refresh disabled during an in-place pass", settings.toString());
+        assertFalse(FileIndexSettings.of("30s", "async", "30s").isInPlaceRefreshDisabled());
+        assertFalse(FileIndexSettings.ELASTICSEARCH_DEFAULTS.isInPlaceRefreshDisabled());
     }
 
     @Test
