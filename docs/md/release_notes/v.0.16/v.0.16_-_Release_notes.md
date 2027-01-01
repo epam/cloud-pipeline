@@ -169,6 +169,7 @@
     - [Search: a bulk that takes longer than 30 seconds fails the whole storage](#search-a-bulk-that-takes-longer-than-30-seconds-fails-the-whole-storage)
     - [Search: the index of a large storage is built on one node](#search-the-index-of-a-large-storage-is-built-on-one-node)
     - [Search: the writes to the storage indexes wait for the disk on every bulk](#search-the-writes-to-the-storage-indexes-wait-for-the-disk-on-every-bulk)
+    - [Search: the file index of a storage excluded from the indexing is not deleted](#search-the-file-index-of-a-storage-excluded-from-the-indexing-is-not-deleted)
     - ["My tools" shows no tools, and no button to create the personal tool group, to a user who has none](#my-tools-shows-no-tools-and-no-button-to-create-the-personal-tool-group-to-a-user-who-has-none)
 
 ***
@@ -2163,6 +2164,13 @@ Now, a new storage index gets one shard per 20 million documents of the index it
 
 The storage indexes had the defaults of Elasticsearch: every bulk waited for its translog to be written to the disk, and an index updated in place was refreshed every second, each refresh writing new files. With the data of Elasticsearch on a network file system, e.g. FSx for Lustre, each of these is a round trip: the write threads of the nodes waited on them, the bulks queued up and were rejected, while the file system itself was hardly busy.  
 Now, the search service creates a storage index with a refresh every 30 seconds (**`CP_SEARCH_FILE_INDEX_REFRESH_INTERVAL`**) and its translog written to the disk every 30 seconds instead of for every bulk (**`CP_SEARCH_FILE_INDEX_TRANSLOG_DURABILITY`**, **`CP_SEARCH_FILE_INDEX_TRANSLOG_SYNC_INTERVAL`**), restores that refresh when it finishes a build, and sets the refresh and the translog durability on an existing index at its next pass, so an upgraded deployment needs no manual step. A node that fails may lose the writes of the last 30 seconds, which the next pass writes again, and a new file shows in the search up to 30 seconds later. See details in [12.17. Search indexing](../../manual/12_Manage_Settings/12.17._Search_indexing.md#storage-index-updates).
+
+### Search: the file index of a storage excluded from the indexing is not deleted
+
+[#5260](https://github.com/epam/cloud-pipeline/issues/5260)
+
+A storage excluded from the indexing by its attributes, by default `Billing status` = `Exclude`, was no longer indexed, but the index built before stayed in Elasticsearch: its files were still found by the search, and the index took disk space, until it was deleted by hand. The cleanup at the end of a pass deleted only the indexes of the deleted storages and the builds left behind with no alias.  
+Now, the same cleanup deletes the file index and the alias of a storage excluded both when the pass started and when it ended, whatever the age of the index, unless **`CP_SEARCH_FILE_INDEX_CLEANUP`** is `false`. When several services split the storages of a type, the service that takes the storage deletes its index. Once the exclusion is lifted, a next pass indexes the storage again. See details in [12.17. Search indexing](../../manual/12_Manage_Settings/12.17._Search_indexing.md#storage-index-updates).
 
 ### "My tools" shows no tools, and no button to create the personal tool group, to a user who has none
 
