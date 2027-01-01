@@ -169,6 +169,7 @@
     - [Search: a bulk that takes longer than 30 seconds fails the whole storage](#search-a-bulk-that-takes-longer-than-30-seconds-fails-the-whole-storage)
     - [Search: the index of a large storage is built on one node](#search-the-index-of-a-large-storage-is-built-on-one-node)
     - [Search: the writes to the storage indexes wait for the disk on every bulk](#search-the-writes-to-the-storage-indexes-wait-for-the-disk-on-every-bulk)
+    - [Search: an in-place pass of a large storage writes new files for every refresh](#search-an-in-place-pass-of-a-large-storage-writes-new-files-for-every-refresh)
     - [Search: the file index of a storage excluded from the indexing is not deleted](#search-the-file-index-of-a-storage-excluded-from-the-indexing-is-not-deleted)
     - ["My tools" shows no tools, and no button to create the personal tool group, to a user who has none](#my-tools-shows-no-tools-and-no-button-to-create-the-personal-tool-group-to-a-user-who-has-none)
 
@@ -2164,6 +2165,13 @@ Now, a new storage index gets one shard per 20 million documents of the index it
 
 The storage indexes had the defaults of Elasticsearch: every bulk waited for its translog to be written to the disk, and an index updated in place was refreshed every second, each refresh writing new files. With the data of Elasticsearch on a network file system, e.g. FSx for Lustre, each of these is a round trip: the write threads of the nodes waited on them, the bulks queued up and were rejected, while the file system itself was hardly busy.  
 Now, the search service creates a storage index with a refresh every 30 seconds (**`CP_SEARCH_FILE_INDEX_REFRESH_INTERVAL`**) and its translog written to the disk every 30 seconds instead of for every bulk (**`CP_SEARCH_FILE_INDEX_TRANSLOG_DURABILITY`**, **`CP_SEARCH_FILE_INDEX_TRANSLOG_SYNC_INTERVAL`**), restores that refresh when it finishes a build, and sets the refresh and the translog durability on an existing index at its next pass, so an upgraded deployment needs no manual step. A node that fails may lose the writes of the last 30 seconds, which the next pass writes again, and a new file shows in the search up to 30 seconds later. See details in [12.17. Search indexing](../../manual/12_Manage_Settings/12.17._Search_indexing.md#storage-index-updates).
+
+### Search: an in-place pass of a large storage writes new files for every refresh
+
+[#5259](https://github.com/epam/cloud-pipeline/issues/5259)
+
+A build of a new storage index disabled its refresh, but a pass that updated the index in place kept it. Each refresh writes new files: with the data of Elasticsearch on a network file system, an in-place pass of about 10 million documents took about 12 hours, against about 2 hours for a build.  
+Now, an in-place pass disables the refresh of the index until it ends, and then sets the refresh interval again and refreshes the index, before it deletes the documents of the files gone; a pass that fails does the same, and a pass that was stopped gets it restored by the next pass of the storage. Meanwhile the search shows the index as it was when the pass started, also for the NFS file events. **`CP_SEARCH_FILE_INDEX_IN_PLACE_REFRESH_DISABLED`** set to `false` keeps the refresh during a pass. See details in [12.17. Search indexing](../../manual/12_Manage_Settings/12.17._Search_indexing.md#storage-index-updates).
 
 ### Search: the file index of a storage excluded from the indexing is not deleted
 

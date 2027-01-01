@@ -18,6 +18,7 @@ package com.epam.pipeline.elasticsearchagent.service.impl;
 import com.epam.pipeline.elasticsearchagent.AbstractSpringApplicationTest;
 import com.epam.pipeline.elasticsearchagent.model.status.IndexInfo;
 import com.epam.pipeline.elasticsearchagent.utils.FileIndexSettings;
+import com.epam.pipeline.elasticsearchagent.utils.IndexRefresh;
 import com.epam.pipeline.elasticsearchagent.utils.IndexSource;
 import com.epam.pipeline.entity.utils.DateUtils;
 import lombok.extern.slf4j.Slf4j;
@@ -166,6 +167,9 @@ public class ElasticsearchClientTest extends AbstractSpringApplicationTest {
 
         serviceClient.updateRefreshInterval(newIndex, "-1");
         assertEquals("-1", refreshInterval(newIndex));
+        // an in-place pass finds a refresh a dead pass left disabled by this value
+        assertEquals(IndexRefresh.DISABLED,
+                serviceClient.getIndexSettings(newIndex).get(FileIndexSettings.INDEX_REFRESH_INTERVAL));
 
         serviceClient.updateRefreshInterval(newIndex, null);
         serviceClient.refreshIndex(newIndex);

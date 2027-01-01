@@ -68,6 +68,8 @@ class StorageIndexWriterTest {
     private static final int MAX_SHARDS = 5;
     private static final StorageIndexWriter.Written WRITTEN = new StorageIndexWriter.Written(DOCUMENTS, 0);
     private static final FileIndexSettings SETTINGS = FileIndexSettings.of("30s", "async", "30s");
+    private static final FileIndexSettings REFRESH_OFF = FileIndexSettings.of("30s", "async", "30s", true);
+    private static final String REFRESH_INTERVAL = "index.refresh_interval";
 
     private final ElasticsearchServiceClient client = mock(ElasticsearchServiceClient.class);
     private final ElasticIndexService indexService = mock(ElasticIndexService.class);
@@ -471,8 +473,149 @@ class StorageIndexWriterTest {
 
         writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> WRITTEN);
 
-        verify(client, never()).getIndexSettings(anyString());
         verify(client, never()).updateIndexSettings(anyString(), anyMap());
+        verify(client, never()).updateRefreshInterval(anyString(), any());
+    }
+
+    @Test
+    void shouldDisableTheRefreshDuringAnInPlacePassAndRestoreItBeforeTheSweep() {
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(state(mappingHash, null, null)));
+        final AtomicReference<Boolean> disabledDuringWrites = new AtomicReference<>(false);
+
+        final long indexed = refreshOffWriter(REFRESH_OFF).write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE,
+            (index, resumeFrom) -> {
+                verify(client).updateRefreshInterval(CURRENT, "-1");
+                verify(client, never()).updateRefreshInterval(CURRENT, "30s");
+                disabledDuringWrites.set(true);
+                return WRITTEN;
+            });
+
+        assertEquals(DOCUMENTS, indexed);
+        assertTrue(disabledDuringWrites.get());
+        final InOrder order = inOrder(client, recorder);
+        // the settings first, without the refresh the pass sets when it ends
+        order.verify(client).updateIndexSettings(CURRENT, Collections.singletonMap("index.translog.durability",
+                "async"));
+        order.verify(client).updateRefreshInterval(CURRENT, "-1");
+        order.verify(client).updateRefreshInterval(CURRENT, "30s");
+        order.verify(client).refreshIndex(CURRENT);
+        order.verify(client).deleteDocumentsBefore(eq(CURRENT), eq(StorageFileIds.INDEXED_AT_FIELD), anyLong());
+        order.verify(recorder).passFinished(STORAGE_ID);
+    }
+
+    @Test
+    void shouldRestoreTheRefreshWhenAnInPlacePassFails() {
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(state(mappingHash, null, null)));
+
+        assertThrows(IllegalStateException.class, () -> refreshOffWriter(REFRESH_OFF).write(STORAGE_ID, ALIAS,
+            MAPPING, SYNC_TYPE, (index, resumeFrom) -> {
+                throw new IllegalStateException("listing failed");
+            }));
+
+        final InOrder order = inOrder(client);
+        order.verify(client).updateRefreshInterval(CURRENT, "-1");
+        order.verify(client).updateRefreshInterval(CURRENT, "30s");
+        order.verify(client).refreshIndex(CURRENT);
+        verify(client, never()).deleteDocumentsBefore(anyString(), anyString(), anyLong());
+        verify(recorder, never()).passFinished(any());
+    }
+
+    @Test
+    void shouldThrowTheErrorOfAFailedPassWhenItsRefreshCannotBeRestored() {
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(state(mappingHash, null, null)));
+        doThrow(new IllegalArgumentException("timeout")).when(client).updateRefreshInterval(CURRENT, "30s");
+
+        final IllegalStateException error = assertThrows(IllegalStateException.class, () ->
+            refreshOffWriter(REFRESH_OFF).write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> {
+                throw new IllegalStateException("listing failed");
+            }));
+
+        assertEquals("listing failed", error.getMessage());
+        assertEquals(1, error.getSuppressed().length);
+        verify(recorder, never()).passFinished(any());
+    }
+
+    @Test
+    void shouldFailAnInPlacePassWhoseRefreshCannotBeRestored() {
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(state(mappingHash, null, null)));
+        doThrow(new IllegalStateException("timeout")).when(client).updateRefreshInterval(CURRENT, "30s");
+
+        assertThrows(IllegalStateException.class, () -> refreshOffWriter(REFRESH_OFF).write(STORAGE_ID, ALIAS,
+            MAPPING, SYNC_TYPE, (index, resumeFrom) -> WRITTEN));
+
+        // the next pass resumes from the position recorded, and sweeps then
+        verify(client, never()).deleteDocumentsBefore(anyString(), anyString(), anyLong());
+        verify(recorder, never()).passFinished(any());
+    }
+
+    @Test
+    void shouldDisableAndRestoreTheRefreshOfAResumedPass() {
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(state(mappingHash,
+                LocalDateTime.parse("2026-12-10T12:00:00"), "data/k")));
+        // left by the pass that died
+        when(client.getIndexSettings(CURRENT)).thenReturn(Collections.singletonMap(REFRESH_INTERVAL, "-1"));
+        final AtomicReference<String> resumedFrom = new AtomicReference<>();
+
+        refreshOffWriter(REFRESH_OFF).write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> {
+            resumedFrom.set(resumeFrom);
+            return WRITTEN;
+        });
+
+        assertEquals("data/k", resumedFrom.get());
+        final InOrder order = inOrder(client, recorder);
+        order.verify(client).updateRefreshInterval(CURRENT, "-1");
+        order.verify(client).updateRefreshInterval(CURRENT, "30s");
+        order.verify(client).deleteDocumentsBefore(eq(CURRENT), eq(StorageFileIds.INDEXED_AT_FIELD), anyLong());
+        order.verify(recorder).passFinished(STORAGE_ID);
+        verify(client, never()).updateIndexSettings(CURRENT, Collections.singletonMap(REFRESH_INTERVAL, "30s"));
+    }
+
+    @Test
+    void shouldRestoreTheDefaultRefreshWhenNoIntervalIsConfigured() {
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(state(mappingHash, null, null)));
+
+        refreshOffWriter(FileIndexSettings.of("", "", "", true)).write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE,
+            (index, resumeFrom) -> WRITTEN);
+
+        final InOrder order = inOrder(client);
+        order.verify(client).updateRefreshInterval(CURRENT, "-1");
+        order.verify(client).updateRefreshInterval(CURRENT, null);
+        order.verify(client).deleteDocumentsBefore(eq(CURRENT), anyString(), anyLong());
+        verify(client, never()).getIndexSettings(anyString());
+    }
+
+    @Test
+    void shouldRestoreTheRefreshADeadPassLeftWhenThePassKeepsIt() {
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(state(mappingHash, null, null)));
+        when(client.getIndexSettings(CURRENT)).thenReturn(Collections.singletonMap(REFRESH_INTERVAL, "-1"));
+
+        writer.write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> {
+            // the default of Elasticsearch: no interval configured
+            verify(client).updateRefreshInterval(CURRENT, null);
+            return WRITTEN;
+        });
+        settingsWriter().write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> {
+            verify(client).updateIndexSettings(eq(CURRENT), eq(SETTINGS.forOpenIndex()));
+            return WRITTEN;
+        });
+
+        verify(client, never()).updateRefreshInterval(anyString(), eq("-1"));
+    }
+
+    @Test
+    void shouldKeepTheRefreshOfAnInPlacePassWhenAsked() {
+        when(recorder.indexState(STORAGE_ID)).thenReturn(Optional.of(state(mappingHash, null, null)));
+        when(client.getIndexSettings(CURRENT)).thenReturn(SETTINGS.forOpenIndex());
+
+        settingsWriter().write(STORAGE_ID, ALIAS, MAPPING, SYNC_TYPE, (index, resumeFrom) -> WRITTEN);
+
+        verify(client, never()).updateRefreshInterval(anyString(), any());
+        verify(client, never()).refreshIndex(anyString());
+    }
+
+    private StorageIndexWriter refreshOffWriter(final FileIndexSettings settings) {
+        return new StorageIndexWriter(client, indexService, () -> recorder,
+                new IndexShards(DOCUMENTS_PER_SHARD, MAX_SHARDS), settings);
     }
 
     /** One shard per 10 documents, at most 5, and the default file index settings. */
