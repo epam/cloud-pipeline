@@ -22,19 +22,20 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * A new storage file index is built with its refresh disabled: Elasticsearch doesn't make each bulk searchable
  * while nothing searches the index yet. The refresh is restored, and the index refreshed, before the alias is
- * switched to it.
+ * switched to it. An in-place pass may disable it too, until the pass ends.
  */
 @Slf4j
 public final class IndexRefresh {
 
-    private static final String DISABLED = "-1";
+    /** The refresh interval of an index whose refresh is disabled. */
+    public static final String DISABLED = "-1";
 
     private IndexRefresh() {
         // no-op
     }
 
     /**
-     * Disables the refresh of a new index; a failure only makes the build slower, so it is logged.
+     * Disables the refresh of an index; a failure only makes the pass slower, so it is logged.
      */
     @SuppressWarnings("PMD.AvoidCatchingGenericException")
     public static void disable(final ElasticsearchServiceClient client, final String indexName) {

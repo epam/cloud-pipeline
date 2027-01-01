@@ -56,6 +56,10 @@ import static com.epam.pipeline.utils.PasswordGenerator.generateRandomString;
  * nothing: the documents in the index stay valid.
  * A new index gets more shards when the index it replaces is large, see {@link IndexShards}; it gets the
  * {@link FileIndexSettings} too, and an index updated in place gets the ones that can be changed on an open index.
+ * An in-place pass disables the refresh of the index until it ends, when the settings say so: the search shows the
+ * index as of the pass start until then. The refresh is restored, and the index refreshed, when the pass ends, before
+ * the files gone are deleted, and also when it fails; a pass that dies leaves it disabled, and the next pass of the
+ * storage restores it.
  */
 @Slf4j
 @RequiredArgsConstructor
@@ -145,9 +149,18 @@ public class StorageIndexWriter {
         } else {
             log.info("Resuming the indexing of storage {}, started at {}", storageId, passStarted);
         }
-        applyOpenIndexSettings(storageId, indexName);
-        final Written written = documents.write(indexName, state.getPassStarted() == null
-                ? null : state.getListingPosition());
+        final boolean refreshDisabled = fileIndexSettings.isInPlaceRefreshDisabled();
+        // a refresh a dead pass left disabled is restored first, then disabled for this pass
+        applyOpenIndexSettings(storageId, indexName, refreshDisabled);
+        if (refreshDisabled) {
+            IndexRefresh.disable(client, indexName);
+        }
+        final Written written = writeInPlace(storageId, indexName, refreshDisabled, () -> documents.write(indexName,
+                state.getPassStarted() == null ? null : state.getListingPosition()));
+        if (refreshDisabled) {
+            // the sweep searches the index: it shall see the documents of this pass, not their former versions
+            IndexRefresh.restore(client, indexName, fileIndexSettings.getRefreshInterval());
+        }
         if (written.getFailed() > 0) {
             // the documents of the files whose writes failed are older than the pass: a sweep would delete them
             log.warn("Storage {} indexed in place: {} documents written, {} failed; the files gone are deleted "
@@ -159,6 +172,29 @@ public class StorageIndexWriter {
         // a resumed pass wrote the documents after its listing position only: the storage has the ones of its index
         return state.getPassStarted() == null ? written.getIndexed()
                 : indexDocuments(storageId, indexName, written.getIndexed());
+    }
+
+    /**
+     * A pass that fails restores the refresh it disabled: the documents it wrote are valid. A failure of the restore
+     * is logged, the error of the pass is the one thrown; the next pass restores it.
+     */
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    private Written writeInPlace(final Long storageId, final String indexName, final boolean refreshDisabled,
+                                 final Supplier<Written> pass) {
+        try {
+            return pass.get();
+        } catch (RuntimeException e) {
+            if (refreshDisabled) {
+                try {
+                    IndexRefresh.restore(client, indexName, fileIndexSettings.getRefreshInterval());
+                } catch (RuntimeException restoreError) {
+                    log.warn("Failed to restore the refresh of index {} of storage {} after its pass failed, the "
+                            + "next pass restores it: {}", indexName, storageId, restoreError.getMessage());
+                    e.addSuppressed(restoreError);
+                }
+            }
+            throw e;
+        }
     }
 
     /**
@@ -292,12 +328,18 @@ public class StorageIndexWriter {
     /**
      * An index built before these settings, or by another version, gets them at its next pass. A failure does not
      * fail the storage: its documents are written with the settings it has.
+     * A pass that disables the refresh sets it when it ends. A pass that keeps it restores the refresh a dead pass
+     * left disabled: to the configured interval, or the default of Elasticsearch when none is configured.
      */
     @SuppressWarnings("PMD.AvoidCatchingGenericException")
-    private void applyOpenIndexSettings(final Long storageId, final String indexName) {
-        final Map<String, String> wanted = fileIndexSettings.forOpenIndex();
-        if (wanted.isEmpty()) {
-            return;
+    private void applyOpenIndexSettings(final Long storageId, final String indexName,
+                                        final boolean refreshDisabled) {
+        final Map<String, String> wanted = new LinkedHashMap<>(fileIndexSettings.forOpenIndex());
+        if (refreshDisabled) {
+            wanted.remove(FileIndexSettings.INDEX_REFRESH_INTERVAL);
+            if (wanted.isEmpty()) {
+                return;
+            }
         }
         try {
             final Map<String, String> current = client.getIndexSettings(indexName);
@@ -307,6 +349,12 @@ public class StorageIndexWriter {
                     changed.put(key, value);
                 }
             });
+            if (!refreshDisabled && fileIndexSettings.getRefreshInterval() == null
+                    && IndexRefresh.DISABLED.equals(current.get(FileIndexSettings.INDEX_REFRESH_INTERVAL))) {
+                client.updateRefreshInterval(indexName, null);
+                log.info("Index {} of storage {} gets the default refresh again, a former pass left it disabled",
+                        indexName, storageId);
+            }
             if (!changed.isEmpty()) {
                 client.updateIndexSettings(indexName, changed);
                 log.info("Index {} of storage {} gets the settings {}", indexName, storageId, changed);

@@ -31,6 +31,8 @@ import java.util.Map;
  * is a round trip, and the write threads wait on them. An empty value keeps the default of Elasticsearch.
  * The settings go into a new index when it is created: the mapping file, whose hash decides whether the storages are
  * built into new indexes, stays as it is.
+ * An in-place pass may disable the refresh of the index until it ends, as a build does: each refresh writes new
+ * segment files, and a long pass on a network file system spends most of its time on them.
  */
 @Value
 public class FileIndexSettings {
@@ -38,8 +40,11 @@ public class FileIndexSettings {
     public static final String REFRESH_INTERVAL = "${sync.file.index.refresh.interval:30s}";
     public static final String TRANSLOG_DURABILITY = "${sync.file.index.translog.durability:async}";
     public static final String TRANSLOG_SYNC_INTERVAL = "${sync.file.index.translog.sync.interval:30s}";
-    /** The defaults of Elasticsearch: nothing is set. */
-    public static final FileIndexSettings ELASTICSEARCH_DEFAULTS = new FileIndexSettings(null, null, null);
+    public static final String IN_PLACE_REFRESH_DISABLED = "${sync.file.index.in.place.refresh.disabled:true}";
+    /** The defaults of Elasticsearch: nothing is set, and an in-place pass keeps the refresh of the index. */
+    public static final FileIndexSettings ELASTICSEARCH_DEFAULTS = new FileIndexSettings(null, null, null, false);
+    /** The full key of the refresh interval, as the settings of an open index give it. */
+    public static final String INDEX_REFRESH_INTERVAL = "index.refresh_interval";
 
     static final String REFRESH_INTERVAL_KEY = "refresh_interval";
     static final String TRANSLOG_DURABILITY_KEY = "translog.durability";
@@ -52,9 +57,19 @@ public class FileIndexSettings {
     String translogDurability;
     /** {@code index.translog.sync_interval}, or {@code null}; it is set on the new indexes only. */
     String translogSyncInterval;
+    /** Whether an in-place pass disables the refresh of the index until it ends. */
+    boolean inPlaceRefreshDisabled;
 
+    /**
+     * @return the settings, with an in-place pass that keeps the refresh of the index
+     */
     public static FileIndexSettings of(final String refreshInterval, final String translogDurability,
                                        final String translogSyncInterval) {
+        return of(refreshInterval, translogDurability, translogSyncInterval, false);
+    }
+
+    public static FileIndexSettings of(final String refreshInterval, final String translogDurability,
+                                       final String translogSyncInterval, final boolean inPlaceRefreshDisabled) {
         final String durability = StringUtils.trimToNull(translogDurability);
         if (durability != null && !"request".equalsIgnoreCase(durability) && !"async".equalsIgnoreCase(durability)) {
             throw new IllegalArgumentException(String.format(
@@ -62,7 +77,7 @@ public class FileIndexSettings {
         }
         return new FileIndexSettings(interval(refreshInterval, REFRESH_INTERVAL_KEY),
                 durability == null ? null : durability.toLowerCase(Locale.ROOT),
-                interval(translogSyncInterval, TRANSLOG_SYNC_INTERVAL_KEY));
+                interval(translogSyncInterval, TRANSLOG_SYNC_INTERVAL_KEY), inPlaceRefreshDisabled);
     }
 
     /**
@@ -99,13 +114,17 @@ public class FileIndexSettings {
         return Collections.unmodifiableMap(dynamic(true));
     }
 
+    /**
+     * @return whether no index setting is set; the refresh of the in-place passes is not one
+     */
     public boolean isEmpty() {
         return refreshInterval == null && translogDurability == null && translogSyncInterval == null;
     }
 
     @Override
     public String toString() {
-        return isEmpty() ? "the Elasticsearch defaults" : forNewIndex().toString();
+        return (isEmpty() ? "the Elasticsearch defaults" : forNewIndex().toString())
+                + (inPlaceRefreshDisabled ? ", the refresh disabled during an in-place pass" : "");
     }
 
     private Map<String, String> dynamic(final boolean fullKeys) {
