@@ -247,7 +247,9 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
                 : Optional.empty();
         if (takenNow.isPresent()) {
             // the storages with mounts leave the sensitive ones out, though the observer indexes their events: their
-            // indexes are left to the services that take the unsized storages, as the ones of deleted storages
+            // indexes are left to the services that take the unsized storages, as the ones of deleted storages.
+            // An excluded storage keeps its documents recorded: the service that takes it deletes its index
+            final Set<Long> excludedNow = loadExcludedStorageIds();
             final Set<Long> existing = cloudPipelineAPIClient.loadAllDataStorages().stream()
                     .filter(dataStorage -> dataStorage.getType() == DataStorageType.NFS)
                     .map(AbstractDataStorage::getId)
@@ -261,6 +263,7 @@ public class NFSSynchronizer implements ElasticsearchSynchronizer {
                                     ? takenNow.get().contains(id)
                                     : storageFilter.isUnsized())
                             .collect(Collectors.toSet()),
+                    excludedStorageIds.stream().filter(excludedNow::contains).collect(Collectors.toSet()),
                     storageFilter.isUnsized(), System.currentTimeMillis(), indexCleanupMinAge);
         }
         indexStatusRecorder.typeFinished(SyncTypeStatus.builder()

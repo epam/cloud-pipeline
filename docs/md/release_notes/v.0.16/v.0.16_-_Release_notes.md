@@ -170,6 +170,7 @@
     - [Search: the index of a large storage is built on one node](#search-the-index-of-a-large-storage-is-built-on-one-node)
     - [Search: the writes to the storage indexes wait for the disk on every bulk](#search-the-writes-to-the-storage-indexes-wait-for-the-disk-on-every-bulk)
     - [Search: an in-place pass of a large storage writes new files for every refresh](#search-an-in-place-pass-of-a-large-storage-writes-new-files-for-every-refresh)
+    - [Search: the file index of a storage excluded from the indexing is not deleted](#search-the-file-index-of-a-storage-excluded-from-the-indexing-is-not-deleted)
     - ["My tools" shows no tools, and no button to create the personal tool group, to a user who has none](#my-tools-shows-no-tools-and-no-button-to-create-the-personal-tool-group-to-a-user-who-has-none)
 
 ***
@@ -2171,6 +2172,13 @@ Now, the search service creates a storage index with a refresh every 30 seconds 
 
 A build of a new storage index disabled its refresh, but a pass that updated the index in place kept it. Each refresh writes new files: with the data of Elasticsearch on a network file system, an in-place pass of about 10 million documents took about 12 hours, against about 2 hours for a build.  
 Now, an in-place pass disables the refresh of the index until it ends, and then sets the refresh interval again and refreshes the index, before it deletes the documents of the files gone; a pass that fails does the same, and a pass that was stopped gets it restored by the next pass of the storage. Meanwhile the search shows the index as it was when the pass started, also for the NFS file events. **`CP_SEARCH_FILE_INDEX_IN_PLACE_REFRESH_DISABLED`** set to `false` keeps the refresh during a pass. See details in [12.17. Search indexing](../../manual/12_Manage_Settings/12.17._Search_indexing.md#storage-index-updates).
+
+### Search: the file index of a storage excluded from the indexing is not deleted
+
+[#5260](https://github.com/epam/cloud-pipeline/issues/5260)
+
+A storage excluded from the indexing by its attributes, by default `Billing status` = `Exclude`, was no longer indexed, but the index built before stayed in Elasticsearch: its files were still found by the search, and the index took disk space, until it was deleted by hand. The cleanup at the end of a pass deleted only the indexes of the deleted storages and the builds left behind with no alias.  
+Now, the same cleanup deletes the file index and the alias of a storage excluded both when the pass started and when it ended, whatever the age of the index, unless **`CP_SEARCH_FILE_INDEX_CLEANUP`** is `false`. When several services split the storages of a type, the service that takes the storage deletes its index. Once the exclusion is lifted, a next pass indexes the storage again. See details in [12.17. Search indexing](../../manual/12_Manage_Settings/12.17._Search_indexing.md#storage-index-updates).
 
 ### "My tools" shows no tools, and no button to create the personal tool group, to a user who has none
 

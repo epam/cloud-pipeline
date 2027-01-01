@@ -190,9 +190,12 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
                         this::loadStorageIds)
                 : Optional.empty();
         if (takenNow.isPresent()) {
+            // an excluded storage keeps its documents recorded: the service that takes it deletes its index, and it
+            // builds it again once the exclusion is lifted
             StorageIndexCleanup.run(elasticsearchServiceClient, indexPrefix,
                     allStorages.stream().map(AbstractDataStorage::getId).collect(Collectors.toSet()),
-                    takenNow.get(), storageFilter.isUnsized(), System.currentTimeMillis(), indexCleanupMinAge);
+                    takenNow.get(), excludedThroughout(excludeStorageIds), storageFilter.isUnsized(),
+                    System.currentTimeMillis(), indexCleanupMinAge);
         }
         indexStatusRecorder.typeFinished(SyncTypeStatus.builder()
                 .syncType(getSyncType())
@@ -227,6 +230,17 @@ public class ObjectStorageIndexImpl implements ObjectStorageIndex {
                         attribute.getKey(), attribute.getValue()))
                 .stream()
                 .map(EntityVO::getEntityId)
+                .collect(Collectors.toSet());
+    }
+
+    /**
+     * @return the storages excluded when the pass started and still excluded: the pass did not index them, and the
+     * exclusion was not lifted meanwhile
+     */
+    private Set<Long> excludedThroughout(final Set<Long> excludedAtStart) {
+        final Set<Long> excludedNow = loadExcludedStorageIds();
+        return excludedAtStart.stream()
+                .filter(excludedNow::contains)
                 .collect(Collectors.toSet());
     }
 

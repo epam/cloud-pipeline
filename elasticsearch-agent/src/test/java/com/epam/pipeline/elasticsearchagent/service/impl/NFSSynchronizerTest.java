@@ -264,6 +264,55 @@ public class NFSSynchronizerTest {
     }
 
     @Test
+    public void shouldDeleteTheIndexesOfTheExcludedStoragesItTakesAndOfTheSensitiveOnesWithTheUnsized() {
+        mockStoragesWithoutIndexing();
+        nfsSynchronizer.setIndexCleanup(true);
+        when(cloudPipelineAPIClient.searchEntriesByMetadata(AclClass.DATA_STORAGE, EXCLUDE_KEY, EXCLUDE_VALUE))
+                .thenReturn(Arrays.asList(new EntityVO(EXCLUDED_STORAGE_ID, AclClass.DATA_STORAGE),
+                        new EntityVO(EXISTING_STORAGE_ID, AclClass.DATA_STORAGE)));
+        // the existing storage has no mount listed: a sensitive one
+        when(cloudPipelineAPIClient.loadAllDataStorages()).thenReturn(Arrays.asList(
+                includedStorage.getStorage(), excludedStorage.getStorage(), existingStorage));
+        final String alias = TEST_NAME + TEST_NAME;
+        when(elasticsearchServiceClient.listIndices(anyString())).thenReturn(Arrays.asList(
+                live(alias, INCLUDED_STORAGE_ID), live(alias, EXCLUDED_STORAGE_ID), live(alias, EXISTING_STORAGE_ID)));
+
+        nfsSynchronizer.synchronize(null, null);
+
+        verify(nfsSynchronizer, never()).createIndexAndDocuments(excludedStorage);
+        verify(elasticsearchServiceClient, never()).deleteIndex(buildName(alias, INCLUDED_STORAGE_ID));
+        verify(elasticsearchServiceClient).deleteIndex(buildName(alias, EXCLUDED_STORAGE_ID));
+        verify(elasticsearchServiceClient).deleteIndex(buildName(alias, EXISTING_STORAGE_ID));
+    }
+
+    @Test
+    public void shouldLeaveTheIndexesOfTheSensitiveExcludedStoragesToTheServiceOfTheUnsized() {
+        mockStoragesWithoutIndexing();
+        final IndexStatusRecorder recorder = mock(IndexStatusRecorder.class);
+        final Map<Long, Long> documents = new HashMap<>();
+        documents.put(INCLUDED_STORAGE_ID, LARGE);
+        documents.put(EXCLUDED_STORAGE_ID, LARGE);
+        documents.put(EXISTING_STORAGE_ID, LARGE);
+        when(recorder.lastDocuments()).thenReturn(Optional.of(documents));
+        nfsSynchronizer.setIndexStatusRecorder(recorder);
+        nfsSynchronizer.setStorageFilter(StorageFilter.of(LARGE, null, null, null, null));
+        nfsSynchronizer.setIndexCleanup(true);
+        when(cloudPipelineAPIClient.searchEntriesByMetadata(AclClass.DATA_STORAGE, EXCLUDE_KEY, EXCLUDE_VALUE))
+                .thenReturn(Arrays.asList(new EntityVO(EXCLUDED_STORAGE_ID, AclClass.DATA_STORAGE),
+                        new EntityVO(EXISTING_STORAGE_ID, AclClass.DATA_STORAGE)));
+        when(cloudPipelineAPIClient.loadAllDataStorages()).thenReturn(Arrays.asList(
+                includedStorage.getStorage(), excludedStorage.getStorage(), existingStorage));
+        final String alias = TEST_NAME + TEST_NAME;
+        when(elasticsearchServiceClient.listIndices(anyString())).thenReturn(Arrays.asList(
+                live(alias, EXCLUDED_STORAGE_ID), live(alias, EXISTING_STORAGE_ID)));
+
+        nfsSynchronizer.synchronize(null, null);
+
+        verify(elasticsearchServiceClient).deleteIndex(buildName(alias, EXCLUDED_STORAGE_ID));
+        verify(elasticsearchServiceClient, never()).deleteIndex(buildName(alias, EXISTING_STORAGE_ID));
+    }
+
+    @Test
     public void shouldSkipAStorageThatMovedToAnotherServiceBeforeItsTurn() {
         final IndexStatusRecorder recorder = mock(IndexStatusRecorder.class);
         final Map<Long, Long> documents = new HashMap<>();
@@ -292,6 +341,12 @@ public class NFSSynchronizerTest {
     private static IndexInfo build(final String alias, final Long storageId) {
         // created long before the min age of the cleanup, with no alias: a build left behind
         return new IndexInfo(buildName(alias, storageId), Collections.emptyList(), 1L);
+    }
+
+    private static IndexInfo live(final String alias, final Long storageId) {
+        // created a moment ago, behind the alias: the index a storage is searched in
+        return new IndexInfo(buildName(alias, storageId), Collections.singletonList(alias + "-" + storageId),
+                System.currentTimeMillis());
     }
 
     private static String buildName(final String alias, final Long storageId) {
